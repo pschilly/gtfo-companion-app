@@ -1,4 +1,4 @@
-import React, { useEffect, useMemo, useState } from 'react';
+import React, { useCallback, useEffect, useMemo, useState } from 'react';
 import {
   AirplaneLanding,
   AirplaneTilt,
@@ -20,9 +20,12 @@ import {
   FolderSimple,
   Gauge,
   GlobeHemisphereWest,
+  GlobeSimple,
   ListChecks,
+  LockSimple,
   MagnifyingGlass,
   MapPin,
+  MapTrifold,
   NavigationArrow,
   Notepad,
   Path,
@@ -160,6 +163,80 @@ export function isDtcCapablePlan(plan?: FlightPlanSummary | FlightPlanDetail | n
   return Boolean(plan.is_dtc_compatible || (plan.airframe as any)?.is_dtc_compatible);
 }
 
+type FiledPlanScope = 'active' | '24h' | '7d' | 'all';
+type PlanSortMode = 'recent' | 'oldest' | 'launch' | 'callsign';
+
+const ATC_LIST_PREFS_KEY = 'gtfo_atc_list_prefs_v1';
+
+const FILED_SCOPE_OPTIONS: Array<{ value: FiledPlanScope; label: string; title: string }> = [
+  {
+    value: 'active',
+    label: 'Active',
+    title: 'Plans for active or open missions (excluding sorties with an AAR)',
+  },
+  { value: '24h', label: '24H', title: 'Plans filed in the last 24 hours' },
+  { value: '7d', label: '7D', title: 'Plans filed in the last 7 days' },
+  { value: 'all', label: 'All', title: 'Every filed plan returned by the portal' },
+];
+
+function loadAtcListPrefs(): { filedScope: FiledPlanScope; sortMode: PlanSortMode } {
+  const fallback = { filedScope: 'active' as FiledPlanScope, sortMode: 'recent' as PlanSortMode };
+  try {
+    const raw = localStorage.getItem(ATC_LIST_PREFS_KEY);
+    if (!raw) return fallback;
+    const parsed = JSON.parse(raw);
+    return {
+      filedScope: ['active', '24h', '7d', 'all'].includes(parsed?.filedScope) ? parsed.filedScope : fallback.filedScope,
+      sortMode: ['recent', 'oldest', 'launch', 'callsign'].includes(parsed?.sortMode) ? parsed.sortMode : fallback.sortMode,
+    };
+  } catch {
+    return fallback;
+  }
+}
+
+function toTimestamp(value?: string | null): number | null {
+  if (!value) return null;
+  const t = new Date(value).getTime();
+  return Number.isNaN(t) ? null : t;
+}
+
+/** Best "activity" time for a plan: filed time, then last update, then creation. */
+function getPlanActivityTime(p: FlightPlanSummary): number | null {
+  return toTimestamp(p.filed_at) ?? toTimestamp(p.updated_at) ?? toTimestamp(p.created_at);
+}
+
+/** Best "launch" time for a plan: sortie schedule, then mission start, then raw launch time. */
+function getPlanLaunchTime(p: FlightPlanSummary): number | null {
+  return (
+    toTimestamp(p.sortie?.scheduled_at) ??
+    toTimestamp(p.mission?.start_time) ??
+    toTimestamp(p.launch_time)
+  );
+}
+
+function sortPlans(plans: FlightPlanSummary[], mode: PlanSortMode): FlightPlanSummary[] {
+  const sorted = [...plans];
+  const byTime = (getter: (p: FlightPlanSummary) => number | null, dir: 1 | -1) =>
+    (a: FlightPlanSummary, b: FlightPlanSummary): number => {
+      const ta = getter(a);
+      const tb = getter(b);
+      if (ta === null && tb === null) return 0;
+      if (ta === null) return 1;
+      if (tb === null) return -1;
+      return (ta - tb) * dir;
+    };
+
+  if (mode === 'recent') sorted.sort(byTime(getPlanActivityTime, -1));
+  if (mode === 'oldest') sorted.sort(byTime(getPlanActivityTime, 1));
+  if (mode === 'launch') sorted.sort(byTime(getPlanLaunchTime, 1));
+  if (mode === 'callsign') {
+    sorted.sort((a, b) =>
+      (a.callsign || a.name || '').localeCompare(b.callsign || b.name || '', undefined, { numeric: true })
+    );
+  }
+  return sorted;
+}
+
 export const AtcView: React.FC = () => {
   const {
     memberFlightPlans,
@@ -184,6 +261,8 @@ export const AtcView: React.FC = () => {
     userSession,
     selectedFlightPlanId,
     setSelectedFlightPlanId,
+    campaignsList,
+    openFlightPlanOnMap,
   } = useApp();
 
   // Mode: 'member' (Assigned/Private plans) or 'filed' (ATC Filed Plans)
@@ -205,6 +284,111 @@ export const AtcView: React.FC = () => {
   const [searchQuery, setSearchQuery] = useState<string>('');
   const [selectedSquadron, setSelectedSquadron] = useState<string>('ALL');
   const [selectedAirframe, setSelectedAirframe] = useState<string>('ALL');
+  const [filedScope, setFiledScope] = useState<FiledPlanScope>(() => loadAtcListPrefs().filedScope);
+  const [sortMode, setSortMode] = useState<PlanSortMode>(() => loadAtcListPrefs().sortMode);
+
+  useEffect(() => {
+    try {
+      localStorage.setItem(ATC_LIST_PREFS_KEY, JSON.stringify({ filedScope, sortMode }));
+    } catch {
+      // ignore storage failures
+    }
+  }, [filedScope, sortMode]);
+
+  const { sortieHasAarById, missionStatusById, activeOrOpenMissionNames } = useMemo(() => {
+    const aarMap = new Map<number, boolean>();
+    const statusMap = new Map<number, string>();
+    const activeNames = new Set<string>();
+
+    for (const camp of campaignsList) {
+      for (const m of camp.missions || []) {
+        const st = (m.status || '').toLowerCase();
+        statusMap.set(Number(m.id), st);
+        if (camp.isActive && (st === 'active' || st === 'open') && m.name) {
+          activeNames.add(m.name);
+        }
+        for (const s of m.sorties || []) {
+          aarMap.set(Number(s.id), Boolean(s.hasAar));
+        }
+      }
+    }
+
+    for (const p of filedFlightPlans) {
+      if (p.sortie?.id && p.sortie.has_aar !== undefined) {
+        aarMap.set(Number(p.sortie.id), Boolean(p.sortie.has_aar));
+      }
+      const mst = (p.mission?.status || '').toLowerCase();
+      if (p.mission?.id && mst) {
+        statusMap.set(Number(p.mission.id), mst);
+      }
+      if ((mst === 'active' || mst === 'open') && p.mission?.name) {
+        activeNames.add(p.mission.name);
+      }
+    }
+
+    if (activeSortie?.id && activeSortie.has_aar) {
+      aarMap.set(Number(activeSortie.id), true);
+    }
+
+    return {
+      sortieHasAarById: aarMap,
+      missionStatusById: statusMap,
+      activeOrOpenMissionNames: Array.from(activeNames),
+    };
+  }, [campaignsList, filedFlightPlans, activeSortie]);
+
+  const isPlanInFiledScope = useCallback(
+    (p: FlightPlanSummary, scope: FiledPlanScope): boolean => {
+      if (scope === 'all') return true;
+      if (scope === 'active') {
+        const sortieId = p.sortie_id ?? p.sortie?.id ?? null;
+        if (p.sortie?.has_aar === true) return false;
+        if (sortieId !== null && sortieHasAarById.get(Number(sortieId)) === true) return false;
+
+        const missionId = p.mission_id ?? p.mission?.id ?? null;
+        const missionStatus = (
+          p.mission?.status ||
+          (missionId !== null ? missionStatusById.get(Number(missionId)) : undefined) ||
+          ''
+        ).toLowerCase();
+
+        if (missionStatus === 'active' || missionStatus === 'open') {
+          return true;
+        }
+        if (missionStatus === 'completed' || missionStatus === 'cancelled') {
+          return false;
+        }
+
+        if (activeSortie && !activeSortie.has_aar) {
+          const activeSortieStatus = (activeSortie.mission_status || '').toLowerCase();
+          if (activeSortieStatus !== 'completed' && activeSortieStatus !== 'cancelled') {
+            if (p.sortie_id === activeSortie.id || p.sortie?.id === activeSortie.id) return true;
+            if (activeSortieFlightPlans.some((ap) => ap.id === p.id)) return true;
+          }
+        }
+        return false;
+      }
+      const activityTime = getPlanActivityTime(p);
+      if (activityTime === null) return false;
+      const windowMs = scope === '24h' ? 24 * 60 * 60 * 1000 : 7 * 24 * 60 * 60 * 1000;
+      return Date.now() - activityTime <= windowMs;
+    },
+    [activeSortie, activeSortieFlightPlans, missionStatusById, sortieHasAarById]
+  );
+
+  const activeFiledCount = useMemo(
+    () => filedFlightPlans.filter((p) => isPlanInFiledScope(p, 'active')).length,
+    [filedFlightPlans, isPlanInFiledScope]
+  );
+
+  const hasActiveScopeContext =
+    activeFiledCount > 0 ||
+    activeOrOpenMissionNames.length > 0 ||
+    Boolean(activeSortie && !activeSortie.has_aar);
+
+  /** 'Active' scope only makes sense when an active/open mission or unflown sortie exists; otherwise fall back to 7 days. */
+  const effectiveFiledScope: FiledPlanScope =
+    filedScope === 'active' && !hasActiveScopeContext ? '7d' : filedScope;
 
   // Active sub-tab in workbench (mirrors GTFO Flight Planner)
   const [activeTab, setActiveTab] = useState<
@@ -234,6 +418,13 @@ export const AtcView: React.FC = () => {
 
       if (inMember) setViewMode('member');
       else if (inFiled) setViewMode('filed');
+
+      if (!inMember && inFiled) {
+        const target = filedFlightPlans.find((p) => isPlanMatch(p, selectedFlightPlanId));
+        if (target && !isPlanInFiledScope(target, effectiveFiledScope)) {
+          setFiledScope('all');
+        }
+      }
 
       setSearchQuery('');
       setSelectedSquadron('ALL');
@@ -268,15 +459,17 @@ export const AtcView: React.FC = () => {
     fetchFiledPlans({ limit: 50 });
   }, [fetchFiledPlans]);
 
-  // Active source list based on mode
+  // Active source list based on mode (filed plans are scoped so stale plans fall off the listing)
   const currentPlans = useMemo(() => {
     if (viewMode === 'member') return memberFlightPlans;
-    return filedFlightPlans;
-  }, [viewMode, memberFlightPlans, filedFlightPlans]);
+    return filedFlightPlans.filter((p) => isPlanInFiledScope(p, effectiveFiledScope));
+  }, [viewMode, memberFlightPlans, filedFlightPlans, isPlanInFiledScope, effectiveFiledScope]);
 
-  // Filtered list
+  const hiddenByScopeCount = viewMode === 'filed' ? filedFlightPlans.length - currentPlans.length : 0;
+
+  // Filtered + sorted list
   const filteredPlans = useMemo(() => {
-    return currentPlans.filter((p) => {
+    const matched = currentPlans.filter((p) => {
       if (selectedSquadron !== 'ALL' && p.squadron?.abbreviation !== selectedSquadron && p.squadron?.name !== selectedSquadron) {
         return false;
       }
@@ -299,7 +492,8 @@ export const AtcView: React.FC = () => {
       }
       return true;
     });
-  }, [currentPlans, searchQuery, selectedAirframe, selectedSquadron]);
+    return sortPlans(matched, sortMode);
+  }, [currentPlans, searchQuery, selectedAirframe, selectedSquadron, sortMode]);
 
   // Selected plan summary
   const activeSummary: FlightPlanSummary | undefined = useMemo(() => {
@@ -354,6 +548,23 @@ export const AtcView: React.FC = () => {
   }, [activeSummary?.id, activeSummary?.identifier, loadFlightPlanDetail]);
 
   // Active Theatre for presets
+  /** Active campaign whose map can display the selected plan (by campaign link, then mission ownership). */
+  const mapTargetCampaign = useMemo(() => {
+    if (!selectedDetail) return null;
+    const activeCampaigns = campaignsList.filter((c) => c.isActive);
+    const campaignId =
+      selectedDetail.campaign_id ?? selectedDetail.campaign?.id ?? activeSummary?.campaign_id ?? null;
+    if (campaignId) {
+      const direct = activeCampaigns.find((c) => c.id === Number(campaignId));
+      if (direct) return direct;
+    }
+    const missionId = selectedDetail.mission_id ?? selectedDetail.mission?.id ?? null;
+    if (missionId) {
+      return activeCampaigns.find((c) => c.missions.some((m) => m.id === Number(missionId))) || null;
+    }
+    return null;
+  }, [selectedDetail, activeSummary?.campaign_id, campaignsList]);
+
   const activeTheatre = useMemo(() => {
     const rawDirectTheatre =
       selectedDetail?.campaign?.theatre ||
@@ -1162,7 +1373,11 @@ export const AtcView: React.FC = () => {
             <button
               onClick={() => {
                 setViewMode('filed');
-                if (filedFlightPlans[0]) setSelectedPlanId(filedFlightPlans[0].id);
+                const firstVisible = sortPlans(
+                  filedFlightPlans.filter((p) => isPlanInFiledScope(p, effectiveFiledScope)),
+                  sortMode
+                )[0];
+                if (firstVisible) setSelectedPlanId(firstVisible.id);
               }}
               className={`px-3.5 py-2 rounded-lg text-xs font-display font-semibold transition-all flex items-center gap-2 ${
                 viewMode === 'filed'
@@ -1198,6 +1413,18 @@ export const AtcView: React.FC = () => {
               <span className="px-2.5 py-1 rounded-lg bg-stone-950 border border-stone-800 text-stone-300">
                 Total Filed: <strong className="font-mono text-emerald-400">{filedFlightPlans.length}</strong>
               </span>
+              {hasActiveScopeContext && (
+                <span
+                  className="px-2.5 py-1 rounded-lg bg-stone-950 border border-stone-800 text-stone-300 truncate max-w-[18rem]"
+                  title={
+                    activeOrOpenMissionNames.length > 0
+                      ? `Active / Open missions: ${activeOrOpenMissionNames.join(', ')}`
+                      : `Active sortie: ${activeSortie?.name}`
+                  }
+                >
+                  Active / Open: <strong className="font-mono text-amber-400">{activeFiledCount}</strong>
+                </span>
+              )}
             </div>
           )}
         </div>
@@ -1256,6 +1483,49 @@ export const AtcView: React.FC = () => {
                 ))}
               </select>
             </div>
+
+            <div className="flex items-center gap-1.5">
+              {viewMode === 'filed' && (
+                <div
+                  className="flex-1 inline-flex p-0.5 bg-stone-950 border border-stone-800 rounded-lg"
+                  role="group"
+                  aria-label="Filed plan time window"
+                >
+                  {FILED_SCOPE_OPTIONS.map((opt) => {
+                    const isDisabled = opt.value === 'active' && !hasActiveScopeContext;
+                    const isActive = effectiveFiledScope === opt.value;
+                    return (
+                      <button
+                        key={opt.value}
+                        type="button"
+                        disabled={isDisabled}
+                        onClick={() => setFiledScope(opt.value)}
+                        title={isDisabled ? 'No active or open missions right now' : opt.title}
+                        className={`flex-1 px-1.5 py-0.5 rounded-md text-[11px] font-semibold transition-all disabled:opacity-40 disabled:cursor-not-allowed ${
+                          isActive
+                            ? 'bg-emerald-500 text-stone-950'
+                            : 'text-stone-400 hover:text-stone-200'
+                        }`}
+                      >
+                        {opt.label}
+                      </button>
+                    );
+                  })}
+                </div>
+              )}
+
+              <select
+                value={sortMode}
+                onChange={(e) => setSortMode(e.target.value as PlanSortMode)}
+                title="Sort order"
+                className={`${viewMode === 'filed' ? 'w-[42%]' : 'w-full'} px-2 py-1 rounded-lg bg-stone-950 border border-stone-800 text-stone-300 text-xs focus:outline-none focus:border-amber-500 truncate`}
+              >
+                <option value="recent">Newest first</option>
+                <option value="oldest">Oldest first</option>
+                <option value="launch">By launch time</option>
+                <option value="callsign">By callsign</option>
+              </select>
+            </div>
           </div>
 
           <div className="flex items-center justify-between px-1 shrink-0">
@@ -1270,8 +1540,17 @@ export const AtcView: React.FC = () => {
           {/* Dedicated Scrollable List Container */}
           <div className="overflow-y-auto pr-1.5 space-y-1.5 max-h-[calc(100vh-22rem)] min-h-[360px] scrollbar-thin scrollbar-thumb-stone-800 scrollbar-track-stone-950/40">
             {filteredPlans.length === 0 ? (
-              <div className="p-8 rounded-xl border border-stone-800 bg-stone-900/40 text-center text-xs text-stone-500">
-                No flight plans matched your criteria.
+              <div className="p-8 rounded-xl border border-stone-800 bg-stone-900/40 text-center text-xs text-stone-500 space-y-2">
+                <div>No flight plans matched your criteria.</div>
+                {hiddenByScopeCount > 0 && (
+                  <button
+                    type="button"
+                    onClick={() => setFiledScope('all')}
+                    className="text-emerald-400 hover:text-emerald-300 font-semibold"
+                  >
+                    Show {hiddenByScopeCount} older plan{hiddenByScopeCount === 1 ? '' : 's'}
+                  </button>
+                )}
               </div>
             ) : (
               filteredPlans.map((plan) => {
@@ -1325,9 +1604,21 @@ export const AtcView: React.FC = () => {
                             OPFOR
                           </span>
                         )}
-                        {plan.is_private && (
-                          <span className="px-1 py-0.2 rounded bg-purple-500/20 text-purple-300 border border-purple-500/40 text-[11px] font-bold leading-tight">
-                            PRIV
+                        {plan.is_private ? (
+                          <span
+                            className="inline-flex items-center justify-center w-5 h-5 rounded bg-purple-500/15 border border-purple-500/40 text-purple-300"
+                            title="Private plan — only visible to you"
+                            aria-label="Private plan"
+                          >
+                            <LockSimple weight="bold" className="w-3 h-3" />
+                          </span>
+                        ) : (
+                          <span
+                            className="inline-flex items-center justify-center w-5 h-5 rounded bg-sky-500/10 border border-sky-500/30 text-sky-300"
+                            title="Public plan — visible to the task force"
+                            aria-label="Public plan"
+                          >
+                            <GlobeSimple weight="bold" className="w-3 h-3" />
                           </span>
                         )}
                       </div>
@@ -1365,6 +1656,15 @@ export const AtcView: React.FC = () => {
                   </div>
                 );
               })
+            )}
+            {filteredPlans.length > 0 && hiddenByScopeCount > 0 && (
+              <button
+                type="button"
+                onClick={() => setFiledScope('all')}
+                className="w-full py-2 rounded-xl border border-dashed border-stone-800 text-[11px] text-stone-500 hover:text-emerald-300 hover:border-emerald-500/40 transition-colors"
+              >
+                {hiddenByScopeCount} older plan{hiddenByScopeCount === 1 ? '' : 's'} hidden · Show all
+              </button>
             )}
           </div>
         </div>
@@ -1455,6 +1755,25 @@ export const AtcView: React.FC = () => {
                         </span>
                       )}
                     </div>
+
+                    <button
+                      type="button"
+                      onClick={() => {
+                        if (mapTargetCampaign) {
+                          openFlightPlanOnMap(mapTargetCampaign.id, selectedDetail.id);
+                        }
+                      }}
+                      disabled={!mapTargetCampaign}
+                      title={
+                        mapTargetCampaign
+                          ? `Open this plan on the ${mapTargetCampaign.name} campaign map`
+                          : 'This plan is not linked to an active campaign map'
+                      }
+                      className="px-3 py-1.5 rounded-lg bg-sky-500/10 hover:bg-sky-500/20 border border-sky-500/40 text-sky-300 text-xs font-semibold flex items-center gap-1.5 transition-all disabled:opacity-40 disabled:cursor-not-allowed"
+                    >
+                      <MapTrifold className="w-4 h-4 shrink-0" />
+                      <span>Open the plan on the map</span>
+                    </button>
                   </div>
                 </div>
 

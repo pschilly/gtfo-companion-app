@@ -384,6 +384,7 @@ export interface FlightPlanSummary {
     name: string;
     sortie_number: number;
     scheduled_at?: string | null;
+    has_aar?: boolean;
   } | null;
   flight_id?: number | null;
   flight?: {
@@ -494,7 +495,9 @@ export interface ActiveSortie {
   signup_cutoff_at?: string | null;
   is_signup_open: boolean;
   has_aar: boolean;
+  mission_id?: number | null;
   mission_name: string;
+  mission_status?: string | null;
   campaign_name: string;
   theatre: string;
   notes?: string | null;
@@ -743,6 +746,19 @@ export interface AppSettings {
   completedQualificationCheckpoints: Record<string, boolean>;
   /** Home: Optional campaign ID pinned to the Home page dashboard widget */
   pinnedCampaignId?: number | null;
+  /** Map: Default distance unit used when the Campaign Map opens */
+  mapDistanceUnit: MapDistanceUnit;
+  /** Map: Flight path route tick marks (time in minutes, range in the active distance unit) */
+  mapRouteTicks: MapRouteTickConfig;
+  /** Map: Show leg doghouses (heading / distance / ETE boxes) along flight paths */
+  mapDoghouses: 'on' | 'off';
+}
+
+export type MapDistanceUnit = 'nm' | 'km';
+
+export interface MapRouteTickConfig {
+  type: 'off' | 'time' | 'range';
+  interval: number;
 }
 
 export interface TaskForceRibbon {

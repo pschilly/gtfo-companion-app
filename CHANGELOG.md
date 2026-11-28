@@ -2,6 +2,18 @@
 
 All notable changes to the GTFO Companion App are documented in this file.
 
+## [0.0.18] - 2026-11-28
+- **Air Traffic Control (ATC) & Flight Plans**:
+  - Added an **"Open the plan on the map"** button in the flight plan dossier header to navigate directly to the plan's Campaign Map, open the Flight Planner drawer, and focus the route.
+  - Added filtering (**Active**, **24H**, **7D**, **All**) and sorting (**Newest first**, **Oldest first**, **By launch time**, **By callsign**) for ATC Filed Plans, persisted across sessions.
+  - Scoped **Active** filed plans to **Active** and **Open** missions while automatically hiding plans tied to sorties with an AAR, with a header summary badge and one-click "Show all" control for older plans.
+  - Replaced the `PRIV` text badge with **Private (lock)** and **Public (globe)** icons with hover tooltips.
+- **System Settings — Map & Flight Path Preferences**:
+  - Added a dedicated **Map** tab under System Settings and relocated **Flight Path Settings** (**Leg Doghouses** and **Route Ticks**) there so preferences persist across sessions (automatically migrating existing local preferences and adding a **Map Settings…** shortcut in the map right-click menu).
+  - Added a persistent **Default Unit of Measure (`NM` or `KM`)** setting for the Campaign Map, plus a **Reset Map Defaults** button.
+- **Event Calendar & RSVP**:
+  - Refined RSVP eligibility and support role qualification checks using portal `rsvp_options`, improved default slot selection, and updated the RSVP flow.
+
 ## [0.0.17] - 2026-11-25
 - **Typography & Readability**:
   - Replaced `Inter`, `Lexend`, and `JetBrains Mono` with `Barlow Semi Condensed` (headings/display), `IBM Plex Sans` (UI/body), and `IBM Plex Mono` (telemetry, coordinates, and technical data) across the app and PDF kneeboard generator.

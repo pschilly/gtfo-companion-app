@@ -1,7 +1,11 @@
-### v0.0.15 - 2026-11-21
-- **S2 Operations - Campaign Map**:
-  - Added flight planning tool.
-  - Added threats & assets (Support Assets & Threats (Enemy IRs)) to the map.
-  - Added coordinate converter.
-- **General App Changes**:
-  - Overall Style changes for screen widths.
+### v0.0.18 - 2026-11-28
+- **Air Traffic Control (ATC) & Flight Plans**:
+  - Added an **"Open the plan on the map"** button in the flight plan dossier header to open the Campaign Map, load the Flight Planner drawer, and focus the route.
+  - Added filtering (**Active**, **24H**, **7D**, **All**) and sorting (**Newest first**, **Oldest first**, **By launch time**, **By callsign**) for ATC Filed Plans, persisted across sessions.
+  - Scoped **Active** filed plans to **Active** and **Open** missions while excluding sorties that already have an AAR, with a header summary badge and one-click "Show all" link for older plans.
+  - Replaced the `PRIV` text badge with **Private (lock)** and **Public (globe)** icons with hover tooltips.
+- **System Settings — Map & Flight Path Preferences**:
+  - Added a dedicated **Map** tab under System Settings and relocated **Flight Path Settings** (**Leg Doghouses** and **Route Ticks**) there so preferences persist across sessions (with automatic migration and a **Map Settings…** shortcut in the map right-click menu).
+  - Added a persistent **Default Unit of Measure (`NM` or `KM`)** setting for the Campaign Map, plus a **Reset Map Defaults** button.
+- **Event Calendar & RSVP**:
+  - Refined RSVP eligibility and support role qualification checks using portal `rsvp_options`, improved default slot selection, and updated the RSVP flow.

@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import {
   ArrowCounterClockwise,
   ArrowSquareOut,
@@ -12,16 +12,19 @@ import {
   GraduationCap,
   HardDrive,
   Info,
+  MapTrifold,
   PaperPlaneTilt,
+  Path,
   ShieldCheck,
   Sliders,
+  SlidersHorizontal,
   Sparkle,
   UsersFour,
 } from '@phosphor-icons/react';
 import { DEFAULT_SETTINGS, STATIC_CONFIG } from '../config/constants';
 import { useApp } from '../context/AppContext';
 
-type SettingsSubTab = 'app' | 'dcs' | 'window' | 'notifications' | 'updates' | 'about';
+type SettingsSubTab = 'app' | 'map' | 'dcs' | 'window' | 'notifications' | 'updates' | 'about';
 
 export const SettingsView: React.FC = () => {
   const {
@@ -42,6 +45,8 @@ export const SettingsView: React.FC = () => {
     isSyncingManifest,
     lastSyncedAt,
     syncManifest,
+    requestedSettingsSubTab,
+    clearRequestedSettingsSubTab,
   } = useApp();
 
   const [activeSubTab, setActiveSubTab] = useState<SettingsSubTab>('app');
@@ -52,8 +57,44 @@ export const SettingsView: React.FC = () => {
     settings.dcsWorldRootPath || dcsEnv?.activeWorldRootPath || ''
   );
   const [savedBanner, setSavedBanner] = useState(false);
+  const savedTimerRef = useRef<number | null>(null);
   const [manualCheckFeedback, setManualCheckFeedback] = useState<string | null>(null);
   const [testNotificationFeedback, setTestNotificationFeedback] = useState<string | null>(null);
+
+  useEffect(() => {
+    const validTabs: SettingsSubTab[] = [
+      'app',
+      'map',
+      'dcs',
+      'window',
+      'notifications',
+      'updates',
+      'about',
+    ];
+    if (requestedSettingsSubTab && validTabs.includes(requestedSettingsSubTab as SettingsSubTab)) {
+      setActiveSubTab(requestedSettingsSubTab as SettingsSubTab);
+      clearRequestedSettingsSubTab();
+    }
+  }, [requestedSettingsSubTab, clearRequestedSettingsSubTab]);
+
+  useEffect(() => {
+    return () => {
+      if (savedTimerRef.current !== null) {
+        window.clearTimeout(savedTimerRef.current);
+      }
+    };
+  }, []);
+
+  const flashSavedBanner = () => {
+    if (savedTimerRef.current !== null) {
+      window.clearTimeout(savedTimerRef.current);
+    }
+    setSavedBanner(true);
+    savedTimerRef.current = window.setTimeout(() => {
+      setSavedBanner(false);
+      savedTimerRef.current = null;
+    }, 2000);
+  };
 
   const handleSavePaths = (e: React.FormEvent) => {
     e.preventDefault();
@@ -109,6 +150,11 @@ export const SettingsView: React.FC = () => {
       id: 'app',
       label: 'App Settings',
       icon: <Sliders className="w-4 h-4" />,
+    },
+    {
+      id: 'map',
+      label: 'Map',
+      icon: <MapTrifold className="w-4 h-4" />,
     },
     {
       id: 'dcs',
@@ -167,7 +213,7 @@ export const SettingsView: React.FC = () => {
       </div>
 
       {/* Sub-Page Navigation Pills */}
-      <div className="flex items-center gap-2 p-1 rounded-2xl bg-stone-900/90 border border-stone-800 shadow-sm w-fit">
+      <div className="flex flex-wrap items-center gap-2 p-1 rounded-2xl bg-stone-900/90 border border-stone-800 shadow-sm w-fit">
         {tabs.map((tab) => {
           const isActive = activeSubTab === tab.id;
           return (
@@ -405,7 +451,272 @@ export const SettingsView: React.FC = () => {
       )}
 
       {/* ============================================================ */}
-      {/* SUB-PAGE 2: DCS PATHING & ENVIRONMENT MAPPING                */}
+      {/* SUB-PAGE 2: CAMPAIGN MAP & FLIGHT PATH PREFERENCES           */}
+      {/* ============================================================ */}
+      {activeSubTab === 'map' && (
+        <div className="space-y-6">
+          <div className="p-6 rounded-2xl bg-stone-900/90 border border-stone-800 space-y-6 shadow-xl">
+            <div>
+              <h2 className="font-display text-lg font-bold text-stone-100 flex items-center gap-2">
+                <MapTrifold className="w-5 h-5 text-amber-400" />
+                <span>Campaign Map &amp; Flight Path Preferences</span>
+              </h2>
+              <p className="text-xs text-stone-400 mt-1 leading-relaxed">
+                Configure your default map measurement units and persistent flight path overlays. These preferences persist across sessions.
+              </p>
+            </div>
+
+            {/* Section 1: Default Unit of Measure */}
+            <div className="pt-2 space-y-4">
+              <div className="flex items-center gap-2">
+                <SlidersHorizontal className="w-4 h-4 text-amber-400" />
+                <h3 className="font-display font-semibold text-stone-200 text-sm">
+                  Default Unit of Measure
+                </h3>
+              </div>
+              <p className="text-xs text-stone-400 leading-relaxed">
+                Choose the default distance and speed unit used when opening the Campaign Map. You can still toggle units temporarily from the map HUD footer.
+              </p>
+
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 pt-1">
+                <label
+                  className={`p-3.5 rounded-xl border flex items-start gap-3 cursor-pointer transition-all ${
+                    settings.mapDistanceUnit === 'nm'
+                      ? 'bg-amber-500/10 border-amber-500/40 text-stone-100 ring-1 ring-amber-500/30'
+                      : 'bg-stone-950/60 border-stone-800 text-stone-300 hover:border-stone-700'
+                  }`}
+                >
+                  <input
+                    type="radio"
+                    name="mapDistanceUnit"
+                    checked={settings.mapDistanceUnit === 'nm'}
+                    onChange={() => {
+                      updateSettings({ mapDistanceUnit: 'nm' });
+                      flashSavedBanner();
+                    }}
+                    className="mt-0.5 text-amber-500 focus:ring-amber-500"
+                  />
+                  <div className="space-y-0.5">
+                    <div className="flex items-center gap-2">
+                      <span className="font-display font-bold text-xs text-amber-300">
+                        Nautical Miles (NM)
+                      </span>
+                      <span className="px-1.5 py-0.2 rounded bg-amber-500/20 text-amber-300 text-[11px] font-semibold tracking-wider">
+                        DEFAULT
+                      </span>
+                    </div>
+                    <p className="text-xs text-stone-400 leading-normal">
+                      Displays distances in NM, speeds in KT, elevations in feet, and range ticks in NM.
+                    </p>
+                  </div>
+                </label>
+
+                <label
+                  className={`p-3.5 rounded-xl border flex items-start gap-3 cursor-pointer transition-all ${
+                    settings.mapDistanceUnit === 'km'
+                      ? 'bg-amber-500/10 border-amber-500/40 text-stone-100 ring-1 ring-amber-500/30'
+                      : 'bg-stone-950/60 border-stone-800 text-stone-300 hover:border-stone-700'
+                  }`}
+                >
+                  <input
+                    type="radio"
+                    name="mapDistanceUnit"
+                    checked={settings.mapDistanceUnit === 'km'}
+                    onChange={() => {
+                      updateSettings({ mapDistanceUnit: 'km' });
+                      flashSavedBanner();
+                    }}
+                    className="mt-0.5 text-amber-500 focus:ring-amber-500"
+                  />
+                  <div className="space-y-0.5">
+                    <span className="font-display font-bold text-xs text-stone-100">
+                      Kilometers (KM)
+                    </span>
+                    <p className="text-xs text-stone-400 leading-normal">
+                      Displays distances in KM, speeds in KM/H, elevations in meters, and range ticks in KM. Units can still be toggled temporarily in the map HUD.
+                    </p>
+                  </div>
+                </label>
+              </div>
+            </div>
+
+            {/* Section 2: Flight Path Settings */}
+            <div className="pt-6 border-t border-stone-800/80 space-y-5">
+              <div className="flex items-center gap-2">
+                <Path className="w-4 h-4 text-amber-400" />
+                <h3 className="font-display font-semibold text-stone-200 text-sm">
+                  Flight Path Settings
+                </h3>
+              </div>
+
+              {/* Leg Doghouses */}
+              <div className="space-y-2.5">
+                <div className="flex items-center justify-between">
+                  <div>
+                    <div className="text-xs font-semibold text-stone-200">Leg Doghouses</div>
+                    <p className="text-xs text-stone-400">
+                      Show heading, distance, and ETE doghouse cards along active flight plan legs.
+                    </p>
+                  </div>
+                </div>
+                <div className="grid grid-cols-2 gap-3 max-w-md">
+                  {(['on', 'off'] as const).map((mode) => {
+                    const isActive = settings.mapDoghouses === mode;
+                    return (
+                      <button
+                        key={mode}
+                        type="button"
+                        onClick={() => {
+                          updateSettings({ mapDoghouses: mode });
+                          flashSavedBanner();
+                        }}
+                        className={`p-3 rounded-xl border text-left transition-all cursor-pointer ${
+                          isActive
+                            ? 'bg-amber-500/15 border-amber-500/50 text-amber-300 ring-1 ring-amber-500/30'
+                            : 'bg-stone-950/60 border-stone-800 text-stone-400 hover:text-stone-200 hover:border-stone-700'
+                        }`}
+                      >
+                        <div className="font-display font-bold text-xs">
+                          {mode === 'on' ? 'On' : 'Off'}
+                        </div>
+                        <div className="text-[11px] text-stone-400 mt-0.5">
+                          {mode === 'on'
+                            ? 'Render doghouse info boxes on legs'
+                            : 'Hide leg doghouse info boxes'}
+                        </div>
+                      </button>
+                    );
+                  })}
+                </div>
+              </div>
+
+              {/* Route Ticks */}
+              <div className="space-y-3 pt-2">
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <div>
+                    <div className="text-xs font-semibold text-stone-200">Route Ticks</div>
+                    <p className="text-xs text-stone-400">
+                      Place time or range tick marks along flight plan routes.
+                    </p>
+                  </div>
+                  <span className="px-2.5 py-1 rounded-lg bg-stone-950 border border-stone-800 text-xs font-mono text-amber-300">
+                    {settings.mapRouteTicks.type === 'off'
+                      ? 'Off'
+                      : settings.mapRouteTicks.type === 'time'
+                        ? `${settings.mapRouteTicks.interval}m`
+                        : `${settings.mapRouteTicks.interval} ${settings.mapDistanceUnit.toUpperCase()}`}
+                  </span>
+                </div>
+
+                <div className="p-4 rounded-xl bg-stone-950/70 border border-stone-800 space-y-4">
+                  <div>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        updateSettings({ mapRouteTicks: { type: 'off', interval: 0 } });
+                        flashSavedBanner();
+                      }}
+                      className={`px-3 py-1.5 rounded-lg text-xs font-semibold border transition-all cursor-pointer ${
+                        settings.mapRouteTicks.type === 'off'
+                          ? 'bg-amber-500/20 border-amber-500 text-amber-300'
+                          : 'bg-stone-900 border-stone-800 text-stone-400 hover:text-stone-200 hover:border-stone-700'
+                      }`}
+                    >
+                      Off
+                    </button>
+                  </div>
+
+                  <div className="space-y-1.5">
+                    <div className="text-[11px] font-bold uppercase tracking-wider text-stone-400">
+                      Time Intervals (Minutes)
+                    </div>
+                    <div className="flex flex-wrap gap-2">
+                      {[1, 5, 10, 15, 20, 30].map((m) => {
+                        const isActive =
+                          settings.mapRouteTicks.type === 'time' &&
+                          settings.mapRouteTicks.interval === m;
+                        return (
+                          <button
+                            key={`t_${m}`}
+                            type="button"
+                            onClick={() => {
+                              updateSettings({ mapRouteTicks: { type: 'time', interval: m } });
+                              flashSavedBanner();
+                            }}
+                            className={`px-3 py-1.5 rounded-lg text-xs font-mono font-semibold border transition-all cursor-pointer ${
+                              isActive
+                                ? 'bg-emerald-500/20 border-emerald-500 text-emerald-300'
+                                : 'bg-stone-900 border-stone-800 text-stone-400 hover:text-stone-200 hover:border-stone-700'
+                            }`}
+                          >
+                            {m}m
+                          </button>
+                        );
+                      })}
+                    </div>
+                  </div>
+
+                  <div className="space-y-1.5">
+                    <div className="text-[11px] font-bold uppercase tracking-wider text-stone-400">
+                      Range Intervals ({settings.mapDistanceUnit.toUpperCase()})
+                    </div>
+                    <div className="flex flex-wrap gap-2">
+                      {[1, 5, 10, 15, 25, 50].map((r) => {
+                        const isActive =
+                          settings.mapRouteTicks.type === 'range' &&
+                          settings.mapRouteTicks.interval === r;
+                        const unitLabel = settings.mapDistanceUnit.toUpperCase();
+                        return (
+                          <button
+                            key={`r_${r}`}
+                            type="button"
+                            onClick={() => {
+                              updateSettings({ mapRouteTicks: { type: 'range', interval: r } });
+                              flashSavedBanner();
+                            }}
+                            className={`px-3 py-1.5 rounded-lg text-xs font-mono font-semibold border transition-all cursor-pointer ${
+                              isActive
+                                ? 'bg-sky-500/20 border-sky-500 text-sky-300'
+                                : 'bg-stone-900 border-stone-800 text-stone-400 hover:text-stone-200 hover:border-stone-700'
+                            }`}
+                          >
+                            {r} {unitLabel}
+                          </button>
+                        );
+                      })}
+                    </div>
+                  </div>
+                </div>
+              </div>
+            </div>
+
+            {/* Footer: Reset Map Defaults */}
+            <div className="pt-5 border-t border-stone-800/80 flex items-center justify-between gap-3">
+              <p className="text-xs text-stone-500">
+                Restore unit of measure, doghouses, and route ticks to default values.
+              </p>
+              <button
+                type="button"
+                onClick={() => {
+                  updateSettings({
+                    mapDistanceUnit: DEFAULT_SETTINGS.mapDistanceUnit,
+                    mapRouteTicks: DEFAULT_SETTINGS.mapRouteTicks,
+                    mapDoghouses: DEFAULT_SETTINGS.mapDoghouses,
+                  });
+                  flashSavedBanner();
+                }}
+                className="px-3.5 py-2 rounded-xl bg-stone-950 hover:bg-stone-800 border border-stone-700 text-xs font-medium text-stone-300 hover:text-amber-300 flex items-center gap-1.5 transition-colors shrink-0 cursor-pointer"
+              >
+                <ArrowCounterClockwise className="w-3.5 h-3.5" />
+                <span>Reset Map Defaults</span>
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* ============================================================ */}
+      {/* SUB-PAGE 3: DCS PATHING & ENVIRONMENT MAPPING                */}
       {/* ============================================================ */}
       {activeSubTab === 'dcs' && (
         <form

@@ -270,6 +270,14 @@ interface AppContextValue {
     missionId: number,
     section?: CampaignMissionModalSection
   ) => void;
+  /** Pending flight plan the Campaign Map should open on next mount (deep link from ATC). */
+  mapFocusFlightPlanId: number | null;
+  clearMapFocusFlightPlan: () => void;
+  openFlightPlanOnMap: (campaignId: number, flightPlanId: number) => void;
+  /** Settings sub-tab requested by another view (consumed by SettingsView on mount). */
+  requestedSettingsSubTab: string | null;
+  openSettingsSubTab: (subTab: string) => void;
+  clearRequestedSettingsSubTab: () => void;
   openSortieInCalendar: (
     sortieId: number,
     returnOverride?: {
@@ -310,6 +318,34 @@ const DEFAULT_INSTALLED_ATC: InstalledAtcState = {
   mergedRoutePresets: {},
   installedKneeboardIds: {},
 };
+
+/**
+ * One-time migration of flight path preferences that used to live in standalone
+ * localStorage keys on the Campaign Map, so existing users keep their choices.
+ */
+function readLegacyMapPreferences(saved: Partial<AppSettings>): Partial<AppSettings> {
+  const migrated: Partial<AppSettings> = {};
+  try {
+    if (!saved.mapRouteTicks) {
+      const legacyTicks = localStorage.getItem('gtfo_tick_config');
+      if (legacyTicks) {
+        const ticks = JSON.parse(legacyTicks);
+        if (ticks && ['off', 'time', 'range'].includes(ticks.type) && Number.isFinite(ticks.interval)) {
+          migrated.mapRouteTicks = { type: ticks.type, interval: Number(ticks.interval) };
+        }
+      }
+    }
+    if (!saved.mapDoghouses) {
+      const legacyDoghouse = localStorage.getItem('gtfo_doghouse_config');
+      if (legacyDoghouse === 'on' || legacyDoghouse === 'off') {
+        migrated.mapDoghouses = legacyDoghouse;
+      }
+    }
+  } catch {
+    // ignore storage / parse errors
+  }
+  return migrated;
+}
 
 export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children }) => {
   const [activeTab, setActiveTab] = useState<NavigationTab>('home');
@@ -383,6 +419,32 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     },
     []
   );
+
+  const [mapFocusFlightPlanId, setMapFocusFlightPlanId] = useState<number | null>(null);
+
+  const clearMapFocusFlightPlan = useCallback(() => {
+    setMapFocusFlightPlanId(null);
+  }, []);
+
+  const openFlightPlanOnMap = useCallback((campaignId: number, flightPlanId: number) => {
+    setSelectedCampaignId(campaignId);
+    setSelectedCampaignMissionId(null);
+    setCalendarReturnContext(null);
+    setMapFocusFlightPlanId(flightPlanId);
+    setActiveCampaignSubTab('map');
+    setActiveTab('campaigns');
+  }, []);
+
+  const [requestedSettingsSubTab, setRequestedSettingsSubTab] = useState<string | null>(null);
+
+  const openSettingsSubTab = useCallback((subTab: string) => {
+    setRequestedSettingsSubTab(subTab);
+    setActiveTab('settings');
+  }, []);
+
+  const clearRequestedSettingsSubTab = useCallback(() => {
+    setRequestedSettingsSubTab(null);
+  }, []);
 
   const openSortieInCalendar = useCallback(
     (
@@ -459,14 +521,15 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
 
   const [settings, setSettings] = useState<AppSettings>(() => {
     const saved = localStorage.getItem(STORAGE_KEYS.SETTINGS);
+    let parsed: Partial<AppSettings> = {};
     if (saved) {
       try {
-        return { ...DEFAULT_SETTINGS, ...JSON.parse(saved) };
+        parsed = JSON.parse(saved);
       } catch {
-        return DEFAULT_SETTINGS;
+        parsed = {};
       }
     }
-    return DEFAULT_SETTINGS;
+    return { ...DEFAULT_SETTINGS, ...readLegacyMapPreferences(parsed), ...parsed };
   });
 
   const [hasConfirmedDcsPath, setHasConfirmedDcsPath] = useState<boolean>(() => {
@@ -2626,6 +2689,12 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         selectedCampaignMissionSection,
         setSelectedCampaignMissionSection,
         openCampaignMissionModal,
+        mapFocusFlightPlanId,
+        clearMapFocusFlightPlan,
+        openFlightPlanOnMap,
+        requestedSettingsSubTab,
+        openSettingsSubTab,
+        clearRequestedSettingsSubTab,
         openSortieInCalendar,
         calendarReturnContext,
         returnFromCalendarEvent,

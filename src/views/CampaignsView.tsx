@@ -44,6 +44,8 @@ export const CampaignsView: React.FC = () => {
     refreshCampaigns,
     pinnedCampaignId,
     pinCampaignToHome,
+    mapFocusFlightPlanId,
+    clearMapFocusFlightPlan,
   } = useApp();
 
   const activeCampaigns = useMemo(
@@ -737,7 +739,11 @@ export const CampaignsView: React.FC = () => {
               <CampaignMapTab
                 campaign={selectedCampaign}
                 initialMissionId={mapFocusMissionId}
-                onConsumedInitialTarget={() => setMapFocusMissionId(null)}
+                initialFlightPlanId={mapFocusFlightPlanId}
+                onConsumedInitialTarget={() => {
+                  setMapFocusMissionId(null);
+                  clearMapFocusFlightPlan();
+                }}
               />
             )}
             {activeCampaignSubTab === 'lore' && (

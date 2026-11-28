@@ -142,6 +142,7 @@ export const CampaignMapTab: React.FC<CampaignMapTabProps> = ({
     setSelectedCampaignMissionSection,
     devPermissionOverrides,
     setLiveMapPermissions,
+    openSettingsSubTab,
   } = useApp();
   const baseUrl = settings.memberPortalApiUrl || STATIC_CONFIG.portalBaseUrl;
   const authToken = userSession?.accessToken;
@@ -173,7 +174,7 @@ export const CampaignMapTab: React.FC<CampaignMapTabProps> = ({
   const [error, setError] = useState<string | null>(null);
 
   // View & HUD state
-  const [unit, setUnit] = useState<'nm' | 'km'>('nm');
+  const [unit, setUnit] = useState<'nm' | 'km'>(() => settings.mapDistanceUnit);
   const [coordMode, setCoordMode] = useState<'ddm' | 'dms'>('ddm');
   const [isFocusMode, setIsFocusMode] = useState(false);
   const [cursorCoords, setCursorCoords] = useState<{ lat: number; lng: number } | null>(null);
@@ -212,32 +213,41 @@ export const CampaignMapTab: React.FC<CampaignMapTabProps> = ({
   const [activeSequence, setActiveSequence] = useState<number>(1);
   const [userCreatedSequences, setUserCreatedSequences] = useState<number[]>([1]);
   const [sequenceColors, setSequenceColors] = useState<Record<number, string>>({});
-  const [tickConfig, setTickConfig] = useState<TickConfig>(() => {
-    try {
-      const saved = localStorage.getItem('gtfo_tick_config');
-      if (saved) return JSON.parse(saved) as TickConfig;
-    } catch {
-      // ignore storage errors
-    }
-    return { type: 'off', interval: 5 };
-  });
-  const [doghouseConfig, setDoghouseConfig] = useState<DoghouseConfig>(() => {
-    try {
-      const saved = localStorage.getItem('gtfo_doghouse_config');
-      if (saved === 'off' || saved === 'on') return saved;
-    } catch {
-      // ignore storage errors
-    }
-    return 'on';
-  });
+  const [tickConfig, setTickConfig] = useState<TickConfig>(() => settings.mapRouteTicks);
+  const [doghouseConfig, setDoghouseConfig] = useState<DoghouseConfig>(() => settings.mapDoghouses);
+
+  // Flight path preferences are owned by Settings → Map; follow any changes made there
+  useEffect(() => {
+    setTickConfig(settings.mapRouteTicks);
+  }, [settings.mapRouteTicks]);
+
+  useEffect(() => {
+    setDoghouseConfig(settings.mapDoghouses);
+  }, [settings.mapDoghouses]);
+
+  const unitRef = useRef<'nm' | 'km'>(unit);
+  unitRef.current = unit;
+
+  useEffect(() => {
+    const nextUnit = settings.mapDistanceUnit;
+    if (unitRef.current === nextUnit) return;
+    setUnit(nextUnit);
+    setMeasureSpeedInput((prev) => {
+      const n = Number(prev);
+      if (!Number.isFinite(n) || n <= 0) return prev;
+      return nextUnit === 'km' ? String(Math.round(n * 1.852)) : String(Math.round(n / 1.852));
+    });
+  }, [settings.mapDistanceUnit]);
+
   const [avionicsDrawTarget, setAvionicsDrawTarget] = useState<AvionicsDrawTarget | null>(null);
   const [dirtyVersion, setDirtyVersion] = useState<number>(0);
   const [isPlanDirty, setIsPlanDirty] = useState<boolean>(false);
-  const [fpSettingsOpen, setFpSettingsOpen] = useState<boolean>(false);
 
   // Tool picking & tactical states
   const [measurePoints, setMeasurePoints] = useState<MeasurePoint[]>([]);
-  const [measureSpeedInput, setMeasureSpeedInput] = useState<string>('350');
+  const [measureSpeedInput, setMeasureSpeedInput] = useState<string>(() =>
+    settings.mapDistanceUnit === 'km' ? String(Math.round(350 * 1.852)) : '350'
+  );
   const [isPickingMeasure, setIsPickingMeasure] = useState(false);
 
   const handleChangeUnit = useCallback(
@@ -861,6 +871,13 @@ export const CampaignMapTab: React.FC<CampaignMapTabProps> = ({
     [baseUrl, authToken, discordId, openWindow, addNotification]
   );
 
+  // Re-arm deep-link consumption whenever a new target is requested while mounted
+  useEffect(() => {
+    if (initialFlightPlanId || initialMissionId) {
+      consumedTargetRef.current = false;
+    }
+  }, [initialFlightPlanId, initialMissionId]);
+
   // Consume deep links (`initialMissionId` / `initialFlightPlanId`) once data is loaded
   useEffect(() => {
     if (!mapData || consumedTargetRef.current) return;
@@ -1257,24 +1274,6 @@ export const CampaignMapTab: React.FC<CampaignMapTabProps> = ({
   const handleClearRoute = useCallback(() => {
     mutatePlan((prev) => ({ ...prev, route_points: [] }));
   }, [mutatePlan]);
-
-  const handleUpdateTickConfig = useCallback((next: TickConfig) => {
-    setTickConfig(next);
-    try {
-      localStorage.setItem('gtfo_tick_config', JSON.stringify(next));
-    } catch {
-      // ignore storage errors
-    }
-  }, []);
-
-  const handleUpdateDoghouseConfig = useCallback((next: DoghouseConfig) => {
-    setDoghouseConfig(next);
-    try {
-      localStorage.setItem('gtfo_doghouse_config', next);
-    } catch {
-      // ignore storage errors
-    }
-  }, []);
 
   const handleApplyProcedure = useCallback(
     (
@@ -2084,7 +2083,6 @@ export const CampaignMapTab: React.FC<CampaignMapTabProps> = ({
         return;
       }
       setContextMenu(null);
-      setFpSettingsOpen(false);
       if (activePlanControllerRef.current?.wasPolylineClickedRecently()) {
         return;
       }
@@ -2159,7 +2157,6 @@ export const CampaignMapTab: React.FC<CampaignMapTabProps> = ({
       const rect = container.getBoundingClientRect();
       const rawX = e.originalEvent.clientX - rect.left;
       const rawY = e.originalEvent.clientY - rect.top;
-      setFpSettingsOpen(false);
       setContextMenu({
         x: Math.min(Math.max(12, rawX), Math.max(12, rect.width - 230)),
         y: Math.min(Math.max(12, rawY), Math.max(12, rect.height - 340)),
@@ -2557,110 +2554,29 @@ export const CampaignMapTab: React.FC<CampaignMapTabProps> = ({
                 </>
               )}
 
-            {/* Flight Path Settings (Ticks & Doghouses) */}
+            {/* Flight Path Settings now live in Settings → Map */}
             <div className="border-t border-stone-800 mt-1 pt-1">
               <button
                 type="button"
-                onClick={() => setFpSettingsOpen((o) => !o)}
+                onClick={() => {
+                  setContextMenu(null);
+                  openSettingsSubTab('map');
+                }}
                 className="w-full px-3 py-1.5 text-left hover:bg-stone-800/80 flex items-center justify-between text-stone-200 cursor-pointer"
+                title="Route ticks, doghouses and units are configured in Settings → Map"
               >
                 <span className="flex items-center gap-2">
                   <SlidersHorizontal className="w-3.5 h-3.5 text-amber-400" />
-                  <span>Flight Path Settings</span>
+                  <span>Map Settings…</span>
                 </span>
-                <span className="text-[11px] text-stone-400">{fpSettingsOpen ? '▼' : '▶'}</span>
+                <span className="text-[11px] text-stone-500">
+                  {tickConfig.type === 'off'
+                    ? 'Ticks off'
+                    : tickConfig.type === 'time'
+                      ? `${tickConfig.interval}m ticks`
+                      : `${tickConfig.interval}${unit} ticks`}
+                </span>
               </button>
-
-              {fpSettingsOpen && (
-                <div className="px-3 py-2 bg-stone-900/95 border-t border-stone-800 space-y-2">
-                  <div>
-                    <div className="text-[11px] font-bold uppercase text-stone-400 mb-1">
-                      Doghouses
-                    </div>
-                    <div className="grid grid-cols-2 gap-1">
-                      {(['on', 'off'] as const).map((mode) => (
-                        <button
-                          key={mode}
-                          type="button"
-                          onClick={() => {
-                            handleUpdateDoghouseConfig(mode);
-                            setContextMenu(null);
-                          }}
-                          className={`px-2 py-1 rounded text-[11px] font-semibold border cursor-pointer ${
-                            doghouseConfig === mode
-                              ? 'bg-amber-500/20 border-amber-500 text-amber-300'
-                              : 'bg-stone-950 border-stone-800 text-stone-400 hover:text-stone-200'
-                          }`}
-                        >
-                          {mode === 'on' ? 'On' : 'Off'}
-                        </button>
-                      ))}
-                    </div>
-                  </div>
-
-                  <div>
-                    <div className="text-[11px] font-bold uppercase text-stone-400 mb-1">
-                      Route Ticks (
-                      {tickConfig.type === 'off'
-                        ? 'Off'
-                        : tickConfig.type === 'time'
-                          ? `${tickConfig.interval}m`
-                          : `${tickConfig.interval}nm`}
-                      )
-                    </div>
-                    <div className="flex flex-wrap gap-1">
-                      <button
-                        type="button"
-                        onClick={() => {
-                          handleUpdateTickConfig({ type: 'off', interval: 0 });
-                          setContextMenu(null);
-                        }}
-                        className={`px-1.5 py-0.5 rounded text-[11px] border cursor-pointer ${
-                          tickConfig.type === 'off'
-                            ? 'bg-amber-500/20 border-amber-500 text-amber-300'
-                            : 'bg-stone-950 border-stone-800 text-stone-400 hover:text-stone-200'
-                        }`}
-                      >
-                        Off
-                      </button>
-                      {[1, 5, 10, 15, 20, 30].map((m) => (
-                        <button
-                          key={`t_${m}`}
-                          type="button"
-                          onClick={() => {
-                            handleUpdateTickConfig({ type: 'time', interval: m });
-                            setContextMenu(null);
-                          }}
-                          className={`px-1.5 py-0.5 rounded text-[11px] border cursor-pointer ${
-                            tickConfig.type === 'time' && tickConfig.interval === m
-                              ? 'bg-emerald-500/20 border-emerald-500 text-emerald-300'
-                              : 'bg-stone-950 border-stone-800 text-stone-400 hover:text-stone-200'
-                          }`}
-                        >
-                          {m}m
-                        </button>
-                      ))}
-                      {[1, 5, 10, 15, 25, 50].map((nm) => (
-                        <button
-                          key={`r_${nm}`}
-                          type="button"
-                          onClick={() => {
-                            handleUpdateTickConfig({ type: 'range', interval: nm });
-                            setContextMenu(null);
-                          }}
-                          className={`px-1.5 py-0.5 rounded text-[11px] border cursor-pointer ${
-                            tickConfig.type === 'range' && tickConfig.interval === nm
-                              ? 'bg-sky-500/20 border-sky-500 text-sky-300'
-                              : 'bg-stone-950 border-stone-800 text-stone-400 hover:text-stone-200'
-                          }`}
-                        >
-                          {nm}nm
-                        </button>
-                      ))}
-                    </div>
-                  </div>
-                </div>
-              )}
             </div>
 
             {mapData?.permissions.canManageThreats && (

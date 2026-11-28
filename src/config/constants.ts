@@ -50,4 +50,7 @@ export const DEFAULT_SETTINGS: AppSettings = {
   trackedQualificationIds: [],
   completedQualificationCheckpoints: {},
   pinnedCampaignId: null,
+  mapDistanceUnit: 'nm',
+  mapRouteTicks: { type: 'off', interval: 5 },
+  mapDoghouses: 'on',
 };
