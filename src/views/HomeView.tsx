@@ -473,12 +473,6 @@ export const HomeView: React.FC = () => {
       <div className="space-y-4">
         <div className="flex flex-wrap items-center justify-between gap-3">
           <div className="flex items-center gap-2.5">
-            <span className="font-display text-sm font-bold uppercase tracking-wider text-stone-400">
-              Operations Brief
-            </span>
-            <span className="px-2 py-0.5 rounded-full bg-stone-900 border border-stone-800 text-[11px] text-stone-400 tabular-nums">
-              {enabledWidgets.length} active widget{enabledWidgets.length === 1 ? '' : 's'}
-            </span>
             {isSyncingHomeLayout && (
               <span className="inline-flex items-center gap-1 text-xs text-amber-400">
                 <ArrowsClockwise className="w-3 h-3 animate-spin" />
