@@ -13,7 +13,8 @@ import {
 } from '@phosphor-icons/react';
 import { useApp } from '../context/AppContext';
 import { downloadAndInstallUpdate, relaunchApp } from '../services/updaterService';
-import { formatBytes } from '../utils/formatters';
+import { formatBytes, formatShortDate } from '../utils/formatters';
+import { MarkdownViewer } from './MarkdownViewer';
 
 export const AppUpdateModal: React.FC = () => {
   const {
@@ -88,7 +89,7 @@ export const AppUpdateModal: React.FC = () => {
     >
       <div
         onClick={(e) => e.stopPropagation()}
-        className="relative w-full max-w-lg rounded-2xl bg-stone-900 border border-stone-700 shadow-2xl p-6 space-y-5 text-stone-200"
+        className="relative w-full max-w-xl rounded-2xl bg-stone-900 border border-stone-700 shadow-2xl p-6 space-y-5 text-stone-200"
       >
         {isReadyUpdate && appUpdate ? (
           <>
@@ -108,7 +109,8 @@ export const AppUpdateModal: React.FC = () => {
                     </span>
                   </div>
                   <p className="text-xs text-stone-400 mt-0.5">
-                    Current: v{appUpdate.currentVersion || currentAppVersion} &bull; Published: {appUpdate.date || 'Recent'}
+                    Current: v{appUpdate.currentVersion || currentAppVersion} &bull; Published:{' '}
+                    {appUpdate.date ? formatShortDate(appUpdate.date) || appUpdate.date : 'Recent'}
                   </p>
                 </div>
               </div>
@@ -130,13 +132,11 @@ export const AppUpdateModal: React.FC = () => {
               </p>
 
               {appUpdate.body && (
-                <div className="p-3.5 rounded-xl bg-stone-950/70 border border-stone-800/80 max-h-48 overflow-y-auto space-y-1.5 text-xs text-stone-300">
-                  <div className="text-[11px] uppercase font-bold text-stone-500 pb-1 border-b border-stone-800">
+                <div className="p-3.5 rounded-xl bg-stone-950/70 border border-stone-800/80 max-h-64 overflow-y-auto space-y-2 text-xs text-stone-300">
+                  <div className="text-[11px] uppercase font-bold text-stone-500 pb-1.5 border-b border-stone-800">
                     Release Notes
                   </div>
-                  <div className="whitespace-pre-wrap leading-relaxed text-stone-300">
-                    {appUpdate.body}
-                  </div>
+                  <MarkdownViewer content={appUpdate.body} compact />
                 </div>
               )}
 

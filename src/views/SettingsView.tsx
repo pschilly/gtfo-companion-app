@@ -4,6 +4,10 @@ import {
   ArrowSquareOut,
   ArrowsClockwise,
   Bell,
+  CaretDown,
+  CaretLeft,
+  CaretRight,
+  CaretUp,
   CheckCircle,
   Clock,
   Desktop,
@@ -12,6 +16,7 @@ import {
   GraduationCap,
   HardDrive,
   Info,
+  ListBullets,
   MapTrifold,
   PaperPlaneTilt,
   Path,
@@ -23,8 +28,13 @@ import {
 } from '@phosphor-icons/react';
 import { DEFAULT_SETTINGS, STATIC_CONFIG } from '../config/constants';
 import { useApp } from '../context/AppContext';
+import { MarkdownViewer } from '../components/MarkdownViewer';
+import { APP_CHANGELOG_ENTRIES } from '../utils/changelog';
+import { formatShortDate } from '../utils/formatters';
 
 type SettingsSubTab = 'app' | 'map' | 'dcs' | 'window' | 'notifications' | 'updates' | 'about';
+
+const CHANGELOG_PAGE_SIZE = 5;
 
 export const SettingsView: React.FC = () => {
   const {
@@ -60,6 +70,24 @@ export const SettingsView: React.FC = () => {
   const savedTimerRef = useRef<number | null>(null);
   const [manualCheckFeedback, setManualCheckFeedback] = useState<string | null>(null);
   const [testNotificationFeedback, setTestNotificationFeedback] = useState<string | null>(null);
+  const [expandedChangelogVersions, setExpandedChangelogVersions] = useState<Record<string, boolean>>(() => {
+    const initialVersion =
+      APP_CHANGELOG_ENTRIES.find((e) => e.version === currentAppVersion)?.version ??
+      APP_CHANGELOG_ENTRIES[0]?.version;
+    return initialVersion ? { [initialVersion]: true } : {};
+  });
+  const [changelogPage, setChangelogPage] = useState(1);
+
+  const changelogTotalPages = Math.max(
+    1,
+    Math.ceil(APP_CHANGELOG_ENTRIES.length / CHANGELOG_PAGE_SIZE)
+  );
+  const safeChangelogPage = Math.min(changelogPage, changelogTotalPages);
+  const changelogStartIdx = (safeChangelogPage - 1) * CHANGELOG_PAGE_SIZE;
+  const visibleChangelogEntries = APP_CHANGELOG_ENTRIES.slice(
+    changelogStartIdx,
+    changelogStartIdx + CHANGELOG_PAGE_SIZE
+  );
 
   useEffect(() => {
     const validTabs: SettingsSubTab[] = [
@@ -192,7 +220,7 @@ export const SettingsView: React.FC = () => {
   ];
 
   return (
-    <div className="w-full max-w-5xl space-y-6 pb-12 mx-auto">
+    <div className="space-y-6 pb-12 w-full max-w-[2400px] mx-auto">
       {/* Top Header */}
       <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 pb-4 border-b border-stone-800/80">
         <div>
@@ -408,40 +436,6 @@ export const SettingsView: React.FC = () => {
                   <option value={0}>Manual Only (Disabled)</option>
                 </select>
               </div>
-            </div>
-
-            {/* Section 4: Portal Uplink & Manifest */}
-            <div className="pt-6 border-t border-stone-800/80 space-y-4">
-              <div className="flex items-center justify-between">
-                <div>
-                  <h3 className="font-display font-semibold text-stone-200 text-sm">
-                    GTFO Portal Uplink Status
-                  </h3>
-                  <p className="text-xs text-stone-400 mt-0.5">
-                    Connected:{' '}
-                    <span className="font-mono text-stone-300">
-                      {settings.memberPortalApiUrl || STATIC_CONFIG.portalBaseUrl}
-                    </span>
-                  </p>
-                </div>
-
-                <button
-                  type="button"
-                  onClick={() => syncManifest()}
-                  disabled={isSyncingManifest}
-                  className="px-3.5 py-1.5 rounded-xl bg-stone-950 hover:bg-stone-800 border border-stone-700 text-xs font-medium text-stone-300 hover:text-amber-300 flex items-center gap-1.5 transition-colors disabled:opacity-50"
-                >
-                  <ArrowsClockwise className={`w-3.5 h-3.5 text-amber-400 ${isSyncingManifest ? 'animate-spin' : ''}`} />
-                  <span>{isSyncingManifest ? 'Syncing...' : 'Sync Manifest Now'}</span>
-                </button>
-              </div>
-
-              {lastSyncedAt && (
-                <p className="text-xs text-stone-500">
-                  Last successful manifest sync:{' '}
-                  <span className="font-mono">{new Date(lastSyncedAt).toLocaleString()}</span>
-                </p>
-              )}
             </div>
           </div>
         </div>
@@ -1311,10 +1305,190 @@ export const SettingsView: React.FC = () => {
                 <span className="text-[11px] font-semibold uppercase text-stone-400 tracking-wider">
                   Release Notes (v{appUpdate.version})
                 </span>
-                <p className="text-xs text-stone-300 leading-relaxed whitespace-pre-wrap font-mono">
-                  {appUpdate.body}
-                </p>
+                <div className="max-h-64 overflow-y-auto pr-1">
+                  <MarkdownViewer content={appUpdate.body} compact />
+                </div>
               </div>
+            )}
+          </div>
+
+          {/* Release Changelog Card */}
+          <div className="p-6 rounded-2xl bg-stone-900/90 border border-stone-800 space-y-4 shadow-xl">
+            <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+              <div className="flex items-center gap-3">
+                <div className="w-10 h-10 rounded-xl bg-amber-500/15 border border-amber-500/35 flex items-center justify-center shrink-0">
+                  <ListBullets className="w-5 h-5 text-amber-400" />
+                </div>
+                <div>
+                  <div className="flex items-center gap-2">
+                    <h3 className="font-display text-base font-bold text-stone-100">
+                      Release Changelog
+                    </h3>
+                    <span className="px-2 py-0.5 rounded-full bg-stone-950 border border-stone-800 text-amber-300 font-mono text-[11px] font-semibold tabular-nums">
+                      {APP_CHANGELOG_ENTRIES.length} Releases
+                    </span>
+                  </div>
+                  <p className="text-xs text-stone-400">
+                    Version history parsed directly from CHANGELOG.md
+                  </p>
+                </div>
+              </div>
+
+              {visibleChangelogEntries.length > 0 && (() => {
+                const allExpanded = visibleChangelogEntries.every(
+                  (entry) => Boolean(expandedChangelogVersions[entry.version])
+                );
+                return (
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setExpandedChangelogVersions((prev) => {
+                        const next = { ...prev };
+                        visibleChangelogEntries.forEach((entry) => {
+                          next[entry.version] = !allExpanded;
+                        });
+                        return next;
+                      });
+                    }}
+                    className="px-3 py-1.5 rounded-xl bg-stone-950 hover:bg-stone-800 border border-stone-700 text-stone-300 hover:text-amber-300 text-xs font-medium flex items-center gap-1.5 transition-colors self-start sm:self-auto shrink-0 cursor-pointer"
+                  >
+                    {allExpanded ? (
+                      <>
+                        <CaretUp className="w-3.5 h-3.5 text-amber-400" />
+                        <span>Collapse All</span>
+                      </>
+                    ) : (
+                      <>
+                        <CaretDown className="w-3.5 h-3.5 text-amber-400" />
+                        <span>Expand All</span>
+                      </>
+                    )}
+                  </button>
+                );
+              })()}
+            </div>
+
+            {APP_CHANGELOG_ENTRIES.length === 0 ? (
+              <div className="p-4 rounded-xl bg-stone-950 border border-stone-800 text-xs text-stone-500">
+                No changelog entries available.
+              </div>
+            ) : (
+              <>
+                <div className="space-y-2.5 max-h-[480px] overflow-y-auto pr-1">
+                  {visibleChangelogEntries.map((entry) => {
+                    const isCurrent = entry.version === currentAppVersion;
+                    const isLatest = entry.version === APP_CHANGELOG_ENTRIES[0]?.version;
+                    const isExpanded = Boolean(expandedChangelogVersions[entry.version]);
+
+                    return (
+                      <div
+                        key={entry.version}
+                        className={`rounded-xl border transition-colors ${
+                          isCurrent
+                            ? 'bg-stone-950/75 border-amber-500/30'
+                            : 'bg-stone-950/60 border-stone-800'
+                        }`}
+                      >
+                        <button
+                          type="button"
+                          onClick={() =>
+                            setExpandedChangelogVersions((prev) => ({
+                              ...prev,
+                              [entry.version]: !prev[entry.version],
+                            }))
+                          }
+                          className="w-full px-4 py-3 flex items-center justify-between gap-3 text-left cursor-pointer"
+                        >
+                          <div className="flex flex-wrap items-center gap-2 min-w-0">
+                            <span
+                              className={`px-2 py-0.5 rounded font-mono text-xs font-bold border ${
+                                isCurrent
+                                  ? 'bg-amber-500/15 border-amber-500/40 text-amber-300'
+                                  : 'bg-stone-900 border-stone-700 text-stone-200'
+                              }`}
+                            >
+                              v{entry.version}
+                            </span>
+                            {isCurrent && (
+                              <span className="px-2 py-0.5 rounded-full bg-emerald-500/15 border border-emerald-500/35 text-emerald-300 text-[11px] font-semibold">
+                                Installed
+                              </span>
+                            )}
+                            {isLatest && !isCurrent && (
+                              <span className="px-2 py-0.5 rounded-full bg-amber-500/15 border border-amber-500/35 text-amber-300 text-[11px] font-semibold">
+                                Latest
+                              </span>
+                            )}
+                          </div>
+
+                          <div className="flex items-center gap-2.5 shrink-0">
+                            {entry.date && (
+                              <span className="text-xs text-stone-400">
+                                {formatShortDate(entry.date) || entry.date}
+                              </span>
+                            )}
+                            {isExpanded ? (
+                              <CaretUp className="w-4 h-4 text-amber-400" />
+                            ) : (
+                              <CaretDown className="w-4 h-4 text-stone-400" />
+                            )}
+                          </div>
+                        </button>
+
+                        {isExpanded && (
+                          <div className="px-4 pb-4 pt-3 border-t border-stone-800/80">
+                            <MarkdownViewer content={entry.body} compact />
+                          </div>
+                        )}
+                      </div>
+                    );
+                  })}
+                </div>
+
+                {changelogTotalPages > 1 && (
+                  <div className="pt-3 border-t border-stone-800/80 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+                    <span className="text-xs text-stone-400 tabular-nums">
+                      Showing <strong className="text-stone-200">{changelogStartIdx + 1}</strong>–
+                      <strong className="text-stone-200">
+                        {Math.min(
+                          changelogStartIdx + CHANGELOG_PAGE_SIZE,
+                          APP_CHANGELOG_ENTRIES.length
+                        )}
+                      </strong>{' '}
+                      of <strong className="text-amber-300">{APP_CHANGELOG_ENTRIES.length}</strong>{' '}
+                      releases
+                    </span>
+
+                    <div className="flex items-center gap-1.5 self-start sm:self-auto">
+                      <button
+                        type="button"
+                        onClick={() => setChangelogPage((p) => Math.max(1, p - 1))}
+                        disabled={safeChangelogPage <= 1}
+                        className="px-2.5 py-1.5 rounded-lg bg-stone-950 hover:bg-stone-800 border border-stone-800 text-stone-300 disabled:opacity-40 disabled:pointer-events-none text-xs font-medium flex items-center gap-1 transition-colors cursor-pointer"
+                      >
+                        <CaretLeft className="w-3.5 h-3.5" />
+                        <span>Previous</span>
+                      </button>
+
+                      <span className="px-2.5 py-1 text-xs font-mono text-stone-300 tabular-nums">
+                        Page {safeChangelogPage} / {changelogTotalPages}
+                      </span>
+
+                      <button
+                        type="button"
+                        onClick={() =>
+                          setChangelogPage((p) => Math.min(changelogTotalPages, p + 1))
+                        }
+                        disabled={safeChangelogPage >= changelogTotalPages}
+                        className="px-2.5 py-1.5 rounded-lg bg-stone-950 hover:bg-stone-800 border border-stone-800 text-stone-300 disabled:opacity-40 disabled:pointer-events-none text-xs font-medium flex items-center gap-1 transition-colors cursor-pointer"
+                      >
+                        <span>Next</span>
+                        <CaretRight className="w-3.5 h-3.5" />
+                      </button>
+                    </div>
+                  </div>
+                )}
+              </>
             )}
           </div>
 
@@ -1351,30 +1525,6 @@ export const SettingsView: React.FC = () => {
                 />
                 <span>{isSyncingManifest ? 'Syncing Manifest...' : 'Refresh Manifest'}</span>
               </button>
-            </div>
-          </div>
-
-          {/* Update Channel & Technical Details Card */}
-          <div className="p-6 rounded-2xl bg-stone-900/90 border border-stone-800 space-y-4 shadow-xl">
-            <h3 className="font-display text-sm font-bold text-stone-200 uppercase tracking-wider">
-              Deployment &amp; Security Specifications
-            </h3>
-
-            <div className="grid grid-cols-1 sm:grid-cols-3 gap-3 text-xs">
-              <div className="p-3 rounded-xl bg-stone-950 border border-stone-800 space-y-1">
-                <span className="text-stone-500 text-[11px] font-medium uppercase tracking-wider">Installed Version</span>
-                <p className="text-stone-200 font-mono font-bold">v{currentAppVersion}</p>
-              </div>
-
-              <div className="p-3 rounded-xl bg-stone-950 border border-stone-800 space-y-1">
-                <span className="text-stone-500 text-[11px] font-medium uppercase tracking-wider">Release Channel</span>
-                <p className="text-amber-300 font-medium">Official Releases</p>
-              </div>
-
-              <div className="p-3 rounded-xl bg-stone-950 border border-stone-800 space-y-1">
-                <span className="text-stone-500 text-[11px] font-medium uppercase tracking-wider">Auto-Check On Launch</span>
-                <p className="text-stone-300 font-medium">Active (Background Service)</p>
-              </div>
             </div>
           </div>
         </div>

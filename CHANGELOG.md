@@ -2,6 +2,17 @@
 
 All notable changes to the GTFO Companion App are documented in this file.
 
+## [0.0.20] - 2026-11-28
+- **Application Updates & Release Notes**:
+  - Rendered update release notes as formatted Markdown (including headings, bold, inline code, and nested bullet lists) in both the **Application Update** modal and **Settings > Updates**, and formatted the published timestamp cleanly.
+  - Added a paginated, scrollable **Release Changelog** viewer under **Settings > Updates** parsed directly from `CHANGELOG.md` with `Installed` / `Latest` version badges and per-page **Expand All / Collapse All** controls.
+  - Consolidated release notes onto `CHANGELOG.md` as the single source of truth (removing redundant `RELEASE_NOTES.md` and updating `scripts/generate-updater-json.js` to extract full per-version sections cleanly).
+- **Background Update Checks While Minimized**:
+  - Added a native Rust 60-second Tokio background heartbeat (`background-heartbeat`) and tray `window-restored` event so background update and portal checks continue reliably when minimized or hidden to the system tray (avoiding WebView2 timer throttling).
+  - Stabilized the background sync scheduler in `AppContext` with refs, overlapping-check guards, `visibilitychange` / `focus` resume checks, and a 10-minute app update check cadence.
+- **System Settings Layout**:
+  - Aligned the **System Settings** page container width (`max-w-[2400px]`) with the rest of the application views.
+
 ## [0.0.19] - 2026-11-28
 - **Task Force Roster & Chain of Command**:
   - Added a hierarchical **Leadership** tab (now the default roster view) displaying the **Task Force Council** (**Senior Directors** and **Directors**, including vacant seat cards) flowing into **Squadron Leadership** (**CO**, **XO**, and **Flight Leaders**), with full airframe names and consistent card alignment.

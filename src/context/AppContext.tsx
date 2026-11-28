@@ -918,6 +918,11 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
   const [appUpdate, setAppUpdate] = useState<AppUpdateInfo | null>(null);
   const [isCheckingAppUpdate, setIsCheckingAppUpdate] = useState(false);
   const [isUpdateModalOpen, setIsUpdateModalOpen] = useState(false);
+  const isCheckingAppUpdateRef = useRef(false);
+  const appUpdateRef = useRef<AppUpdateInfo | null>(null);
+  const lastAppUpdateCheckRef = useRef<number>(Date.now());
+  const lastBackgroundSyncRef = useRef<number>(Date.now());
+  const lastFocusSyncRef = useRef<number>(Date.now());
 
   useEffect(() => {
     getRuntimeAppVersion()
@@ -1161,9 +1166,15 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
   }, [unreadNotificationsCount]);
 
   const checkForAppUpdateAction = useCallback(async (): Promise<AppUpdateInfo> => {
+    if (isCheckingAppUpdateRef.current) {
+      return appUpdateRef.current ?? { available: false, currentVersion: currentAppVersion };
+    }
+    isCheckingAppUpdateRef.current = true;
+    lastAppUpdateCheckRef.current = Date.now();
     setIsCheckingAppUpdate(true);
     try {
       const info = await checkForAppUpdate();
+      appUpdateRef.current = info;
       setAppUpdate(info);
       if (info.currentVersion) {
         setCurrentAppVersion(info.currentVersion);
@@ -1179,9 +1190,10 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       }
       return info;
     } finally {
+      isCheckingAppUpdateRef.current = false;
       setIsCheckingAppUpdate(false);
     }
-  }, [addLog, addNotification]);
+  }, [addLog, addNotification, currentAppVersion]);
 
   // Listen for Tray "Check for Updates..." trigger
   useEffect(() => {
@@ -1459,41 +1471,129 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     userSession?.id,
   ]);
 
-  // Configurable periodic background polling & window refocus sync
+  const backgroundSyncHandlersRef = useRef<{
+    syncManifest: () => Promise<void>;
+    syncMemberPortal: () => Promise<void>;
+    syncFlightPlans: () => Promise<void>;
+    syncCalendarEvents: () => Promise<void>;
+    refreshCampaigns: () => Promise<void>;
+    checkForAppUpdateAction: () => Promise<AppUpdateInfo>;
+    pollingIntervalMinutes: number;
+    notifyAppUpdates: boolean;
+  } | null>(null);
+
+  // Native heartbeat + fallback interval + window resume sync (stays active when minimized to tray)
   useEffect(() => {
-    if (settings.pollingIntervalMinutes <= 0) return;
+    const runDueBackgroundTasks = () => {
+      const handlers = backgroundSyncHandlersRef.current;
+      if (!handlers) return;
+      const {
+        syncManifest: doSyncManifest,
+        syncMemberPortal: doSyncMemberPortal,
+        syncFlightPlans: doSyncFlightPlans,
+        syncCalendarEvents: doSyncCalendarEvents,
+        refreshCampaigns: doRefreshCampaigns,
+        checkForAppUpdateAction: doCheckUpdate,
+        pollingIntervalMinutes,
+        notifyAppUpdates,
+      } = handlers;
 
-    const pollIntervalMs = settings.pollingIntervalMinutes * 60 * 1000;
-    const intervalId = setInterval(() => {
-      syncManifest();
-      syncMemberPortal();
-      syncFlightPlans();
-      syncCalendarEvents();
-      refreshCampaigns();
-      checkForAppUpdateAction();
-    }, pollIntervalMs);
+      const now = Date.now();
+      if (
+        pollingIntervalMinutes > 0 &&
+        now - lastBackgroundSyncRef.current >= pollingIntervalMinutes * 60 * 1000
+      ) {
+        lastBackgroundSyncRef.current = now;
+        doSyncManifest();
+        doSyncMemberPortal();
+        doSyncFlightPlans();
+        doSyncCalendarEvents();
+        doRefreshCampaigns();
+      }
 
-    let lastFocusSync = Date.now();
-    const handleFocus = () => {
-      // Throttle focus sync to once every 2 minutes
-      if (Date.now() - lastFocusSync > 2 * 60 * 1000) {
-        lastFocusSync = Date.now();
-        syncManifest();
-        syncMemberPortal();
-        syncFlightPlans();
-        syncCalendarEvents();
-        refreshCampaigns();
-        checkForAppUpdateAction();
+      const updateIntervalMinutes =
+        pollingIntervalMinutes > 0
+          ? Math.min(10, pollingIntervalMinutes)
+          : notifyAppUpdates
+          ? 10
+          : 0;
+      if (
+        updateIntervalMinutes > 0 &&
+        now - lastAppUpdateCheckRef.current >= updateIntervalMinutes * 60 * 1000
+      ) {
+        doCheckUpdate().catch(() => {});
       }
     };
 
-    window.addEventListener('focus', handleFocus);
+    const handleResumeSync = () => {
+      const handlers = backgroundSyncHandlersRef.current;
+      if (!handlers) return;
+
+      const now = Date.now();
+      // Throttle resume sync to once every 2 minutes
+      if (now - lastFocusSyncRef.current < 2 * 60 * 1000) return;
+      lastFocusSyncRef.current = now;
+
+      const {
+        syncManifest: doSyncManifest,
+        syncMemberPortal: doSyncMemberPortal,
+        syncFlightPlans: doSyncFlightPlans,
+        syncCalendarEvents: doSyncCalendarEvents,
+        refreshCampaigns: doRefreshCampaigns,
+        checkForAppUpdateAction: doCheckUpdate,
+        pollingIntervalMinutes,
+        notifyAppUpdates,
+      } = handlers;
+
+      if (pollingIntervalMinutes > 0) {
+        lastBackgroundSyncRef.current = now;
+        doSyncManifest();
+        doSyncMemberPortal();
+        doSyncFlightPlans();
+        doSyncCalendarEvents();
+        doRefreshCampaigns();
+      }
+
+      if (pollingIntervalMinutes > 0 || notifyAppUpdates) {
+        doCheckUpdate().catch(() => {});
+      }
+    };
+
+    const handleVisibilityChange = () => {
+      if (document.visibilityState === 'visible') {
+        handleResumeSync();
+      }
+    };
+
+    const intervalId = setInterval(runDueBackgroundTasks, 60 * 1000);
+    let unlistenHeartbeat: (() => void) | undefined;
+    let unlistenWindowRestored: (() => void) | undefined;
+
+    if (isTauriRuntime()) {
+      listen('background-heartbeat', () => {
+        runDueBackgroundTasks();
+      }).then((fn) => {
+        unlistenHeartbeat = fn;
+      });
+
+      listen('window-restored', () => {
+        handleResumeSync();
+      }).then((fn) => {
+        unlistenWindowRestored = fn;
+      });
+    }
+
+    window.addEventListener('focus', handleResumeSync);
+    document.addEventListener('visibilitychange', handleVisibilityChange);
+
     return () => {
       clearInterval(intervalId);
-      window.removeEventListener('focus', handleFocus);
+      if (unlistenHeartbeat) unlistenHeartbeat();
+      if (unlistenWindowRestored) unlistenWindowRestored();
+      window.removeEventListener('focus', handleResumeSync);
+      document.removeEventListener('visibilitychange', handleVisibilityChange);
     };
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [settings.pollingIntervalMinutes, syncManifest, syncMemberPortal, checkForAppUpdateAction]);
+  }, []);
 
   // Notify when new remote announcements are broadcast in manifest
   useEffect(() => {
@@ -2215,6 +2315,17 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     userSession?.accessToken,
     userSession?.id,
   ]);
+
+  backgroundSyncHandlersRef.current = {
+    syncManifest,
+    syncMemberPortal,
+    syncFlightPlans,
+    syncCalendarEvents,
+    refreshCampaigns,
+    checkForAppUpdateAction,
+    pollingIntervalMinutes: settings.pollingIntervalMinutes,
+    notifyAppUpdates: settings.notifyAppUpdates,
+  };
 
   // Evaluate configurable pre-sortie launch reminders (24h, 2h, 30m, 15m before launch)
   useEffect(() => {

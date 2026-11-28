@@ -2788,6 +2788,7 @@ pub fn run() {
                                 let _ = window.show();
                                 let _ = window.unminimize();
                                 let _ = window.set_focus();
+                                let _ = window.emit("window-restored", ());
                             }
                         }
                         "check_updates" => {
@@ -2818,6 +2819,7 @@ pub fn run() {
                                 let _ = window.show();
                                 let _ = window.unminimize();
                                 let _ = window.set_focus();
+                                let _ = window.emit("window-restored", ());
                             }
                         }
                     }
@@ -2867,6 +2869,18 @@ pub fn run() {
                     }
                 });
             }
+
+            let heartbeat_handle = app.handle().clone();
+            tauri::async_runtime::spawn(async move {
+                let mut ticker = tokio::time::interval(std::time::Duration::from_secs(60));
+                ticker.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Skip);
+                // Skip the immediate first tick; frontend runs startup sync on mount
+                ticker.tick().await;
+                loop {
+                    ticker.tick().await;
+                    let _ = heartbeat_handle.emit("background-heartbeat", ());
+                }
+            });
 
             Ok(())
         })

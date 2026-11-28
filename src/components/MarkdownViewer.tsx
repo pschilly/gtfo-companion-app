@@ -3,6 +3,7 @@ import React from 'react';
 interface MarkdownViewerProps {
   content: string;
   className?: string;
+  compact?: boolean;
 }
 
 /**
@@ -12,13 +13,14 @@ interface MarkdownViewerProps {
 export const MarkdownViewer: React.FC<MarkdownViewerProps> = ({
   content,
   className = '',
+  compact = false,
 }) => {
   if (!content) return null;
 
   // Split into block tokens by double newlines or structural markers
   const lines = content.split(/\r?\n/);
   const blocks: React.ReactNode[] = [];
-  let currentList: { type: 'ul' | 'ol'; items: string[] } | null = null;
+  let currentList: { type: 'ul' | 'ol'; items: Array<{ text: string; indent: number }> } | null = null;
   let blockKey = 0;
 
   const flushList = () => {
@@ -26,14 +28,27 @@ export const MarkdownViewer: React.FC<MarkdownViewerProps> = ({
     const ListTag = currentList.type;
     const listClasses =
       currentList.type === 'ul'
-        ? 'list-disc list-outside ml-4 space-y-1 my-2 text-stone-300'
+        ? compact
+          ? 'list-disc list-outside ml-4 space-y-1 my-1 text-xs text-stone-300'
+          : 'list-disc list-outside ml-4 space-y-1 my-2 text-stone-300'
+        : compact
+        ? 'list-decimal list-outside ml-4 space-y-1 my-1 text-xs text-stone-300'
         : 'list-decimal list-outside ml-4 space-y-1 my-2 text-stone-300';
 
     blocks.push(
       <ListTag key={`list-${blockKey++}`} className={listClasses}>
         {currentList.items.map((item, idx) => (
-          <li key={idx} className="leading-relaxed">
-            {renderInlineMarkdown(item)}
+          <li
+            key={idx}
+            className={`leading-relaxed ${
+              item.indent > 0
+                ? currentList?.type === 'ul'
+                  ? 'ml-4 list-[circle]'
+                  : 'ml-4'
+                : ''
+            }`}
+          >
+            {renderInlineMarkdown(item.text, compact)}
           </li>
         ))}
       </ListTag>
@@ -43,6 +58,8 @@ export const MarkdownViewer: React.FC<MarkdownViewerProps> = ({
 
   for (let i = 0; i < lines.length; i++) {
     const rawLine = lines[i];
+    const leadingSpaces = (rawLine.match(/^(\s*)/)?.[1] || '').replace(/\t/g, '  ').length;
+    const indent = leadingSpaces >= 2 ? 1 : 0;
     const trimmed = rawLine.trim();
 
     // Empty line separates paragraphs / lists
@@ -58,7 +75,7 @@ export const MarkdownViewer: React.FC<MarkdownViewerProps> = ({
         flushList();
         currentList = { type: 'ul', items: [] };
       }
-      currentList.items.push(ulMatch[1]);
+      currentList.items.push({ text: ulMatch[1], indent });
       continue;
     }
 
@@ -69,7 +86,7 @@ export const MarkdownViewer: React.FC<MarkdownViewerProps> = ({
         flushList();
         currentList = { type: 'ol', items: [] };
       }
-      currentList.items.push(olMatch[1]);
+      currentList.items.push({ text: olMatch[1], indent });
       continue;
     }
 
@@ -81,9 +98,13 @@ export const MarkdownViewer: React.FC<MarkdownViewerProps> = ({
       blocks.push(
         <h3
           key={`h3-${blockKey++}`}
-          className="text-base font-display font-bold text-amber-300 mt-4 mb-1.5"
+          className={
+            compact
+              ? 'text-xs font-display font-bold text-amber-300 uppercase tracking-wide mt-2.5 first:mt-0 mb-1'
+              : 'text-base font-display font-bold text-amber-300 mt-4 mb-1.5'
+          }
         >
-          {renderInlineMarkdown(trimmed.slice(4))}
+          {renderInlineMarkdown(trimmed.slice(4), compact)}
         </h3>
       );
       continue;
@@ -92,9 +113,13 @@ export const MarkdownViewer: React.FC<MarkdownViewerProps> = ({
       blocks.push(
         <h2
           key={`h2-${blockKey++}`}
-          className="text-lg font-display font-bold text-stone-100 mt-4 mb-2 border-b border-stone-800 pb-1"
+          className={
+            compact
+              ? 'text-sm font-display font-bold text-stone-100 mt-3 first:mt-0 mb-1 border-b border-stone-800 pb-1'
+              : 'text-lg font-display font-bold text-stone-100 mt-4 mb-2 border-b border-stone-800 pb-1'
+          }
         >
-          {renderInlineMarkdown(trimmed.slice(3))}
+          {renderInlineMarkdown(trimmed.slice(3), compact)}
         </h2>
       );
       continue;
@@ -103,9 +128,13 @@ export const MarkdownViewer: React.FC<MarkdownViewerProps> = ({
       blocks.push(
         <h1
           key={`h1-${blockKey++}`}
-          className="text-xl font-display font-bold text-amber-400 mt-5 mb-2 border-b border-stone-800/80 pb-1.5"
+          className={
+            compact
+              ? 'text-base font-display font-bold text-amber-400 mt-3 first:mt-0 mb-1.5 border-b border-stone-800/80 pb-1'
+              : 'text-xl font-display font-bold text-amber-400 mt-5 mb-2 border-b border-stone-800/80 pb-1.5'
+          }
         >
-          {renderInlineMarkdown(trimmed.slice(2))}
+          {renderInlineMarkdown(trimmed.slice(2), compact)}
         </h1>
       );
       continue;
@@ -118,7 +147,7 @@ export const MarkdownViewer: React.FC<MarkdownViewerProps> = ({
           key={`quote-${blockKey++}`}
           className="border-l-2 border-amber-500/60 bg-stone-950/50 pl-3.5 py-1.5 my-2 italic text-stone-400 text-xs rounded-r"
         >
-          {renderInlineMarkdown(trimmed.slice(2))}
+          {renderInlineMarkdown(trimmed.slice(2), compact)}
         </blockquote>
       );
       continue;
@@ -136,9 +165,13 @@ export const MarkdownViewer: React.FC<MarkdownViewerProps> = ({
     blocks.push(
       <p
         key={`p-${blockKey++}`}
-        className="text-sm text-stone-300 leading-relaxed mb-2 last:mb-0"
+        className={
+          compact
+            ? 'text-xs text-stone-300 leading-relaxed mb-1.5 last:mb-0'
+            : 'text-sm text-stone-300 leading-relaxed mb-2 last:mb-0'
+        }
       >
-        {renderInlineMarkdown(trimmed)}
+        {renderInlineMarkdown(trimmed, compact)}
       </p>
     );
   }
@@ -146,7 +179,11 @@ export const MarkdownViewer: React.FC<MarkdownViewerProps> = ({
   flushList();
 
   return (
-    <div className={`prose-gtfo space-y-2 text-stone-300 ${className}`}>
+    <div
+      className={`prose-gtfo ${
+        compact ? 'space-y-1.5 text-xs' : 'space-y-2'
+      } text-stone-300 ${className}`}
+    >
       {blocks}
     </div>
   );
@@ -156,10 +193,10 @@ export const MarkdownViewer: React.FC<MarkdownViewerProps> = ({
  * Parses inline formatting:
  * **bold**, *italic*, `code`, and [link](url)
  */
-function renderInlineMarkdown(text: string): React.ReactNode {
+function renderInlineMarkdown(text: string, compact = false): React.ReactNode {
   // Regex to match code, bold, italic, and links
   const pattern =
-    /(`[^`]+`|\*\*[^*]+\*\*|__[^_]+__|(?<!\*)\*[^*]+(?!\*)|(?<!_)_[^_]+(?!_)|\[[^\]]+\]\([^)]+\)|<br\s*\/?>)/g;
+    /(`[^`]+`|\*\*[^*]+\*\*|__[^_]+__|(?<!\*)\*(?!\s)[^*]+(?<!\s)\*(?!\*)|(?<!\w)_(?!\s)[^_]+(?<!\s)_(?!\w)|\[[^\]]+\]\([^)]+\)|<br\s*\/?>)/g;
 
   const parts: React.ReactNode[] = [];
   let lastIndex = 0;
@@ -179,7 +216,9 @@ function renderInlineMarkdown(text: string): React.ReactNode {
       parts.push(
         <code
           key={key}
-          className="px-1.5 py-0.5 rounded bg-stone-950 border border-stone-800 text-amber-300 font-mono text-xs"
+          className={`px-1.5 py-0.5 rounded bg-stone-950 border border-stone-800 text-amber-300 font-mono ${
+            compact ? 'text-[11px]' : 'text-xs'
+          }`}
         >
           {token.slice(1, -1)}
         </code>
