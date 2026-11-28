@@ -39,6 +39,8 @@ export const NotificationCenterDropdown: React.FC<NotificationCenterDropdownProp
     filedFlightPlans,
     activeSortieFlightPlans,
     manifest,
+    appUpdate,
+    checkForAppUpdateAction,
     setIsUpdateModalOpen,
   } = useApp();
 
@@ -139,6 +141,9 @@ export const NotificationCenterDropdown: React.FC<NotificationCenterDropdownProp
     if (item.category === 'app') {
       setIsUpdateModalOpen(true);
       setIsOpen(false);
+      if (!appUpdate?.available || !appUpdate.rawUpdate) {
+        checkForAppUpdateAction().catch(() => {});
+      }
       return;
     }
 

@@ -1,5 +1,7 @@
 import React, { useMemo, useState } from 'react';
+import { createPortal } from 'react-dom';
 import {
+  ArrowRight,
   ArrowsClockwise,
   Briefcase,
   CaretDoubleLeft,
@@ -141,9 +143,290 @@ const RibbonRack: React.FC<RibbonRackProps> = ({ ribbons, rackUrl, size = 'sm' }
   );
 };
 
+interface SquadronLeadershipGroup {
+  name: string;
+  abbreviation: string | null;
+  nickname: string | null;
+  emblemUrl: string | null;
+  sortOrder: number;
+  memberCount: number;
+  co: TaskForceMember[];
+  xo: TaskForceMember[];
+  flightLeaders: TaskForceMember[];
+}
+
+const SENIOR_DIRECTOR_SEATS = 4;
+const DIRECTOR_SEATS = 3;
+
+interface CouncilLeaderCardProps {
+  member: TaskForceMember;
+  roleLabel: 'Senior Director' | 'Director';
+  tier: 'senior' | 'director';
+  onSelect: (member: TaskForceMember) => void;
+}
+
+const CouncilLeaderCard: React.FC<CouncilLeaderCardProps> = ({
+  member,
+  roleLabel,
+  tier,
+  onSelect,
+}) => {
+  const isSenior = tier === 'senior';
+  return (
+    <button
+      type="button"
+      onClick={() => onSelect(member)}
+      className={`text-left w-full p-4 rounded-xl border transition-all cursor-pointer flex flex-col gap-3 group ${
+        isSenior
+          ? 'bg-gradient-to-br from-amber-950/35 via-stone-950/90 to-stone-950 border-amber-500/40 hover:border-amber-400/70 shadow-lg shadow-amber-950/15'
+          : 'bg-gradient-to-br from-sky-950/25 via-stone-950/90 to-stone-950 border-sky-500/30 hover:border-sky-400/60 shadow-md'
+      }`}
+    >
+      <div className="flex items-start justify-between gap-2.5">
+        <div className="flex items-center gap-3 min-w-0">
+          {member.insigniaUrl ? (
+            <img
+              src={member.insigniaUrl}
+              alt={member.gradeName}
+              className="w-10 h-10 object-contain shrink-0 drop-shadow"
+            />
+          ) : member.avatar ? (
+            <img
+              src={member.avatar}
+              alt={member.callsign}
+              className="w-10 h-10 rounded-xl object-cover border border-stone-700 shrink-0"
+            />
+          ) : (
+            <div className="w-10 h-10 rounded-xl bg-stone-900 border border-stone-800 flex items-center justify-center shrink-0">
+              <User className="w-5 h-5 text-stone-500" />
+            </div>
+          )}
+
+          <div className="min-w-0">
+            <div className="flex items-center gap-1.5 min-w-0">
+              <span className="font-display font-bold text-base text-stone-100 group-hover:text-amber-200 truncate transition-colors">
+                {member.callsign}
+              </span>
+            </div>
+            <div className="flex items-center gap-1.5 mt-0.5 text-xs text-stone-400 min-w-0">
+              <span className="px-1.5 py-0.2 rounded bg-stone-900 border border-stone-700 text-amber-300 font-mono text-[11px] font-bold shrink-0">
+                {member.grade}
+              </span>
+              <span className="truncate">{member.gradeName}</span>
+            </div>
+          </div>
+        </div>
+
+        <span
+          className={`px-2 py-0.5 rounded-full text-[11px] font-semibold border shrink-0 flex items-center gap-1 ${
+            isSenior
+              ? 'bg-amber-500/15 border-amber-500/40 text-amber-300'
+              : 'bg-sky-500/15 border-sky-500/40 text-sky-300'
+          }`}
+        >
+          <Crown className="w-3 h-3" weight="fill" />
+          <span>{roleLabel}</span>
+        </span>
+      </div>
+
+      <div className="flex items-center justify-between gap-2 pt-2 border-t border-stone-800/80 text-xs text-stone-400">
+        <div className="flex items-center gap-2 min-w-0">
+          {member.squadronEmblemUrl && (
+            <img
+              src={member.squadronEmblemUrl}
+              alt={member.squadron || 'Squadron'}
+              className="w-4 h-4 object-contain shrink-0"
+            />
+          )}
+          <span className="truncate text-stone-300 font-medium">
+            {member.squadronAbbreviation || member.squadron || 'Task Force Staff'}
+          </span>
+          {member.primaryAirframe && (
+            <>
+              <span className="text-stone-600">•</span>
+              <span className="truncate text-stone-400">
+                {member.primaryAirframe}
+              </span>
+            </>
+          )}
+        </div>
+        <span className="text-[11px] font-mono text-stone-500 shrink-0">
+          {member.position}
+        </span>
+      </div>
+
+      {member.ribbons && member.ribbons.length > 0 && (
+        <div className="mt-auto pt-2 border-t border-stone-800/50">
+          <RibbonRack ribbons={member.ribbons} rackUrl={member.ribbonRackUrl} size="sm" />
+        </div>
+      )}
+    </button>
+  );
+};
+
+interface VacantCouncilCardProps {
+  roleLabel: 'Senior Director' | 'Director';
+  tier: 'senior' | 'director';
+}
+
+const VacantCouncilCard: React.FC<VacantCouncilCardProps> = ({ roleLabel, tier }) => {
+  const isSenior = tier === 'senior';
+  return (
+    <div
+      className={`text-left w-full p-4 rounded-xl border border-dashed flex flex-col gap-3 select-none ${
+        isSenior
+          ? 'bg-stone-950/45 border-amber-500/25'
+          : 'bg-stone-950/45 border-sky-500/25'
+      }`}
+    >
+      <div className="flex items-start justify-between gap-2.5">
+        <div className="flex items-center gap-3 min-w-0">
+          <div className="w-10 h-10 rounded-xl bg-stone-900/70 border border-dashed border-stone-800 flex items-center justify-center shrink-0">
+            <User className="w-5 h-5 text-stone-600" />
+          </div>
+
+          <div className="min-w-0">
+            <div className="font-display font-semibold text-base text-stone-500 italic truncate">
+              Vacant Seat
+            </div>
+            <div className="text-xs text-stone-600 truncate mt-0.5">
+              Unfilled Council Billet
+            </div>
+          </div>
+        </div>
+
+        <span
+          className={`px-2 py-0.5 rounded-full text-[11px] font-semibold border border-dashed shrink-0 flex items-center gap-1 opacity-75 ${
+            isSenior
+              ? 'bg-amber-500/5 border-amber-500/30 text-amber-400/75'
+              : 'bg-sky-500/5 border-sky-500/30 text-sky-400/75'
+          }`}
+        >
+          {isSenior ? (
+            <Crown className="w-3 h-3" />
+          ) : (
+            <ShieldStar className="w-3 h-3" />
+          )}
+          <span>{roleLabel}</span>
+        </span>
+      </div>
+
+      <div className="mt-auto flex items-center justify-between gap-2 pt-2 border-t border-stone-800/60 text-xs text-stone-600">
+        <span>Open Seat</span>
+        <span className="text-[11px] font-mono">Council</span>
+      </div>
+    </div>
+  );
+};
+
+interface SquadronLeaderBranchRowProps {
+  badge: 'CO' | 'XO' | 'FL';
+  roleTitle: string;
+  members: TaskForceMember[];
+  accent: 'emerald' | 'sky' | 'amber';
+  vacantLabel?: string;
+  onSelect: (member: TaskForceMember) => void;
+}
+
+const BRANCH_STYLES = {
+  emerald: {
+    line: 'bg-emerald-500/60',
+    badge: 'bg-emerald-500/15 border-emerald-500/40 text-emerald-300',
+    cardHover: 'hover:border-emerald-500/45',
+  },
+  sky: {
+    line: 'bg-sky-500/60',
+    badge: 'bg-sky-500/15 border-sky-500/40 text-sky-300',
+    cardHover: 'hover:border-sky-500/45',
+  },
+  amber: {
+    line: 'bg-amber-500/50',
+    badge: 'bg-amber-500/15 border-amber-500/40 text-amber-300',
+    cardHover: 'hover:border-amber-500/45',
+  },
+} as const;
+
+const SquadronLeaderBranchRow: React.FC<SquadronLeaderBranchRowProps> = ({
+  badge,
+  roleTitle,
+  members,
+  accent,
+  vacantLabel,
+  onSelect,
+}) => {
+  const style = BRANCH_STYLES[accent];
+
+  if (members.length === 0) {
+    if (!vacantLabel) return null;
+    return (
+      <div className="relative flex items-center gap-2.5">
+        <span className={`-ml-4 w-3 h-px shrink-0 ${style.line}`} />
+        <div className="flex-1 px-3 py-2 rounded-xl bg-stone-950/45 border border-dashed border-stone-800 flex items-center justify-between gap-2 text-xs">
+          <div className="flex items-center gap-2">
+            <span className="px-1.5 py-0.5 rounded bg-stone-900 border border-stone-800 text-stone-500 font-mono text-[11px] font-bold">
+              {badge}
+            </span>
+            <span className="text-stone-500 italic">{vacantLabel}</span>
+          </div>
+          <span className="text-[11px] text-stone-600">{roleTitle}</span>
+        </div>
+      </div>
+    );
+  }
+
+  return (
+    <div className="space-y-2">
+      {members.map((member) => (
+        <div key={`${badge}-${member.id}`} className="relative flex items-center gap-2.5">
+          <span className={`-ml-4 w-3 h-px shrink-0 ${style.line}`} />
+          <button
+            type="button"
+            onClick={() => onSelect(member)}
+            className={`flex-1 text-left px-3 py-2 rounded-xl bg-stone-950/80 border border-stone-800/90 ${style.cardHover} transition-all cursor-pointer flex items-center justify-between gap-2.5 group`}
+          >
+            <div className="flex items-center gap-2.5 min-w-0">
+              <span
+                className={`px-1.5 py-0.5 rounded border font-mono text-[11px] font-bold shrink-0 ${style.badge}`}
+              >
+                {badge}
+              </span>
+              {member.insigniaUrl ? (
+                <img
+                  src={member.insigniaUrl}
+                  alt={member.gradeName}
+                  className="w-7 h-7 object-contain shrink-0"
+                />
+              ) : (
+                <div className="w-7 h-7 rounded-lg bg-stone-900 border border-stone-800 flex items-center justify-center shrink-0">
+                  <User className="w-3.5 h-3.5 text-stone-500" />
+                </div>
+              )}
+              <div className="min-w-0">
+                <div className="flex items-center gap-1.5 min-w-0">
+                  <span className="font-display font-bold text-sm text-stone-100 group-hover:text-amber-200 truncate transition-colors">
+                    {member.callsign}
+                  </span>
+                  <span className="px-1.5 py-0.2 rounded bg-stone-900 border border-stone-800 text-amber-400 font-mono text-[10px] font-bold shrink-0">
+                    {member.grade}
+                  </span>
+                </div>
+                <div className="text-[11px] text-stone-400 truncate">
+                  {roleTitle}
+                  {member.primaryAirframe ? ` • ${member.primaryAirframe}` : ''}
+                </div>
+              </div>
+            </div>
+          </button>
+        </div>
+      ))}
+    </div>
+  );
+};
+
 export const TaskForceRosterView: React.FC = () => {
   const {
     taskForceRoster,
+    squadronsList,
     rosterCounts,
     isLoadingTaskforce,
     refreshTaskforceData,
@@ -153,6 +436,11 @@ export const TaskForceRosterView: React.FC = () => {
     rosterSquadronFilter,
     setRosterSquadronFilter,
   } = useApp();
+
+  // Sub-view: Hierarchical Leadership (default) vs Full Roster
+  const [activeView, setActiveView] = useState<'roster' | 'leadership'>(() =>
+    rosterSquadronFilter ? 'roster' : 'leadership'
+  );
 
   // Local filter initialized from user settings (default false = CORE only)
   const [showAllMembers, setShowAllMembers] = useState<boolean>(
@@ -191,6 +479,7 @@ export const TaskForceRosterView: React.FC = () => {
   // Synchronize squadron filter if navigated with a specific squadron selected
   React.useEffect(() => {
     if (rosterSquadronFilter) {
+      setActiveView('roster');
       const match = availableSquadrons.find(
         (sq) =>
           sq.toLowerCase() === rosterSquadronFilter.toLowerCase() ||
@@ -304,6 +593,93 @@ export const TaskForceRosterView: React.FC = () => {
   const communityCount =
     rosterCounts.communityCount || Math.max(0, totalCount - coreCount);
 
+  // Hierarchical Leadership data: Council (Senior Directors -> Directors) + Squadron Leadership (CO -> XO -> FL)
+  const { seniorDirectors, directors, squadronLeadershipGroups, totalUniqueLeaders } = useMemo(() => {
+    const hasSeniorDirectorTag = (m: TaskForceMember) =>
+      (m.adminPositions || []).some((p) => p.toLowerCase().includes('senior director'));
+
+    const hasDirectorOrCouncil = (m: TaskForceMember) =>
+      !hasSeniorDirectorTag(m) &&
+      ((m.adminPositions || []).some((p) => p.toLowerCase().includes('director')) ||
+        Boolean(m.isCouncil || m.isCouncilMember));
+
+    const seniorList = taskForceRoster.filter(hasSeniorDirectorTag);
+    const directorList = taskForceRoster.filter(hasDirectorOrCouncil);
+
+    const squadronCatalogByName = new Map(
+      squadronsList.map((sq) => [sq.name.toLowerCase(), sq])
+    );
+    const squadronCatalogByAbbr = new Map(
+      squadronsList
+        .filter((sq) => Boolean(sq.abbreviation || sq.code))
+        .map((sq) => [(sq.abbreviation || sq.code).toLowerCase(), sq])
+    );
+
+    const memberCountBySquadron = new Map<string, number>();
+    taskForceRoster.forEach((m) => {
+      if (!m.squadron) return;
+      const key = m.squadron.toLowerCase();
+      memberCountBySquadron.set(key, (memberCountBySquadron.get(key) || 0) + 1);
+    });
+
+    const groupsMap = new Map<string, SquadronLeadershipGroup>();
+
+    taskForceRoster.forEach((m) => {
+      if (!m.squadron) return;
+      const pos = (m.position || '').trim().toLowerCase();
+      const isCo = pos === 'co' || pos === 'commanding officer';
+      const isXo = pos === 'xo' || pos === 'executive officer';
+      const isFl = pos === 'fl' || pos === 'flight leader' || pos === 'flight lead';
+      if (!isCo && !isXo && !isFl) return;
+
+      const sqKey = m.squadron.toLowerCase();
+      let group = groupsMap.get(sqKey);
+      if (!group) {
+        const meta =
+          squadronCatalogByName.get(sqKey) ||
+          (m.squadronAbbreviation
+            ? squadronCatalogByAbbr.get(m.squadronAbbreviation.toLowerCase())
+            : undefined);
+        group = {
+          name: meta?.name || m.squadron,
+          abbreviation: meta?.abbreviation || m.squadronAbbreviation || null,
+          nickname: meta?.nickname || null,
+          emblemUrl: meta?.emblemUrl || m.squadronEmblemUrl || null,
+          sortOrder: meta?.sortOrder ?? 999,
+          memberCount: memberCountBySquadron.get(sqKey) || meta?.pilotsCount || 0,
+          co: [],
+          xo: [],
+          flightLeaders: [],
+        };
+        groupsMap.set(sqKey, group);
+      }
+
+      if (isCo) group.co.push(m);
+      else if (isXo) group.xo.push(m);
+      else if (isFl) group.flightLeaders.push(m);
+    });
+
+    const groups = Array.from(groupsMap.values()).sort(
+      (a, b) => a.sortOrder - b.sortOrder || a.name.localeCompare(b.name)
+    );
+
+    const uniqueIds = new Set<number>();
+    seniorList.forEach((m) => uniqueIds.add(m.id));
+    directorList.forEach((m) => uniqueIds.add(m.id));
+    groups.forEach((g) => {
+      g.co.forEach((m) => uniqueIds.add(m.id));
+      g.xo.forEach((m) => uniqueIds.add(m.id));
+      g.flightLeaders.forEach((m) => uniqueIds.add(m.id));
+    });
+
+    return {
+      seniorDirectors: seniorList,
+      directors: directorList,
+      squadronLeadershipGroups: groups,
+      totalUniqueLeaders: uniqueIds.size,
+    };
+  }, [taskForceRoster, squadronsList]);
+
   return (
     <div className="space-y-6 pb-12 w-full max-w-[2400px] mx-auto">
       {/* Top Header */}
@@ -343,7 +719,52 @@ export const TaskForceRosterView: React.FC = () => {
         </div>
       </div>
 
-      {/* KPI Stats Strip: 3 Cards (CORE, Community, Total) */}
+      {/* Sub-View Switcher: Leadership Chain of Command vs Full Roster */}
+      <div className="inline-flex p-1 rounded-xl bg-stone-950/90 border border-stone-800 shadow-sm">
+        <button
+          type="button"
+          onClick={() => setActiveView('leadership')}
+          className={`px-3.5 py-2 rounded-lg text-xs font-display font-semibold transition-all flex items-center gap-2 ${
+            activeView === 'leadership'
+              ? 'bg-amber-500 text-stone-950 shadow-md font-bold'
+              : 'text-stone-400 hover:text-stone-200'
+          }`}
+        >
+          <Crown className="w-4 h-4" weight={activeView === 'leadership' ? 'fill' : 'regular'} />
+          <span>Leadership</span>
+          <span
+            className={`px-1.5 py-0.2 rounded-full text-[11px] font-mono tabular-nums ${
+              activeView === 'leadership' ? 'bg-stone-950/20 text-stone-950 font-bold' : 'bg-stone-800 text-stone-400'
+            }`}
+          >
+            {totalUniqueLeaders}
+          </span>
+        </button>
+
+        <button
+          type="button"
+          onClick={() => setActiveView('roster')}
+          className={`px-3.5 py-2 rounded-lg text-xs font-display font-semibold transition-all flex items-center gap-2 ${
+            activeView === 'roster'
+              ? 'bg-amber-500 text-stone-950 shadow-md font-bold'
+              : 'text-stone-400 hover:text-stone-200'
+          }`}
+        >
+          <UsersFour className="w-4 h-4" />
+          <span>Full Roster</span>
+          <span
+            className={`px-1.5 py-0.2 rounded-full text-[11px] font-mono tabular-nums ${
+              activeView === 'roster' ? 'bg-stone-950/20 text-stone-950 font-bold' : 'bg-stone-800 text-stone-400'
+            }`}
+          >
+            {totalCount}
+          </span>
+        </button>
+      </div>
+
+      {activeView === 'roster' ? (
+        <>
+          {/* KPI Stats Strip: 3 Cards (CORE, Community, Total) */}
       <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
         <div className="p-4 rounded-xl bg-stone-900/90 border border-stone-800 flex items-center justify-between shadow-md">
           <div>
@@ -563,7 +984,7 @@ export const TaskForceRosterView: React.FC = () => {
                 <div
                   key={member.id}
                   onClick={() => setSelectedMember(member)}
-                  className={`p-4 rounded-2xl bg-stone-900/90 border transition-all flex flex-col justify-between gap-4 cursor-pointer group hover:scale-[1.01] ${glowStyle}`}
+                  className={`p-4 rounded-2xl bg-stone-900/90 border transition-all flex flex-col gap-3 cursor-pointer group hover:scale-[1.01] ${glowStyle}`}
                 >
                   {/* Header: Grade Insignia & Callsign */}
                   <div className="flex items-start justify-between gap-3">
@@ -714,7 +1135,7 @@ export const TaskForceRosterView: React.FC = () => {
                   </div>
 
                   {/* Badges footer */}
-                  <div className="pt-2 border-t border-stone-800/60 flex items-center justify-between text-xs tabular-nums text-stone-500">
+                  <div className="mt-auto pt-2.5 border-t border-stone-800/60 flex items-center justify-between text-xs tabular-nums text-stone-500">
                     <div className="flex items-center gap-3">
                       {member.certificatesCount !== undefined && member.certificatesCount > 0 && (
                         <span className="flex items-center gap-1 text-stone-400">
@@ -839,13 +1260,240 @@ export const TaskForceRosterView: React.FC = () => {
           </div>
         </>
       )}
+        </>
+      ) : (
+        /* ============================================================ */
+        /* LEADERSHIP HIERARCHY TAB                                     */
+        /* ============================================================ */
+        <div className="space-y-0">
+          {/* Tier 1: Task Force Council */}
+          <section className="rounded-2xl bg-stone-900/85 border border-amber-500/25 p-5 sm:p-6 shadow-xl space-y-5">
+            <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2 pb-4 border-b border-stone-800/80">
+              <div className="flex items-center gap-3">
+                <div className="w-10 h-10 rounded-xl bg-amber-500/15 border border-amber-500/40 flex items-center justify-center shrink-0">
+                  <Crown className="w-5 h-5 text-amber-400" weight="fill" />
+                </div>
+                <div>
+                  <div className="flex items-center gap-2">
+                    <h2 className="font-display text-lg font-bold text-stone-100">
+                      Global Task Force Overlord Council
+                    </h2>
+                    <span className="px-2 py-0.5 rounded-full bg-amber-500/15 border border-amber-500/35 text-amber-300 text-[11px] font-mono font-semibold tabular-nums">
+                      {seniorDirectors.length + directors.length} Members
+                    </span>
+                  </div>
+                  <p className="text-xs text-stone-400 mt-0.5">
+                    Strategic command, policy, and task force administration
+                  </p>
+                </div>
+              </div>
+            </div>
+
+            {/* Sub-tier 1A: Senior Directors */}
+            <div className="space-y-3">
+              <div className="flex justify-center">
+                <span className="px-3 py-1 rounded-full bg-amber-500/15 border border-amber-500/40 text-amber-300 text-xs font-display font-bold tracking-wider uppercase flex items-center gap-1.5">
+                  <Crown className="w-3.5 h-3.5" weight="fill" />
+                  <span>
+                    Senior Directors ({seniorDirectors.length}/
+                    {Math.max(SENIOR_DIRECTOR_SEATS, seniorDirectors.length)})
+                  </span>
+                </span>
+              </div>
+
+              <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3.5">
+                {seniorDirectors.map((member) => (
+                  <CouncilLeaderCard
+                    key={`sd-${member.id}`}
+                    member={member}
+                    roleLabel="Senior Director"
+                    tier="senior"
+                    onSelect={setSelectedMember}
+                  />
+                ))}
+                {Array.from({
+                  length: Math.max(0, SENIOR_DIRECTOR_SEATS - seniorDirectors.length),
+                }).map((_, idx) => (
+                  <VacantCouncilCard
+                    key={`sd-vacant-${idx}`}
+                    roleLabel="Senior Director"
+                    tier="senior"
+                  />
+                ))}
+              </div>
+            </div>
+
+            {/* Vertical Org-Chart Stem: Senior Directors -> Directors */}
+            <div className="flex flex-col items-center py-0.5" aria-hidden="true">
+              <div className="w-2 h-2 rounded-full bg-amber-500/60 border border-amber-300/60" />
+              <div className="w-px h-6 bg-gradient-to-b from-amber-500/50 to-sky-500/45" />
+              <div className="w-2 h-2 rounded-full bg-sky-500/60 border border-sky-300/60" />
+            </div>
+
+            {/* Sub-tier 1B: Directors */}
+            <div className="space-y-3">
+              <div className="flex justify-center">
+                <span className="px-3 py-1 rounded-full bg-sky-500/15 border border-sky-500/40 text-sky-300 text-xs font-display font-bold tracking-wider uppercase flex items-center gap-1.5">
+                  <ShieldStar className="w-3.5 h-3.5" weight="fill" />
+                  <span>
+                    Directors ({directors.length}/{Math.max(DIRECTOR_SEATS, directors.length)})
+                  </span>
+                </span>
+              </div>
+
+              <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3.5 max-w-5xl mx-auto">
+                {directors.map((member) => (
+                  <CouncilLeaderCard
+                    key={`dir-${member.id}`}
+                    member={member}
+                    roleLabel="Director"
+                    tier="director"
+                    onSelect={setSelectedMember}
+                  />
+                ))}
+                {Array.from({
+                  length: Math.max(0, DIRECTOR_SEATS - directors.length),
+                }).map((_, idx) => (
+                  <VacantCouncilCard
+                    key={`dir-vacant-${idx}`}
+                    roleLabel="Director"
+                    tier="director"
+                  />
+                ))}
+              </div>
+            </div>
+          </section>
+
+          {/* Hierarchy Bridge Connector: Council -> Squadron Leadership */}
+          <div className="flex flex-col items-center" aria-hidden="true">
+            <div className="w-px h-5 bg-gradient-to-b from-amber-500/40 to-stone-700" />
+            <div className="w-2.5 h-2.5 rotate-45 bg-stone-900 border border-emerald-500/50" />
+            <div className="w-px h-5 bg-gradient-to-b from-stone-700 to-emerald-500/40" />
+          </div>
+
+          {/* Tier 2: Squadron Leadership */}
+          <section className="rounded-2xl bg-stone-900/85 border border-stone-800 p-5 sm:p-6 shadow-xl space-y-5">
+            <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2 pb-4 border-b border-stone-800/80">
+              <div className="flex items-center gap-3">
+                <div className="w-10 h-10 rounded-xl bg-emerald-500/15 border border-emerald-500/35 flex items-center justify-center shrink-0">
+                  <ShieldStar className="w-5 h-5 text-emerald-400" weight="fill" />
+                </div>
+                <div>
+                  <div className="flex items-center gap-2">
+                    <h2 className="font-display text-lg font-bold text-stone-100">
+                      Squadron Leadership
+                    </h2>
+                    <span className="px-2 py-0.5 rounded-full bg-emerald-500/15 border border-emerald-500/35 text-emerald-300 text-[11px] font-mono font-semibold tabular-nums">
+                      {squadronLeadershipGroups.length} Squadrons
+                    </span>
+                  </div>
+                  <p className="text-xs text-stone-400 mt-0.5">
+                    Operational squadron command teams including: CO, XO, Flight Leads, and unit level instructors.
+                  </p>
+                </div>
+              </div>
+            </div>
+
+            {squadronLeadershipGroups.length === 0 ? (
+              <div className="p-8 rounded-xl bg-stone-950/60 border border-stone-800 text-center text-xs text-stone-500">
+                No squadron leadership billets found in the synced roster.
+              </div>
+            ) : (
+              <div className="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-3 gap-4">
+                {squadronLeadershipGroups.map((group) => (
+                  <div
+                    key={group.name}
+                    className="rounded-xl bg-stone-950/65 border border-stone-800/90 p-4 space-y-3.5 flex flex-col"
+                  >
+                    {/* Squadron Header */}
+                    <div className="flex items-start justify-between gap-2.5 pb-3 border-b border-stone-800/80">
+                      <div className="flex items-center gap-3 min-w-0">
+                        {group.emblemUrl ? (
+                          <img
+                            src={group.emblemUrl}
+                            alt={group.name}
+                            className="w-10 h-10 rounded-xl object-contain bg-stone-900 p-1 border border-stone-800 shrink-0"
+                          />
+                        ) : (
+                          <div className="w-10 h-10 rounded-xl bg-stone-900 border border-stone-800 flex items-center justify-center shrink-0">
+                            <UsersFour className="w-5 h-5 text-stone-500" />
+                          </div>
+                        )}
+                        <div className="min-w-0">
+                          <div className="flex items-center gap-1.5 min-w-0">
+                            <h3 className="font-display font-bold text-sm text-stone-100 truncate">
+                              {group.name}
+                            </h3>
+                            {group.abbreviation && (
+                              <span className="px-1.5 py-0.2 rounded bg-stone-900 border border-stone-700 text-amber-300 font-mono text-[10px] font-bold shrink-0">
+                                {group.abbreviation}
+                              </span>
+                            )}
+                          </div>
+                          <div className="text-[11px] text-stone-400 truncate mt-0.5">
+                            {group.nickname ? `"${group.nickname}"` : 'Operational Squadron'}
+                            {group.memberCount > 0 ? ` • ${group.memberCount} Members` : ''}
+                          </div>
+                        </div>
+                      </div>
+
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setSelectedSquadron(group.name);
+                          setRosterSquadronFilter(group.name);
+                          setActiveView('roster');
+                        }}
+                        className="px-2.5 py-1 rounded-lg bg-stone-900 hover:bg-stone-800 border border-stone-700/80 text-stone-300 hover:text-amber-300 text-[11px] font-semibold flex items-center gap-1 transition-colors shrink-0 cursor-pointer"
+                        title={`View ${group.name} in Full Roster`}
+                      >
+                        <span>Roster</span>
+                        <ArrowRight className="w-3 h-3" />
+                      </button>
+                    </div>
+
+                    {/* Tree Branch: CO -> XO -> Flight Leaders */}
+                    <div className="ml-3 pl-4 border-l-2 border-stone-800 space-y-2.5">
+                      <SquadronLeaderBranchRow
+                        badge="CO"
+                        roleTitle="Commanding Officer"
+                        members={group.co}
+                        accent="emerald"
+                        vacantLabel="Vacant"
+                        onSelect={setSelectedMember}
+                      />
+                      <SquadronLeaderBranchRow
+                        badge="XO"
+                        roleTitle="Executive Officer"
+                        members={group.xo}
+                        accent="sky"
+                        vacantLabel="Vacant"
+                        onSelect={setSelectedMember}
+                      />
+                      <SquadronLeaderBranchRow
+                        badge="FL"
+                        roleTitle="Flight Leader"
+                        members={group.flightLeaders}
+                        accent="amber"
+                        onSelect={setSelectedMember}
+                      />
+                    </div>
+                  </div>
+                ))}
+              </div>
+            )}
+          </section>
+        </div>
+      )}
 
       {/* Member Detail Modal */}
-      {selectedMember && (
-        <div
-          onClick={() => setSelectedMember(null)}
-          className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/80 backdrop-blur-sm animate-fadeIn cursor-pointer"
-        >
+      {selectedMember &&
+        typeof document !== 'undefined' &&
+        createPortal(
+          <div
+            onClick={() => setSelectedMember(null)}
+            className="fixed inset-0 !m-0 w-screen h-screen z-[1400] flex items-center justify-center p-4 bg-black/80 backdrop-blur-sm animate-fadeIn cursor-pointer"
+          >
           <div
             onClick={(e) => e.stopPropagation()}
             className="bg-stone-900 border border-stone-700/80 rounded-2xl max-w-lg w-full overflow-hidden flex flex-col shadow-2xl cursor-default"
@@ -1043,8 +1691,9 @@ export const TaskForceRosterView: React.FC = () => {
               </button>
             </div>
           </div>
-        </div>
-      )}
+        </div>,
+          document.body
+        )}
     </div>
   );
 };

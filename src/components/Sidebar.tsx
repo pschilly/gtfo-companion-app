@@ -34,6 +34,7 @@ import {
   Sparkle,
   SquaresFour,
   UserCheck,
+  UserList,
   UsersFour,
   Warehouse,
 } from '@phosphor-icons/react';
@@ -249,11 +250,7 @@ export const Sidebar: React.FC = () => {
         {
           id: 'roster',
           label: 'Taskforce Roster',
-          icon: <UserCheck className="w-4 h-4" />,
-          badge: settings.rosterShowAllMembers ? 'ALL' : 'CORE',
-          badgeColor: settings.rosterShowAllMembers
-            ? 'bg-stone-800 text-stone-300'
-            : 'bg-amber-500/20 text-amber-300 border border-amber-500/40 font-bold',
+          icon: <UserList className="w-4 h-4" />,
         },
       ],
     },

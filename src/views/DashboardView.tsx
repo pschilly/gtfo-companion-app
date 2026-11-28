@@ -50,6 +50,8 @@ export const DashboardView: React.FC = () => {
 
   const airframes = memberProfile.qualifiedAirframes || [];
   const primaryAirframe = airframes.find((a) => a.isPrimary) || airframes[0] || null;
+  const assignedDisplayAirframe =
+    primaryAirframe?.name || memberProfile.squadronAssignment?.primaryAirframe || '';
   const certificates = memberProfile.certificates || [];
   const awards = memberProfile.awards || [];
   const totalCertXp = certificates.reduce((sum, c) => sum + (c.xpValue || 0), 0);
@@ -373,11 +375,11 @@ export const DashboardView: React.FC = () => {
                         &quot;{memberProfile.squadronAssignment.nickname}&quot;
                       </div>
                     )}
-                    {(memberProfile.squadronAssignment.primaryAirframe ||
+                    {(assignedDisplayAirframe ||
                       memberProfile.squadronAssignment.radioCallsign) && (
                       <div className="text-xs text-stone-400 truncate">
-                        {memberProfile.squadronAssignment.primaryAirframe}
-                        {memberProfile.squadronAssignment.primaryAirframe &&
+                        {assignedDisplayAirframe}
+                        {assignedDisplayAirframe &&
                         memberProfile.squadronAssignment.radioCallsign
                           ? ' • '
                           : ''}

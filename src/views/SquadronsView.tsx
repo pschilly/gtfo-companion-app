@@ -1,4 +1,5 @@
 import React, { useMemo, useState } from 'react';
+import { createPortal } from 'react-dom';
 import {
   AirplaneTilt,
   Broadcast,
@@ -349,11 +350,13 @@ export const SquadronsView: React.FC = () => {
       )}
 
       {/* Squadron Detail Modal */}
-      {inspectedSquadron && (
-        <div
-          onClick={() => setInspectedSquadron(null)}
-          className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/80 backdrop-blur-sm animate-fadeIn cursor-pointer"
-        >
+      {inspectedSquadron &&
+        typeof document !== 'undefined' &&
+        createPortal(
+          <div
+            onClick={() => setInspectedSquadron(null)}
+            className="fixed inset-0 !m-0 w-screen h-screen z-[1400] flex items-center justify-center p-4 bg-black/80 backdrop-blur-sm animate-fadeIn cursor-pointer"
+          >
           <div
             onClick={(e) => e.stopPropagation()}
             className="bg-stone-900 border border-stone-700/80 rounded-2xl max-w-2xl w-full max-h-[90vh] overflow-hidden flex flex-col shadow-2xl cursor-default"
@@ -590,8 +593,9 @@ export const SquadronsView: React.FC = () => {
               </button>
             </div>
           </div>
-        </div>
-      )}
+        </div>,
+          document.body
+        )}
     </div>
   );
 };
