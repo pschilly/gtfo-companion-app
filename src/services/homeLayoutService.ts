@@ -67,16 +67,16 @@ export const HOME_WIDGET_CATALOG: HomeWidgetCatalogEntry[] = [
     title: 'Training Queue & Certifications',
     subtitle: 'Tracked LMS courses & earned quals',
     description:
-      'Monitor your tracked Qualifications Zone courses, checkpoint progress, and issued certifications.',
+      'Monitor your tracked Qualifications Zone courses and issued certifications.',
     defaultColSpan: 6,
     defaultEnabled: false,
   },
   {
     id: 'qualified_airframes',
-    title: 'Qualified Airframes',
-    subtitle: 'Cleared fleet & flight roles',
+    title: 'Airframes',
+    subtitle: 'Qualified & in-training platforms',
     description:
-      'Snapshot of your qualified DCS aircraft, primary airframe badge, and pilot/crew/instructor roles.',
+      'Snapshot of your qualified and in-training DCS aircraft, primary airframe badge, and flight roles.',
     defaultColSpan: 6,
     defaultEnabled: false,
   },

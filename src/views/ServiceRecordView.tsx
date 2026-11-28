@@ -256,13 +256,9 @@ export const ServiceRecordView: React.FC = () => {
             <h1 className="font-display text-2xl sm:text-3xl font-bold bg-gradient-to-r from-amber-200 via-amber-400 to-amber-200 bg-clip-text text-transparent">
               My Service Record
             </h1>
-            <span className="px-2 py-0.5 rounded bg-amber-500/20 border border-amber-500/40 text-amber-300 text-[11px] font-bold tabular-nums">
-              {records.length} {records.length === 1 ? 'ENTRY' : 'ENTRIES'}
-            </span>
           </div>
           <p className="text-xs text-stone-400 mt-0.5">
-            Chronological personnel file, sortie attendance ledger, rank promotions, and experience logs for{' '}
-            <strong className="text-stone-200">{memberProfile.callsign}</strong>.
+            Your chronological personnel file, sortie attendance ledger, rank promotions, and experience logs.
           </p>
         </div>
 

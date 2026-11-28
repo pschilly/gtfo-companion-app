@@ -49,7 +49,15 @@ export const DashboardView: React.FC = () => {
   const [isSyncingPortal, setIsSyncingPortal] = useState(false);
 
   const airframes = memberProfile.qualifiedAirframes || [];
-  const primaryAirframe = airframes.find((a) => a.isPrimary) || airframes[0] || null;
+  const qualifiedOnlyAirframes = airframes.filter(
+    (a) => (a.status || 'qualified').toLowerCase() !== 'in_training'
+  );
+  const primaryAirframe =
+    qualifiedOnlyAirframes.find((a) => a.isPrimary) ||
+    airframes.find((a) => a.isPrimary) ||
+    qualifiedOnlyAirframes[0] ||
+    airframes[0] ||
+    null;
   const assignedDisplayAirframe =
     primaryAirframe?.name || memberProfile.squadronAssignment?.primaryAirframe || '';
   const certificates = memberProfile.certificates || [];
@@ -240,7 +248,7 @@ export const DashboardView: React.FC = () => {
               <button
                 onClick={() => setActiveTab('airframes')}
                 className="px-2 py-0.5 rounded bg-stone-900 hover:bg-stone-800 border border-stone-800 text-[11px] font-medium tabular-nums text-stone-300 flex items-center gap-1 transition-colors hover:text-amber-300"
-                title="View Qualified Airframes"
+                title="View Airframes"
               >
                 <AirplaneTilt className="w-3 h-3 text-amber-400" />
                 <span>{airframes.length} Airframe{airframes.length === 1 ? '' : 's'}</span>
@@ -488,7 +496,7 @@ export const DashboardView: React.FC = () => {
               </div>
               <div className="min-w-0">
                 <h3 className="font-display font-bold text-stone-100 text-base group-hover:text-amber-400 transition-colors truncate">
-                  Qualified Airframes
+                  Airframes
                 </h3>
                 <p className="text-xs text-stone-400 truncate">
                   {primaryAirframe?.name || 'Airframe Ratings'}
@@ -502,7 +510,7 @@ export const DashboardView: React.FC = () => {
           <div className="flex items-center justify-between text-xs text-stone-400 pt-2.5 border-t border-stone-800/80">
             <span>{airframes.filter((a) => a.isInstructor).length > 0 ? 'Instructor Rated' : 'Standard Pilot'}</span>
             <span className="text-amber-400 group-hover:translate-x-0.5 transition-transform flex items-center gap-1 font-semibold">
-              Open Hangar <ArrowRight className="w-3.5 h-3.5" />
+              View Airframes <ArrowRight className="w-3.5 h-3.5" />
             </span>
           </div>
         </div>

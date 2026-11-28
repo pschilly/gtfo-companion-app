@@ -709,7 +709,7 @@ export const TopBar: React.FC<TopBarProps> = ({ searchQuery, onSearchChange }) =
                       <div className="px-2 py-1 text-[11px] font-semibold uppercase tracking-wider text-amber-400/90 flex items-center justify-between">
                         <span className="flex items-center gap-1.5">
                           <Airplane className="w-3.5 h-3.5 text-amber-400" />
-                          <span>Qualified Airframes</span>
+                          <span>Airframes</span>
                         </span>
                         <span className="text-stone-500 tabular-nums">{matchingAirframes.length} match{matchingAirframes.length === 1 ? '' : 'es'}</span>
                       </div>

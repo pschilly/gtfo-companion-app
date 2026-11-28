@@ -28,7 +28,7 @@ export const DossierNav: React.FC = () => {
     },
     {
       id: 'airframes',
-      label: 'Qualified Airframes',
+      label: 'Airframes',
       icon: <AirplaneTilt className="w-4 h-4" />,
       count: memberProfile.qualifiedAirframes?.length || 0,
     },

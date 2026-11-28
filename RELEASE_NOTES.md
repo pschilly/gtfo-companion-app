@@ -1,11 +1,15 @@
-### v0.0.18 - 2026-11-28
-- **Air Traffic Control (ATC) & Flight Plans**:
-  - Added an **"Open the plan on the map"** button in the flight plan dossier header to open the Campaign Map, load the Flight Planner drawer, and focus the route.
-  - Added filtering (**Active**, **24H**, **7D**, **All**) and sorting (**Newest first**, **Oldest first**, **By launch time**, **By callsign**) for ATC Filed Plans, persisted across sessions.
-  - Scoped **Active** filed plans to **Active** and **Open** missions while excluding sorties that already have an AAR, with a header summary badge and one-click "Show all" link for older plans.
-  - Replaced the `PRIV` text badge with **Private (lock)** and **Public (globe)** icons with hover tooltips.
-- **System Settings — Map & Flight Path Preferences**:
-  - Added a dedicated **Map** tab under System Settings and relocated **Flight Path Settings** (**Leg Doghouses** and **Route Ticks**) there so preferences persist across sessions (with automatic migration and a **Map Settings…** shortcut in the map right-click menu).
-  - Added a persistent **Default Unit of Measure (`NM` or `KM`)** setting for the Campaign Map, plus a **Reset Map Defaults** button.
-- **Event Calendar & RSVP**:
-  - Refined RSVP eligibility and support role qualification checks using portal `rsvp_options`, improved default slot selection, and updated the RSVP flow.
+### v0.0.19 - 2026-11-28
+- **Task Force Roster & Chain of Command**:
+  - Added a hierarchical **Leadership** tab (now the default roster view) displaying the **Task Force Council** (**Senior Directors** and **Directors**, including vacant seat cards) flowing into **Squadron Leadership** (**CO**, **XO**, and **Flight Leaders**), with full airframe names and consistent card alignment.
+  - Updated the **Full Roster** and **Squadron Roster** views to sort and present personnel in a tiered **Chain of Command** layout (**CO** → **XO** → **Staff** [`FL`, `FI`, Specialists, and administrative billets] → **Flight Personnel** ordered by grade and seniority) with org-chart connectors, color-coded billet badges, and a **Squadron Chain-of-Command** header banner.
+  - Updated the **Task Force Roster** sidebar entry with a cleaner icon and removed the `CORE` pill.
+- **Pilot Dossier — Airframes & Overview**:
+  - Renamed **Qualified Airframes** to **Airframes**, displaying both **Qualified** and **In Training** aircraft in dedicated sections with a 4-card readiness strip.
+  - Added the ability to add and remove **In Training** airframes directly from the dossier (backed by the portal training airframes API).
+  - Fixed the Dossier Overview Squadron Assignment card to show the member's **primary airframe** instead of the squadron's first assigned airframe.
+  - Cleaned up navigation wording (**Hangar** → **Liveries** / **View Airframes**) and streamlined header copy across **Home**, **Awards**, and **Service Record**.
+- **Qualifications Zone**:
+  - Removed local-only self-checkable syllabus hop checkboxes, `COMPLETED`/`PENDING` hop pills, and fake self-paced progress bars from the **Qualifications Zone**, **Training Queue** home widget, and **Settings**, replacing them with read-only syllabus cards and real portal-driven `ISSUED` status and XP/hop metadata.
+- **UI & Updater Polish**:
+  - Portaled modal backdrops across **Event Calendar**, **Squadrons**, **Task Force Roster**, **Airframes**, and **App Update** modals to `document.body` to eliminate top-bar backdrop gaps.
+  - Fixed clicking **Open** on an app update notification so it triggers an update check and displays clear checking/up-to-date states in the update modal.

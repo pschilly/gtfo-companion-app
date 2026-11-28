@@ -327,7 +327,7 @@ export const SettingsView: React.FC = () => {
                 </h3>
               </div>
               <p className="text-xs text-stone-400 leading-relaxed">
-                Manage your personal self-paced training queue and interactive syllabus checkpoints.
+                Manage your bookmarked Qualifications Zone training queue.
               </p>
 
               <div className="p-3.5 rounded-xl bg-stone-950/80 border border-stone-800 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
@@ -335,9 +335,6 @@ export const SettingsView: React.FC = () => {
                   <span className="text-stone-300 font-semibold">Currently Tracked: </span>
                   <span className="text-amber-400 font-bold">
                     {(settings.trackedQualificationIds || []).length} Qualifications
-                  </span>
-                  <span className="text-stone-500 ml-2">
-                    ({Object.keys(settings.completedQualificationCheckpoints || {}).filter((k) => settings.completedQualificationCheckpoints?.[k]).length} checkpoints marked)
                   </span>
                 </div>
 

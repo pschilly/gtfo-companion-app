@@ -214,7 +214,7 @@ export const Sidebar: React.FC = () => {
         },
         {
           id: 'airframes',
-          label: 'Qualified Airframes',
+          label: 'Airframes',
           icon: <AirplaneTilt className="w-4 h-4" />,
           badge: memberProfile.qualifiedAirframes?.length || undefined,
         },

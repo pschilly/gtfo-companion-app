@@ -54,13 +54,12 @@ export const AwardsView: React.FC = () => {
             <h1 className="font-display text-2xl sm:text-3xl font-bold bg-gradient-to-r from-amber-200 via-amber-400 to-amber-200 bg-clip-text text-transparent">
               Awards &amp; Decorations
             </h1>
-            <span className="px-2 py-0.5 rounded bg-amber-500/20 border border-amber-500/40 text-amber-300 text-[11px] font-bold tabular-nums">
+            {/* <span className="px-2 py-0.5 rounded bg-amber-500/20 border border-amber-500/40 text-amber-300 text-[11px] font-bold tabular-nums">
               {awards.length} COMMENDATION{awards.length === 1 ? '' : 'S'}
-            </span>
+            </span> */}
           </div>
           <p className="text-xs text-stone-400 mt-0.5">
-            Official combat campaign stars, community achievements, and military ribbons authorized for{' '}
-            <strong className="text-stone-200">{memberProfile.callsign}</strong>.
+            Official record of your campaign stars, community achievements, and other decorations.
           </p>
         </div>
 

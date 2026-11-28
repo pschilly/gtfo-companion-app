@@ -6,7 +6,14 @@ import { getWidgetListLayout, HomeWidgetProps } from './types';
 export const QualifiedAirframesWidget: React.FC<HomeWidgetProps> = ({ colSpan }) => {
   const { memberProfile, setActiveTab } = useApp();
   const { maxListCount, listContainerClass } = getWidgetListLayout(colSpan);
-  const airframesSlice = (memberProfile.qualifiedAirframes || []).slice(0, maxListCount);
+  const allAirframes = memberProfile.qualifiedAirframes || [];
+  const qualifiedCount = allAirframes.filter(
+    (af) => (af.status || 'qualified').toLowerCase() !== 'in_training'
+  ).length;
+  const inTrainingCount = allAirframes.filter(
+    (af) => (af.status || '').toLowerCase() === 'in_training'
+  ).length;
+  const airframesSlice = allAirframes.slice(0, maxListCount);
 
   return (
     <>
@@ -18,10 +25,10 @@ export const QualifiedAirframesWidget: React.FC<HomeWidgetProps> = ({ colSpan })
             </div>
             <div>
               <h3 className="font-display font-bold text-stone-100 text-base">
-                Qualified Airframes
+                Airframes
               </h3>
               <p className="text-xs text-stone-400">
-                Cleared fleet &amp; flight roles
+                Qualified &amp; in-training platforms
               </p>
             </div>
           </div>
@@ -65,6 +72,11 @@ export const QualifiedAirframesWidget: React.FC<HomeWidgetProps> = ({ colSpan })
                           PRIMARY
                         </span>
                       )}
+                      {(af.status || '').toLowerCase() === 'in_training' && (
+                        <span className="px-1.5 py-0.5 rounded text-[11px] font-bold bg-amber-500/15 text-amber-300 border border-amber-500/35 shrink-0">
+                          IN TRAINING
+                        </span>
+                      )}
                     </div>
                     <div className="text-xs text-stone-400 truncate">
                       {af.roleLabel || af.role || 'Pilot'}
@@ -90,14 +102,14 @@ export const QualifiedAirframesWidget: React.FC<HomeWidgetProps> = ({ colSpan })
           </div>
         ) : (
           <div className="mt-4 py-8 text-center text-xs text-stone-500">
-            No qualified airframes recorded yet.
+            No airframes recorded yet.
           </div>
         )}
       </div>
 
       <div className="mt-4 pt-3 border-t border-stone-800 flex items-center justify-between text-xs text-stone-400">
         <span>
-          {(memberProfile.qualifiedAirframes || []).length} qualified platform(s)
+          {qualifiedCount} qualified{inTrainingCount > 0 ? ` · ${inTrainingCount} in training` : ''}
         </span>
         <button
           onClick={() => setActiveTab('airframes')}

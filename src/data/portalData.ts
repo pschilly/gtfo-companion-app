@@ -718,6 +718,8 @@ export function normalizeMemberPortalProfile(
               status: 'qualified',
             };
           }
+          const parsedStatus = String(item.status || 'qualified');
+          const isInTraining = parsedStatus.toLowerCase() === 'in_training';
           return {
             id: Number(item.id || idx + 1),
             name: String(item.name || item.airframe || 'Airframe'),
@@ -725,12 +727,16 @@ export function normalizeMemberPortalProfile(
             dcsEntity: String(item.dcsEntity || item.dcs_entity || ''),
             imageUrl: item.imageUrl || item.image_url || null,
             isPrimary: Boolean(item.isPrimary ?? item.is_primary ?? false),
-            isPilot: Boolean(item.isPilot ?? item.is_pilot ?? true),
+            isPilot: isInTraining
+              ? Boolean(item.isPilot ?? item.is_pilot ?? false)
+              : Boolean(item.isPilot ?? item.is_pilot ?? true),
             isCrew: Boolean(item.isCrew ?? item.is_crew ?? false),
             isInstructor: Boolean(item.isInstructor ?? item.is_instructor ?? false),
-            role: String(item.role || 'pilot'),
-            roleLabel: String(item.roleLabel || item.role_label || 'Pilot'),
-            status: String(item.status || 'qualified'),
+            role: String(item.role || (isInTraining ? 'student' : 'pilot')),
+            roleLabel: String(
+              item.roleLabel || item.role_label || (isInTraining ? 'In Training' : 'Pilot')
+            ),
+            status: parsedStatus,
             discordRole: item.discordRole || item.discord_role,
             squadron: item.squadron ? String(item.squadron) : undefined,
           };
