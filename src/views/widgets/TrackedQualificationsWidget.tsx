@@ -1,6 +1,7 @@
 import React, { useMemo } from 'react';
-import { ArrowRight, Certificate, GraduationCap } from '@phosphor-icons/react';
+import { ArrowRight, Certificate, CheckCircle, GraduationCap } from '@phosphor-icons/react';
 import { useApp } from '../../context/AppContext';
+import { QualificationCourse } from '../../types';
 import { getWidgetListLayout, HomeWidgetProps } from './types';
 
 export const TrackedQualificationsWidget: React.FC<HomeWidgetProps> = ({ colSpan }) => {
@@ -16,8 +17,26 @@ export const TrackedQualificationsWidget: React.FC<HomeWidgetProps> = ({ colSpan
     return (memberProfile.certificates || []).filter((c) => c.isIssued).length;
   }, [memberProfile.certificates]);
 
+  const issuedCertCodes = useMemo(() => {
+    const set = new Set<string>();
+    (memberProfile.certificates || [])
+      .filter((c) => c.isIssued)
+      .forEach((c) => {
+        if (c.code) set.add(c.code.toUpperCase());
+        if (c.slug) set.add(c.slug.toLowerCase());
+        if (c.id) set.add(String(c.id));
+      });
+    return set;
+  }, [memberProfile.certificates]);
+
+  const isCourseIssued = (course: QualificationCourse): boolean => {
+    if (issuedCertCodes.has(String(course.id))) return true;
+    if (course.code && issuedCertCodes.has(course.code.toUpperCase())) return true;
+    if (course.slug && issuedCertCodes.has(course.slug.toLowerCase())) return true;
+    return false;
+  };
+
   const trackedSlice = trackedCourses.slice(0, maxListCount);
-  const completedCheckpoints = settings.completedQualificationCheckpoints || {};
 
   return (
     <>
@@ -50,10 +69,7 @@ export const TrackedQualificationsWidget: React.FC<HomeWidgetProps> = ({ colSpan
           <div className={listContainerClass}>
             {trackedSlice.map((course) => {
               const totalReq = course.requirements?.length || 0;
-              const doneReq = (course.requirements || []).reduce((acc, _, idx) => {
-                return completedCheckpoints[`${course.id}_${idx}`] ? acc + 1 : acc;
-              }, 0);
-              const pct = totalReq > 0 ? Math.round((doneReq / totalReq) * 100) : 0;
+              const isIssued = isCourseIssued(course);
 
               return (
                 <div
@@ -70,20 +86,22 @@ export const TrackedQualificationsWidget: React.FC<HomeWidgetProps> = ({ colSpan
                         {course.name}
                       </span>
                     </div>
-                    <span className="text-[11px] text-stone-400 tabular-nums shrink-0">
-                      {doneReq}/{totalReq} checks
-                    </span>
+                    {isIssued ? (
+                      <span className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded bg-emerald-500/15 border border-emerald-500/30 text-emerald-300 text-[10px] font-bold uppercase shrink-0">
+                        <CheckCircle className="w-3 h-3" weight="fill" />
+                        <span>ISSUED</span>
+                      </span>
+                    ) : (
+                      <span className="text-[11px] font-mono text-emerald-400 font-semibold shrink-0">
+                        +{course.xpValue.toLocaleString()} XP
+                      </span>
+                    )}
                   </div>
 
-                  <div className="flex items-center gap-2">
-                    <div className="flex-1 h-1.5 rounded-full bg-stone-900 border border-stone-800 overflow-hidden">
-                      <div
-                        className="h-full bg-emerald-400 rounded-full transition-all"
-                        style={{ width: `${pct}%` }}
-                      />
-                    </div>
-                    <span className="text-[11px] font-mono text-emerald-400 font-semibold shrink-0">
-                      {pct}%
+                  <div className="flex items-center justify-between gap-2 text-[11px] text-stone-400">
+                    <span className="truncate">{course.airframe || course.category}</span>
+                    <span className="tabular-nums shrink-0">
+                      {totalReq} {totalReq === 1 ? 'Hop' : 'Hops'}
                     </span>
                   </div>
                 </div>
