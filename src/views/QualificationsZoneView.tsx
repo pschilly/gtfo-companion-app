@@ -1,4 +1,4 @@
-import React, { useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useState } from 'react';
 import {
   AirplaneTilt,
   ArrowSquareOut,
@@ -21,6 +21,7 @@ import {
   X,
 } from '@phosphor-icons/react';
 import { STATIC_CONFIG } from '../config/constants';
+import { ShareLinkButton } from '../components/ShareLinkButton';
 import { useApp } from '../context/AppContext';
 import { QualificationCourse } from '../types';
 
@@ -43,6 +44,8 @@ export const QualificationsZoneView: React.FC = () => {
     settings,
     toggleTrackedQualification,
     isQualificationTracked,
+    selectedQualificationTarget,
+    setSelectedQualificationTarget,
   } = useApp();
 
   const [activeTab, setActiveTab] = useState<'all' | 'tracked' | 'issued'>('all');
@@ -50,6 +53,34 @@ export const QualificationsZoneView: React.FC = () => {
   const [selectedCategory, setSelectedCategory] = useState<string>('all');
   const [searchQuery, setSearchQuery] = useState('');
   const [expandedCourseIds, setExpandedCourseIds] = useState<Record<number, boolean>>({});
+
+  useEffect(() => {
+    if (!selectedQualificationTarget || qualificationsCatalog.length === 0) return;
+
+    const needle = selectedQualificationTarget.trim().toLowerCase();
+    const match = qualificationsCatalog.find(
+      (c) =>
+        String(c.id) === needle ||
+        c.code.toLowerCase() === needle ||
+        c.slug.toLowerCase() === needle
+    );
+
+    if (match) {
+      setActiveTab('all');
+      setSelectedAirframe('all');
+      setSelectedCategory('all');
+      setSearchQuery('');
+      setExpandedCourseIds((prev) => ({ ...prev, [match.id]: true }));
+      window.setTimeout(() => {
+        const el = document.getElementById(`qual-course-${match.id}`);
+        if (el) {
+          el.scrollIntoView({ behavior: 'smooth', block: 'center' });
+        }
+      }, 80);
+    }
+
+    setSelectedQualificationTarget(null);
+  }, [selectedQualificationTarget, qualificationsCatalog, setSelectedQualificationTarget]);
 
   const trackedIds = settings.trackedQualificationIds || [];
 
@@ -181,7 +212,9 @@ export const QualificationsZoneView: React.FC = () => {
           </p>
         </div>
 
-        <div className="flex items-center gap-2.5 self-start sm:self-auto">
+        <div className="flex flex-wrap items-center gap-2.5 self-start sm:self-auto">
+          <ShareLinkButton target={{ type: 'qualifications' }} label="Share" />
+
           <a
             href={STATIC_CONFIG.kbUrl}
             target="_blank"
@@ -394,6 +427,7 @@ export const QualificationsZoneView: React.FC = () => {
 
             return (
               <div
+                id={`qual-course-${course.id}`}
                 key={course.id}
                 className={`rounded-2xl bg-stone-900/90 border transition-all overflow-hidden shadow-lg ${
                   isIssued
@@ -514,6 +548,12 @@ export const QualificationsZoneView: React.FC = () => {
                         <CaretDown className="w-3.5 h-3.5 text-amber-400" />
                       )}
                     </button>
+
+                    <ShareLinkButton
+                      target={{ type: 'qualifications', target: course.code || course.id }}
+                      iconOnly
+                      title="Copy share link to this qualification"
+                    />
                   </div>
                 </div>
 

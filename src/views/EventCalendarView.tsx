@@ -32,6 +32,7 @@ import {
   X,
 } from '@phosphor-icons/react';
 import { useApp } from '../context/AppContext';
+import { ShareLinkButton } from '../components/ShareLinkButton';
 import {
   fetchCalendarEventDetail,
   fetchCalendarEvents,
@@ -1417,6 +1418,11 @@ export const EventCalendarView: React.FC = () => {
                   <span>{stats.attendingCount} Active RSVP{stats.attendingCount === 1 ? '' : 's'}</span>
                 </span>
               )}
+              <ShareLinkButton
+                target={{ type: 'calendar' }}
+                label="Share Calendar"
+                size="sm"
+              />
             </div>
 
             <h1 className="font-display text-2xl sm:text-3xl font-bold text-stone-100">
@@ -1971,6 +1977,11 @@ export const EventCalendarView: React.FC = () => {
               </div>
 
               <div className="flex flex-wrap items-center gap-2 shrink-0">
+                <ShareLinkButton
+                  target={{ type: 'calendar', eventUid: selectedEvent.uid }}
+                  label="Share"
+                  size="sm"
+                />
                 {selectedEvent.type === 'campaign' && selectedEvent.mission_id && (
                   <button
                     type="button"

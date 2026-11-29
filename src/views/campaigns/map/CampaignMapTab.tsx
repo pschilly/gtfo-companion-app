@@ -11,6 +11,7 @@ import {
   MapPin,
   Path,
   Ruler,
+  ShareNetwork,
   ShieldWarning,
   SlidersHorizontal,
   Target,
@@ -105,11 +106,13 @@ import { MeasurePoint, MeasureToolDrawer } from './MeasureToolDrawer';
 import { SupportAssetsDrawer } from './SupportAssetsDrawer';
 import { TacticalMarkingsDrawer } from './TacticalMarkingsDrawer';
 import { ThreatEditorDrawer } from './TacticalEditorsDrawers';
+import { copyShareLinkToClipboard } from '../../../utils/deepLinks';
 
 interface CampaignMapTabProps {
   campaign: CampaignItem;
   initialFlightPlanId?: number | null;
   initialMissionId?: number | null;
+  initialCoords?: { lat: number; lng: number } | null;
   onConsumedInitialTarget?: () => void;
 }
 
@@ -131,6 +134,7 @@ export const CampaignMapTab: React.FC<CampaignMapTabProps> = ({
   campaign,
   initialFlightPlanId,
   initialMissionId,
+  initialCoords,
   onConsumedInitialTarget,
 }) => {
   const {
@@ -873,18 +877,27 @@ export const CampaignMapTab: React.FC<CampaignMapTabProps> = ({
 
   // Re-arm deep-link consumption whenever a new target is requested while mounted
   useEffect(() => {
-    if (initialFlightPlanId || initialMissionId) {
+    if (initialFlightPlanId || initialMissionId || initialCoords) {
       consumedTargetRef.current = false;
     }
-  }, [initialFlightPlanId, initialMissionId]);
+  }, [initialFlightPlanId, initialMissionId, initialCoords]);
 
-  // Consume deep links (`initialMissionId` / `initialFlightPlanId`) once data is loaded
+  // Consume deep links (`initialMissionId` / `initialFlightPlanId` / `initialCoords`) once data is loaded
   useEffect(() => {
     if (!mapData || consumedTargetRef.current) return;
 
     if (initialFlightPlanId) {
       consumedTargetRef.current = true;
       handleOpenFlightPlan(initialFlightPlanId);
+      onConsumedInitialTarget?.();
+      return;
+    }
+
+    if (initialCoords) {
+      consumedTargetRef.current = true;
+      setConverterPick({ lat: initialCoords.lat, lng: initialCoords.lng });
+      setConverterPin({ lat: initialCoords.lat, lng: initialCoords.lng, seq: Date.now() });
+      handleCenterMap(initialCoords.lat, initialCoords.lng);
       onConsumedInitialTarget?.();
       return;
     }
@@ -901,7 +914,15 @@ export const CampaignMapTab: React.FC<CampaignMapTabProps> = ({
       }
       onConsumedInitialTarget?.();
     }
-  }, [mapData, initialMissionId, initialFlightPlanId, handleOpenFlightPlan, onConsumedInitialTarget]);
+  }, [
+    mapData,
+    initialMissionId,
+    initialFlightPlanId,
+    initialCoords,
+    handleOpenFlightPlan,
+    handleCenterMap,
+    onConsumedInitialTarget,
+  ]);
 
   // Apply airbase SID/STAR/IAP/Overhead procedure to active flight plan
   // Route & Waypoint Callbacks (1-for-1 Portal Parity)
@@ -2483,6 +2504,28 @@ export const CampaignMapTab: React.FC<CampaignMapTabProps> = ({
             >
               <MapPin className="w-3.5 h-3.5 text-amber-400" />
               <span>Open in Converter</span>
+            </button>
+            <button
+              type="button"
+              onClick={() => {
+                void copyShareLinkToClipboard(
+                  {
+                    type: 'campaigns',
+                    campaignId: campaign.id,
+                    subTab: 'map',
+                    lat: Number(contextMenu.lat.toFixed(5)),
+                    lng: Number(contextMenu.lng.toFixed(5)),
+                  },
+                  baseUrl
+                )
+                  .then(() => handleNotify('success', 'Map coordinate share link copied.'))
+                  .catch(() => {});
+                setContextMenu(null);
+              }}
+              className="w-full px-3 py-1.5 text-left hover:bg-stone-800/80 flex items-center gap-2 cursor-pointer"
+            >
+              <ShareNetwork className="w-3.5 h-3.5 text-amber-300" />
+              <span>Copy Map Share Link</span>
             </button>
             <button
               type="button"

@@ -100,6 +100,8 @@ import {
 } from '../services/notificationService';
 import { isTauriRuntime } from '../services/tauriBridge';
 import { listen } from '@tauri-apps/api/event';
+import { getCurrent as getCurrentDeepLinks, onOpenUrl as onOpenDeepLinkUrl } from '@tauri-apps/plugin-deep-link';
+import { parseDeepLinkUrl } from '../utils/deepLinks';
 import { AppNotification } from '../types';
 
 export interface MemberProfileOverridePatch {
@@ -274,6 +276,13 @@ interface AppContextValue {
   mapFocusFlightPlanId: number | null;
   clearMapFocusFlightPlan: () => void;
   openFlightPlanOnMap: (campaignId: number, flightPlanId: number) => void;
+  mapFocusMissionId: number | null;
+  setMapFocusMissionId: (id: number | null) => void;
+  mapFocusCoords: { lat: number; lng: number } | null;
+  setMapFocusCoords: (coords: { lat: number; lng: number } | null) => void;
+  selectedQualificationTarget: string | null;
+  setSelectedQualificationTarget: (target: string | null) => void;
+  handleDeepLinkUrl: (rawUrl: string) => boolean;
   /** Settings sub-tab requested by another view (consumed by SettingsView on mount). */
   requestedSettingsSubTab: string | null;
   openSettingsSubTab: (subTab: string) => void;
@@ -421,6 +430,10 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
   );
 
   const [mapFocusFlightPlanId, setMapFocusFlightPlanId] = useState<number | null>(null);
+  const [mapFocusMissionId, setMapFocusMissionId] = useState<number | null>(null);
+  const [mapFocusCoords, setMapFocusCoords] = useState<{ lat: number; lng: number } | null>(null);
+  const [selectedQualificationTarget, setSelectedQualificationTarget] = useState<string | null>(null);
+  const lastDeepLinkRef = useRef<{ url: string; ts: number }>({ url: '', ts: 0 });
 
   const clearMapFocusFlightPlan = useCallback(() => {
     setMapFocusFlightPlanId(null);
@@ -430,6 +443,8 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     setSelectedCampaignId(campaignId);
     setSelectedCampaignMissionId(null);
     setCalendarReturnContext(null);
+    setMapFocusMissionId(null);
+    setMapFocusCoords(null);
     setMapFocusFlightPlanId(flightPlanId);
     setActiveCampaignSubTab('map');
     setActiveTab('campaigns');
@@ -1211,6 +1226,163 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       if (unlisten) unlisten();
     };
   }, [checkForAppUpdateAction]);
+
+  const handleDeepLinkUrl = useCallback(
+    (rawUrl: string): boolean => {
+      const normalized = rawUrl.trim();
+      if (!normalized) return false;
+
+      const now = Date.now();
+      if (
+        lastDeepLinkRef.current.url === normalized &&
+        now - lastDeepLinkRef.current.ts < 1500
+      ) {
+        return true;
+      }
+
+      const target = parseDeepLinkUrl(normalized);
+      if (!target) {
+        return false;
+      }
+
+      lastDeepLinkRef.current = { url: normalized, ts: now };
+
+      switch (target.type) {
+        case 'home':
+          setActiveTab('home');
+          break;
+
+        case 'calendar':
+          setCalendarReturnContext(null);
+          setActiveTab('calendar');
+          if (target.eventUid) {
+            setSelectedCalendarEventUid(target.eventUid);
+          }
+          break;
+
+        case 'qualifications':
+          setActiveTab('qualifications_zone');
+          if (target.target !== null && target.target !== undefined) {
+            setSelectedQualificationTarget(String(target.target));
+          }
+          break;
+
+        case 'campaigns':
+          setCalendarReturnContext(null);
+          if (target.campaignId && target.campaignId > 0) {
+            setSelectedCampaignId(target.campaignId);
+          }
+          if (
+            target.flightPlanId !== null &&
+            target.flightPlanId !== undefined &&
+            String(target.flightPlanId).trim() !== ''
+          ) {
+            const numericPlanId = Number(target.flightPlanId);
+            if (target.campaignId && Number.isFinite(numericPlanId) && numericPlanId > 0) {
+              openFlightPlanOnMap(target.campaignId, numericPlanId);
+            } else {
+              setSelectedFlightPlanId(target.flightPlanId);
+              setActiveTab('atc');
+            }
+          } else if (target.missionId && target.missionId > 0 && target.subTab !== 'map') {
+            openCampaignMissionModal(
+              target.campaignId ?? null,
+              target.missionId,
+              target.missionSection ?? 'overview'
+            );
+          } else if (target.subTab) {
+            setSelectedCampaignMissionId(null);
+            setActiveTab('campaigns');
+            setActiveCampaignSubTab(target.subTab);
+            if (target.subTab === 'map') {
+              setMapFocusFlightPlanId(null);
+              if (
+                typeof target.lat === 'number' &&
+                typeof target.lng === 'number' &&
+                Number.isFinite(target.lat) &&
+                Number.isFinite(target.lng)
+              ) {
+                setMapFocusCoords({ lat: target.lat, lng: target.lng });
+              } else {
+                setMapFocusCoords(null);
+              }
+              if (target.missionId && target.missionId > 0) {
+                setMapFocusMissionId(target.missionId);
+              }
+            }
+          } else if (target.campaignId && target.campaignId > 0) {
+            setSelectedCampaignMissionId(null);
+            setActiveTab('campaigns');
+            setActiveCampaignSubTab('overview');
+          } else {
+            setSelectedCampaignMissionId(null);
+            setActiveTab('campaigns');
+            setActiveCampaignSubTab('campaigns_grid');
+          }
+          break;
+
+        case 'atc':
+          setActiveTab('atc');
+          if (
+            target.flightPlanId !== null &&
+            target.flightPlanId !== undefined &&
+            String(target.flightPlanId).trim() !== ''
+          ) {
+            setSelectedFlightPlanId(target.flightPlanId);
+          }
+          break;
+      }
+
+      addLog('info', 'SYSTEM', `Opened deep link: ${normalized}`);
+      return true;
+    },
+    [addLog, openCampaignMissionModal, openFlightPlanOnMap]
+  );
+
+  const handleDeepLinkUrlRef = useRef(handleDeepLinkUrl);
+  handleDeepLinkUrlRef.current = handleDeepLinkUrl;
+
+  useEffect(() => {
+    if (!isTauriRuntime()) return;
+
+    let cancelled = false;
+    let unlistenOpenUrl: (() => void) | undefined;
+    let unlistenSingleInstance: (() => void) | undefined;
+
+    getCurrentDeepLinks()
+      .then((urls) => {
+        if (cancelled || !Array.isArray(urls)) return;
+        urls.forEach((u) => handleDeepLinkUrlRef.current(u));
+      })
+      .catch(() => {});
+
+    onOpenDeepLinkUrl((urls) => {
+      if (cancelled || !Array.isArray(urls)) return;
+      urls.forEach((u) => handleDeepLinkUrlRef.current(u));
+    })
+      .then((fn) => {
+        if (cancelled) fn();
+        else unlistenOpenUrl = fn;
+      })
+      .catch(() => {});
+
+    listen<string>('deep-link-url', (event) => {
+      if (!cancelled && event.payload) {
+        handleDeepLinkUrlRef.current(event.payload);
+      }
+    })
+      .then((fn) => {
+        if (cancelled) fn();
+        else unlistenSingleInstance = fn;
+      })
+      .catch(() => {});
+
+    return () => {
+      cancelled = true;
+      if (unlistenOpenUrl) unlistenOpenUrl();
+      if (unlistenSingleInstance) unlistenSingleInstance();
+    };
+  }, []);
 
   const refreshCampaigns = useCallback(async () => {
     const baseUrl = settings.memberPortalApiUrl || STATIC_CONFIG.portalBaseUrl;
@@ -2803,6 +2975,13 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         mapFocusFlightPlanId,
         clearMapFocusFlightPlan,
         openFlightPlanOnMap,
+        mapFocusMissionId,
+        setMapFocusMissionId,
+        mapFocusCoords,
+        setMapFocusCoords,
+        selectedQualificationTarget,
+        setSelectedQualificationTarget,
+        handleDeepLinkUrl,
         requestedSettingsSubTab,
         openSettingsSubTab,
         clearRequestedSettingsSubTab,

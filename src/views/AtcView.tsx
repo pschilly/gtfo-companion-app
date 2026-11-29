@@ -39,6 +39,7 @@ import {
   WarningCircle,
 } from '@phosphor-icons/react';
 import { useApp } from '../context/AppContext';
+import { ShareLinkButton } from '../components/ShareLinkButton';
 import {
   downloadFlightPlanDcsRoute,
   downloadFlightPlanDtc,
@@ -1336,6 +1337,8 @@ export const AtcView: React.FC = () => {
           </div>
 
           <div className="flex flex-wrap items-center gap-3 shrink-0">
+            <ShareLinkButton target={{ type: 'atc' }} label="Share ATC" />
+
             <button
               onClick={() => syncFlightPlans()}
               disabled={isLoadingFlightPlans}
@@ -1774,6 +1777,16 @@ export const AtcView: React.FC = () => {
                       <MapTrifold className="w-4 h-4 shrink-0" />
                       <span>Open the plan on the map</span>
                     </button>
+
+                    <ShareLinkButton
+                      target={{
+                        type: 'atc',
+                        flightPlanId: selectedDetail.identifier || selectedDetail.id,
+                      }}
+                      label="Share Plan"
+                      size="sm"
+                      title="Copy clickable Discord/portal link to open this flight plan in ATC"
+                    />
                   </div>
                 </div>
 

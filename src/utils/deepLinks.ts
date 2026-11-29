@@ -1,0 +1,279 @@
+import { STATIC_CONFIG } from '../config/constants';
+import { CampaignSubTab } from '../types';
+import { MissionModalSection } from '../views/campaigns/CampaignMissionModal';
+
+export type CampaignDeepLinkSubTab = Exclude<CampaignSubTab, 'campaigns_grid'>;
+
+export type ShareLinkTarget =
+  | { type: 'home' }
+  | { type: 'calendar'; eventUid?: string | null }
+  | { type: 'qualifications'; target?: string | number | null }
+  | {
+      type: 'campaigns';
+      campaignId?: number | null;
+      subTab?: CampaignSubTab;
+      missionId?: number | null;
+      missionSection?: MissionModalSection | null;
+      flightPlanId?: number | string | null;
+      lat?: number | null;
+      lng?: number | null;
+    }
+  | { type: 'atc'; flightPlanId?: number | string | null };
+
+const CAMPAIGN_SUB_TABS: ReadonlySet<CampaignDeepLinkSubTab> = new Set([
+  'overview',
+  'map',
+  'lore',
+  'missions',
+  'intel',
+  'airframes',
+]);
+
+const MISSION_SECTIONS: ReadonlySet<MissionModalSection> = new Set([
+  'overview',
+  'objectives',
+  'sorties',
+  'aar',
+  'comms_packages',
+]);
+
+const DEFAULT_PORTAL_ORIGIN = 'https://members.globaltaskforceoverlord.org';
+
+export function getPortalOrigin(portalApiUrl?: string): string {
+  const raw = (portalApiUrl || STATIC_CONFIG.portalBaseUrl || DEFAULT_PORTAL_ORIGIN).trim();
+  try {
+    return new URL(raw).origin;
+  } catch {
+    return DEFAULT_PORTAL_ORIGIN;
+  }
+}
+
+export function buildDeepLinkPath(target: ShareLinkTarget): string {
+  switch (target.type) {
+    case 'home':
+      return 'home';
+
+    case 'calendar':
+      return target.eventUid ? `calendar/${encodeURIComponent(target.eventUid)}` : 'calendar';
+
+    case 'qualifications':
+      return target.target !== null && target.target !== undefined && String(target.target).trim() !== ''
+        ? `qualifications/${encodeURIComponent(String(target.target).trim())}`
+        : 'qualifications';
+
+    case 'campaigns': {
+      const campaignId = target.campaignId && Number(target.campaignId) > 0 ? Number(target.campaignId) : null;
+      if (!campaignId || target.subTab === 'campaigns_grid') {
+        return 'campaigns';
+      }
+
+      if (
+        target.flightPlanId !== null &&
+        target.flightPlanId !== undefined &&
+        String(target.flightPlanId).trim() !== ''
+      ) {
+        return `campaigns/${campaignId}/map/flight-plan/${encodeURIComponent(
+          String(target.flightPlanId).trim()
+        )}`;
+      }
+
+      if (target.missionId && Number(target.missionId) > 0 && target.subTab !== 'map') {
+        const params = new URLSearchParams();
+        if (target.missionSection && MISSION_SECTIONS.has(target.missionSection)) {
+          params.set('section', target.missionSection);
+        }
+        const qs = params.toString();
+        return `campaigns/${campaignId}/missions/${Number(target.missionId)}${qs ? `?${qs}` : ''}`;
+      }
+
+      const section: CampaignDeepLinkSubTab =
+        target.subTab && CAMPAIGN_SUB_TABS.has(target.subTab as CampaignDeepLinkSubTab)
+          ? (target.subTab as CampaignDeepLinkSubTab)
+          : 'overview';
+
+      if (section === 'map') {
+        const params = new URLSearchParams();
+        if (
+          typeof target.lat === 'number' &&
+          typeof target.lng === 'number' &&
+          Number.isFinite(target.lat) &&
+          Number.isFinite(target.lng)
+        ) {
+          params.set('lat', target.lat.toFixed(6));
+          params.set('lng', target.lng.toFixed(6));
+        }
+        if (target.missionId && Number(target.missionId) > 0) {
+          params.set('mission', String(Number(target.missionId)));
+        }
+        const qs = params.toString();
+        return `campaigns/${campaignId}/map${qs ? `?${qs}` : ''}`;
+      }
+
+      return `campaigns/${campaignId}/${section}`;
+    }
+
+    case 'atc':
+      return target.flightPlanId !== null &&
+        target.flightPlanId !== undefined &&
+        String(target.flightPlanId).trim() !== ''
+        ? `atc/${encodeURIComponent(String(target.flightPlanId).trim())}`
+        : 'atc';
+  }
+}
+
+export function buildProtocolUrl(target: ShareLinkTarget): string {
+  return `gtfo://${buildDeepLinkPath(target)}`;
+}
+
+export function buildShareUrl(target: ShareLinkTarget, portalApiUrl?: string): string {
+  return `${getPortalOrigin(portalApiUrl)}/open/${buildDeepLinkPath(target)}`;
+}
+
+export async function copyShareLinkToClipboard(
+  target: ShareLinkTarget,
+  portalApiUrl?: string
+): Promise<string> {
+  const shareUrl = buildShareUrl(target, portalApiUrl);
+  await navigator.clipboard.writeText(shareUrl);
+  return shareUrl;
+}
+
+export function parseDeepLinkUrl(rawUrl: string): ShareLinkTarget | null {
+  if (!rawUrl || typeof rawUrl !== 'string') return null;
+
+  let parsed: URL;
+  try {
+    parsed = new URL(rawUrl.trim());
+  } catch {
+    return null;
+  }
+
+  let segments: string[] = [];
+  if (parsed.protocol.toLowerCase() === 'gtfo:') {
+    const pathSegments = parsed.pathname.split('/').filter(Boolean);
+    if (parsed.hostname) {
+      segments = [parsed.hostname, ...pathSegments];
+    } else {
+      segments = pathSegments;
+    }
+  } else if (parsed.protocol === 'https:' || parsed.protocol === 'http:') {
+    const pathSegments = parsed.pathname.split('/').filter(Boolean);
+    if (pathSegments[0]?.toLowerCase() !== 'open') {
+      return null;
+    }
+    segments = pathSegments.slice(1);
+  } else {
+    return null;
+  }
+
+  const decoded = segments.map((s) => decodeURIComponent(s));
+  const root = (decoded[0] || 'home').toLowerCase();
+
+  if (root === 'home') {
+    return { type: 'home' };
+  }
+
+  if (root === 'calendar') {
+    const uid = decoded[1];
+    if (uid && /^(campaign|training)-\d+$/i.test(uid)) {
+      return { type: 'calendar', eventUid: uid.toLowerCase() };
+    }
+    return { type: 'calendar' };
+  }
+
+  if (root === 'qualifications') {
+    const target = decoded[1];
+    if (target && /^[A-Za-z0-9_-]{1,64}$/.test(target)) {
+      return { type: 'qualifications', target };
+    }
+    return { type: 'qualifications' };
+  }
+
+  if (root === 'campaigns') {
+    if (!decoded[1]) {
+      return { type: 'campaigns' };
+    }
+    const campaignId = Number(decoded[1]);
+    if (!Number.isInteger(campaignId) || campaignId <= 0) {
+      return { type: 'campaigns' };
+    }
+
+    const second = decoded[2]?.toLowerCase();
+    if (!second) {
+      return { type: 'campaigns', campaignId, subTab: 'overview' };
+    }
+
+    if (second === 'map' && decoded[3]?.toLowerCase() === 'flight-plan' && decoded[4]) {
+      const rawPlanId = decoded[4];
+      const numericId = /^\d+$/.test(rawPlanId) ? Number(rawPlanId) : rawPlanId;
+      return {
+        type: 'campaigns',
+        campaignId,
+        subTab: 'map',
+        flightPlanId: numericId,
+      };
+    }
+
+    if (second === 'missions' && decoded[3] && /^\d+$/.test(decoded[3])) {
+      const missionId = Number(decoded[3]);
+      const rawSection = parsed.searchParams.get('section')?.toLowerCase() as MissionModalSection | undefined;
+      const missionSection =
+        rawSection && MISSION_SECTIONS.has(rawSection) ? rawSection : undefined;
+      return {
+        type: 'campaigns',
+        campaignId,
+        subTab: 'missions',
+        missionId,
+        missionSection,
+      };
+    }
+
+    if (CAMPAIGN_SUB_TABS.has(second as CampaignDeepLinkSubTab)) {
+      const subTab = second as CampaignDeepLinkSubTab;
+      if (subTab === 'map') {
+        const latStr = parsed.searchParams.get('lat');
+        const lngStr = parsed.searchParams.get('lng');
+        const lat = latStr !== null ? Number(latStr) : null;
+        const lng = lngStr !== null ? Number(lngStr) : null;
+        const hasValidCoords =
+          lat !== null &&
+          lng !== null &&
+          Number.isFinite(lat) &&
+          Number.isFinite(lng) &&
+          lat >= -90 &&
+          lat <= 90 &&
+          lng >= -180 &&
+          lng <= 180;
+
+        const missionStr = parsed.searchParams.get('mission');
+        const missionId =
+          missionStr && /^\d+$/.test(missionStr) && Number(missionStr) > 0
+            ? Number(missionStr)
+            : null;
+
+        return {
+          type: 'campaigns',
+          campaignId,
+          subTab: 'map',
+          ...(hasValidCoords ? { lat, lng } : {}),
+          ...(missionId ? { missionId } : {}),
+        };
+      }
+
+      return { type: 'campaigns', campaignId, subTab };
+    }
+
+    return { type: 'campaigns', campaignId, subTab: 'overview' };
+  }
+
+  if (root === 'atc') {
+    const rawPlanId = decoded[1];
+    if (rawPlanId && /^[A-Za-z0-9_-]{1,32}$/.test(rawPlanId)) {
+      const flightPlanId = /^\d+$/.test(rawPlanId) ? Number(rawPlanId) : rawPlanId;
+      return { type: 'atc', flightPlanId };
+    }
+    return { type: 'atc' };
+  }
+
+  return null;
+}

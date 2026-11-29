@@ -18,6 +18,7 @@ import {
   SquaresFour,
 } from '@phosphor-icons/react';
 import { useApp } from '../context/AppContext';
+import { ShareLinkButton } from '../components/ShareLinkButton';
 import { openExternalUrl } from '../services/tauriBridge';
 import { CampaignItem, CampaignMissionItem, CampaignSubTab } from '../types';
 import { CampaignAirframesTab } from './campaigns/CampaignAirframesTab';
@@ -46,6 +47,10 @@ export const CampaignsView: React.FC = () => {
     pinCampaignToHome,
     mapFocusFlightPlanId,
     clearMapFocusFlightPlan,
+    mapFocusMissionId,
+    setMapFocusMissionId,
+    mapFocusCoords,
+    setMapFocusCoords,
   } = useApp();
 
   const activeCampaigns = useMemo(
@@ -61,7 +66,6 @@ export const CampaignsView: React.FC = () => {
     );
   }, [activeCampaigns, selectedCampaignId]);
 
-  const [mapFocusMissionId, setMapFocusMissionId] = useState<number | null>(null);
   const [isCampaignMenuOpen, setIsCampaignMenuOpen] = useState(false);
   const campaignMenuRef = useRef<HTMLDivElement | null>(null);
 
@@ -531,6 +535,20 @@ export const CampaignsView: React.FC = () => {
                 </div>
               )}
 
+            <ShareLinkButton
+              target={
+                activeCampaignSubTab === 'campaigns_grid' || !selectedCampaign
+                  ? { type: 'campaigns' }
+                  : {
+                      type: 'campaigns',
+                      campaignId: selectedCampaign.id,
+                      subTab: activeCampaignSubTab,
+                    }
+              }
+              label="Share"
+              className="h-10"
+            />
+
             <button
               type="button"
               onClick={() => refreshCampaigns()}
@@ -740,8 +758,10 @@ export const CampaignsView: React.FC = () => {
                 campaign={selectedCampaign}
                 initialMissionId={mapFocusMissionId}
                 initialFlightPlanId={mapFocusFlightPlanId}
+                initialCoords={mapFocusCoords}
                 onConsumedInitialTarget={() => {
                   setMapFocusMissionId(null);
+                  setMapFocusCoords(null);
                   clearMapFocusFlightPlan();
                 }}
               />

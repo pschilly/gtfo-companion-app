@@ -28,6 +28,7 @@ import {
   X,
 } from '@phosphor-icons/react';
 import { useApp } from '../../context/AppContext';
+import { ShareLinkButton } from '../../components/ShareLinkButton';
 import {
   CampaignItem,
   CampaignMissionAor,
@@ -343,6 +344,17 @@ export const CampaignMissionModal: React.FC<CampaignMissionModalProps> = ({
           </div>
 
           <div className="flex flex-wrap items-center gap-2 shrink-0">
+            <ShareLinkButton
+              target={{
+                type: 'campaigns',
+                campaignId: campaign.id,
+                subTab: 'missions',
+                missionId: mission.id,
+                missionSection: activeSection,
+              }}
+              label="Share"
+              size="sm"
+            />
             {mission.discordThreadUrl && (
               <button
                 type="button"
