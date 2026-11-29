@@ -138,7 +138,8 @@ export async function submitCalendarEventRsvp(
 
 /**
  * POST /api/v1/companion/calendar/{type}/{id}/complete
- * Completes a training sortie, records attendance, awards XP, and publishes debrief.
+ * Completes a campaign or training sortie, records attendance and last-minute augmentees,
+ * logs losses/debrief remarks, awards XP, and publishes the AAR to Discord.
  */
 export async function submitCalendarEventComplete(
   baseUrl: string,

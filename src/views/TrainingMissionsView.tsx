@@ -31,11 +31,11 @@ import {
   X,
 } from '@phosphor-icons/react';
 import { ShareLinkButton } from '../components/ShareLinkButton';
+import { AugmenteeBadge, SortieAarWorkbench } from '../components/SortieAarWorkbench';
 import { STATIC_CONFIG } from '../config/constants';
 import { useApp } from '../context/AppContext';
 import {
   fetchCalendarEventDetail,
-  submitCalendarEventComplete,
   submitCalendarEventRsvp,
 } from '../services/calendarService';
 import {
@@ -181,6 +181,7 @@ export const TrainingMissionsView: React.FC = () => {
     refreshTrainingSorties,
     refreshTrainingMaps,
     syncCalendarEvents,
+    syncMemberPortal,
     openTrainingMap,
     setActiveTab,
     effectiveTier,
@@ -217,16 +218,6 @@ export const TrainingMissionsView: React.FC = () => {
   const [rsvpNotes, setRsvpNotes] = useState<string>('');
   const [isSubmittingRsvp, setIsSubmittingRsvp] = useState(false);
   const [rsvpFeedback, setRsvpFeedback] = useState<{
-    type: 'success' | 'error';
-    message: string;
-  } | null>(null);
-
-  // Completion / AAR state
-  const [showCompletePanel, setShowCompletePanel] = useState(false);
-  const [completeNotes, setCompleteNotes] = useState('');
-  const [completeAttendance, setCompleteAttendance] = useState<Record<number, boolean>>({});
-  const [isSubmittingComplete, setIsSubmittingComplete] = useState(false);
-  const [completeFeedback, setCompleteFeedback] = useState<{
     type: 'success' | 'error';
     message: string;
   } | null>(null);
@@ -310,8 +301,6 @@ export const TrainingMissionsView: React.FC = () => {
 
     let cancelled = false;
     setRsvpFeedback(null);
-    setCompleteFeedback(null);
-    setShowCompletePanel(false);
     setConfirmDeleteId(null);
 
     fetchCalendarEventDetail(baseUrl, 'training', activeSortieId, discordId, authToken)
@@ -461,17 +450,6 @@ export const TrainingMissionsView: React.FC = () => {
         )
       );
     }
-
-    setCompleteNotes(selectedSortie.aar_notes || '');
-    const initialAtt: Record<number, boolean> = {};
-    (selectedSortie.attendees || []).forEach((att) => {
-      if (att.id) {
-        initialAtt[att.id] = selectedSortie.is_concluded
-          ? Boolean(att.is_present)
-          : true;
-      }
-    });
-    setCompleteAttendance(initialAtt);
   }, [selectedSortie, availableAirframes, discordId]);
 
   const handleCloseDetailModal = () => {
@@ -552,45 +530,6 @@ export const TrainingMissionsView: React.FC = () => {
       setRsvpFeedback({ type: 'error', message: msg });
     } finally {
       setIsSubmittingRsvp(false);
-    }
-  };
-
-  const handleCompleteSortie = async () => {
-    if (!selectedSortie || !discordId) return;
-    setIsSubmittingComplete(true);
-    setCompleteFeedback(null);
-
-    try {
-      const res = await submitCalendarEventComplete(
-        baseUrl,
-        'training',
-        selectedSortie.id,
-        {
-          discord_id: discordId,
-          aar_notes: completeNotes.trim() || null,
-          attendance: completeAttendance,
-        },
-        authToken
-      );
-
-      if (res.event) {
-        setDetailEvent(res.event);
-      }
-      setCompleteFeedback({
-        type: 'success',
-        message: res.message || 'Training mission completed and attendance recorded.',
-      });
-      addLog(
-        'success',
-        'PORTAL',
-        `Completed training mission ${selectedSortie.name} and awarded attendance XP.`
-      );
-      await Promise.all([refreshTrainingSorties(), refreshTrainingMaps(), syncCalendarEvents()]);
-    } catch (err) {
-      const msg = err instanceof Error ? err.message : 'Failed to complete training mission.';
-      setCompleteFeedback({ type: 'error', message: msg });
-    } finally {
-      setIsSubmittingComplete(false);
     }
   };
 
@@ -1841,10 +1780,21 @@ export const TrainingMissionsView: React.FC = () => {
                 {/* DEBRIEF / AAR SUMMARY */}
                 {selectedSortie.has_aar && (
                   <div className="p-4 rounded-2xl bg-amber-950/20 border border-amber-500/35 space-y-2">
-                    <div className="flex items-center justify-between gap-2">
-                      <span className="text-xs font-bold uppercase tracking-wider text-amber-300">
-                        After Action Report &amp; Debrief
-                      </span>
+                    <div className="flex flex-wrap items-center justify-between gap-2">
+                      <div className="flex items-center gap-2 flex-wrap">
+                        <span className="text-xs font-bold uppercase tracking-wider text-amber-300">
+                          After Action Report &amp; Debrief
+                        </span>
+                        {selectedSortie.attendees.some((a) => a.is_augmentee) && (
+                          <span className="px-2 py-0.5 rounded bg-violet-500/20 text-violet-200 border border-violet-500/40 text-[11px] font-semibold">
+                            {selectedSortie.attendees.filter((a) => a.is_augmentee).length}{' '}
+                            Augmentee
+                            {selectedSortie.attendees.filter((a) => a.is_augmentee).length === 1
+                              ? ''
+                              : 's'}
+                          </span>
+                        )}
+                      </div>
                       <span className="text-xs font-mono text-emerald-400 tabular-nums">
                         {
                           selectedSortie.attendees.filter((a) => a.is_present === true)
@@ -1867,144 +1817,21 @@ export const TrainingMissionsView: React.FC = () => {
 
                 {/* INSTRUCTOR COMPLETION & ATTENDANCE PANEL */}
                 {selectedSortie.can_complete && (
-                  <div className="rounded-2xl bg-amber-950/15 border border-amber-500/35 overflow-hidden">
-                    <button
-                      type="button"
-                      onClick={() => setShowCompletePanel((v) => !v)}
-                      className="w-full px-4 py-3 flex items-center justify-between text-left hover:bg-amber-500/5 transition-colors cursor-pointer"
-                    >
-                      <div className="flex items-center gap-2">
-                        <GraduationCap className="w-4 h-4 text-amber-400" />
-                        <span className="font-display font-bold text-xs sm:text-sm text-amber-200">
-                          {selectedSortie.is_concluded
-                            ? 'Edit Sortie Debrief & Attendance (+100 XP)'
-                            : 'Complete Sortie & Record Attendance (+100 XP)'}
-                        </span>
-                      </div>
-                      <span className="text-xs text-amber-300 font-semibold">
-                        {showCompletePanel ? 'Hide' : 'Open'}
-                      </span>
-                    </button>
-
-                    {showCompletePanel && (
-                      <div className="p-4 pt-2 border-t border-amber-500/20 space-y-3">
-                        {completeFeedback && (
-                          <div
-                            className={`p-3 rounded-xl text-xs flex items-center gap-2 ${
-                              completeFeedback.type === 'success'
-                                ? 'bg-emerald-500/15 text-emerald-300 border border-emerald-500/30'
-                                : 'bg-red-500/15 text-red-300 border border-red-500/30'
-                            }`}
-                          >
-                            <span>{completeFeedback.message}</span>
-                          </div>
-                        )}
-
-                        <div className="space-y-1">
-                          <label className="block text-[11px] font-semibold uppercase tracking-wider text-stone-300">
-                            Debrief Notes / AAR Remarks
-                          </label>
-                          <textarea
-                            value={completeNotes}
-                            onChange={(e) => setCompleteNotes(e.target.value)}
-                            rows={3}
-                            placeholder="Training debrief comments, syllabus milestones, student feedback..."
-                            className="w-full px-3 py-2 rounded-xl bg-stone-900 border border-stone-800 text-xs text-stone-100 placeholder:text-stone-500 focus:outline-none focus:border-amber-500"
-                          />
-                        </div>
-
-                        {selectedSortie.attendees.length > 0 && (
-                          <div className="space-y-1.5">
-                            <div className="flex items-center justify-between text-[11px] font-semibold uppercase tracking-wider text-stone-300">
-                              <span>Pilot &amp; Crew Attendance</span>
-                              <div className="flex items-center gap-2 normal-case font-medium">
-                                <button
-                                  type="button"
-                                  onClick={() => {
-                                    const next: Record<number, boolean> = {};
-                                    selectedSortie.attendees.forEach((a) => {
-                                      if (a.id) next[a.id] = true;
-                                    });
-                                    setCompleteAttendance(next);
-                                  }}
-                                  className="text-emerald-400 hover:underline cursor-pointer"
-                                >
-                                  All Present
-                                </button>
-                                <span className="text-stone-600">&bull;</span>
-                                <button
-                                  type="button"
-                                  onClick={() => {
-                                    const next: Record<number, boolean> = {};
-                                    selectedSortie.attendees.forEach((a) => {
-                                      if (a.id) next[a.id] = false;
-                                    });
-                                    setCompleteAttendance(next);
-                                  }}
-                                  className="text-stone-400 hover:underline cursor-pointer"
-                                >
-                                  All Absent
-                                </button>
-                              </div>
-                            </div>
-
-                            <div className="divide-y divide-stone-800 rounded-xl bg-stone-900/90 border border-stone-800 max-h-52 overflow-y-auto">
-                              {selectedSortie.attendees.map((att) => {
-                                const isPresent = completeAttendance[att.id] !== false;
-                                return (
-                                  <div
-                                    key={att.id}
-                                    className="px-3 py-2 flex items-center justify-between gap-2 text-xs"
-                                  >
-                                    <div className="flex items-center gap-2 truncate">
-                                      <span className="font-semibold text-stone-100">
-                                        {att.callsign}
-                                      </span>
-                                      <span className="text-[11px] text-stone-400">
-                                        {att.airframe_abbreviation || att.airframe_name} (
-                                        {att.role_label})
-                                      </span>
-                                    </div>
-                                    <button
-                                      type="button"
-                                      onClick={() =>
-                                        setCompleteAttendance((prev) => ({
-                                          ...prev,
-                                          [att.id]: !isPresent,
-                                        }))
-                                      }
-                                      className={`px-2.5 py-1 rounded-lg text-[11px] font-semibold border cursor-pointer ${
-                                        isPresent
-                                          ? 'bg-emerald-500/20 text-emerald-300 border-emerald-500/40'
-                                          : 'bg-rose-500/20 text-rose-300 border-rose-500/40'
-                                      }`}
-                                    >
-                                      {isPresent ? 'Present (+100 XP)' : 'Absent'}
-                                    </button>
-                                  </div>
-                                );
-                              })}
-                            </div>
-                          </div>
-                        )}
-
-                        <div className="flex justify-end">
-                          <button
-                            type="button"
-                            disabled={isSubmittingComplete}
-                            onClick={() => void handleCompleteSortie()}
-                            className="px-4 py-2 rounded-xl bg-emerald-500 hover:bg-emerald-400 text-stone-950 font-semibold text-xs disabled:opacity-50 cursor-pointer"
-                          >
-                            {isSubmittingComplete
-                              ? 'Submitting...'
-                              : selectedSortie.is_concluded
-                                ? 'Update Attendance & AAR'
-                                : 'Complete Sortie & Post AAR'}
-                          </button>
-                        </div>
-                      </div>
-                    )}
-                  </div>
+                  <SortieAarWorkbench
+                    event={selectedSortie}
+                    collapsible
+                    onCompleted={async (updatedEvent) => {
+                      if (updatedEvent) {
+                        setDetailEvent(updatedEvent);
+                      }
+                      await Promise.all([
+                        refreshTrainingSorties(),
+                        refreshTrainingMaps(),
+                        syncCalendarEvents(),
+                        syncMemberPortal(),
+                      ]);
+                    }}
+                  />
                 )}
 
                 {/* REGISTERED ATTENDEE ROSTER */}
@@ -2060,6 +1887,7 @@ export const TrainingMissionsView: React.FC = () => {
                                   {att.squadron_abbreviation}
                                 </span>
                               )}
+                              {att.is_augmentee && <AugmenteeBadge />}
                               {selectedSortie.has_aar && (
                                 att.is_present === false ? (
                                   <span className="px-1.5 py-0.2 rounded bg-rose-500/20 text-rose-300 border border-rose-500/30 text-[11px] font-semibold">

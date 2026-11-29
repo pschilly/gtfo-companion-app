@@ -63,6 +63,7 @@ export const DEV_PERMISSION_PRESETS: DevPermissionPreset[] = [
     trainingPermissions: {
       canCreateTrainingSortie: false,
       canCompleteTrainingSortie: false,
+      canCompleteCampaignSortie: false,
       canEditTrainingSortie: false,
       canDeleteTrainingSortie: false,
     },
@@ -92,6 +93,7 @@ export const DEV_PERMISSION_PRESETS: DevPermissionPreset[] = [
     trainingPermissions: {
       canCreateTrainingSortie: false,
       canCompleteTrainingSortie: false,
+      canCompleteCampaignSortie: false,
       canEditTrainingSortie: false,
       canDeleteTrainingSortie: false,
     },
@@ -121,6 +123,7 @@ export const DEV_PERMISSION_PRESETS: DevPermissionPreset[] = [
     trainingPermissions: {
       canCreateTrainingSortie: false,
       canCompleteTrainingSortie: false,
+      canCompleteCampaignSortie: false,
       canEditTrainingSortie: false,
       canDeleteTrainingSortie: false,
     },
@@ -150,6 +153,7 @@ export const DEV_PERMISSION_PRESETS: DevPermissionPreset[] = [
     trainingPermissions: {
       canCreateTrainingSortie: true,
       canCompleteTrainingSortie: true,
+      canCompleteCampaignSortie: false,
       canEditTrainingSortie: true,
       canDeleteTrainingSortie: true,
     },
@@ -179,6 +183,7 @@ export const DEV_PERMISSION_PRESETS: DevPermissionPreset[] = [
     trainingPermissions: {
       canCreateTrainingSortie: false,
       canCompleteTrainingSortie: false,
+      canCompleteCampaignSortie: false,
       canEditTrainingSortie: false,
       canDeleteTrainingSortie: false,
     },
@@ -208,6 +213,7 @@ export const DEV_PERMISSION_PRESETS: DevPermissionPreset[] = [
     trainingPermissions: {
       canCreateTrainingSortie: false,
       canCompleteTrainingSortie: false,
+      canCompleteCampaignSortie: false,
       canEditTrainingSortie: false,
       canDeleteTrainingSortie: false,
     },
@@ -241,6 +247,7 @@ export const DEV_PERMISSION_PRESETS: DevPermissionPreset[] = [
     trainingPermissions: {
       canCreateTrainingSortie: true,
       canCompleteTrainingSortie: true,
+      canCompleteCampaignSortie: true,
       canEditTrainingSortie: true,
       canDeleteTrainingSortie: true,
     },
@@ -254,6 +261,7 @@ export const DEV_TRAINING_PERMISSION_ITEMS: Array<{
 }> = [
   { key: 'canCreateTrainingSortie', label: 'Create Training Missions' },
   { key: 'canCompleteTrainingSortie', label: 'Complete / Edit Training AAR' },
+  { key: 'canCompleteCampaignSortie', label: 'Complete / Edit Campaign AAR' },
   { key: 'canEditTrainingSortie', label: 'Edit Training Missions' },
   { key: 'canDeleteTrainingSortie', label: 'Delete Training Missions' },
 ];
@@ -455,6 +463,14 @@ export function applyDevOverridesToCalendarEvent(
         : overrides.forceRecordsReadOnly
           ? false
           : event.can_delete;
+  } else if (event.type === 'campaign') {
+    const tp = overrides.trainingPermissions || {};
+    next.can_complete =
+      tp.canCompleteCampaignSortie !== undefined
+        ? Boolean(tp.canCompleteCampaignSortie)
+        : overrides.forceRecordsReadOnly
+          ? false
+          : event.can_complete;
   }
 
   return next;

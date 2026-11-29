@@ -20,9 +20,11 @@ import {
   TrendDown,
   TrendUp,
   UserCheck,
+  UserPlus,
   UsersFour,
   XCircle,
 } from '@phosphor-icons/react';
+import { AugmenteeBadge } from '../components/SortieAarWorkbench';
 import { useApp } from '../context/AppContext';
 import { ServiceRecordEntry } from '../types';
 
@@ -105,6 +107,13 @@ function getRecordVisuals(entry: ServiceRecordEntry): {
         icon: <GraduationCap weight="duotone" className="w-4 h-4" />,
         badgeClass: 'bg-amber-500/15 text-amber-300 border-amber-500/30',
         iconBoxClass: 'bg-amber-500/15 text-amber-400 border-amber-500/30',
+        group: 'sorties',
+      };
+    case 'augmentee-sortie':
+      return {
+        icon: <UserPlus weight="duotone" className="w-4 h-4" />,
+        badgeClass: 'bg-violet-500/15 text-violet-300 border-violet-500/30',
+        iconBoxClass: 'bg-violet-500/15 text-violet-400 border-violet-500/30',
         group: 'sorties',
       };
     case 'note':
@@ -200,7 +209,7 @@ export const ServiceRecordView: React.FC = () => {
         if (group !== selectedGroup) return false;
       }
       if (q) {
-        const hay = `${r.typeLabel} ${r.type} ${r.details}`.toLowerCase();
+        const hay = `${r.typeLabel} ${r.type} ${r.details} ${r.isAugmentee ? 'augmentee' : ''}`.toLowerCase();
         if (!hay.includes(q)) return false;
       }
       return true;
@@ -481,6 +490,11 @@ export const ServiceRecordView: React.FC = () => {
                           >
                             {item.typeLabel}
                           </span>
+                          {(item.isAugmentee ||
+                            /\baugmentee\b/i.test(item.typeLabel || '') ||
+                            /\[augmentee\]/i.test(item.details || '')) && (
+                            <AugmenteeBadge />
+                          )}
                           {relTime && (
                             <span className="text-xs text-stone-500">
                               {relTime}

@@ -813,6 +813,7 @@ export function normalizeMemberPortalProfile(
           typeLabel: String(sr.typeLabel || sr.type_label || sr.type || 'Note'),
           color: String(sr.color || 'gray'),
           details: String(sr.details || ''),
+          isAugmentee: Boolean(sr.isAugmentee ?? sr.is_augmentee ?? false),
           createdAt: sr.createdAt || sr.created_at || null,
         }))
       : [],

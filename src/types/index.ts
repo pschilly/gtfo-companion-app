@@ -152,6 +152,7 @@ export type ServiceRecordType =
   | 'operation-sortie'
   | 'opfor-sortie'
   | 'training-sortie'
+  | 'augmentee-sortie'
   | string;
 
 export interface ServiceRecordEntry {
@@ -160,6 +161,7 @@ export interface ServiceRecordEntry {
   typeLabel: string;
   color: 'gray' | 'success' | 'warning' | 'info' | 'danger' | string;
   details: string;
+  isAugmentee?: boolean;
   createdAt?: string | null;
 }
 
@@ -909,6 +911,7 @@ export interface CalendarEventAttendee {
   is_opfor: boolean;
   is_present?: boolean | null;
   xp_awarded?: boolean;
+  is_augmentee?: boolean;
   squadron_name?: string | null;
   squadron_abbreviation?: string | null;
   notes?: string | null;
@@ -1057,11 +1060,24 @@ export interface CalendarEventItem {
   can_delete?: boolean;
 }
 
+export interface CalendarAugmenteeSubmission {
+  user_id: number;
+  discord_id?: string | null;
+  airframe_id?: number | null;
+  role?: string;
+  is_opfor?: boolean;
+  flight_callsign?: string | null;
+  notes?: string | null;
+}
+
 export interface SubmitCalendarCompletePayload {
   discord_id?: string;
   notes?: string | null;
   aar_notes?: string | null;
+  our_losses?: string | null;
+  enemy_losses?: string | null;
   attendance?: Record<number, boolean>;
+  augmentees?: CalendarAugmenteeSubmission[];
 }
 
 export interface CalendarEventsResponse {
@@ -1138,6 +1154,7 @@ export interface CampaignSortieAttendeeItem {
   isOpfor: boolean;
   isPresent?: boolean | null;
   xpAwarded: boolean;
+  isAugmentee?: boolean;
   squadronName?: string | null;
   squadronAbbreviation?: string | null;
 }
@@ -1159,6 +1176,7 @@ export interface CampaignMissionSortieBrief {
   isSignupOpen: boolean;
   isConcluded: boolean;
   hasAar: boolean;
+  canComplete?: boolean;
   notes?: string | null;
   notesHtml?: string | null;
   allowOpfor: boolean;
@@ -1527,6 +1545,7 @@ export interface CampaignMapPermissions {
 export interface DevTrainingPermissions {
   canCreateTrainingSortie: boolean;
   canCompleteTrainingSortie: boolean;
+  canCompleteCampaignSortie?: boolean;
   canEditTrainingSortie: boolean;
   canDeleteTrainingSortie: boolean;
 }

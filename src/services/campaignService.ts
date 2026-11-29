@@ -113,6 +113,7 @@ function normalizeSortieAttendee(raw: unknown): CampaignSortieAttendeeItem {
     isPresent:
       rawPresent === null || rawPresent === undefined ? null : Boolean(rawPresent),
     xpAwarded: Boolean(a.xpAwarded ?? a.xp_awarded ?? false),
+    isAugmentee: Boolean(a.isAugmentee ?? a.is_augmentee ?? false),
     squadronName:
       a.squadronName ?? a.squadron_name
         ? String(a.squadronName ?? a.squadron_name)
@@ -158,6 +159,7 @@ function normalizeSortie(raw: unknown): CampaignMissionSortieBrief {
     isSignupOpen: Boolean(s.isSignupOpen ?? s.is_signup_open ?? false),
     isConcluded: Boolean(s.isConcluded ?? s.is_concluded ?? false),
     hasAar: Boolean(s.hasAar ?? s.has_aar ?? false),
+    canComplete: Boolean(s.canComplete ?? s.can_complete ?? false),
     notes: s.notes ? String(s.notes) : null,
     notesHtml: s.notesHtml ?? s.notes_html ? String(s.notesHtml ?? s.notes_html) : null,
     allowOpfor: Boolean(s.allowOpfor ?? s.allow_opfor ?? false),

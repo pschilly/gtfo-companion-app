@@ -29,6 +29,7 @@ import {
 } from '@phosphor-icons/react';
 import { useApp } from '../../context/AppContext';
 import { ShareLinkButton } from '../../components/ShareLinkButton';
+import { AugmenteeBadge } from '../../components/SortieAarWorkbench';
 import {
   CampaignItem,
   CampaignMissionAor,
@@ -1066,6 +1067,7 @@ export const CampaignMissionModal: React.FC<CampaignMissionModalProps> = ({
                                                 >
                                                   {att.roleLabel}
                                                 </span>
+                                                {att.isAugmentee && <AugmenteeBadge />}
                                                 {sortie.hasAar &&
                                                   (att.isPresent === false ? (
                                                     <span className="px-1.5 py-0.2 rounded bg-rose-500/20 text-rose-300 border border-rose-500/30 text-[11px] font-semibold uppercase">
@@ -1109,7 +1111,7 @@ export const CampaignMissionModal: React.FC<CampaignMissionModalProps> = ({
                                           key={att.id}
                                           className="px-3 py-2 flex items-center justify-between gap-2 text-xs"
                                         >
-                                          <div className="flex items-center gap-1.5 min-w-0">
+                                          <div className="flex items-center gap-1.5 min-w-0 flex-wrap">
                                             {att.flightCallsign && (
                                               <span className="px-1.5 py-0.2 rounded bg-rose-500/20 border border-rose-500/40 text-rose-200 font-mono font-bold text-[11px]">
                                                 {att.flightCallsign}
@@ -1118,6 +1120,7 @@ export const CampaignMissionModal: React.FC<CampaignMissionModalProps> = ({
                                             <span className="font-semibold text-rose-200 truncate">
                                               {att.callsign}
                                             </span>
+                                            {att.isAugmentee && <AugmenteeBadge />}
                                           </div>
                                           <span className="px-2 py-0.5 rounded bg-stone-950 border border-rose-500/30 text-[11px] font-mono text-rose-300 shrink-0">
                                             {att.airframeAbbreviation ||
@@ -1180,6 +1183,16 @@ export const CampaignMissionModal: React.FC<CampaignMissionModalProps> = ({
                                 <span className="px-2 py-0.5 rounded bg-emerald-500/15 border border-emerald-500/30 text-emerald-300 text-[11px] tabular-nums font-semibold">
                                   {sortie.attendedCount} Attended / {sortie.absentCount} Absent
                                 </span>
+                                {(sortie.attendees || []).some((a) => a.isAugmentee) && (
+                                  <span className="px-2 py-0.5 rounded bg-violet-500/20 border border-violet-500/40 text-violet-200 text-[11px] tabular-nums font-semibold">
+                                    {(sortie.attendees || []).filter((a) => a.isAugmentee).length}{' '}
+                                    Augmentee
+                                    {(sortie.attendees || []).filter((a) => a.isAugmentee)
+                                      .length === 1
+                                      ? ''
+                                      : 's'}
+                                  </span>
+                                )}
                               </div>
                               {sortie.scheduledAt && (
                                 <p className="text-xs font-mono text-stone-400 mt-0.5">
