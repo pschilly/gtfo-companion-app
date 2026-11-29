@@ -2,13 +2,18 @@ import React, { useEffect, useRef, useState } from 'react';
 import {
   ArrowCounterClockwise,
   CaretDown,
+  GraduationCap,
   Lock,
   ShieldCheck,
   SlidersHorizontal,
 } from '@phosphor-icons/react';
 import { useApp } from '../context/AppContext';
-import { CampaignMapPermissions, UserTier } from '../types';
-import { DEV_MAP_PERMISSION_GROUPS, DEV_PERMISSION_PRESETS } from '../utils/devPermissions';
+import { CampaignMapPermissions, DevTrainingPermissions, UserTier } from '../types';
+import {
+  DEV_MAP_PERMISSION_GROUPS,
+  DEV_PERMISSION_PRESETS,
+  DEV_TRAINING_PERMISSION_ITEMS,
+} from '../utils/devPermissions';
 
 const TIER_OPTIONS: Array<{ value: 'default' | UserTier; label: string }> = [
   { value: 'default', label: 'Live' },
@@ -29,6 +34,7 @@ export const DevPermissionsDropdown: React.FC = () => {
     setDevPermissionOverrides,
     resetDevPermissionOverrides,
     liveMapPermissions,
+    trainingSortiesPermissions,
   } = useApp();
 
   const [isOpen, setIsOpen] = useState(false);
@@ -73,6 +79,7 @@ export const DevPermissionsDropdown: React.FC = () => {
       presetId: preset.id,
       tierOverride: preset.tierOverride,
       mapPermissions: { ...preset.mapPermissions },
+      trainingPermissions: { ...preset.trainingPermissions },
       forceRecordsReadOnly: preset.forceRecordsReadOnly,
     });
   };
@@ -80,6 +87,7 @@ export const DevPermissionsDropdown: React.FC = () => {
   const handleSelectTier = (nextTier: 'default' | UserTier) => {
     const hasOtherOverrides =
       Object.keys(devPermissionOverrides.mapPermissions).length > 0 ||
+      Object.keys(devPermissionOverrides.trainingPermissions || {}).length > 0 ||
       devPermissionOverrides.forceRecordsReadOnly;
 
     if (nextTier === 'default' && !hasOtherOverrides) {
@@ -101,6 +109,21 @@ export const DevPermissionsDropdown: React.FC = () => {
       presetId: 'custom',
       mapPermissions: {
         ...devPermissionOverrides.mapPermissions,
+        [key]: !currentEffectiveVal,
+      },
+    });
+  };
+
+  const handleToggleTrainingPerm = (
+    key: keyof DevTrainingPermissions,
+    currentEffectiveVal: boolean
+  ) => {
+    setDevPermissionOverrides({
+      ...devPermissionOverrides,
+      enabled: true,
+      presetId: 'custom',
+      trainingPermissions: {
+        ...(devPermissionOverrides.trainingPermissions || {}),
         [key]: !currentEffectiveVal,
       },
     });
@@ -281,6 +304,76 @@ export const DevPermissionsDropdown: React.FC = () => {
                     : 'OFF'}
                 </span>
               </button>
+            </div>
+
+            {/* Calendar & Training Sorties Permissions */}
+            <div className="space-y-2 pt-2 border-t border-stone-800/80">
+              <div className="flex items-center justify-between gap-2 text-[11px]">
+                <span className="font-bold uppercase tracking-wider text-stone-400 flex items-center gap-1">
+                  <GraduationCap className="w-3.5 h-3.5 text-sky-400" weight="duotone" />
+                  <span>Calendar &amp; Training Sorties</span>
+                </span>
+              </div>
+
+              <div className="space-y-1">
+                {DEV_TRAINING_PERMISSION_ITEMS.map((item) => {
+                  const liveVal = trainingSortiesPermissions.can_create;
+                  const overrideVal = devPermissionOverrides.enabled
+                    ? devPermissionOverrides.trainingPermissions?.[item.key]
+                    : undefined;
+                  const effectiveVal =
+                    overrideVal !== undefined
+                      ? Boolean(overrideVal)
+                      : devPermissionOverrides.enabled && devPermissionOverrides.forceRecordsReadOnly
+                        ? false
+                        : Boolean(liveVal);
+                  const isOverridden =
+                    overrideVal !== undefined
+                      ? overrideVal !== liveVal
+                      : devPermissionOverrides.enabled &&
+                        devPermissionOverrides.forceRecordsReadOnly &&
+                        liveVal;
+
+                  return (
+                    <button
+                      key={item.key}
+                      type="button"
+                      onClick={() => handleToggleTrainingPerm(item.key, effectiveVal)}
+                      className="w-full px-2.5 py-1.5 rounded-lg bg-stone-900/60 hover:bg-stone-900 border border-stone-800/80 flex items-center justify-between gap-2 text-left transition-colors cursor-pointer"
+                    >
+                      <div className="min-w-0 flex-1 flex items-center gap-1.5">
+                        <span className="text-xs font-medium text-stone-200 truncate">
+                          {item.label}
+                        </span>
+                        {isOverridden && (
+                          <span className="px-1.5 py-0.5 rounded bg-violet-500/20 border border-violet-500/50 text-[11px] font-mono font-bold text-violet-300 shrink-0">
+                            OVR
+                          </span>
+                        )}
+                      </div>
+
+                      <div className="flex items-center gap-1.5 shrink-0">
+                        <span className="text-[11px] font-mono text-stone-500">
+                          Live:{liveVal ? 'ON' : 'OFF'}
+                        </span>
+                        <span
+                          className={`w-10 text-center py-0.5 rounded-md text-[11px] font-mono font-bold border ${
+                            effectiveVal
+                              ? isOverridden
+                                ? 'bg-violet-500/25 border-violet-500/70 text-violet-200'
+                                : 'bg-emerald-500/20 border-emerald-500/50 text-emerald-300'
+                              : isOverridden
+                                ? 'bg-amber-500/15 border-amber-500/50 text-amber-300'
+                                : 'bg-stone-950 border-stone-800 text-stone-500'
+                          }`}
+                        >
+                          {effectiveVal ? 'ON' : 'OFF'}
+                        </span>
+                      </div>
+                    </button>
+                  );
+                })}
+              </div>
             </div>
 
             {/* Campaign Map Permissions */}

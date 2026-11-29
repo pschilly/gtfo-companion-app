@@ -3,6 +3,7 @@ import {
   Airplane,
   AirplaneTilt,
   ArrowCircleUp,
+  ArrowLeft,
   ArrowRight,
   ArrowSquareOut,
   CalendarBlank,
@@ -75,6 +76,10 @@ export const TopBar: React.FC<TopBarProps> = ({ searchQuery, onSearchChange }) =
     trainingSortiesList,
     openTrainingMap,
     openTrainingMission,
+    canGoBack,
+    canGoForward,
+    goBack,
+    goForward,
   } = useApp();
 
   const [isSearchOpen, setIsSearchOpen] = useState(false);
@@ -324,8 +329,33 @@ export const TopBar: React.FC<TopBarProps> = ({ searchQuery, onSearchChange }) =
 
   return (
     <header className="relative z-40 h-16 bg-stone-950/95 backdrop-blur-md border-b border-stone-800/80 px-6 flex items-center justify-between gap-4 shrink-0">
-      {/* Global Omnisearch Search Bar */}
-      <div ref={searchContainerRef} className="relative flex-1 max-w-2xl 2xl:max-w-3xl">
+      <div className="flex items-center gap-2.5 flex-1 min-w-0">
+        {/* History Back / Forward Buttons */}
+        <div className="flex items-center gap-1 shrink-0">
+          <button
+            type="button"
+            onClick={goBack}
+            disabled={!canGoBack}
+            title="Back (Mouse Back / Alt+Left)"
+            aria-label="Go Back"
+            className="w-8 h-8 rounded-xl bg-stone-900/90 hover:bg-stone-800 border border-stone-800 text-stone-300 hover:text-amber-300 flex items-center justify-center transition-colors disabled:opacity-35 disabled:pointer-events-none cursor-pointer"
+          >
+            <ArrowLeft className="w-4 h-4" />
+          </button>
+          <button
+            type="button"
+            onClick={goForward}
+            disabled={!canGoForward}
+            title="Forward (Mouse Forward / Alt+Right)"
+            aria-label="Go Forward"
+            className="w-8 h-8 rounded-xl bg-stone-900/90 hover:bg-stone-800 border border-stone-800 text-stone-300 hover:text-amber-300 flex items-center justify-center transition-colors disabled:opacity-35 disabled:pointer-events-none cursor-pointer"
+          >
+            <ArrowRight className="w-4 h-4" />
+          </button>
+        </div>
+
+        {/* Global Omnisearch Search Bar */}
+        <div ref={searchContainerRef} className="relative flex-1 max-w-2xl 2xl:max-w-3xl">
         <MagnifyingGlass className="w-4 h-4 text-stone-400 absolute left-3.5 top-1/2 -translate-y-1/2 pointer-events-none" />
         <input
           ref={searchInputRef}
@@ -899,6 +929,7 @@ export const TopBar: React.FC<TopBarProps> = ({ searchQuery, onSearchChange }) =
             </div>
           </div>
         )}
+        </div>
       </div>
 
       {/* Right Action Controls */}

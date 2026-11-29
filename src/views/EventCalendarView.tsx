@@ -34,6 +34,7 @@ import {
 } from '@phosphor-icons/react';
 import { useApp } from '../context/AppContext';
 import { ShareLinkButton } from '../components/ShareLinkButton';
+import { applyDevOverridesToCalendarEvent } from '../utils/devPermissions';
 import {
   fetchCalendarEventDetail,
   fetchCalendarEvents,
@@ -437,6 +438,8 @@ export const EventCalendarView: React.FC = () => {
     returnFromCalendarEvent,
     clearCalendarReturnContext,
     refreshCampaigns,
+    effectiveTier,
+    devPermissionOverrides,
   } = useApp();
 
   const now = useMemo(() => new Date(), []);
@@ -595,12 +598,12 @@ export const EventCalendarView: React.FC = () => {
 
   const selectedEvent = useMemo(() => {
     if (!selectedEventUid) return null;
-    return (
+    const raw =
       events.find((e) => e.uid === selectedEventUid) ||
       upcomingCalendarEvents.find((e) => e.uid === selectedEventUid) ||
-      null
-    );
-  }, [events, upcomingCalendarEvents, selectedEventUid]);
+      null;
+    return raw ? applyDevOverridesToCalendarEvent(raw, devPermissionOverrides, effectiveTier) : null;
+  }, [events, upcomingCalendarEvents, selectedEventUid, devPermissionOverrides, effectiveTier]);
 
   // If a deep-linked UID (e.g. a past/completed sortie from Campaign Missions) is not in the loaded month,
   // fetch its full detail from the portal API and navigate the calendar grid to that sortie's month.
@@ -664,6 +667,13 @@ export const EventCalendarView: React.FC = () => {
   ]);
 
   const isCoreMember = useMemo(() => {
+    if (
+      import.meta.env.DEV &&
+      devPermissionOverrides.enabled &&
+      devPermissionOverrides.tierOverride !== 'default'
+    ) {
+      return effectiveTier === 'core';
+    }
     if (selectedEvent?.is_core_member !== undefined) {
       return Boolean(selectedEvent.is_core_member);
     }
@@ -671,9 +681,23 @@ export const EventCalendarView: React.FC = () => {
       return Boolean(rsvpOptions.is_core_member);
     }
     return memberProfile.rosterTier === 'CORE';
-  }, [selectedEvent?.is_core_member, rsvpOptions.is_core_member, memberProfile.rosterTier]);
+  }, [
+    devPermissionOverrides.enabled,
+    devPermissionOverrides.tierOverride,
+    effectiveTier,
+    selectedEvent?.is_core_member,
+    rsvpOptions.is_core_member,
+    memberProfile.rosterTier,
+  ]);
 
   const hasBasicMembership = useMemo(() => {
+    if (
+      import.meta.env.DEV &&
+      devPermissionOverrides.enabled &&
+      devPermissionOverrides.tierOverride !== 'default'
+    ) {
+      return effectiveTier === 'core' || effectiveTier === 'community';
+    }
     if (selectedEvent?.has_basic_membership !== undefined) {
       return Boolean(selectedEvent.has_basic_membership);
     }
@@ -681,11 +705,20 @@ export const EventCalendarView: React.FC = () => {
       return Boolean(rsvpOptions.has_basic_membership);
     }
     return memberProfile.rosterTier === 'CORE' || memberProfile.rosterTier === 'Community';
-  }, [selectedEvent?.has_basic_membership, rsvpOptions.has_basic_membership, memberProfile.rosterTier]);
+  }, [
+    devPermissionOverrides.enabled,
+    devPermissionOverrides.tierOverride,
+    effectiveTier,
+    selectedEvent?.has_basic_membership,
+    rsvpOptions.has_basic_membership,
+    memberProfile.rosterTier,
+  ]);
 
   // Available airframes for the currently selected event
   const availableAirframesForSelectedEvent = useMemo<CalendarRsvpAirframeOption[]>(() => {
     if (!selectedEvent) return [];
+    if (selectedEvent.type === 'campaign' && !isCoreMember) return [];
+    if (selectedEvent.type === 'training' && !hasBasicMembership) return [];
 
     if (hasLoadedRsvpOptions) {
       return selectedEvent.type === 'campaign'

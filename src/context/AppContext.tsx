@@ -142,6 +142,10 @@ export interface CalendarReturnContext {
 interface AppContextValue {
   activeTab: NavigationTab;
   setActiveTab: (tab: NavigationTab) => void;
+  canGoBack: boolean;
+  canGoForward: boolean;
+  goBack: () => void;
+  goForward: () => void;
   manifest: AssetManifest;
   isSyncingManifest: boolean;
   lastSyncedAt: string | null;
@@ -338,6 +342,16 @@ interface AppContextValue {
 }
 
 const AppContext = createContext<AppContextValue | undefined>(undefined);
+
+interface NavigationHistoryEntry {
+  activeTab: NavigationTab;
+  selectedCampaignId: number | null;
+  activeCampaignSubTab: CampaignSubTab;
+  selectedTrainingMapId: number | null;
+  rosterSquadronFilter: string | null;
+}
+
+const MAX_NAVIGATION_HISTORY = 50;
 
 const STORAGE_KEYS = {
   SETTINGS: 'gtfo_settings_v2',
@@ -603,6 +617,138 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     }
     setActiveTab('roster');
   }, []);
+
+  const navHistoryRef = useRef<{ entries: NavigationHistoryEntry[]; index: number }>({
+    entries: [
+      {
+        activeTab: 'home',
+        selectedCampaignId: null,
+        activeCampaignSubTab: 'overview',
+        selectedTrainingMapId: null,
+        rosterSquadronFilter: null,
+      },
+    ],
+    index: 0,
+  });
+  const isRestoringHistoryRef = useRef(false);
+  const [navHistoryState, setNavHistoryState] = useState({
+    canGoBack: false,
+    canGoForward: false,
+  });
+
+  useEffect(() => {
+    if (isRestoringHistoryRef.current) {
+      isRestoringHistoryRef.current = false;
+      return;
+    }
+
+    const next: NavigationHistoryEntry = {
+      activeTab,
+      selectedCampaignId: activeTab === 'campaigns' ? selectedCampaignId : null,
+      activeCampaignSubTab: activeTab === 'campaigns' ? activeCampaignSubTab : 'overview',
+      selectedTrainingMapId: activeTab === 'training_maps' ? selectedTrainingMapId : null,
+      rosterSquadronFilter: activeTab === 'roster' ? rosterSquadronFilter : null,
+    };
+
+    const { entries, index } = navHistoryRef.current;
+    const prev = entries[index];
+
+    if (
+      prev &&
+      prev.activeTab === next.activeTab &&
+      prev.selectedCampaignId === next.selectedCampaignId &&
+      prev.activeCampaignSubTab === next.activeCampaignSubTab &&
+      prev.selectedTrainingMapId === next.selectedTrainingMapId &&
+      prev.rosterSquadronFilter === next.rosterSquadronFilter
+    ) {
+      return;
+    }
+
+    // Update current entry in-place when hydrating an initial default ID on the same tab
+    if (
+      prev &&
+      prev.activeTab === next.activeTab &&
+      ((prev.activeTab === 'campaigns' &&
+        prev.selectedCampaignId === null &&
+        next.selectedCampaignId !== null &&
+        prev.activeCampaignSubTab === next.activeCampaignSubTab) ||
+        (prev.activeTab === 'training_maps' &&
+          prev.selectedTrainingMapId === null &&
+          next.selectedTrainingMapId !== null))
+    ) {
+      const updated = [...entries];
+      updated[index] = next;
+      navHistoryRef.current = { entries: updated, index };
+      return;
+    }
+
+    const truncated = entries.slice(0, index + 1);
+    truncated.push(next);
+    const trimmed =
+      truncated.length > MAX_NAVIGATION_HISTORY
+        ? truncated.slice(truncated.length - MAX_NAVIGATION_HISTORY)
+        : truncated;
+    const nextIndex = trimmed.length - 1;
+
+    navHistoryRef.current = { entries: trimmed, index: nextIndex };
+    setNavHistoryState({
+      canGoBack: nextIndex > 0,
+      canGoForward: false,
+    });
+  }, [
+    activeTab,
+    selectedCampaignId,
+    activeCampaignSubTab,
+    selectedTrainingMapId,
+    rosterSquadronFilter,
+  ]);
+
+  const applyHistoryEntry = useCallback((entry: NavigationHistoryEntry) => {
+    isRestoringHistoryRef.current = true;
+    setSelectedCampaignMissionId(null);
+    setSelectedAsset(null);
+    if (entry.activeTab === 'campaigns') {
+      if (entry.selectedCampaignId !== null) {
+        setSelectedCampaignId(entry.selectedCampaignId);
+      }
+      setActiveCampaignSubTab(entry.activeCampaignSubTab);
+    } else if (entry.activeTab === 'training_maps') {
+      if (entry.selectedTrainingMapId !== null) {
+        setSelectedTrainingMapId(entry.selectedTrainingMapId);
+      }
+    } else if (entry.activeTab === 'roster') {
+      setRosterSquadronFilter(entry.rosterSquadronFilter);
+    }
+    setActiveTab(entry.activeTab);
+  }, []);
+
+  const goBack = useCallback(() => {
+    const { entries, index } = navHistoryRef.current;
+    if (index <= 0) return;
+    const nextIndex = index - 1;
+    const entry = entries[nextIndex];
+    if (!entry) return;
+    navHistoryRef.current = { entries, index: nextIndex };
+    setNavHistoryState({
+      canGoBack: nextIndex > 0,
+      canGoForward: nextIndex < entries.length - 1,
+    });
+    applyHistoryEntry(entry);
+  }, [applyHistoryEntry]);
+
+  const goForward = useCallback(() => {
+    const { entries, index } = navHistoryRef.current;
+    if (index >= entries.length - 1) return;
+    const nextIndex = index + 1;
+    const entry = entries[nextIndex];
+    if (!entry) return;
+    navHistoryRef.current = { entries, index: nextIndex };
+    setNavHistoryState({
+      canGoBack: nextIndex > 0,
+      canGoForward: nextIndex < entries.length - 1,
+    });
+    applyHistoryEntry(entry);
+  }, [applyHistoryEntry]);
 
   const [installedAtc, setInstalledAtc] = useState<InstalledAtcState>(() => {
     const raw = localStorage.getItem(STORAGE_KEYS.INSTALLED_ATC);
@@ -3043,6 +3189,10 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       value={{
         activeTab,
         setActiveTab,
+        canGoBack: navHistoryState.canGoBack,
+        canGoForward: navHistoryState.canGoForward,
+        goBack,
+        goForward,
         manifest,
         isSyncingManifest,
         lastSyncedAt,

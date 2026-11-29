@@ -34,6 +34,8 @@ const MainShell: React.FC = () => {
     activeCampaignSubTab,
     trainingMapsList,
     userSession,
+    goBack,
+    goForward,
   } = useApp();
   const [searchQuery, setSearchQuery] = useState('');
   const isFullHeightMapView =
@@ -54,6 +56,75 @@ const MainShell: React.FC = () => {
     document.addEventListener('click', handleDocumentClick, true);
     return () => document.removeEventListener('click', handleDocumentClick, true);
   }, []);
+
+  useEffect(() => {
+    const handleMouseDown = (e: MouseEvent) => {
+      if (e.button === 3 || e.button === 4) {
+        e.preventDefault();
+      }
+    };
+
+    const handleAuxClick = (e: MouseEvent) => {
+      if (e.button === 3 || e.button === 4) {
+        e.preventDefault();
+      }
+    };
+
+    const handleMouseUp = (e: MouseEvent) => {
+      if (e.button === 3) {
+        e.preventDefault();
+        goBack();
+      } else if (e.button === 4) {
+        e.preventDefault();
+        goForward();
+      }
+    };
+
+    const handleKeyDown = (e: KeyboardEvent) => {
+      if (e.key === 'BrowserBack') {
+        e.preventDefault();
+        goBack();
+        return;
+      }
+      if (e.key === 'BrowserForward') {
+        e.preventDefault();
+        goForward();
+        return;
+      }
+      if (
+        e.altKey &&
+        !e.ctrlKey &&
+        !e.metaKey &&
+        !e.shiftKey &&
+        (e.key === 'ArrowLeft' || e.key === 'ArrowRight')
+      ) {
+        const target = e.target as HTMLElement | null;
+        if (
+          target &&
+          (['INPUT', 'TEXTAREA', 'SELECT'].includes(target.tagName) || target.isContentEditable)
+        ) {
+          return;
+        }
+        e.preventDefault();
+        if (e.key === 'ArrowLeft') {
+          goBack();
+        } else {
+          goForward();
+        }
+      }
+    };
+
+    window.addEventListener('mousedown', handleMouseDown, true);
+    window.addEventListener('auxclick', handleAuxClick, true);
+    window.addEventListener('mouseup', handleMouseUp, true);
+    window.addEventListener('keydown', handleKeyDown);
+    return () => {
+      window.removeEventListener('mousedown', handleMouseDown, true);
+      window.removeEventListener('auxclick', handleAuxClick, true);
+      window.removeEventListener('mouseup', handleMouseUp, true);
+      window.removeEventListener('keydown', handleKeyDown);
+    };
+  }, [goBack, goForward]);
 
   // Require an authenticated Discord session with a verified GTFO role (Community or CORE)
   // before rendering any part of the application.

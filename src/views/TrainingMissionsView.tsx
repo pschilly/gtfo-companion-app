@@ -58,6 +58,10 @@ import {
   parseFlightCallsign,
   resolveAttendeeCallsignMap,
 } from '../utils/sortieCallsigns';
+import {
+  applyDevOverridesToCalendarEvent,
+  applyDevOverridesToTrainingPermissions,
+} from '../utils/devPermissions';
 
 type StatusFilter = 'upcoming' | 'all' | 'attending' | 'completed';
 type LayoutMode = 'list' | 'calendar';
@@ -179,6 +183,8 @@ export const TrainingMissionsView: React.FC = () => {
     syncCalendarEvents,
     openTrainingMap,
     setActiveTab,
+    effectiveTier,
+    devPermissionOverrides,
   } = useApp();
 
   const baseUrl = settings.memberPortalApiUrl || STATIC_CONFIG.portalBaseUrl;
@@ -268,13 +274,32 @@ export const TrainingMissionsView: React.FC = () => {
     await Promise.all([refreshTrainingSorties(), refreshTrainingMaps(), syncCalendarEvents()]);
   }, [refreshTrainingMaps, refreshTrainingSorties, syncCalendarEvents]);
 
+  const effectiveTrainingPermissions = useMemo(
+    () =>
+      applyDevOverridesToTrainingPermissions(
+        trainingSortiesPermissions,
+        devPermissionOverrides,
+        effectiveTier
+      ),
+    [trainingSortiesPermissions, devPermissionOverrides, effectiveTier]
+  );
+
   const selectedSortie = useMemo<CalendarEventItem | null>(() => {
     if (!activeSortieId) return null;
-    if (detailEvent && detailEvent.id === activeSortieId) {
-      return detailEvent;
-    }
-    return trainingSortiesList.find((s) => s.id === activeSortieId) || null;
-  }, [activeSortieId, detailEvent, trainingSortiesList]);
+    const raw =
+      detailEvent && detailEvent.id === activeSortieId
+        ? detailEvent
+        : trainingSortiesList.find((s) => s.id === activeSortieId) || null;
+    return raw
+      ? applyDevOverridesToCalendarEvent(raw, devPermissionOverrides, effectiveTier)
+      : null;
+  }, [
+    activeSortieId,
+    detailEvent,
+    trainingSortiesList,
+    devPermissionOverrides,
+    effectiveTier,
+  ]);
 
   // Fetch full sortie details when modal opens
   useEffect(() => {
@@ -310,6 +335,13 @@ export const TrainingMissionsView: React.FC = () => {
   }, [activeSortieId, authToken, baseUrl, discordId]);
 
   const hasBasicMembership = useMemo(() => {
+    if (
+      import.meta.env.DEV &&
+      devPermissionOverrides.enabled &&
+      devPermissionOverrides.tierOverride !== 'default'
+    ) {
+      return effectiveTier === 'core' || effectiveTier === 'community';
+    }
     if (selectedSortie?.has_basic_membership !== undefined) {
       return Boolean(selectedSortie.has_basic_membership);
     }
@@ -320,16 +352,19 @@ export const TrainingMissionsView: React.FC = () => {
       memberProfile.rosterTier === 'CORE' || memberProfile.rosterTier === 'Community'
     );
   }, [
+    devPermissionOverrides.enabled,
+    devPermissionOverrides.tierOverride,
+    effectiveTier,
     memberProfile.rosterTier,
     rsvpOptions.has_basic_membership,
     selectedSortie?.has_basic_membership,
   ]);
 
   const availableAirframes = useMemo<CalendarRsvpAirframeOption[]>(() => {
+    if (!hasBasicMembership) return [];
     if (hasLoadedRsvpOptions && (rsvpOptions.training_airframes || []).length > 0) {
       return rsvpOptions.training_airframes || [];
     }
-    if (!hasBasicMembership) return [];
     return (memberProfile.qualifiedAirframes || [])
       .filter((af) => typeof af.id === 'number')
       .map((af) => {
@@ -886,7 +921,7 @@ export const TrainingMissionsView: React.FC = () => {
           </div>
 
           <div className="flex flex-wrap items-center gap-2 shrink-0">
-            {trainingSortiesPermissions.can_create && (
+            {effectiveTrainingPermissions.can_create && (
               <button
                 type="button"
                 onClick={openCreateModal}
@@ -1043,7 +1078,7 @@ export const TrainingMissionsView: React.FC = () => {
                   Show All Missions
                 </button>
               )}
-              {trainingSortiesPermissions.can_create && (
+              {effectiveTrainingPermissions.can_create && (
                 <button
                   type="button"
                   onClick={openCreateModal}

@@ -1,7 +1,10 @@
 import {
+  CalendarEventItem,
   CampaignMapPayload,
   CampaignMapPermissions,
   DevPermissionOverrides,
+  DevTrainingPermissions,
+  TrainingSortiesPermissions,
   UserTier,
 } from '../types';
 
@@ -12,6 +15,7 @@ export const DEFAULT_DEV_PERMISSION_OVERRIDES: DevPermissionOverrides = {
   presetId: 'default',
   tierOverride: 'default',
   mapPermissions: {},
+  trainingPermissions: {},
   forceRecordsReadOnly: false,
 };
 
@@ -21,6 +25,7 @@ export interface DevPermissionPreset {
   description: string;
   tierOverride: 'default' | UserTier;
   mapPermissions: Partial<CampaignMapPermissions>;
+  trainingPermissions: Partial<DevTrainingPermissions>;
   forceRecordsReadOnly: boolean;
 }
 
@@ -31,6 +36,7 @@ export const DEV_PERMISSION_PRESETS: DevPermissionPreset[] = [
     description: 'Use your real pulled Discord role tier & server map permissions.',
     tierOverride: 'default',
     mapPermissions: {},
+    trainingPermissions: {},
     forceRecordsReadOnly: false,
   },
   {
@@ -53,6 +59,12 @@ export const DEV_PERMISSION_PRESETS: DevPermissionPreset[] = [
       canEditMissionAor: false,
       isSuperAdmin: false,
       isCouncil: false,
+    },
+    trainingPermissions: {
+      canCreateTrainingSortie: false,
+      canCompleteTrainingSortie: false,
+      canEditTrainingSortie: false,
+      canDeleteTrainingSortie: false,
     },
     forceRecordsReadOnly: true,
   },
@@ -77,6 +89,12 @@ export const DEV_PERMISSION_PRESETS: DevPermissionPreset[] = [
       isSuperAdmin: false,
       isCouncil: false,
     },
+    trainingPermissions: {
+      canCreateTrainingSortie: false,
+      canCompleteTrainingSortie: false,
+      canEditTrainingSortie: false,
+      canDeleteTrainingSortie: false,
+    },
     forceRecordsReadOnly: false,
   },
   {
@@ -99,6 +117,41 @@ export const DEV_PERMISSION_PRESETS: DevPermissionPreset[] = [
       canEditMissionAor: false,
       isSuperAdmin: false,
       isCouncil: false,
+    },
+    trainingPermissions: {
+      canCreateTrainingSortie: false,
+      canCompleteTrainingSortie: false,
+      canEditTrainingSortie: false,
+      canDeleteTrainingSortie: false,
+    },
+    forceRecordsReadOnly: false,
+  },
+  {
+    id: 's3_instructor',
+    label: 'S3 Instructor / Staff',
+    description: 'CORE tier with S3 training sortie creation, editing, deletion, and AAR completion.',
+    tierOverride: 'core',
+    mapPermissions: {
+      canViewMap: true,
+      canCreateFlightPlan: true,
+      canManageFlightPlans: true,
+      canManageBothCoalitions: false,
+      canManageThreats: false,
+      canManageSupportAssets: false,
+      canCreateTacticalMarkings: true,
+      canManageCampaignTacticalMarkings: false,
+      canManageMissionTacticalMarkings: false,
+      canManageSortieTacticalMarkings: true,
+      canManageSharedTacticalMarkings: true,
+      canEditMissionAor: false,
+      isSuperAdmin: false,
+      isCouncil: false,
+    },
+    trainingPermissions: {
+      canCreateTrainingSortie: true,
+      canCompleteTrainingSortie: true,
+      canEditTrainingSortie: true,
+      canDeleteTrainingSortie: true,
     },
     forceRecordsReadOnly: false,
   },
@@ -123,6 +176,12 @@ export const DEV_PERMISSION_PRESETS: DevPermissionPreset[] = [
       isSuperAdmin: false,
       isCouncil: false,
     },
+    trainingPermissions: {
+      canCreateTrainingSortie: false,
+      canCompleteTrainingSortie: false,
+      canEditTrainingSortie: false,
+      canDeleteTrainingSortie: false,
+    },
     forceRecordsReadOnly: false,
   },
   {
@@ -145,6 +204,12 @@ export const DEV_PERMISSION_PRESETS: DevPermissionPreset[] = [
       canEditMissionAor: true,
       isSuperAdmin: false,
       isCouncil: false,
+    },
+    trainingPermissions: {
+      canCreateTrainingSortie: false,
+      canCompleteTrainingSortie: false,
+      canEditTrainingSortie: false,
+      canDeleteTrainingSortie: false,
     },
     forceRecordsReadOnly: false,
   },
@@ -173,8 +238,24 @@ export const DEV_PERMISSION_PRESETS: DevPermissionPreset[] = [
       isSuperAdmin: true,
       isCouncil: true,
     },
+    trainingPermissions: {
+      canCreateTrainingSortie: true,
+      canCompleteTrainingSortie: true,
+      canEditTrainingSortie: true,
+      canDeleteTrainingSortie: true,
+    },
     forceRecordsReadOnly: false,
   },
+];
+
+export const DEV_TRAINING_PERMISSION_ITEMS: Array<{
+  key: keyof DevTrainingPermissions;
+  label: string;
+}> = [
+  { key: 'canCreateTrainingSortie', label: 'Create Training Missions' },
+  { key: 'canCompleteTrainingSortie', label: 'Complete / Edit Training AAR' },
+  { key: 'canEditTrainingSortie', label: 'Edit Training Missions' },
+  { key: 'canDeleteTrainingSortie', label: 'Delete Training Missions' },
 ];
 
 export interface DevMapPermissionToggleDef {
@@ -248,6 +329,10 @@ export function loadDevPermissionOverrides(): DevPermissionOverrides {
         parsed.mapPermissions && typeof parsed.mapPermissions === 'object'
           ? parsed.mapPermissions
           : {},
+      trainingPermissions:
+        parsed.trainingPermissions && typeof parsed.trainingPermissions === 'object'
+          ? parsed.trainingPermissions
+          : {},
       forceRecordsReadOnly: Boolean(parsed.forceRecordsReadOnly),
     };
   } catch {
@@ -309,5 +394,99 @@ export function applyDevOverridesToMapPayload(
     ...payload,
     permissions,
     tacticalMarkings,
+  };
+}
+
+/**
+ * Apply active dev permission overrides to a CalendarEventItem (Event Calendar & Training Missions).
+ */
+export function applyDevOverridesToCalendarEvent(
+  event: CalendarEventItem,
+  overrides: DevPermissionOverrides,
+  effectiveTier: UserTier
+): CalendarEventItem {
+  if (!import.meta.env.DEV || !overrides.enabled) {
+    return event;
+  }
+
+  const next: CalendarEventItem = { ...event };
+
+  if (overrides.tierOverride !== 'default') {
+    const simCore = effectiveTier === 'core';
+    const simBasic = effectiveTier === 'core' || effectiveTier === 'community';
+    next.is_core_member = simCore;
+    next.has_basic_membership = simBasic;
+
+    if (event.type === 'campaign' && !simCore) {
+      next.can_rsvp_campaign = false;
+      next.can_rsvp_blufor = false;
+      next.can_rsvp_opfor = false;
+      next.is_opfor_eligible = false;
+      next.can_rsvp_game_master = false;
+      next.can_rsvp_jtac = false;
+      next.can_rsvp_atc = false;
+      next.can_rsvp_gci = false;
+      next.rsvp_ineligibility_reason =
+        'CORE Membership Group is required to RSVP for Campaign Sorties.';
+    } else if (event.type === 'training' && !simBasic) {
+      next.can_rsvp_training = false;
+      next.rsvp_ineligibility_reason =
+        'Basic Membership Group (Community or CORE) is required to RSVP for Training Sorties.';
+    }
+  }
+
+  if (event.type === 'training') {
+    const tp = overrides.trainingPermissions || {};
+    next.can_complete =
+      tp.canCompleteTrainingSortie !== undefined
+        ? Boolean(tp.canCompleteTrainingSortie)
+        : overrides.forceRecordsReadOnly
+          ? false
+          : event.can_complete;
+    next.can_edit =
+      tp.canEditTrainingSortie !== undefined
+        ? Boolean(tp.canEditTrainingSortie)
+        : overrides.forceRecordsReadOnly
+          ? false
+          : event.can_edit;
+    next.can_delete =
+      tp.canDeleteTrainingSortie !== undefined
+        ? Boolean(tp.canDeleteTrainingSortie)
+        : overrides.forceRecordsReadOnly
+          ? false
+          : event.can_delete;
+  }
+
+  return next;
+}
+
+/**
+ * Apply active dev permission overrides to S3 Training Sorties collection permissions.
+ */
+export function applyDevOverridesToTrainingPermissions(
+  live: TrainingSortiesPermissions,
+  overrides: DevPermissionOverrides,
+  effectiveTier: UserTier
+): TrainingSortiesPermissions {
+  if (!import.meta.env.DEV || !overrides.enabled) {
+    return live;
+  }
+
+  const tp = overrides.trainingPermissions || {};
+  const can_create =
+    tp.canCreateTrainingSortie !== undefined
+      ? Boolean(tp.canCreateTrainingSortie)
+      : overrides.forceRecordsReadOnly
+        ? false
+        : live.can_create;
+
+  const can_rsvp =
+    overrides.tierOverride !== 'default'
+      ? effectiveTier === 'community' || effectiveTier === 'core'
+      : live.can_rsvp;
+
+  return {
+    can_create,
+    can_rsvp,
   };
 }

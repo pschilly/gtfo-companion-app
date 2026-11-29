@@ -1524,11 +1524,19 @@ export interface CampaignMapPermissions {
   isCouncil: boolean;
 }
 
+export interface DevTrainingPermissions {
+  canCreateTrainingSortie: boolean;
+  canCompleteTrainingSortie: boolean;
+  canEditTrainingSortie: boolean;
+  canDeleteTrainingSortie: boolean;
+}
+
 export interface DevPermissionOverrides {
   enabled: boolean;
   presetId: string;
   tierOverride: 'default' | UserTier;
   mapPermissions: Partial<CampaignMapPermissions>;
+  trainingPermissions: Partial<DevTrainingPermissions>;
   forceRecordsReadOnly: boolean;
 }
 
