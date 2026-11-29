@@ -12,8 +12,10 @@ import {
   Compass,
   Cpu,
   Crosshair,
+  GraduationCap,
   ListChecks,
   MagnifyingGlass,
+  MapTrifold,
   Medal,
   Package,
   PaintBrush,
@@ -25,11 +27,13 @@ import { DevPermissionsDropdown } from './DevPermissionsDropdown';
 import { NotificationCenterDropdown } from './NotificationCenterDropdown';
 import {
   AssetItem,
+  CalendarEventItem,
   CampaignItem,
   FlightPlanSummary,
   MemberAward,
   MemberCertificate,
   QualifiedAirframe,
+  TrainingMapItem,
 } from '../types';
 
 interface TopBarProps {
@@ -40,6 +44,7 @@ interface TopBarProps {
 type SearchCategoryFilter =
   | 'all'
   | 'campaigns'
+  | 'training'
   | 'flight_plans'
   | 'certificates'
   | 'liveries'
@@ -66,6 +71,10 @@ export const TopBar: React.FC<TopBarProps> = ({ searchQuery, onSearchChange }) =
     checklistSummary,
     campaignsList,
     setSelectedCampaignId,
+    trainingMapsList,
+    trainingSortiesList,
+    openTrainingMap,
+    openTrainingMission,
   } = useApp();
 
   const [isSearchOpen, setIsSearchOpen] = useState(false);
@@ -210,14 +219,61 @@ export const TopBar: React.FC<TopBarProps> = ({ searchQuery, onSearchChange }) =
       .slice(0, 4);
   }, [q, campaignsList]);
 
+  // 8. Matching S3 Training Maps & Training Missions
+  const matchingTrainingMaps = useMemo<TrainingMapItem[]>(() => {
+    if (!q) return [];
+    return trainingMapsList
+      .filter((tm) => {
+        return (
+          tm.name?.toLowerCase().includes(q) ||
+          tm.theatre?.toLowerCase().includes(q) ||
+          tm.dcsServer?.toLowerCase().includes(q) ||
+          tm.descriptionSummary?.toLowerCase().includes(q)
+        );
+      })
+      .slice(0, 4);
+  }, [q, trainingMapsList]);
+
+  const matchingTrainingSorties = useMemo<CalendarEventItem[]>(() => {
+    if (!q) return [];
+    return trainingSortiesList
+      .filter((s) => {
+        return (
+          s.name?.toLowerCase().includes(q) ||
+          s.trainer_name?.toLowerCase().includes(q) ||
+          s.theatre?.toLowerCase().includes(q) ||
+          s.server?.toLowerCase().includes(q) ||
+          s.training_map_name?.toLowerCase().includes(q) ||
+          s.notes?.toLowerCase().includes(q)
+        );
+      })
+      .slice(0, 4);
+  }, [q, trainingSortiesList]);
+
+  const matchingTrainingCount =
+    matchingTrainingMaps.length + matchingTrainingSorties.length;
+
   const totalMatchesCount =
     matchingCampaigns.length +
+    matchingTrainingCount +
     matchingFlightPlans.length +
     matchingCertificates.length +
     matchingAwards.length +
     matchingLiveries.length +
     matchingMods.length +
     matchingAirframes.length;
+
+  const handleSelectTrainingMapResult = (tm: TrainingMapItem) => {
+    openTrainingMap(tm.id);
+    setIsSearchOpen(false);
+    onSearchChange('');
+  };
+
+  const handleSelectTrainingSortieResult = (sortie: CalendarEventItem) => {
+    openTrainingMission(sortie.id);
+    setIsSearchOpen(false);
+    onSearchChange('');
+  };
 
   const handleSelectCampaign = (camp: CampaignItem) => {
     setSelectedCampaignId(camp.id);
@@ -338,6 +394,20 @@ export const TopBar: React.FC<TopBarProps> = ({ searchQuery, onSearchChange }) =
                     <span className="text-[11px] tabular-nums opacity-75">({matchingCampaigns.length})</span>
                   </button>
                 )}
+                {matchingTrainingCount > 0 && (
+                  <button
+                    onClick={() => setCategoryFilter('training')}
+                    className={`px-2.5 py-1 rounded-lg text-xs transition-colors flex items-center gap-1.5 ${
+                      categoryFilter === 'training'
+                        ? 'bg-sky-500 text-stone-950 font-bold'
+                        : 'text-stone-400 hover:text-stone-200 hover:bg-stone-800'
+                    }`}
+                  >
+                    <GraduationCap className="w-3 h-3" />
+                    <span>S3 Training</span>
+                    <span className="text-[11px] tabular-nums opacity-75">({matchingTrainingCount})</span>
+                  </button>
+                )}
                 {matchingFlightPlans.length > 0 && (
                   <button
                     onClick={() => setCategoryFilter('flight_plans')}
@@ -453,6 +523,84 @@ export const TopBar: React.FC<TopBarProps> = ({ searchQuery, onSearchChange }) =
                             </div>
                             <div className="flex items-center gap-1.5 text-xs text-stone-500 group-hover:text-amber-400 shrink-0">
                               <span className="hidden sm:inline text-xs font-medium">Overview</span>
+                              <ArrowRight className="w-3.5 h-3.5" />
+                            </div>
+                          </div>
+                        ))}
+                      </div>
+                    )}
+
+                  {/* Category: S3 Training (Maps & Missions) */}
+                  {(categoryFilter === 'all' || categoryFilter === 'training') &&
+                    matchingTrainingCount > 0 && (
+                      <div className="p-2 space-y-1">
+                        <div className="px-2 py-1 text-[11px] font-semibold uppercase tracking-wider text-sky-400/90 flex items-center justify-between">
+                          <span className="flex items-center gap-1.5">
+                            <GraduationCap className="w-3.5 h-3.5 text-sky-400" />
+                            <span>S3 - Training</span>
+                          </span>
+                          <span className="text-stone-500 tabular-nums">
+                            {matchingTrainingCount} match{matchingTrainingCount === 1 ? '' : 'es'}
+                          </span>
+                        </div>
+                        {matchingTrainingMaps.map((tm) => (
+                          <div
+                            key={`tm-${tm.id}`}
+                            onClick={() => handleSelectTrainingMapResult(tm)}
+                            className="group p-2.5 rounded-xl hover:bg-stone-900/90 cursor-pointer transition-all flex items-center justify-between gap-3 border border-transparent hover:border-sky-500/30"
+                          >
+                            <div className="flex items-center gap-3 min-w-0">
+                              <div className="w-9 h-9 rounded-xl bg-sky-500/10 border border-sky-500/30 flex items-center justify-center shrink-0 text-sky-400">
+                                <MapTrifold className="w-5 h-5" />
+                              </div>
+                              <div className="min-w-0">
+                                <div className="flex items-center gap-2">
+                                  <h4 className="text-sm font-semibold text-stone-100 truncate group-hover:text-sky-300 transition-colors">
+                                    {tm.name}
+                                  </h4>
+                                  <span className="px-1.5 py-0.5 rounded text-[11px] font-medium bg-stone-900 border border-stone-800 text-sky-300">
+                                    Training Map
+                                  </span>
+                                </div>
+                                <p className="text-xs text-stone-400 truncate mt-0.5">
+                                  {tm.theatre || 'Training Theatre'}
+                                  {tm.dcsServer ? ` • ${tm.dcsServer}` : ''}
+                                </p>
+                              </div>
+                            </div>
+                            <div className="flex items-center gap-1.5 text-xs text-stone-500 group-hover:text-sky-400 shrink-0">
+                              <span className="hidden sm:inline text-xs font-medium">Open Map</span>
+                              <ArrowRight className="w-3.5 h-3.5" />
+                            </div>
+                          </div>
+                        ))}
+                        {matchingTrainingSorties.map((sortie) => (
+                          <div
+                            key={`ts-${sortie.id}`}
+                            onClick={() => handleSelectTrainingSortieResult(sortie)}
+                            className="group p-2.5 rounded-xl hover:bg-stone-900/90 cursor-pointer transition-all flex items-center justify-between gap-3 border border-transparent hover:border-sky-500/30"
+                          >
+                            <div className="flex items-center gap-3 min-w-0">
+                              <div className="w-9 h-9 rounded-xl bg-sky-500/10 border border-sky-500/30 flex items-center justify-center shrink-0 text-sky-400">
+                                <GraduationCap className="w-5 h-5" />
+                              </div>
+                              <div className="min-w-0">
+                                <div className="flex items-center gap-2">
+                                  <h4 className="text-sm font-semibold text-stone-100 truncate group-hover:text-sky-300 transition-colors">
+                                    {sortie.name}
+                                  </h4>
+                                  <span className="px-1.5 py-0.5 rounded text-[11px] font-medium bg-stone-900 border border-stone-800 text-amber-300">
+                                    Training Mission
+                                  </span>
+                                </div>
+                                <p className="text-xs text-stone-400 truncate mt-0.5">
+                                  {sortie.trainer_name || 'S3 Staff'}
+                                  {sortie.theatre ? ` • ${sortie.theatre}` : ''}
+                                </p>
+                              </div>
+                            </div>
+                            <div className="flex items-center gap-1.5 text-xs text-stone-500 group-hover:text-sky-400 shrink-0">
+                              <span className="hidden sm:inline text-xs font-medium">Inspect</span>
                               <ArrowRight className="w-3.5 h-3.5" />
                             </div>
                           </div>

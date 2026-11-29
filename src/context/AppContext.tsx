@@ -47,6 +47,7 @@ import {
   AssetManifest,
   AtcFlightPlanPackage,
   CalendarEventItem,
+  CalendarRsvpOptions,
   CampaignItem,
   CampaignMapPermissions,
   CampaignSubTab,
@@ -70,6 +71,8 @@ import {
   SquadronDetail,
   TaskForceMember,
   TelemetryLogEntry,
+  TrainingMapItem,
+  TrainingSortiesPermissions,
   UserTier,
 } from '../types';
 import {
@@ -79,6 +82,7 @@ import {
 } from '../utils/devPermissions';
 import { fetchCalendarEvents } from '../services/calendarService';
 import { fetchCampaigns } from '../services/campaignService';
+import { fetchTrainingMaps, fetchTrainingSorties } from '../services/trainingService';
 import {
   fetchQualificationsCatalog,
   fetchSquadrons,
@@ -301,6 +305,30 @@ interface AppContextValue {
   setActiveCampaignSubTab: (tab: CampaignSubTab) => void;
   isLoadingCampaigns: boolean;
   refreshCampaigns: () => Promise<void>;
+  // S3 Training: Training Maps & Training Missions
+  trainingMapsList: TrainingMapItem[];
+  selectedTrainingMapId: number | null;
+  setSelectedTrainingMapId: (id: number | null) => void;
+  trainingMapFocusFlightPlanId: number | null;
+  trainingMapFocusCoords: { lat: number; lng: number } | null;
+  clearTrainingMapFocusTargets: () => void;
+  trainingSortiesList: CalendarEventItem[];
+  trainingSortiesPermissions: TrainingSortiesPermissions;
+  trainingRsvpOptions: CalendarRsvpOptions | null;
+  selectedTrainingSortieId: number | null;
+  setSelectedTrainingSortieId: (id: number | null) => void;
+  isLoadingTrainingMaps: boolean;
+  isLoadingTrainingSorties: boolean;
+  refreshTrainingMaps: () => Promise<void>;
+  refreshTrainingSorties: () => Promise<void>;
+  openTrainingMap: (
+    trainingMapId: number,
+    options?: {
+      flightPlanId?: number | null;
+      coords?: { lat: number; lng: number } | null;
+    }
+  ) => void;
+  openTrainingMission: (sortieId: number) => void;
   pinnedCampaignId: number | null;
   pinCampaignToHome: (campaignId: number | null) => void;
   homeLayout: HomeLayoutPreferences;
@@ -411,6 +439,48 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     useState<CalendarReturnContext | null>(null);
   const [isLoadingCampaigns, setIsLoadingCampaigns] = useState(false);
 
+  // S3 Training: Training Maps & Training Missions State
+  const [trainingMapsList, setTrainingMapsList] = useState<TrainingMapItem[]>([]);
+  const [selectedTrainingMapId, setSelectedTrainingMapId] = useState<number | null>(null);
+  const [trainingMapFocusFlightPlanId, setTrainingMapFocusFlightPlanId] = useState<number | null>(null);
+  const [trainingMapFocusCoords, setTrainingMapFocusCoords] = useState<{
+    lat: number;
+    lng: number;
+  } | null>(null);
+  const [trainingSortiesList, setTrainingSortiesList] = useState<CalendarEventItem[]>([]);
+  const [trainingSortiesPermissions, setTrainingSortiesPermissions] =
+    useState<TrainingSortiesPermissions>({ can_create: false, can_rsvp: false });
+  const [trainingRsvpOptions, setTrainingRsvpOptions] = useState<CalendarRsvpOptions | null>(null);
+  const [selectedTrainingSortieId, setSelectedTrainingSortieId] = useState<number | null>(null);
+  const [isLoadingTrainingMaps, setIsLoadingTrainingMaps] = useState(false);
+  const [isLoadingTrainingSorties, setIsLoadingTrainingSorties] = useState(false);
+
+  const clearTrainingMapFocusTargets = useCallback(() => {
+    setTrainingMapFocusFlightPlanId(null);
+    setTrainingMapFocusCoords(null);
+  }, []);
+
+  const openTrainingMap = useCallback(
+    (
+      trainingMapId: number,
+      options?: {
+        flightPlanId?: number | null;
+        coords?: { lat: number; lng: number } | null;
+      }
+    ) => {
+      setSelectedTrainingMapId(trainingMapId);
+      setTrainingMapFocusFlightPlanId(options?.flightPlanId ?? null);
+      setTrainingMapFocusCoords(options?.coords ?? null);
+      setActiveTab('training_maps');
+    },
+    []
+  );
+
+  const openTrainingMission = useCallback((sortieId: number) => {
+    setSelectedTrainingSortieId(sortieId);
+    setActiveTab('training_missions');
+  }, []);
+
   const openCampaignMissionModal = useCallback(
     (
       campaignId: number | null,
@@ -439,16 +509,28 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     setMapFocusFlightPlanId(null);
   }, []);
 
-  const openFlightPlanOnMap = useCallback((campaignId: number, flightPlanId: number) => {
-    setSelectedCampaignId(campaignId);
-    setSelectedCampaignMissionId(null);
-    setCalendarReturnContext(null);
-    setMapFocusMissionId(null);
-    setMapFocusCoords(null);
-    setMapFocusFlightPlanId(flightPlanId);
-    setActiveCampaignSubTab('map');
-    setActiveTab('campaigns');
-  }, []);
+  const openFlightPlanOnMap = useCallback(
+    (campaignId: number, flightPlanId: number) => {
+      const isTrainingMapTarget =
+        trainingMapsList.some((m) => m.id === campaignId) &&
+        !campaignsList.some((c) => c.id === campaignId);
+
+      if (isTrainingMapTarget) {
+        openTrainingMap(campaignId, { flightPlanId });
+        return;
+      }
+
+      setSelectedCampaignId(campaignId);
+      setSelectedCampaignMissionId(null);
+      setCalendarReturnContext(null);
+      setMapFocusMissionId(null);
+      setMapFocusCoords(null);
+      setMapFocusFlightPlanId(flightPlanId);
+      setActiveCampaignSubTab('map');
+      setActiveTab('campaigns');
+    },
+    [campaignsList, openTrainingMap, trainingMapsList]
+  );
 
   const [requestedSettingsSubTab, setRequestedSettingsSubTab] = useState<string | null>(null);
 
@@ -1321,6 +1403,51 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
           }
           break;
 
+        case 'training_missions':
+          setCalendarReturnContext(null);
+          setActiveTab('training_missions');
+          if (target.sortieId && target.sortieId > 0) {
+            setSelectedTrainingSortieId(target.sortieId);
+          }
+          break;
+
+        case 'training_maps':
+          setCalendarReturnContext(null);
+          if (target.trainingMapId && target.trainingMapId > 0) {
+            setSelectedTrainingMapId(target.trainingMapId);
+            if (
+              target.flightPlanId !== null &&
+              target.flightPlanId !== undefined &&
+              String(target.flightPlanId).trim() !== ''
+            ) {
+              const numericPlanId = Number(target.flightPlanId);
+              if (Number.isFinite(numericPlanId) && numericPlanId > 0) {
+                setTrainingMapFocusFlightPlanId(numericPlanId);
+                setTrainingMapFocusCoords(null);
+              } else {
+                setSelectedFlightPlanId(target.flightPlanId);
+                setActiveTab('atc');
+                break;
+              }
+            } else if (
+              typeof target.lat === 'number' &&
+              typeof target.lng === 'number' &&
+              Number.isFinite(target.lat) &&
+              Number.isFinite(target.lng)
+            ) {
+              setTrainingMapFocusFlightPlanId(null);
+              setTrainingMapFocusCoords({ lat: target.lat, lng: target.lng });
+            } else {
+              setTrainingMapFocusFlightPlanId(null);
+              setTrainingMapFocusCoords(null);
+            }
+          } else {
+            setTrainingMapFocusFlightPlanId(null);
+            setTrainingMapFocusCoords(null);
+          }
+          setActiveTab('training_maps');
+          break;
+
         case 'atc':
           setActiveTab('atc');
           if (
@@ -1404,6 +1531,58 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     }
   }, [settings.memberPortalApiUrl, userSession?.accessToken]);
 
+  const refreshTrainingMaps = useCallback(async () => {
+    const baseUrl = settings.memberPortalApiUrl || STATIC_CONFIG.portalBaseUrl;
+    const token = userSession?.accessToken;
+    setIsLoadingTrainingMaps(true);
+    try {
+      const res = await fetchTrainingMaps(baseUrl, token);
+      setTrainingMapsList(res.trainingMaps);
+      setSelectedTrainingMapId((prev) => {
+        if (prev && res.trainingMaps.some((m) => m.id === prev)) {
+          return prev;
+        }
+        return res.defaultTrainingMapId ?? res.trainingMaps[0]?.id ?? null;
+      });
+    } catch (err) {
+      console.warn('refreshTrainingMaps error:', err);
+    } finally {
+      setIsLoadingTrainingMaps(false);
+    }
+  }, [settings.memberPortalApiUrl, userSession?.accessToken]);
+
+  const refreshTrainingSorties = useCallback(async () => {
+    const baseUrl = settings.memberPortalApiUrl || STATIC_CONFIG.portalBaseUrl;
+    const discordId = userSession?.id || memberProfile.discordId;
+    const token = userSession?.accessToken;
+    setIsLoadingTrainingSorties(true);
+    try {
+      const res = await fetchTrainingSorties(
+        baseUrl,
+        { discord_id: discordId || undefined },
+        token
+      );
+      setTrainingSortiesList(res.sorties);
+      setTrainingSortiesPermissions(res.permissions);
+      if (res.rsvp_options) {
+        setTrainingRsvpOptions(res.rsvp_options);
+      }
+      if (res.training_maps && res.training_maps.length > 0) {
+        setTrainingMapsList(res.training_maps);
+        setSelectedTrainingMapId((prev) => {
+          if (prev && res.training_maps!.some((m) => m.id === prev)) {
+            return prev;
+          }
+          return res.training_maps![0]?.id ?? null;
+        });
+      }
+    } catch (err) {
+      console.warn('refreshTrainingSorties error:', err);
+    } finally {
+      setIsLoadingTrainingSorties(false);
+    }
+  }, [memberProfile.discordId, settings.memberPortalApiUrl, userSession?.accessToken, userSession?.id]);
+
   useEffect(() => {
     addLog('info', 'SYSTEM', `${STATIC_CONFIG.appTitle} initialized.`);
     refreshDcsEnv();
@@ -1414,6 +1593,8 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     syncCalendarEvents();
     refreshTaskforceData();
     refreshCampaigns();
+    refreshTrainingMaps();
+    refreshTrainingSorties();
     checkForAppUpdateAction();
 
     if (window.location.hash.includes('access_token=')) {
@@ -1468,6 +1649,8 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       syncCalendarEvents();
       refreshTaskforceData();
       refreshCampaigns();
+      refreshTrainingMaps();
+      refreshTrainingSorties();
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [userSession?.id, syncMemberPortal, syncManifest]);
@@ -1649,6 +1832,8 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     syncFlightPlans: () => Promise<void>;
     syncCalendarEvents: () => Promise<void>;
     refreshCampaigns: () => Promise<void>;
+    refreshTrainingMaps: () => Promise<void>;
+    refreshTrainingSorties: () => Promise<void>;
     checkForAppUpdateAction: () => Promise<AppUpdateInfo>;
     pollingIntervalMinutes: number;
     notifyAppUpdates: boolean;
@@ -1665,6 +1850,8 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         syncFlightPlans: doSyncFlightPlans,
         syncCalendarEvents: doSyncCalendarEvents,
         refreshCampaigns: doRefreshCampaigns,
+        refreshTrainingMaps: doRefreshTrainingMaps,
+        refreshTrainingSorties: doRefreshTrainingSorties,
         checkForAppUpdateAction: doCheckUpdate,
         pollingIntervalMinutes,
         notifyAppUpdates,
@@ -1681,6 +1868,8 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         doSyncFlightPlans();
         doSyncCalendarEvents();
         doRefreshCampaigns();
+        doRefreshTrainingMaps();
+        doRefreshTrainingSorties();
       }
 
       const updateIntervalMinutes =
@@ -1712,6 +1901,8 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         syncFlightPlans: doSyncFlightPlans,
         syncCalendarEvents: doSyncCalendarEvents,
         refreshCampaigns: doRefreshCampaigns,
+        refreshTrainingMaps: doRefreshTrainingMaps,
+        refreshTrainingSorties: doRefreshTrainingSorties,
         checkForAppUpdateAction: doCheckUpdate,
         pollingIntervalMinutes,
         notifyAppUpdates,
@@ -1724,6 +1915,8 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         doSyncFlightPlans();
         doSyncCalendarEvents();
         doRefreshCampaigns();
+        doRefreshTrainingMaps();
+        doRefreshTrainingSorties();
       }
 
       if (pollingIntervalMinutes > 0 || notifyAppUpdates) {
@@ -2494,6 +2687,8 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     syncFlightPlans,
     syncCalendarEvents,
     refreshCampaigns,
+    refreshTrainingMaps,
+    refreshTrainingSorties,
     checkForAppUpdateAction,
     pollingIntervalMinutes: settings.pollingIntervalMinutes,
     notifyAppUpdates: settings.notifyAppUpdates,
@@ -2993,6 +3188,23 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         setActiveCampaignSubTab,
         isLoadingCampaigns,
         refreshCampaigns,
+        trainingMapsList,
+        selectedTrainingMapId,
+        setSelectedTrainingMapId,
+        trainingMapFocusFlightPlanId,
+        trainingMapFocusCoords,
+        clearTrainingMapFocusTargets,
+        trainingSortiesList,
+        trainingSortiesPermissions,
+        trainingRsvpOptions,
+        selectedTrainingSortieId,
+        setSelectedTrainingSortieId,
+        isLoadingTrainingMaps,
+        isLoadingTrainingSorties,
+        refreshTrainingMaps,
+        refreshTrainingSorties,
+        openTrainingMap,
+        openTrainingMission,
         pinnedCampaignId,
         pinCampaignToHome,
         homeLayout,

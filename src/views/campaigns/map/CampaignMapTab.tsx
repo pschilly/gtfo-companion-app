@@ -109,7 +109,9 @@ import { ThreatEditorDrawer } from './TacticalEditorsDrawers';
 import { copyShareLinkToClipboard } from '../../../utils/deepLinks';
 
 interface CampaignMapTabProps {
-  campaign: CampaignItem;
+  campaign: Pick<CampaignItem, 'id' | 'name' | 'slug' | 'theatre' | 'dcsServer'> & {
+    isTraining?: boolean;
+  };
   initialFlightPlanId?: number | null;
   initialMissionId?: number | null;
   initialCoords?: { lat: number; lng: number } | null;
@@ -160,6 +162,8 @@ export const CampaignMapTab: React.FC<CampaignMapTabProps> = ({
     if (!import.meta.env.DEV || !devPermissionOverrides.enabled) return rawMapData;
     return applyDevOverridesToMapPayload(rawMapData, devPermissionOverrides);
   }, [rawMapData, devPermissionOverrides]);
+
+  const isTrainingMap = Boolean(mapData?.campaign.isTraining ?? campaign.isTraining);
 
   useEffect(() => {
     if (!import.meta.env.DEV) return;
@@ -383,13 +387,13 @@ export const CampaignMapTab: React.FC<CampaignMapTabProps> = ({
 
       if (level === 'success' || level === 'error') {
         addNotification({
-          title: 'Campaign Map',
+          title: isTrainingMap ? 'Training Map' : 'Campaign Map',
           message: msg,
           category: 'flight_plan',
         });
       }
     },
-    [addNotification]
+    [addNotification, isTrainingMap]
   );
 
   const handleCenterMap = useCallback((lat: number, lng: number, zoom?: number) => {
@@ -2359,6 +2363,7 @@ export const CampaignMapTab: React.FC<CampaignMapTabProps> = ({
               openWindows={openWindows}
               onToggleWindow={toggleWindow}
               onSelectSearchPlan={handleOpenFlightPlan}
+              isTraining={isTrainingMap}
             />
           </div>
         )}
@@ -2437,7 +2442,9 @@ export const CampaignMapTab: React.FC<CampaignMapTabProps> = ({
         {isLoading && !mapData && (
           <div className="absolute inset-0 z-[1200] bg-stone-950/85 backdrop-blur-sm flex flex-col items-center justify-center gap-3 text-stone-300">
             <ArrowsClockwise className="w-8 h-8 text-amber-400 animate-spin" />
-            <div className="text-sm font-semibold">Loading Campaign Tactical Map...</div>
+            <div className="text-sm font-semibold">
+              {isTrainingMap ? 'Loading Training Tactical Map...' : 'Loading Campaign Tactical Map...'}
+            </div>
           </div>
         )}
 
@@ -2509,13 +2516,20 @@ export const CampaignMapTab: React.FC<CampaignMapTabProps> = ({
               type="button"
               onClick={() => {
                 void copyShareLinkToClipboard(
-                  {
-                    type: 'campaigns',
-                    campaignId: campaign.id,
-                    subTab: 'map',
-                    lat: Number(contextMenu.lat.toFixed(5)),
-                    lng: Number(contextMenu.lng.toFixed(5)),
-                  },
+                  isTrainingMap
+                    ? {
+                        type: 'training_maps',
+                        trainingMapId: campaign.id,
+                        lat: Number(contextMenu.lat.toFixed(5)),
+                        lng: Number(contextMenu.lng.toFixed(5)),
+                      }
+                    : {
+                        type: 'campaigns',
+                        campaignId: campaign.id,
+                        subTab: 'map',
+                        lat: Number(contextMenu.lat.toFixed(5)),
+                        lng: Number(contextMenu.lng.toFixed(5)),
+                      },
                   baseUrl
                 )
                   .then(() => handleNotify('success', 'Map coordinate share link copied.'))

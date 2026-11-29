@@ -262,8 +262,9 @@ export const SummaryTab: React.FC<SummaryTabProps> = ({
           )}
         </div>
 
-        {/* Sortie (Searchable Mission-Grouped Dropdown) */}
-        <div className="relative" ref={sortieRef}>
+        {/* Sortie (Searchable Mission-Grouped Dropdown) — hidden on training maps */}
+        {!mapData.campaign.isTraining && (
+          <div className="relative" ref={sortieRef}>
           <label className="block text-xs font-bold text-stone-400 uppercase mb-1">
             Sortie
           </label>
@@ -391,7 +392,8 @@ export const SummaryTab: React.FC<SummaryTabProps> = ({
               </div>
             </div>
           )}
-        </div>
+          </div>
+        )}
 
         {/* Tasking */}
         <div>

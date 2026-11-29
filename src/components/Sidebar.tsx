@@ -66,6 +66,10 @@ export const Sidebar: React.FC = () => {
     selectedCampaignId,
     activeCampaignSubTab,
     setActiveCampaignSubTab,
+    trainingMapsList,
+    selectedTrainingMapId,
+    setSelectedTrainingMapId,
+    trainingSortiesList,
     currentAppVersion,
   } = useApp();
 
@@ -143,6 +147,10 @@ export const Sidebar: React.FC = () => {
   const activeCampaignsCount = activeCampaigns.length;
   const activeSidebarCampaign =
     activeCampaigns.find((c) => c.id === selectedCampaignId) || activeCampaigns[0] || null;
+
+  const upcomingTrainingSortiesCount = trainingSortiesList.filter((s) => !s.is_concluded).length;
+  const activeSidebarTrainingMap =
+    trainingMapsList.find((m) => m.id === selectedTrainingMapId) || trainingMapsList[0] || null;
 
   const campaignSubItems: Array<{
     subTab: CampaignSubTab;
@@ -278,6 +286,20 @@ export const Sidebar: React.FC = () => {
       title: 'S3 - Training',
       icon: <GraduationCap className="w-4 h-4" />,
       items: [
+        {
+          id: 'training_missions',
+          label: 'Training Missions',
+          icon: <AirplaneTakeoff className="w-4 h-4" />,
+          badge: upcomingTrainingSortiesCount > 0 ? upcomingTrainingSortiesCount : undefined,
+          badgeColor: 'bg-sky-500/20 text-sky-300 border border-sky-500/40 font-bold',
+        },
+        {
+          id: 'training_maps',
+          label: 'Training Maps',
+          icon: <MapTrifold className="w-4 h-4" />,
+          badge: trainingMapsList.length > 0 ? trainingMapsList.length : undefined,
+          badgeColor: 'bg-sky-500/20 text-sky-300 border border-sky-500/40',
+        },
         {
           id: 'qualifications_zone',
           label: 'Qualifications Zone',
@@ -572,6 +594,45 @@ export const Sidebar: React.FC = () => {
                                         })}
                                       </div>
                                     )}
+                                    {item.id === 'training_maps' && trainingMapsList.length > 0 && (
+                                      <div className="ml-3 pl-2.5 border-l border-stone-800/90 space-y-0.5">
+                                        {trainingMapsList.map((tm) => {
+                                          const isSubActive =
+                                            activeTab === 'training_maps' &&
+                                            activeSidebarTrainingMap?.id === tm.id;
+                                          return (
+                                            <button
+                                              key={tm.id}
+                                              type="button"
+                                              onClick={() => {
+                                                setSelectedTrainingMapId(tm.id);
+                                                setActiveTab('training_maps');
+                                                setPinnedSection(null);
+                                                setHoveredSection(null);
+                                              }}
+                                              className={`w-full flex items-center justify-between px-2.5 py-1.5 rounded-lg text-xs transition-all ${
+                                                isSubActive
+                                                  ? 'text-sky-300 bg-sky-500/10 font-semibold'
+                                                  : 'text-stone-400 hover:text-stone-200 hover:bg-stone-900/70'
+                                              }`}
+                                            >
+                                              <span className="flex items-center gap-2 truncate">
+                                                <MapTrifold className="w-3.5 h-3.5 shrink-0" />
+                                                <span className="truncate">{tm.name}</span>
+                                              </span>
+                                              {tm.upcomingSortiesCount > 0 && (
+                                                <span
+                                                  title="Upcoming training missions"
+                                                  className="text-[11px] font-semibold tabular-nums text-stone-500"
+                                                >
+                                                  {tm.upcomingSortiesCount}
+                                                </span>
+                                              )}
+                                            </button>
+                                          );
+                                        })}
+                                      </div>
+                                    )}
                                   </div>
                                 );
                               })}
@@ -751,6 +812,50 @@ export const Sidebar: React.FC = () => {
                                   })}
                                 </ul>
                               )}
+                              {item.id === 'training_maps' &&
+                                activeTab === 'training_maps' &&
+                                trainingMapsList.length > 0 && (
+                                  <ul className="ml-3 pl-3 border-l border-stone-800 space-y-0.5 pt-0.5">
+                                    {trainingMapsList.map((tm) => {
+                                      const isSubActive = activeSidebarTrainingMap?.id === tm.id;
+                                      return (
+                                        <li key={tm.id}>
+                                          <button
+                                            type="button"
+                                            onClick={() => {
+                                              setSelectedTrainingMapId(tm.id);
+                                              setActiveTab('training_maps');
+                                            }}
+                                            className={`w-full flex items-center justify-between px-2.5 py-1.5 rounded-lg text-xs transition-all ${
+                                              isSubActive
+                                                ? 'font-semibold text-sky-300 bg-sky-500/10'
+                                                : 'text-stone-400 hover:text-stone-200 hover:bg-stone-900/70'
+                                            }`}
+                                          >
+                                            <span className="flex items-center gap-2 truncate">
+                                              <span
+                                                className={
+                                                  isSubActive ? 'text-sky-400' : 'text-stone-500'
+                                                }
+                                              >
+                                                <MapTrifold className="w-3.5 h-3.5" />
+                                              </span>
+                                              <span className="truncate">{tm.name}</span>
+                                            </span>
+                                            {tm.upcomingSortiesCount > 0 && (
+                                              <span
+                                                title="Upcoming training missions"
+                                                className="text-[11px] font-semibold tabular-nums text-stone-500"
+                                              >
+                                                {tm.upcomingSortiesCount}
+                                              </span>
+                                            )}
+                                          </button>
+                                        </li>
+                                      );
+                                    })}
+                                  </ul>
+                                )}
                             </li>
                           );
                         })}

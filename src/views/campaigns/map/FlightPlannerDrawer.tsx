@@ -1096,15 +1096,27 @@ export const FlightPlannerDrawer: React.FC<FlightPlannerDrawerProps> = ({
       {/* Share Plan Button */}
       {Boolean(activePlan.id) && (
         <ShareLinkButton
-          target={{
-            type: 'campaigns',
-            campaignId: mapData.campaign.id,
-            subTab: 'map',
-            flightPlanId: activePlan.id,
-          }}
+          target={
+            mapData.campaign.isTraining
+              ? {
+                  type: 'training_maps',
+                  trainingMapId: mapData.campaign.id,
+                  flightPlanId: activePlan.id,
+                }
+              : {
+                  type: 'campaigns',
+                  campaignId: mapData.campaign.id,
+                  subTab: 'map',
+                  flightPlanId: activePlan.id,
+                }
+          }
           label="Share"
           size="sm"
-          title="Copy clickable Discord/portal link to open this flight plan on the Campaign Map"
+          title={
+            mapData.campaign.isTraining
+              ? 'Copy clickable Discord/portal link to open this flight plan on the Training Map'
+              : 'Copy clickable Discord/portal link to open this flight plan on the Campaign Map'
+          }
           onCopied={() => onNotify('success', 'Flight plan share link copied to clipboard.')}
         />
       )}

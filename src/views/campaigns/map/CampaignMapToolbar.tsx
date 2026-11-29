@@ -26,6 +26,7 @@ interface CampaignMapToolbarProps {
   openWindows: Record<MapToolKey, boolean>;
   onToggleWindow: (tool: MapToolKey) => void;
   onSelectSearchPlan: (planId: number) => void;
+  isTraining?: boolean;
 }
 
 /**
@@ -38,6 +39,7 @@ export const CampaignMapToolbar: React.FC<CampaignMapToolbarProps> = ({
   openWindows,
   onToggleWindow,
   onSelectSearchPlan,
+  isTraining = false,
 }) => {
   const [searchQuery, setSearchQuery] = useState('');
   const [searchFocused, setSearchFocused] = useState(false);
@@ -129,13 +131,17 @@ export const CampaignMapToolbar: React.FC<CampaignMapToolbarProps> = ({
               <span>
                 {searchQuery.trim()
                   ? `Matching Flight Plans (${searchResults.length})`
-                  : `Campaign Flight Plans (${allPlans.length})`}
+                  : isTraining
+                    ? `Training Flight Plans (${allPlans.length})`
+                    : `Campaign Flight Plans (${allPlans.length})`}
               </span>
             </div>
             {searchResults.length === 0 ? (
               <div className="p-3 text-xs text-stone-400 italic text-center">
                 {allPlans.length === 0
-                  ? 'No flight plans in this campaign yet.'
+                  ? isTraining
+                    ? 'No flight plans on this training map yet.'
+                    : 'No flight plans in this campaign yet.'
                   : `No flight plans match '${searchQuery}'`}
               </div>
             ) : (

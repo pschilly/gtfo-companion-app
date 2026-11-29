@@ -18,6 +18,14 @@ export type ShareLinkTarget =
       lat?: number | null;
       lng?: number | null;
     }
+  | { type: 'training_missions'; sortieId?: number | null }
+  | {
+      type: 'training_maps';
+      trainingMapId?: number | null;
+      flightPlanId?: number | string | null;
+      lat?: number | null;
+      lng?: number | null;
+    }
   | { type: 'atc'; flightPlanId?: number | string | null };
 
 const CAMPAIGN_SUB_TABS: ReadonlySet<CampaignDeepLinkSubTab> = new Set([
@@ -110,6 +118,44 @@ export function buildDeepLinkPath(target: ShareLinkTarget): string {
       }
 
       return `campaigns/${campaignId}/${section}`;
+    }
+
+    case 'training_missions':
+      return target.sortieId && Number(target.sortieId) > 0
+        ? `training/missions/${Number(target.sortieId)}`
+        : 'training/missions';
+
+    case 'training_maps': {
+      const mapId =
+        target.trainingMapId && Number(target.trainingMapId) > 0
+          ? Number(target.trainingMapId)
+          : null;
+      if (!mapId) {
+        return 'training/maps';
+      }
+
+      if (
+        target.flightPlanId !== null &&
+        target.flightPlanId !== undefined &&
+        String(target.flightPlanId).trim() !== ''
+      ) {
+        return `training/maps/${mapId}/flight-plan/${encodeURIComponent(
+          String(target.flightPlanId).trim()
+        )}`;
+      }
+
+      const params = new URLSearchParams();
+      if (
+        typeof target.lat === 'number' &&
+        typeof target.lng === 'number' &&
+        Number.isFinite(target.lat) &&
+        Number.isFinite(target.lng)
+      ) {
+        params.set('lat', target.lat.toFixed(6));
+        params.set('lng', target.lng.toFixed(6));
+      }
+      const qs = params.toString();
+      return `training/maps/${mapId}${qs ? `?${qs}` : ''}`;
     }
 
     case 'atc':
@@ -264,6 +310,61 @@ export function parseDeepLinkUrl(rawUrl: string): ShareLinkTarget | null {
     }
 
     return { type: 'campaigns', campaignId, subTab: 'overview' };
+  }
+
+  if (root === 'training') {
+    const second = decoded[1]?.toLowerCase();
+    if (!second || second === 'missions') {
+      const sortieStr = decoded[2];
+      const sortieId =
+        sortieStr && /^\d+$/.test(sortieStr) && Number(sortieStr) > 0
+          ? Number(sortieStr)
+          : null;
+      return {
+        type: 'training_missions',
+        ...(sortieId ? { sortieId } : {}),
+      };
+    }
+
+    if (second === 'maps') {
+      if (!decoded[2]) {
+        return { type: 'training_maps' };
+      }
+      const trainingMapId = Number(decoded[2]);
+      if (!Number.isInteger(trainingMapId) || trainingMapId <= 0) {
+        return { type: 'training_maps' };
+      }
+
+      if (decoded[3]?.toLowerCase() === 'flight-plan' && decoded[4]) {
+        const rawPlanId = decoded[4];
+        const numericId = /^\d+$/.test(rawPlanId) ? Number(rawPlanId) : rawPlanId;
+        return {
+          type: 'training_maps',
+          trainingMapId,
+          flightPlanId: numericId,
+        };
+      }
+
+      const latStr = parsed.searchParams.get('lat');
+      const lngStr = parsed.searchParams.get('lng');
+      const lat = latStr !== null ? Number(latStr) : null;
+      const lng = lngStr !== null ? Number(lngStr) : null;
+      const hasValidCoords =
+        lat !== null &&
+        lng !== null &&
+        Number.isFinite(lat) &&
+        Number.isFinite(lng) &&
+        lat >= -90 &&
+        lat <= 90 &&
+        lng >= -180 &&
+        lng <= 180;
+
+      return {
+        type: 'training_maps',
+        trainingMapId,
+        ...(hasValidCoords ? { lat, lng } : {}),
+      };
+    }
   }
 
   if (root === 'atc') {

@@ -174,6 +174,7 @@ export const TacticalMarkingsDrawer: React.FC<TacticalMarkingsDrawerProps> = ({
   onNotify,
 }) => {
   const permissions = mapData.permissions;
+  const isTraining = Boolean(mapData.campaign.isTraining);
   const missions = mapData.missions || [];
   const markingsList = mapData.tacticalMarkings || [];
   const iconCatalog = useMemo(() => normalizeTacticalIcons(mapData.tacticalIcons), [mapData.tacticalIcons]);
@@ -292,6 +293,7 @@ export const TacticalMarkingsDrawer: React.FC<TacticalMarkingsDrawerProps> = ({
   // Helper: validate visibility scope against user permissions
   const resolveValidatedScope = (scope: VisibilityScope): VisibilityScope => {
     if (scope === 'campaign' && !permissions.canManageCampaignTacticalMarkings) return 'personal';
+    if (isTraining && (scope === 'mission' || scope === 'sortie')) return 'campaign';
     if (scope === 'mission' && !permissions.canManageMissionTacticalMarkings) return 'personal';
     if (scope === 'sortie' && !permissions.canManageSortieTacticalMarkings) return 'personal';
     return scope;
@@ -1134,7 +1136,7 @@ export const TacticalMarkingsDrawer: React.FC<TacticalMarkingsDrawerProps> = ({
                   Change layer
                 </span>
               </div>
-              <div className="grid grid-cols-4 gap-1">
+              <div className={`grid ${isTraining ? 'grid-cols-2' : 'grid-cols-4'} gap-1`}>
                 <button
                   type="button"
                   onClick={() => mutateEditDraft((prev) => ({ ...prev, visibility: 'personal' }))}
@@ -1150,7 +1152,7 @@ export const TacticalMarkingsDrawer: React.FC<TacticalMarkingsDrawerProps> = ({
                   [
                     [
                       'campaign',
-                      'Campaign',
+                      isTraining ? 'Training Map' : 'Campaign',
                       permissions.canManageCampaignTacticalMarkings,
                       'bg-purple-500/20 text-purple-300 border-purple-500 font-bold',
                       'Requires Manage:OpCampaignTacticalMarkings permission',
@@ -1170,7 +1172,9 @@ export const TacticalMarkingsDrawer: React.FC<TacticalMarkingsDrawerProps> = ({
                       'Requires Manage:OpSortieTacticalMarkings permission',
                     ],
                   ] as const
-                ).map(([scopeKey, lbl, allowed, activeCls, lockedTitle]) => (
+                )
+                  .filter(([scopeKey]) => !isTraining || scopeKey === 'campaign')
+                  .map(([scopeKey, lbl, allowed, activeCls, lockedTitle]) => (
                   <button
                     key={scopeKey}
                     type="button"
@@ -1207,7 +1211,8 @@ export const TacticalMarkingsDrawer: React.FC<TacticalMarkingsDrawerProps> = ({
                 ))}
               </div>
 
-              {(editDraft.visibility === 'mission' || editDraft.visibility === 'sortie') && (
+              {!isTraining &&
+                (editDraft.visibility === 'mission' || editDraft.visibility === 'sortie') && (
                 <div className="space-y-1 mt-1">
                   <label className="block text-[11px] text-stone-400">Assigned Mission:</label>
                   <select
@@ -1236,7 +1241,7 @@ export const TacticalMarkingsDrawer: React.FC<TacticalMarkingsDrawerProps> = ({
                 </div>
               )}
 
-              {editDraft.visibility === 'sortie' && (
+              {!isTraining && editDraft.visibility === 'sortie' && (
                 <div className="space-y-1 mt-1">
                   <label className="block text-[11px] text-stone-400">Assigned Sortie:</label>
                   <select
@@ -1449,9 +1454,10 @@ export const TacticalMarkingsDrawer: React.FC<TacticalMarkingsDrawerProps> = ({
             </div>
 
             {/* Area of Responsibility (AOR) Assignment Card */}
-            {(editDraft.shape === 'polygon' ||
-              editDraft.shape === 'rectangle' ||
-              editDraft.shape === 'circle') &&
+            {!isTraining &&
+              (editDraft.shape === 'polygon' ||
+                editDraft.shape === 'rectangle' ||
+                editDraft.shape === 'circle') &&
               permissions.canEditMissionAor &&
               missions.length > 0 && (
                 <div className="p-2.5 rounded-lg bg-sky-950/50 border border-sky-500/40 space-y-2 shadow-sm">
@@ -1594,7 +1600,7 @@ export const TacticalMarkingsDrawer: React.FC<TacticalMarkingsDrawerProps> = ({
                 <span>Marking Visibility Scope</span>
               </label>
 
-              <div className="grid grid-cols-4 gap-1">
+              <div className={`grid ${isTraining ? 'grid-cols-2' : 'grid-cols-4'} gap-1`}>
                 <button
                   type="button"
                   disabled={!permissions.canCreateTacticalMarkings}
@@ -1617,11 +1623,11 @@ export const TacticalMarkingsDrawer: React.FC<TacticalMarkingsDrawerProps> = ({
                   [
                     [
                       'campaign',
-                      'Campaign',
+                      isTraining ? 'Training Map' : 'Campaign',
                       permissions.canManageCampaignTacticalMarkings,
                       'bg-purple-500/20 text-purple-300 border-purple-500 font-bold',
                       'Requires Manage:OpCampaignTacticalMarkings permission',
-                      'Campaign-wide layer',
+                      isTraining ? 'Training map-wide layer' : 'Campaign-wide layer',
                     ],
                     [
                       'mission',
@@ -1640,7 +1646,9 @@ export const TacticalMarkingsDrawer: React.FC<TacticalMarkingsDrawerProps> = ({
                       'Sortie-specific layer',
                     ],
                   ] as const
-                ).map(([scopeKey, lbl, allowed, activeCls, lockedTitle, okTitle]) => (
+                )
+                  .filter(([scopeKey]) => !isTraining || scopeKey === 'campaign')
+                  .map(([scopeKey, lbl, allowed, activeCls, lockedTitle, okTitle]) => (
                   <button
                     key={scopeKey}
                     type="button"
@@ -1665,7 +1673,8 @@ export const TacticalMarkingsDrawer: React.FC<TacticalMarkingsDrawerProps> = ({
                 ))}
               </div>
 
-              {(visibilityScope === 'mission' || visibilityScope === 'sortie') && (
+              {!isTraining &&
+                (visibilityScope === 'mission' || visibilityScope === 'sortie') && (
                 <div className="space-y-1">
                   <label className="block text-[11px] text-stone-400">Target Mission:</label>
                   <select
@@ -1684,7 +1693,7 @@ export const TacticalMarkingsDrawer: React.FC<TacticalMarkingsDrawerProps> = ({
                 </div>
               )}
 
-              {visibilityScope === 'sortie' && (
+              {!isTraining && visibilityScope === 'sortie' && (
                 <div className="space-y-1">
                   <label className="block text-[11px] text-stone-400">Target Sortie:</label>
                   <select
@@ -1711,9 +1720,11 @@ export const TacticalMarkingsDrawer: React.FC<TacticalMarkingsDrawerProps> = ({
 
               <p className="text-[11px] text-stone-500 italic">
                 {visibilityScope === 'personal'
-                  ? 'Visible only to you on this campaign map.'
+                  ? `Visible only to you on this ${isTraining ? 'training' : 'campaign'} map.`
                   : visibilityScope === 'campaign'
-                    ? 'Visible to all campaign participants across all missions & sorties.'
+                    ? isTraining
+                      ? 'Visible to all members viewing this training map.'
+                      : 'Visible to all campaign participants across all missions & sorties.'
                     : visibilityScope === 'mission'
                       ? 'Visible to participants viewing the targeted mission.'
                       : 'Visible to pilots assigned/viewing the targeted sortie.'}

@@ -263,6 +263,7 @@ export const AtcView: React.FC = () => {
     selectedFlightPlanId,
     setSelectedFlightPlanId,
     campaignsList,
+    trainingMapsList,
     openFlightPlanOnMap,
   } = useApp();
 
@@ -549,22 +550,31 @@ export const AtcView: React.FC = () => {
   }, [activeSummary?.id, activeSummary?.identifier, loadFlightPlanDetail]);
 
   // Active Theatre for presets
-  /** Active campaign whose map can display the selected plan (by campaign link, then mission ownership). */
+  /** Active campaign or training map whose map can display the selected plan. */
   const mapTargetCampaign = useMemo(() => {
     if (!selectedDetail) return null;
     const activeCampaigns = campaignsList.filter((c) => c.isActive);
     const campaignId =
       selectedDetail.campaign_id ?? selectedDetail.campaign?.id ?? activeSummary?.campaign_id ?? null;
     if (campaignId) {
-      const direct = activeCampaigns.find((c) => c.id === Number(campaignId));
-      if (direct) return direct;
+      const directCampaign = activeCampaigns.find((c) => c.id === Number(campaignId));
+      if (directCampaign) {
+        return { id: directCampaign.id, name: directCampaign.name, isTraining: false };
+      }
+      const directTraining = trainingMapsList.find((m) => m.id === Number(campaignId));
+      if (directTraining) {
+        return { id: directTraining.id, name: directTraining.name, isTraining: true };
+      }
     }
     const missionId = selectedDetail.mission_id ?? selectedDetail.mission?.id ?? null;
     if (missionId) {
-      return activeCampaigns.find((c) => c.missions.some((m) => m.id === Number(missionId))) || null;
+      const matched = activeCampaigns.find((c) => c.missions.some((m) => m.id === Number(missionId)));
+      if (matched) {
+        return { id: matched.id, name: matched.name, isTraining: false };
+      }
     }
     return null;
-  }, [selectedDetail, activeSummary?.campaign_id, campaignsList]);
+  }, [selectedDetail, activeSummary?.campaign_id, campaignsList, trainingMapsList]);
 
   const activeTheatre = useMemo(() => {
     const rawDirectTheatre =
@@ -1769,8 +1779,10 @@ export const AtcView: React.FC = () => {
                       disabled={!mapTargetCampaign}
                       title={
                         mapTargetCampaign
-                          ? `Open this plan on the ${mapTargetCampaign.name} campaign map`
-                          : 'This plan is not linked to an active campaign map'
+                          ? `Open this plan on the ${mapTargetCampaign.name} ${
+                              mapTargetCampaign.isTraining ? 'training' : 'campaign'
+                            } map`
+                          : 'This plan is not linked to an active campaign or training map'
                       }
                       className="px-3 py-1.5 rounded-lg bg-sky-500/10 hover:bg-sky-500/20 border border-sky-500/40 text-sky-300 text-xs font-semibold flex items-center gap-1.5 transition-all disabled:opacity-40 disabled:cursor-not-allowed"
                     >

@@ -18,6 +18,7 @@ import {
   ListBullets,
   Lock,
   MapPin,
+  MapTrifold,
   Note,
   Radio,
   ShieldCheck,
@@ -430,6 +431,8 @@ export const EventCalendarView: React.FC = () => {
     setSelectedCalendarEventUid,
     upcomingCalendarEvents,
     openCampaignMissionModal,
+    trainingMapsList,
+    openTrainingMap,
     calendarReturnContext,
     returnFromCalendarEvent,
     clearCalendarReturnContext,
@@ -3052,6 +3055,27 @@ export const EventCalendarView: React.FC = () => {
                     <span>View Mission Briefing &amp; Objectives</span>
                   </button>
                 )}
+
+                {selectedEvent.type === 'training' &&
+                  (() => {
+                    const mapId = selectedEvent.training_map_id ?? selectedEvent.campaign_id;
+                    if (!mapId || !trainingMapsList.some((m) => m.id === Number(mapId))) {
+                      return null;
+                    }
+                    return (
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setSelectedEventUid(null);
+                          openTrainingMap(Number(mapId));
+                        }}
+                        className="px-3 py-1.5 rounded-xl bg-sky-500/15 hover:bg-sky-500/25 border border-sky-500/40 text-sky-300 text-xs font-semibold flex items-center gap-1.5 transition-colors cursor-pointer"
+                      >
+                        <MapTrifold weight="duotone" className="w-4 h-4" />
+                        <span>Open Training Map</span>
+                      </button>
+                    );
+                  })()}
               </div>
 
               <div className="flex items-center gap-2">

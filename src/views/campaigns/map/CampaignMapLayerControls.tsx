@@ -588,7 +588,9 @@ export const CampaignMapLayerControls: React.FC<CampaignMapLayerControlsProps> =
                       ['missions', 'Missions', <AirplaneTilt key="m" className="w-4 h-4 text-amber-400" />],
                       ['flightPlans', 'Flight Plans', <Path key="p" className="w-4 h-4 text-sky-400" />],
                     ] as Array<[keyof PortalLayerStates, string, React.ReactNode]>
-                  ).map(([key, label, icon]) => (
+                  )
+                    .filter(([key]) => !isTraining || (key !== 'frontline' && key !== 'missions'))
+                    .map(([key, label, icon]) => (
                     <label
                       key={key}
                       className="flex items-center justify-between p-1.5 hover:bg-stone-800/60 rounded cursor-pointer"
@@ -672,37 +674,39 @@ export const CampaignMapLayerControls: React.FC<CampaignMapLayerControlsProps> =
             )}
 
             {/* 6. LOGISTICS */}
-            <div className="border border-stone-800 rounded-lg overflow-hidden bg-stone-900/60">
-              <button
-                type="button"
-                onClick={() => setOpenLogistics((v) => !v)}
-                className="w-full px-2.5 py-1.5 bg-stone-800/80 hover:bg-stone-800 font-bold flex items-center justify-between border-b border-stone-800 cursor-pointer"
-              >
-                <span className="flex items-center gap-1.5">
-                  <Package className="w-4 h-4 text-amber-400" weight="duotone" />
-                  <span>Logistics</span>
-                </span>
-                <CaretDown
-                  className={`w-3 h-3 text-stone-400 ${openLogistics ? 'rotate-180' : ''}`}
-                />
-              </button>
-              {openLogistics && (
-                <div className="p-1.5">
-                  <label className="flex items-center justify-between p-1.5 hover:bg-stone-800/60 rounded cursor-pointer">
-                    <span className="flex items-center gap-2 text-stone-300">
-                      <Truck className="w-4 h-4 text-amber-400" weight="duotone" />
-                      <span>Logistics Missions</span>
-                    </span>
-                    <input
-                      type="checkbox"
-                      checked={layerStates.logistics}
-                      onChange={() => onToggleLayer('logistics')}
-                      className="accent-amber-500 rounded cursor-pointer"
-                    />
-                  </label>
-                </div>
-              )}
-            </div>
+            {!isTraining && (
+              <div className="border border-stone-800 rounded-lg overflow-hidden bg-stone-900/60">
+                <button
+                  type="button"
+                  onClick={() => setOpenLogistics((v) => !v)}
+                  className="w-full px-2.5 py-1.5 bg-stone-800/80 hover:bg-stone-800 font-bold flex items-center justify-between border-b border-stone-800 cursor-pointer"
+                >
+                  <span className="flex items-center gap-1.5">
+                    <Package className="w-4 h-4 text-amber-400" weight="duotone" />
+                    <span>Logistics</span>
+                  </span>
+                  <CaretDown
+                    className={`w-3 h-3 text-stone-400 ${openLogistics ? 'rotate-180' : ''}`}
+                  />
+                </button>
+                {openLogistics && (
+                  <div className="p-1.5">
+                    <label className="flex items-center justify-between p-1.5 hover:bg-stone-800/60 rounded cursor-pointer">
+                      <span className="flex items-center gap-2 text-stone-300">
+                        <Truck className="w-4 h-4 text-amber-400" weight="duotone" />
+                        <span>Logistics Missions</span>
+                      </span>
+                      <input
+                        type="checkbox"
+                        checked={layerStates.logistics}
+                        onChange={() => onToggleLayer('logistics')}
+                        className="accent-amber-500 rounded cursor-pointer"
+                      />
+                    </label>
+                  </div>
+                )}
+              </div>
+            )}
           </div>
         )}
       </div>

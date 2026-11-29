@@ -29,7 +29,9 @@ export type NavigationTab =
   | 'settings'
   | 'squadrons'
   | 'roster'
-  | 'qualifications_zone';
+  | 'qualifications_zone'
+  | 'training_missions'
+  | 'training_maps';
 
 export type MemberGradeLevel =
   | 'G0'
@@ -369,6 +371,7 @@ export interface FlightPlanSummary {
     name: string;
     slug?: string;
     theatre?: string | null;
+    is_training?: boolean;
   } | null;
   mission_id?: number | null;
   mission?: {
@@ -1044,6 +1047,14 @@ export interface CalendarEventItem {
   aar_notes?: string | null;
   concluded_at?: string | null;
   can_complete?: boolean;
+  training_map_id?: number | null;
+  training_map_name?: string | null;
+  training_map_slug?: string | null;
+  training_map_dcs_server?: string | null;
+  training_map_theatre?: string | null;
+  notes_html?: string | null;
+  can_edit?: boolean;
+  can_delete?: boolean;
 }
 
 export interface SubmitCalendarCompletePayload {
@@ -2003,6 +2014,65 @@ export interface CampaignMapPayload {
   }>;
   taskings: CampaignMapTasking[];
   fetchedAt?: string;
+}
+
+export interface TrainingMapItem {
+  id: number;
+  slug: string;
+  name: string;
+  abbreviation: string;
+  era?: string | null;
+  status: string;
+  statusLabel: string;
+  statusColor: string;
+  isActive: boolean;
+  isTraining: true;
+  theatre?: string | null;
+  theatreId?: number | null;
+  dcsServer?: string | null;
+  coverImageUrl?: string | null;
+  descriptionHtml?: string | null;
+  descriptionSummary?: string | null;
+  flightPlansCount: number;
+  upcomingSortiesCount: number;
+  totalSortiesCount: number;
+  portalUrl?: string | null;
+  mapUrl?: string | null;
+  updatedAt?: string | null;
+}
+
+export interface TrainingMapsResponse {
+  trainingMaps: TrainingMapItem[];
+  defaultTrainingMapId: number | null;
+  total: number;
+}
+
+export interface TrainingSortiesPermissions {
+  can_create: boolean;
+  can_rsvp: boolean;
+}
+
+export interface TrainingSortiesResponse {
+  sorties: CalendarEventItem[];
+  total: number;
+  upcoming_count: number;
+  concluded_count: number;
+  attending_count: number;
+  permissions: TrainingSortiesPermissions;
+  rsvp_options?: CalendarRsvpOptions;
+  training_maps?: TrainingMapItem[];
+}
+
+export interface TrainingSortieWritePayload {
+  discord_id: string;
+  name: string;
+  scheduled_at: string;
+  training_map_id?: number | null;
+  theatre?: string | null;
+  server?: string | null;
+  signup_cutoff_at?: string | null;
+  notes?: string | null;
+  is_concluded?: boolean;
 }
 
 

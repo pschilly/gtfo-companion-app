@@ -25,11 +25,20 @@ import { EventCalendarView } from './views/EventCalendarView';
 import { QualificationsZoneView } from './views/QualificationsZoneView';
 import { SquadronsView } from './views/SquadronsView';
 import { TaskForceRosterView } from './views/TaskForceRosterView';
+import { TrainingMapsView } from './views/TrainingMapsView';
+import { TrainingMissionsView } from './views/TrainingMissionsView';
 
 const MainShell: React.FC = () => {
-  const { activeTab, activeCampaignSubTab, userSession } = useApp();
+  const {
+    activeTab,
+    activeCampaignSubTab,
+    trainingMapsList,
+    userSession,
+  } = useApp();
   const [searchQuery, setSearchQuery] = useState('');
-  const isCampaignMapView = activeTab === 'campaigns' && activeCampaignSubTab === 'map';
+  const isFullHeightMapView =
+    (activeTab === 'campaigns' && activeCampaignSubTab === 'map') ||
+    (activeTab === 'training_maps' && trainingMapsList.length > 0);
 
   useEffect(() => {
     const handleDocumentClick = (e: MouseEvent) => {
@@ -70,7 +79,7 @@ const MainShell: React.FC = () => {
 
         <main
           className={
-            isCampaignMapView
+            isFullHeightMapView
               ? 'flex-1 overflow-hidden p-3 sm:p-4 flex flex-col min-h-0'
               : 'flex-1 overflow-y-auto p-4 sm:p-6'
           }
@@ -82,6 +91,8 @@ const MainShell: React.FC = () => {
           {activeTab === 'airframes' && <AirframesView />}
           {activeTab === 'qualifications' && <QualificationsView />}
           {activeTab === 'qualifications_zone' && <QualificationsZoneView />}
+          {activeTab === 'training_missions' && <TrainingMissionsView />}
+          {activeTab === 'training_maps' && <TrainingMapsView />}
           {activeTab === 'squadrons' && <SquadronsView />}
           {activeTab === 'roster' && <TaskForceRosterView />}
           {activeTab === 'awards' && <AwardsView />}
