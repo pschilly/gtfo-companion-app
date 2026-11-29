@@ -342,7 +342,7 @@ export const HomeView: React.FC = () => {
             </h1>
           </div>
 
-          {/* Member Grade Insignia Badge */}
+          {/* Member Grade Insignia Badge
           <div className="flex items-center gap-3.5 bg-stone-950/70 border border-stone-800/80 rounded-2xl px-4 py-2.5 shrink-0 backdrop-blur-md self-start lg:self-center shadow-lg">
             <img
               src={memberProfile.gradeIconUrl || currentGradeMeta.iconUrl}
@@ -359,7 +359,7 @@ export const HomeView: React.FC = () => {
                   : 'Taskforce Member'}
               </div>
             </div>
-          </div>
+          </div> */}
         </div>
 
         {/* Bottom Section: Discreet, tasteful Hero Photo Credit Bar (if hero image present) */}
