@@ -2,6 +2,23 @@
 
 All notable changes to the GTFO Companion App are documented in this file.
 
+## [0.0.21] - 2026-11-28
+- **S3 Training — Training Missions & Training Maps**:
+  - Added **Training Missions** under **S3 - Training** with List and Calendar layouts, status filters (`Upcoming`, `All`, `Attending`, `Completed`), RSVP and callsign assignment, sortie completion/debriefing, and create/edit/delete controls for authorized staff.
+  - Added **Training Maps** under **S3 - Training** with map switcher, sidebar sub-navigation, and full interactive map integration (flight planning, tactical markings, and layer controls).
+  - Indexed training missions and training maps in global Omnisearch and connected cross-links across ATC flight plans, Event Calendar, and Training Maps.
+- **Deep Links & Shareable Links**:
+  - Registered the `gtfo://` custom URL scheme and single-instance handler so opening deep links focuses the running app and routes directly to the target view.
+  - Added share link copy buttons across **Campaigns**, **Mission Dossiers**, **Campaign Maps**, **Flight Plans**, **Training Missions**, **Training Maps**, **Event Calendar**, **Qualifications Zone**, and **ATC**.
+- **Navigation History**:
+  - Added Back and Forward history buttons in the top bar along with mouse side-button (`Back` / `Forward`) and keyboard (`Alt+Left` / `Alt+Right`) navigation shortcuts.
+- **Home Spotlight, Sidebar & Map Polish**:
+  - Upgraded the **Home** hero spotlight banner with smooth 20-second crossfade transitions, subtle edge scrims, a cleaner header without the overlaid grade card, and a fullscreen **Spotlight Lightbox** with keyboard navigation.
+  - Refined collapsed and expanded **Sidebar** header alignment and added a dedicated expand toggle when collapsed.
+  - Fixed right-clicking on the map to convert coordinates so the converter pin drops immediately.
+- **Dev Permissions Simulator**:
+  - Added training sortie permission overrides (`Create`, `Edit`, `Delete`, `Complete`) to the developer permissions dropdown and presets across **Training Missions** and **Event Calendar**.
+
 ## [0.0.20] - 2026-11-28
 - **Application Updates & Release Notes**:
   - Rendered update release notes as formatted Markdown (including headings, bold, inline code, and nested bullet lists) in both the **Application Update** modal and **Settings > Updates**, and formatted the published timestamp cleanly.
