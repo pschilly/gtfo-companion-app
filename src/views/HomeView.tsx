@@ -1,8 +1,10 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
+import { createPortal } from 'react-dom';
 import {
   ArrowCounterClockwise,
   ArrowRight,
   ArrowsClockwise,
+  ArrowsOut,
   Camera,
   CaretLeft,
   CaretRight,
@@ -14,6 +16,7 @@ import {
   Plus,
   SlidersHorizontal,
   SquaresFour,
+  X,
 } from '@phosphor-icons/react';
 import { STATIC_CONFIG } from '../config/constants';
 import { useApp } from '../context/AppContext';
@@ -52,6 +55,7 @@ export const HomeView: React.FC = () => {
   // Hero gallery images
   const [heroImages, setHeroImages] = useState<HeroImageItem[]>([]);
   const [activeSlide, setActiveSlide] = useState(0);
+  const [isSpotlightLightboxOpen, setIsSpotlightLightboxOpen] = useState(false);
 
   // Home customization state
   const [isCustomizing, setIsCustomizing] = useState(false);
@@ -84,18 +88,42 @@ export const HomeView: React.FC = () => {
     };
   }, [userSession?.accessToken]);
 
-  // Auto-advance hero slides every 20 seconds if multiple (resets on manual navigation)
+  // Auto-advance hero slides every 20 seconds if multiple (paused while lightbox is open)
   useEffect(() => {
-    if (heroImages.length <= 1) return;
+    if (heroImages.length <= 1 || isSpotlightLightboxOpen) return;
     const timer = setTimeout(() => {
       setActiveSlide((prev) => (prev + 1) % heroImages.length);
     }, 20000);
     return () => clearTimeout(timer);
-  }, [heroImages.length, activeSlide]);
+  }, [heroImages.length, activeSlide, isSpotlightLightboxOpen]);
+
+  // Keyboard navigation while hero spotlight lightbox is open
+  useEffect(() => {
+    if (!isSpotlightLightboxOpen) return;
+
+    const handleKeyDown = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') {
+        setIsSpotlightLightboxOpen(false);
+      } else if (e.key === 'ArrowLeft' && heroImages.length > 1) {
+        setActiveSlide((prev) => (prev - 1 + heroImages.length) % heroImages.length);
+      } else if (e.key === 'ArrowRight' && heroImages.length > 1) {
+        setActiveSlide((prev) => (prev + 1) % heroImages.length);
+      }
+    };
+
+    window.addEventListener('keydown', handleKeyDown);
+    return () => window.removeEventListener('keydown', handleKeyDown);
+  }, [isSpotlightLightboxOpen, heroImages.length]);
 
   const currentGradeMeta = GTFO_GRADE_META[memberProfile.grade] || GTFO_GRADE_META.G1;
 
   const currentHero = heroImages.length > 0 ? heroImages[activeSlide] : null;
+
+  const handleSpotlightBannerClick = (e: React.MouseEvent<HTMLDivElement>) => {
+    if (!currentHero) return;
+    if ((e.target as HTMLElement).closest('button, a')) return;
+    setIsSpotlightLightboxOpen(true);
+  };
 
   // Ordered widgets from preferences
   const orderedWidgets = useMemo(() => {
@@ -305,7 +333,12 @@ export const HomeView: React.FC = () => {
   return (
     <div className="space-y-8 pb-10 w-full max-w-[2400px] mx-auto">
       {/* WELCOME BACK & HERO SPOTLIGHT BANNER */}
-      <div className="relative rounded-3xl overflow-hidden border border-stone-800 bg-stone-950 shadow-2xl min-h-[380px] sm:min-h-[440px] lg:min-h-[500px] xl:min-h-[540px] flex flex-col justify-between group">
+      <div
+        onClick={handleSpotlightBannerClick}
+        className={`relative rounded-3xl overflow-hidden border border-stone-800 bg-stone-950 shadow-2xl min-h-[380px] sm:min-h-[440px] lg:min-h-[500px] xl:min-h-[540px] flex flex-col justify-between group ${
+          currentHero ? 'cursor-zoom-in' : ''
+        }`}
+      >
         {/* Background Hero Images (if available) with smooth opacity crossfade */}
         {heroImages.length > 0 ? (
           <>
@@ -385,46 +418,71 @@ export const HomeView: React.FC = () => {
               </span>
             </div>
 
-            {/* Slide Navigation Dots & Arrows (if multiple hero images) */}
-            {heroImages.length > 1 && (
-              <div className="flex items-center gap-2 shrink-0 self-end sm:self-auto">
-                <div className="flex items-center gap-1 bg-stone-950/80 backdrop-blur-md px-2.5 py-1.5 rounded-full border border-stone-800/80 shadow-lg">
-                  {heroImages.map((_, idx) => (
-                    <button
-                      key={idx}
-                      onClick={() => setActiveSlide(idx)}
-                      className={`h-1.5 rounded-full transition-all duration-300 ${
-                        activeSlide === idx
-                          ? 'w-5 bg-amber-400'
-                          : 'w-1.5 bg-stone-600 hover:bg-stone-400'
-                      }`}
-                      title={`Slide ${idx + 1}`}
-                    />
-                  ))}
-                </div>
+            {/* Slide Navigation Dots, Arrows & Fullscreen Expand */}
+            <div className="flex items-center gap-2 shrink-0 self-end sm:self-auto">
+              {heroImages.length > 1 && (
+                <>
+                  <div className="flex items-center gap-1 bg-stone-950/80 backdrop-blur-md px-2.5 py-1.5 rounded-full border border-stone-800/80 shadow-lg">
+                    {heroImages.map((_, idx) => (
+                      <button
+                        type="button"
+                        key={idx}
+                        onClick={(e) => {
+                          e.stopPropagation();
+                          setActiveSlide(idx);
+                        }}
+                        className={`h-1.5 rounded-full transition-all duration-300 ${
+                          activeSlide === idx
+                            ? 'w-5 bg-amber-400'
+                            : 'w-1.5 bg-stone-600 hover:bg-stone-400'
+                        }`}
+                        title={`Slide ${idx + 1}`}
+                      />
+                    ))}
+                  </div>
 
-                <div className="flex items-center gap-1">
-                  <button
-                    onClick={() =>
-                      setActiveSlide(
-                        (prev) => (prev - 1 + heroImages.length) % heroImages.length
-                      )
-                    }
-                    className="w-7 h-7 rounded-full bg-stone-950/80 hover:bg-stone-900 text-stone-300 border border-stone-800/80 flex items-center justify-center transition backdrop-blur-md shadow-lg"
-                    title="Previous Slide"
-                  >
-                    <CaretLeft className="w-4 h-4" />
-                  </button>
-                  <button
-                    onClick={() => setActiveSlide((prev) => (prev + 1) % heroImages.length)}
-                    className="w-7 h-7 rounded-full bg-stone-950/80 hover:bg-stone-900 text-stone-300 border border-stone-800/80 flex items-center justify-center transition backdrop-blur-md shadow-lg"
-                    title="Next Slide"
-                  >
-                    <CaretRight className="w-4 h-4" />
-                  </button>
-                </div>
-              </div>
-            )}
+                  <div className="flex items-center gap-1">
+                    <button
+                      type="button"
+                      onClick={(e) => {
+                        e.stopPropagation();
+                        setActiveSlide(
+                          (prev) => (prev - 1 + heroImages.length) % heroImages.length
+                        );
+                      }}
+                      className="w-7 h-7 rounded-full bg-stone-950/80 hover:bg-stone-900 text-stone-300 border border-stone-800/80 flex items-center justify-center transition backdrop-blur-md shadow-lg"
+                      title="Previous Slide"
+                    >
+                      <CaretLeft className="w-4 h-4" />
+                    </button>
+                    <button
+                      type="button"
+                      onClick={(e) => {
+                        e.stopPropagation();
+                        setActiveSlide((prev) => (prev + 1) % heroImages.length);
+                      }}
+                      className="w-7 h-7 rounded-full bg-stone-950/80 hover:bg-stone-900 text-stone-300 border border-stone-800/80 flex items-center justify-center transition backdrop-blur-md shadow-lg"
+                      title="Next Slide"
+                    >
+                      <CaretRight className="w-4 h-4" />
+                    </button>
+                  </div>
+                </>
+              )}
+
+              <button
+                type="button"
+                onClick={(e) => {
+                  e.stopPropagation();
+                  setIsSpotlightLightboxOpen(true);
+                }}
+                className="w-7 h-7 rounded-full bg-stone-950/80 hover:bg-stone-900 text-stone-300 hover:text-amber-300 border border-stone-800/80 flex items-center justify-center transition backdrop-blur-md shadow-lg"
+                title="View Full Image"
+                aria-label="View full spotlight image"
+              >
+                <ArrowsOut className="w-3.5 h-3.5" />
+              </button>
+            </div>
           </div>
         )}
       </div>
@@ -772,6 +830,109 @@ export const HomeView: React.FC = () => {
           )}
         </div>
       )}
+
+      {isSpotlightLightboxOpen &&
+        currentHero &&
+        typeof document !== 'undefined' &&
+        createPortal(
+          <div
+            onClick={() => setIsSpotlightLightboxOpen(false)}
+            className="fixed inset-0 !m-0 w-screen h-screen z-[1450] bg-stone-950/92 backdrop-blur-md flex flex-col items-center justify-center p-4 sm:p-8 gap-4"
+            role="dialog"
+            aria-modal="true"
+            aria-label={currentHero.title || 'Spotlight image preview'}
+          >
+            {/* Top Header Row */}
+            <div
+              onClick={(e) => e.stopPropagation()}
+              className="w-full max-w-6xl flex items-center justify-between gap-3 shrink-0"
+            >
+              <div className="flex flex-wrap items-center gap-2">
+                <span className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full bg-stone-900/90 border border-stone-800 text-amber-400 text-[11px] uppercase font-bold tracking-wider">
+                  <Camera className="w-3.5 h-3.5" />
+                  Spotlight
+                </span>
+                {currentHero.theatre && (
+                  <span className="inline-flex items-center px-2.5 py-1 rounded-full bg-stone-900/90 border border-stone-800 text-stone-300 text-xs font-medium">
+                    {currentHero.theatre}
+                  </span>
+                )}
+                {heroImages.length > 1 && (
+                  <span className="inline-flex items-center px-2.5 py-1 rounded-full bg-stone-900/90 border border-stone-800 text-stone-400 text-xs tabular-nums">
+                    {activeSlide + 1} / {heroImages.length}
+                  </span>
+                )}
+              </div>
+
+              <button
+                type="button"
+                onClick={() => setIsSpotlightLightboxOpen(false)}
+                className="w-9 h-9 rounded-full bg-stone-900/90 hover:bg-stone-800 text-stone-300 hover:text-stone-100 border border-stone-800 flex items-center justify-center transition shadow-lg"
+                title="Close (Esc)"
+                aria-label="Close spotlight lightbox"
+              >
+                <X className="w-4 h-4" />
+              </button>
+            </div>
+
+            {/* Center Full-Image Stage */}
+            <div
+              onClick={(e) => e.stopPropagation()}
+              className="relative flex items-center justify-center max-w-6xl w-full min-h-0"
+            >
+              {heroImages.length > 1 && (
+                <button
+                  type="button"
+                  onClick={() =>
+                    setActiveSlide((prev) => (prev - 1 + heroImages.length) % heroImages.length)
+                  }
+                  className="absolute left-2 sm:left-4 z-10 w-10 h-10 rounded-full bg-stone-950/85 hover:bg-stone-900 text-stone-200 hover:text-amber-300 border border-stone-700/80 flex items-center justify-center transition backdrop-blur-md shadow-xl"
+                  title="Previous Image"
+                  aria-label="Previous spotlight image"
+                >
+                  <CaretLeft className="w-5 h-5" />
+                </button>
+              )}
+
+              <img
+                src={currentHero.image_url}
+                alt={currentHero.title}
+                className="max-w-full max-h-[78vh] w-auto h-auto object-contain rounded-2xl border border-stone-800/80 shadow-2xl select-none"
+              />
+
+              {heroImages.length > 1 && (
+                <button
+                  type="button"
+                  onClick={() => setActiveSlide((prev) => (prev + 1) % heroImages.length)}
+                  className="absolute right-2 sm:right-4 z-10 w-10 h-10 rounded-full bg-stone-950/85 hover:bg-stone-900 text-stone-200 hover:text-amber-300 border border-stone-700/80 flex items-center justify-center transition backdrop-blur-md shadow-xl"
+                  title="Next Image"
+                  aria-label="Next spotlight image"
+                >
+                  <CaretRight className="w-5 h-5" />
+                </button>
+              )}
+            </div>
+
+            {/* Bottom Metadata Bar */}
+            <div
+              onClick={(e) => e.stopPropagation()}
+              className="w-full max-w-4xl bg-stone-900/85 border border-stone-800/90 rounded-2xl px-4 py-3 backdrop-blur-md shadow-xl flex flex-col sm:flex-row sm:items-center justify-between gap-2 shrink-0"
+            >
+              <div className="space-y-0.5 min-w-0">
+                {currentHero.title && (
+                  <div className="text-sm font-semibold text-stone-100">{currentHero.title}</div>
+                )}
+                {currentHero.caption && (
+                  <p className="text-xs text-stone-300 leading-relaxed">{currentHero.caption}</p>
+                )}
+              </div>
+              <div className="text-xs text-stone-400 shrink-0">
+                Shot by <strong className="text-amber-300 font-semibold">{currentHero.credit}</strong>
+              </div>
+            </div>
+          </div>,
+          document.body
+        )}
     </div>
   );
 };

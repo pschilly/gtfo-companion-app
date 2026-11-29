@@ -347,30 +347,29 @@ export const Sidebar: React.FC = () => {
       {/* Top Community Branding Header */}
       <div className="flex-1 flex flex-col min-h-0">
         {isCollapsed ? (
-          <div className="py-3.5 px-2 border-b border-stone-800/80 flex flex-col items-center gap-2.5 shrink-0">
-            <img
-              src={STATIC_CONFIG.logoUrl}
-              alt={STATIC_CONFIG.fullName}
-              className="size-9 object-contain"
-            />
+          <div className="h-16 px-2 border-b border-stone-800/80 flex items-center justify-center shrink-0">
             <button
               type="button"
               onClick={toggleSidebarCollapsed}
-              className="w-8 h-8 rounded-lg bg-stone-900/90 hover:bg-stone-800 border border-stone-800 text-stone-400 hover:text-amber-400 flex items-center justify-center transition-colors"
+              className="rounded-xl flex items-center justify-center hover:opacity-90 transition-opacity"
               title="Expand sidebar"
               aria-label="Expand sidebar"
             >
-              <SidebarSimple className="w-4 h-4" />
+              <img
+                src={STATIC_CONFIG.logoUrl}
+                alt={STATIC_CONFIG.fullName}
+                className="size-10 object-contain"
+              />
             </button>
           </div>
         ) : (
-          <div className="p-4 border-b border-stone-800/80 flex items-center justify-between gap-2.5 shrink-0">
+          <div className="h-16 px-4 border-b border-stone-800/80 flex items-center justify-between gap-2.5 shrink-0">
             <div className="flex items-center gap-3 min-w-0">
               <div className="rounded-xl flex items-center justify-center relative overflow-hidden shrink-0">
                 <img
                   src={STATIC_CONFIG.logoUrl}
                   alt={STATIC_CONFIG.fullName}
-                  className="size-12 object-contain"
+                  className="size-10 object-contain"
                 />
               </div>
               <div className="min-w-0">
@@ -405,8 +404,18 @@ export const Sidebar: React.FC = () => {
         >
           {isCollapsed ? (
             <>
-              {/* Standalone Home & Event Calendar Icon Buttons */}
+              {/* Expand Sidebar & Standalone Home / Event Calendar Icon Buttons */}
               <div className="space-y-1.5">
+                <button
+                  type="button"
+                  onClick={toggleSidebarCollapsed}
+                  title="Expand sidebar"
+                  aria-label="Expand sidebar"
+                  className="w-10 h-10 mx-auto rounded-xl bg-stone-900/90 hover:bg-stone-800 border border-stone-800 text-stone-400 hover:text-amber-400 flex items-center justify-center transition-colors"
+                >
+                  <SidebarSimple className="w-4 h-4" />
+                </button>
+
                 <button
                   onClick={() => setActiveTab('home')}
                   title="Home"
