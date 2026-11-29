@@ -2,6 +2,19 @@
 
 All notable changes to the GTFO Companion App are documented in this file.
 
+## [0.0.22] - 2026-11-29
+- **Live Airbase Weather Reports (ATIS)**:
+  - Added a floating **Airbase Weather Report** window across **Campaign Maps** and **Training Maps**, accessible from airbase map popups and the right-click context menu.
+  - Displays active runways, cloud preset imagery, core telemetry (temperature, surface wind, turbulence, visibility, cloud base, and cloud density), QNH/QFE barometric pressure (`inHg`, `hPa`, `mmHg`), wind aloft layers, and cloud layers.
+  - Includes an airbase quick-switcher, live/cached status badge, fallback METAR/mission weather display when live ATIS is unavailable, and one-click ATIS & pressure copy buttons.
+- **Airbase Map Context Menu & Flight Plan Actions**:
+  - Added airbase right-click context menu actions to set **Departure**, set **Destination**, add **Diverts**, open **Airbase Info & Frequencies**, or pull **Weather Reports**.
+  - Organized **Procedures** (departures, arrivals, and approaches) and **Map & Coordinates** into cascading flyout submenus with automatic viewport edge-flipping.
+  - Silenced unwanted push notifications triggered by routine map flight-plan role edits.
+- **Sortie AAR Workbench & Augmentees**:
+  - Unified the After-Action Report (AAR) completion workflow across **Campaign Missions**, **Training Missions**, and **Event Calendar**.
+  - Added support for adding last-minute **Augmentee** attendees directly during AAR completion and displaying `AUGMENTEE` badges across sortie rosters and **Service Records**.
+
 ## [0.0.21] - 2026-11-28
 - **S3 Training — Training Missions & Training Maps**:
   - Added **Training Missions** under **S3 - Training** with List and Calendar layouts, status filters (`Upcoming`, `All`, `Attending`, `Completed`), RSVP and callsign assignment, sortie completion/debriefing, and create/edit/delete controls for authorized staff.

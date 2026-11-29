@@ -1535,7 +1535,7 @@ dependencies = [
 
 [[package]]
 name = "gtfo-companion-app"
-version = "0.0.21"
+version = "0.0.22"
 dependencies = [
  "base64 0.22.1",
  "chrono",

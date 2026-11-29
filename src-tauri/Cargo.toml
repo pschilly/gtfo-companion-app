@@ -1,6 +1,6 @@
 [package]
 name = "gtfo-companion-app"
-version = "0.0.21"
+version = "0.0.22"
 description = "GTFO Companion App"
 authors = ["Global Task Force Overlord"]
 edition = "2021"
