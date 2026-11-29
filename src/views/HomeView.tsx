@@ -84,14 +84,14 @@ export const HomeView: React.FC = () => {
     };
   }, [userSession?.accessToken]);
 
-  // Auto-advance hero slides every 7 seconds if multiple
+  // Auto-advance hero slides every 20 seconds if multiple (resets on manual navigation)
   useEffect(() => {
     if (heroImages.length <= 1) return;
-    const timer = setInterval(() => {
+    const timer = setTimeout(() => {
       setActiveSlide((prev) => (prev + 1) % heroImages.length);
-    }, 7000);
-    return () => clearInterval(timer);
-  }, [heroImages.length]);
+    }, 20000);
+    return () => clearTimeout(timer);
+  }, [heroImages.length, activeSlide]);
 
   const currentGradeMeta = GTFO_GRADE_META[memberProfile.grade] || GTFO_GRADE_META.G1;
 
@@ -305,19 +305,23 @@ export const HomeView: React.FC = () => {
   return (
     <div className="space-y-8 pb-10 w-full max-w-[2400px] mx-auto">
       {/* WELCOME BACK & HERO SPOTLIGHT BANNER */}
-      <div className="relative rounded-3xl overflow-hidden border border-stone-800 bg-stone-950 shadow-2xl min-h-[320px] sm:min-h-[360px] flex flex-col justify-between group">
-        {/* Background Hero Image (if available) with smooth transition */}
-        {currentHero ? (
+      <div className="relative rounded-3xl overflow-hidden border border-stone-800 bg-stone-950 shadow-2xl min-h-[380px] sm:min-h-[440px] lg:min-h-[500px] xl:min-h-[540px] flex flex-col justify-between group">
+        {/* Background Hero Images (if available) with smooth opacity crossfade */}
+        {heroImages.length > 0 ? (
           <>
-            <img
-              key={currentHero.id}
-              src={currentHero.image_url}
-              alt={currentHero.title}
-              className="absolute inset-0 w-full h-full object-cover object-center transition-all duration-700 ease-out"
-            />
-            {/* Gradients ensuring perfect text contrast & cinematic depth */}
-            <div className="absolute inset-0 bg-gradient-to-r from-stone-950/40 via-stone-950/70 to-stone-950/30 pointer-events-none" />
-            <div className="absolute inset-0 bg-gradient-to-t from-stone-950 via-stone-950/30 to-stone-950/70 pointer-events-none" />
+            {heroImages.map((hero, idx) => (
+              <img
+                key={hero.id}
+                src={hero.image_url}
+                alt={hero.title}
+                className={`absolute inset-0 w-full h-full object-cover object-center transition-opacity duration-1000 ease-in-out ${
+                  idx === activeSlide ? 'opacity-100' : 'opacity-0 pointer-events-none'
+                }`}
+              />
+            ))}
+            {/* Subtle edge scrims for text legibility without darkening the showcase center */}
+            <div className="absolute inset-x-0 top-0 h-32 bg-gradient-to-b from-stone-950/65 via-stone-950/25 to-transparent pointer-events-none" />
+            <div className="absolute inset-x-0 bottom-0 h-28 bg-gradient-to-t from-stone-950/75 via-stone-950/25 to-transparent pointer-events-none" />
           </>
         ) : (
           <>
@@ -330,7 +334,7 @@ export const HomeView: React.FC = () => {
         {/* Top Section: Always shows "Welcome back" & Member Profile Grade */}
         <div className="relative z-10 p-6 sm:p-8 flex flex-col lg:flex-row lg:items-center justify-between gap-6">
           <div className="space-y-2.5 max-w-2xl">
-            <h1 className="font-display text-3xl sm:text-4xl font-bold text-stone-100 leading-tight drop-shadow-md">
+            <h1 className="font-display text-3xl sm:text-4xl font-bold text-stone-100 leading-tight drop-shadow-[0_2px_10px_rgba(0,0,0,0.85)]">
               Welcome back,{' '}
               <span className="bg-gradient-to-r from-amber-200 via-amber-400 to-amber-200 bg-clip-text text-transparent">
                 {memberProfile.callsign || 'Pilot'}

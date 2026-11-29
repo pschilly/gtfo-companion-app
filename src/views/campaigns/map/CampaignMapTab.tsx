@@ -2475,6 +2475,7 @@ export const CampaignMapTab: React.FC<CampaignMapTabProps> = ({
               type="button"
               onClick={() => {
                 setConverterPick({ lat: contextMenu.lat, lng: contextMenu.lng });
+                setConverterPin({ lat: contextMenu.lat, lng: contextMenu.lng, seq: Date.now() });
                 openWindow('converter');
                 setContextMenu(null);
               }}
