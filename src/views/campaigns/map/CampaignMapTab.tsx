@@ -2,12 +2,17 @@ import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import L from 'leaflet';
 import 'leaflet/dist/leaflet.css';
 import {
+  AirplaneLanding,
+  AirplaneTakeoff,
+  ArrowBendUpRight,
   ArrowsClockwise,
+  CaretRight,
   CheckCircle,
   Compass,
   Copy,
   Crosshair,
   CrosshairSimple,
+  Info,
   MapPin,
   Path,
   Ruler,
@@ -80,6 +85,7 @@ import {
 } from './flightPlanner/helpers';
 import {
   createDcsTileLayers,
+  matchAirbaseRole,
   renderAirbaseProceduresLayer,
   renderAirbasesLayer,
   renderBullseyesLayer,
@@ -308,7 +314,19 @@ export const CampaignMapTab: React.FC<CampaignMapTabProps> = ({
     y: number;
     lat: number;
     lng: number;
+    airbase?: CampaignMapAirbase;
+    marker?: L.Marker;
+    openSubmenuLeft?: boolean;
+    openSubmenuUp?: boolean;
   } | null>(null);
+  const [activeContextSubmenu, setActiveContextSubmenu] = useState<
+    'procedures' | 'map_tools' | null
+  >(null);
+  const lastAirbaseContextMenuAtRef = useRef<number>(0);
+
+  useEffect(() => {
+    setActiveContextSubmenu(null);
+  }, [contextMenu]);
   const [autoRefreshEnabled, setAutoRefreshEnabled] = useState(false);
   const [refreshProgress, setRefreshProgress] = useState(0);
 
@@ -1465,7 +1483,11 @@ export const CampaignMapTab: React.FC<CampaignMapTabProps> = ({
   );
 
   const handleSetAirbaseRole = useCallback(
-    (airbase: CampaignMapAirbase, role: 'departure' | 'destination') => {
+    (
+      airbase: CampaignMapAirbase,
+      role: 'departure' | 'destination',
+      toggleOffIfCurrent = false
+    ) => {
       const plan = activePlanRef.current;
       if (!plan) {
         openWindow('flight');
@@ -1475,16 +1497,20 @@ export const CampaignMapTab: React.FC<CampaignMapTabProps> = ({
         );
         return;
       }
+      const { isDeparture, isDestination } = matchAirbaseRole(airbase, plan);
+      const isAlreadyRole = role === 'departure' ? isDeparture : isDestination;
+      const shouldClear = toggleOffIfCurrent && isAlreadyRole;
+
       mutatePlan((prev) => {
         if (role === 'departure') {
           return {
             ...prev,
-            departure_airfield: airbase.name,
+            departure_airfield: shouldClear ? null : airbase.name,
           };
         }
         return {
           ...prev,
-          destination_airfield: airbase.name,
+          destination_airfield: shouldClear ? null : airbase.name,
         };
       });
       openWindow('flight');
@@ -1524,6 +1550,31 @@ export const CampaignMapTab: React.FC<CampaignMapTabProps> = ({
       openWindow('flight');
     },
     [mutatePlan, openWindow, handleNotify]
+  );
+
+  const handleAirbaseContextMenu = useCallback(
+    (airbase: CampaignMapAirbase, marker: L.Marker, ev: L.LeafletMouseEvent) => {
+      lastAirbaseContextMenuAtRef.current = Date.now();
+      mapRef.current?.closePopup();
+      const container = mapContainerRef.current;
+      if (!container) return;
+      const rect = container.getBoundingClientRect();
+      const rawX = ev.originalEvent.clientX - rect.left;
+      const rawY = ev.originalEvent.clientY - rect.top;
+      const x = Math.min(Math.max(12, rawX), Math.max(12, rect.width - 256));
+      const y = Math.min(Math.max(12, rawY), Math.max(12, rect.height - 270));
+      setContextMenu({
+        x,
+        y,
+        lat: Number(airbase.lat.toFixed(6)),
+        lng: Number(airbase.lng.toFixed(6)),
+        airbase,
+        marker,
+        openSubmenuLeft: x + 256 + 260 > rect.width - 12,
+        openSubmenuUp: y > rect.height - 280,
+      });
+    },
+    []
   );
 
   // Sync Leaflet LayerGroup mount state to layerStates
@@ -1578,6 +1629,7 @@ export const CampaignMapTab: React.FC<CampaignMapTabProps> = ({
         onApplyProcedure: handleApplyProcedure,
         onSetAirbaseRole: handleSetAirbaseRole,
         onToggleDivert: handleToggleDivert,
+        onAirbaseContextMenu: handleAirbaseContextMenu,
       }
     );
 
@@ -1631,6 +1683,7 @@ export const CampaignMapTab: React.FC<CampaignMapTabProps> = ({
     handleApplyProcedure,
     handleSetAirbaseRole,
     handleToggleDivert,
+    handleAirbaseContextMenu,
     handleOpenFlightPlan,
     setSelectedCampaignMissionId,
     setSelectedCampaignMissionSection,
@@ -1653,6 +1706,7 @@ export const CampaignMapTab: React.FC<CampaignMapTabProps> = ({
         onApplyProcedure: handleApplyProcedure,
         onSetAirbaseRole: handleSetAirbaseRole,
         onToggleDivert: handleToggleDivert,
+        onAirbaseContextMenu: handleAirbaseContextMenu,
       }
     );
   }, [
@@ -1663,6 +1717,7 @@ export const CampaignMapTab: React.FC<CampaignMapTabProps> = ({
     handleApplyProcedure,
     handleSetAirbaseRole,
     handleToggleDivert,
+    handleAirbaseContextMenu,
   ]);
 
   // Focused refresh for inactive clustered flight plans when active plan ID switches
@@ -2177,6 +2232,7 @@ export const CampaignMapTab: React.FC<CampaignMapTabProps> = ({
 
     const handleContextMenu = (e: L.LeafletMouseEvent) => {
       e.originalEvent.preventDefault();
+      if (Date.now() - lastAirbaseContextMenuAtRef.current < 50) return;
       const container = mapContainerRef.current;
       if (!container) return;
       const rect = container.getBoundingClientRect();
@@ -2471,188 +2527,562 @@ export const CampaignMapTab: React.FC<CampaignMapTabProps> = ({
         )}
 
         {/* Right-Click Tactical Context Menu */}
-        {contextMenu && (
-          <div
-            style={{ left: contextMenu.x, top: contextMenu.y }}
-            className="absolute z-[1300] w-56 rounded-xl bg-stone-950/95 border border-stone-700/90 shadow-2xl backdrop-blur-md py-1.5 text-xs text-stone-200"
-          >
-            <div className="px-3 py-1 border-b border-stone-800 text-[11px] font-mono text-amber-400/90">
-              {formatCoordinateDdm(contextMenu.lat, contextMenu.lng)}
-            </div>
-            <button
-              type="button"
-              onClick={() =>
-                copyCoordToClipboard(formatCoordinateDdm(contextMenu.lat, contextMenu.lng), 'LLDM')
-              }
-              className="w-full px-3 py-1.5 text-left hover:bg-stone-800/80 flex items-center gap-2 cursor-pointer"
-            >
-              <Copy className="w-3.5 h-3.5 text-stone-400" />
-              <span>Copy LLDM Coordinates</span>
-            </button>
-            <button
-              type="button"
-              onClick={() =>
-                copyCoordToClipboard(toMgrs(contextMenu.lat, contextMenu.lng), 'MGRS')
-              }
-              className="w-full px-3 py-1.5 text-left hover:bg-stone-800/80 flex items-center gap-2 cursor-pointer"
-            >
-              <Compass className="w-3.5 h-3.5 text-sky-400" />
-              <span>Copy MGRS Grid</span>
-            </button>
-            <button
-              type="button"
-              onClick={() => {
-                setConverterPick({ lat: contextMenu.lat, lng: contextMenu.lng });
-                setConverterPin({ lat: contextMenu.lat, lng: contextMenu.lng, seq: Date.now() });
-                openWindow('converter');
-                setContextMenu(null);
-              }}
-              className="w-full px-3 py-1.5 text-left hover:bg-stone-800/80 flex items-center gap-2 cursor-pointer"
-            >
-              <MapPin className="w-3.5 h-3.5 text-amber-400" />
-              <span>Open in Converter</span>
-            </button>
-            <button
-              type="button"
-              onClick={() => {
-                void copyShareLinkToClipboard(
-                  isTrainingMap
-                    ? {
-                        type: 'training_maps',
-                        trainingMapId: campaign.id,
-                        lat: Number(contextMenu.lat.toFixed(5)),
-                        lng: Number(contextMenu.lng.toFixed(5)),
-                      }
-                    : {
-                        type: 'campaigns',
-                        campaignId: campaign.id,
-                        subTab: 'map',
-                        lat: Number(contextMenu.lat.toFixed(5)),
-                        lng: Number(contextMenu.lng.toFixed(5)),
-                      },
-                  baseUrl
-                )
-                  .then(() => handleNotify('success', 'Map coordinate share link copied.'))
-                  .catch(() => {});
-                setContextMenu(null);
-              }}
-              className="w-full px-3 py-1.5 text-left hover:bg-stone-800/80 flex items-center gap-2 cursor-pointer"
-            >
-              <ShareNetwork className="w-3.5 h-3.5 text-amber-300" />
-              <span>Copy Map Share Link</span>
-            </button>
-            <button
-              type="button"
-              onClick={() => {
-                setMeasurePoints((prev) => [
-                  ...prev,
-                  { lat: contextMenu.lat, lng: contextMenu.lng },
-                ]);
-                openWindow('measure');
-                setContextMenu(null);
-              }}
-              className="w-full px-3 py-1.5 text-left hover:bg-stone-800/80 flex items-center gap-2 cursor-pointer"
-            >
-              <Ruler className="w-3.5 h-3.5 text-cyan-400" />
-              <span>Add Measure Point Here</span>
-            </button>
+        {contextMenu &&
+          (() => {
+            const renderMapToolsItems = () => (
+              <>
+                <button
+                  type="button"
+                  onClick={() =>
+                    copyCoordToClipboard(
+                      formatCoordinateDdm(contextMenu.lat, contextMenu.lng),
+                      'LLDM'
+                    )
+                  }
+                  className="w-full px-3 py-1.5 text-left hover:bg-stone-800/80 flex items-center gap-2 cursor-pointer"
+                >
+                  <Copy className="w-3.5 h-3.5 text-stone-400" />
+                  <span>Copy LLDM Coordinates</span>
+                </button>
+                <button
+                  type="button"
+                  onClick={() =>
+                    copyCoordToClipboard(toMgrs(contextMenu.lat, contextMenu.lng), 'MGRS')
+                  }
+                  className="w-full px-3 py-1.5 text-left hover:bg-stone-800/80 flex items-center gap-2 cursor-pointer"
+                >
+                  <Compass className="w-3.5 h-3.5 text-sky-400" />
+                  <span>Copy MGRS Grid</span>
+                </button>
+                <button
+                  type="button"
+                  onClick={() => {
+                    setConverterPick({ lat: contextMenu.lat, lng: contextMenu.lng });
+                    setConverterPin({
+                      lat: contextMenu.lat,
+                      lng: contextMenu.lng,
+                      seq: Date.now(),
+                    });
+                    openWindow('converter');
+                    setContextMenu(null);
+                  }}
+                  className="w-full px-3 py-1.5 text-left hover:bg-stone-800/80 flex items-center gap-2 cursor-pointer"
+                >
+                  <MapPin className="w-3.5 h-3.5 text-amber-400" />
+                  <span>Open in Converter</span>
+                </button>
+                <button
+                  type="button"
+                  onClick={() => {
+                    void copyShareLinkToClipboard(
+                      isTrainingMap
+                        ? {
+                            type: 'training_maps',
+                            trainingMapId: campaign.id,
+                            lat: Number(contextMenu.lat.toFixed(5)),
+                            lng: Number(contextMenu.lng.toFixed(5)),
+                          }
+                        : {
+                            type: 'campaigns',
+                            campaignId: campaign.id,
+                            subTab: 'map',
+                            lat: Number(contextMenu.lat.toFixed(5)),
+                            lng: Number(contextMenu.lng.toFixed(5)),
+                          },
+                      baseUrl
+                    )
+                      .then(() =>
+                        handleNotify('success', 'Map coordinate share link copied.')
+                      )
+                      .catch(() => {});
+                    setContextMenu(null);
+                  }}
+                  className="w-full px-3 py-1.5 text-left hover:bg-stone-800/80 flex items-center gap-2 cursor-pointer"
+                >
+                  <ShareNetwork className="w-3.5 h-3.5 text-amber-300" />
+                  <span>Copy Map Share Link</span>
+                </button>
+                <button
+                  type="button"
+                  onClick={() => {
+                    setMeasurePoints((prev) => [
+                      ...prev,
+                      { lat: contextMenu.lat, lng: contextMenu.lng },
+                    ]);
+                    openWindow('measure');
+                    setContextMenu(null);
+                  }}
+                  className="w-full px-3 py-1.5 text-left hover:bg-stone-800/80 flex items-center gap-2 cursor-pointer"
+                >
+                  <Ruler className="w-3.5 h-3.5 text-cyan-400" />
+                  <span>Add Measure Point Here</span>
+                </button>
 
-            {activePlan &&
-              activePlan.can_edit !== false &&
-              mapData?.permissions.canManageFlightPlans && (
-                <>
+                {activePlan &&
+                  activePlan.can_edit !== false &&
+                  mapData?.permissions.canManageFlightPlans && (
+                    <>
+                      <button
+                        type="button"
+                        onClick={() => {
+                          handleInsertOrAppendWaypoint(
+                            L.latLng(contextMenu.lat, contextMenu.lng),
+                            activeSequence
+                          );
+                          openWindow('flight');
+                          setContextMenu(null);
+                        }}
+                        className="w-full px-3 py-1.5 text-left hover:bg-stone-800/80 flex items-center gap-2 border-t border-stone-800 mt-1 pt-1.5 text-amber-300 cursor-pointer"
+                      >
+                        <Path className="w-3.5 h-3.5" />
+                        <span>Add Waypoint to Flight Plan</span>
+                      </button>
+
+                      <button
+                        type="button"
+                        onClick={() => {
+                          handleAddTargetPoint({
+                            lat: contextMenu.lat,
+                            lng: contextMenu.lng,
+                          });
+                          openWindow('flight');
+                          setContextMenu(null);
+                        }}
+                        className="w-full px-3 py-1.5 text-left hover:bg-stone-800/80 flex items-center gap-2 text-red-400 cursor-pointer"
+                      >
+                        <Target className="w-3.5 h-3.5" />
+                        <span>Add Target</span>
+                      </button>
+
+                      {isF14Airframe(
+                        activePlan,
+                        mapData?.airframesCatalog?.find(
+                          (a) => Number(a.id) === Number(activePlan.airframe_id)
+                        ) || null
+                      ) && (
+                        <button
+                          type="button"
+                          onClick={() => {
+                            handleAddAdditionalPoint({
+                              lat: contextMenu.lat,
+                              lng: contextMenu.lng,
+                            });
+                            openWindow('flight');
+                            setContextMenu(null);
+                          }}
+                          className="w-full px-3 py-1.5 text-left hover:bg-stone-800/80 flex items-center gap-2 text-purple-300 cursor-pointer"
+                        >
+                          <Crosshair className="w-3.5 h-3.5" />
+                          <span>Add Additional Point (F-14)</span>
+                        </button>
+                      )}
+                    </>
+                  )}
+
+                {/* Flight Path Settings now live in Settings → Map */}
+                <div className="border-t border-stone-800 mt-1 pt-1">
                   <button
                     type="button"
                     onClick={() => {
-                      handleInsertOrAppendWaypoint(
-                        L.latLng(contextMenu.lat, contextMenu.lng),
-                        activeSequence
-                      );
-                      openWindow('flight');
                       setContextMenu(null);
+                      openSettingsSubTab('map');
                     }}
-                    className="w-full px-3 py-1.5 text-left hover:bg-stone-800/80 flex items-center gap-2 border-t border-stone-800 mt-1 pt-1.5 text-amber-300 cursor-pointer"
+                    className="w-full px-3 py-1.5 text-left hover:bg-stone-800/80 flex items-center justify-between text-stone-200 cursor-pointer"
+                    title="Route ticks, doghouses and units are configured in Settings → Map"
                   >
-                    <Path className="w-3.5 h-3.5" />
-                    <span>Add Waypoint to Flight Plan</span>
+                    <span className="flex items-center gap-2">
+                      <SlidersHorizontal className="w-3.5 h-3.5 text-amber-400" />
+                      <span>Map Settings…</span>
+                    </span>
+                    <span className="text-[11px] text-stone-500">
+                      {tickConfig.type === 'off'
+                        ? 'Ticks off'
+                        : tickConfig.type === 'time'
+                          ? `${tickConfig.interval}m ticks`
+                          : `${tickConfig.interval}${unit} ticks`}
+                    </span>
                   </button>
+                </div>
 
+                {mapData?.permissions.canManageThreats && (
                   <button
                     type="button"
                     onClick={() => {
-                      handleAddTargetPoint({ lat: contextMenu.lat, lng: contextMenu.lng });
-                      openWindow('flight');
+                      setThreatPick({ lat: contextMenu.lat, lng: contextMenu.lng });
+                      openWindow('threats');
                       setContextMenu(null);
                     }}
-                    className="w-full px-3 py-1.5 text-left hover:bg-stone-800/80 flex items-center gap-2 text-red-400 cursor-pointer"
+                    className="w-full px-3 py-1.5 text-left hover:bg-stone-800/80 flex items-center gap-2 text-red-300 cursor-pointer"
                   >
-                    <Target className="w-3.5 h-3.5" />
-                    <span>Add Target</span>
+                    <ShieldWarning className="w-3.5 h-3.5" />
+                    <span>Place Threat Here</span>
                   </button>
+                )}
+              </>
+            );
 
-                  {isF14Airframe(
-                    activePlan,
-                    mapData?.airframesCatalog?.find(
-                      (a) => Number(a.id) === Number(activePlan.airframe_id)
-                    ) || null
-                  ) && (
+            const flyoutHorizontalClass = contextMenu.openSubmenuLeft
+              ? 'right-full pr-1.5'
+              : 'left-full pl-1.5';
+            const flyoutVerticalClass = contextMenu.openSubmenuUp
+              ? 'bottom-0'
+              : 'top-0';
+
+            if (!contextMenu.airbase) {
+              return (
+                <div
+                  style={{ left: contextMenu.x, top: contextMenu.y }}
+                  onContextMenu={(e) => e.preventDefault()}
+                  className="absolute z-[1300] w-56 rounded-xl bg-stone-950/95 border border-stone-700/90 shadow-2xl backdrop-blur-md py-1.5 text-xs text-stone-200"
+                >
+                  <div className="px-3 py-1 border-b border-stone-800 text-[11px] font-mono text-amber-400/90">
+                    {formatCoordinateDdm(contextMenu.lat, contextMenu.lng)}
+                  </div>
+                  {renderMapToolsItems()}
+                </div>
+              );
+            }
+
+            const ab = contextMenu.airbase;
+            const coalitionStr = String(ab.coalition ?? '').toLowerCase();
+            const coalitionDotClass =
+              coalitionStr === '2' || coalitionStr === 'blue'
+                ? 'bg-sky-400'
+                : coalitionStr === '1' || coalitionStr === 'red'
+                  ? 'bg-red-500'
+                  : 'bg-stone-300';
+            const { isDeparture, isDestination, isDivert } = matchAirbaseRole(
+              ab,
+              activePlan
+            );
+            const canPlanAirbase =
+              Boolean(
+                mapData?.permissions.canManageFlightPlans ||
+                  mapData?.permissions.canCreateFlightPlan
+              ) &&
+              (!activePlan || activePlan.can_edit !== false);
+
+            const sortedProcedures = [...(ab.procedures || [])];
+            const procCategories: Array<{
+              key: string;
+              label: string;
+              items: CampaignMapProcedure[];
+            }> = [
+              {
+                key: 'departure',
+                label: 'Departures',
+                items: sortedProcedures.filter((p) => {
+                  const v = String(p.type || '').toLowerCase();
+                  return v === 'departure' || v === 'sid';
+                }),
+              },
+              {
+                key: 'arrival',
+                label: 'Arrivals',
+                items: sortedProcedures.filter((p) => {
+                  const v = String(p.type || '').toLowerCase();
+                  return v === 'arrival' || v === 'star';
+                }),
+              },
+              {
+                key: 'approach',
+                label: 'Approaches',
+                items: sortedProcedures.filter((p) => {
+                  const v = String(p.type || '').toLowerCase();
+                  return v === 'approach' || v === 'iap';
+                }),
+              },
+              {
+                key: 'overhead_pattern',
+                label: 'Overhead Patterns',
+                items: sortedProcedures.filter(
+                  (p) => String(p.type || '').toLowerCase() === 'overhead_pattern'
+                ),
+              },
+              {
+                key: 'other',
+                label: 'Other',
+                items: sortedProcedures.filter((p) => {
+                  const v = String(p.type || '').toLowerCase();
+                  return ![
+                    'departure',
+                    'sid',
+                    'arrival',
+                    'star',
+                    'approach',
+                    'iap',
+                    'overhead_pattern',
+                  ].includes(v);
+                }),
+              },
+            ].filter((cat) => cat.items.length > 0);
+
+            return (
+              <div
+                style={{ left: contextMenu.x, top: contextMenu.y }}
+                onContextMenu={(e) => e.preventDefault()}
+                onMouseLeave={() => setActiveContextSubmenu(null)}
+                className="absolute z-[1300] w-60 overflow-visible rounded-xl bg-stone-950/95 border border-stone-700/90 shadow-2xl backdrop-blur-md py-1.5 text-xs text-stone-200"
+              >
+                {/* Airbase Header */}
+                <div
+                  onMouseEnter={() => setActiveContextSubmenu(null)}
+                  className="px-3 py-1.5 border-b border-stone-800 space-y-1"
+                >
+                  <div className="flex items-center justify-between gap-2">
+                    <div className="flex items-center gap-1.5 min-w-0">
+                      <span
+                        className={`w-2 h-2 rounded-full shrink-0 ${coalitionDotClass}`}
+                      />
+                      <span className="font-display font-bold text-xs text-stone-100 truncate">
+                        {ab.name}
+                      </span>
+                    </div>
+                    {ab.icao && (
+                      <span className="px-1.5 py-0.2 rounded bg-stone-900 border border-stone-700 text-[10px] font-mono font-bold text-stone-300 shrink-0">
+                        {ab.icao}
+                      </span>
+                    )}
+                  </div>
+                  {(isDeparture || isDestination || isDivert) && (
+                    <div className="flex flex-wrap items-center gap-1">
+                      {isDeparture && (
+                        <span className="px-1.5 py-0.2 rounded bg-sky-500/20 border border-sky-500/40 text-[10px] font-bold uppercase text-sky-300">
+                          DEP
+                        </span>
+                      )}
+                      {isDestination && (
+                        <span className="px-1.5 py-0.2 rounded bg-indigo-500/20 border border-indigo-500/40 text-[10px] font-bold uppercase text-indigo-300">
+                          DEST
+                        </span>
+                      )}
+                      {isDivert && (
+                        <span className="px-1.5 py-0.2 rounded bg-amber-500/20 border border-amber-500/40 text-[10px] font-bold uppercase text-amber-300">
+                          DIVERT
+                        </span>
+                      )}
+                    </div>
+                  )}
+                  <div className="text-[11px] font-mono text-amber-400/90">
+                    {formatCoordinateDdm(contextMenu.lat, contextMenu.lng)}
+                  </div>
+                </div>
+
+                {/* Flight Plan Role Actions */}
+                {canPlanAirbase && (
+                  <div
+                    onMouseEnter={() => setActiveContextSubmenu(null)}
+                    className="py-1 border-b border-stone-800"
+                  >
                     <button
                       type="button"
                       onClick={() => {
-                        handleAddAdditionalPoint({ lat: contextMenu.lat, lng: contextMenu.lng });
-                        openWindow('flight');
+                        handleSetAirbaseRole(ab, 'departure', true);
                         setContextMenu(null);
                       }}
-                      className="w-full px-3 py-1.5 text-left hover:bg-stone-800/80 flex items-center gap-2 text-purple-300 cursor-pointer"
+                      className="w-full px-3 py-1.5 text-left hover:bg-stone-800/80 flex items-center justify-between gap-2 text-sky-300 cursor-pointer"
                     >
-                      <Crosshair className="w-3.5 h-3.5" />
-                      <span>Add Additional Point (F-14)</span>
+                      <span className="flex items-center gap-2">
+                        <AirplaneTakeoff className="w-3.5 h-3.5 shrink-0" />
+                        <span>
+                          {isDeparture ? 'Clear Departure' : 'Set as Departure'}
+                        </span>
+                      </span>
+                      {isDeparture && (
+                        <span className="text-[10px] font-bold uppercase text-sky-400">
+                          Active
+                        </span>
+                      )}
                     </button>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        handleSetAirbaseRole(ab, 'destination', true);
+                        setContextMenu(null);
+                      }}
+                      className="w-full px-3 py-1.5 text-left hover:bg-stone-800/80 flex items-center justify-between gap-2 text-indigo-300 cursor-pointer"
+                    >
+                      <span className="flex items-center gap-2">
+                        <AirplaneLanding className="w-3.5 h-3.5 shrink-0" />
+                        <span>
+                          {isDestination ? 'Clear Destination' : 'Set as Destination'}
+                        </span>
+                      </span>
+                      {isDestination && (
+                        <span className="text-[10px] font-bold uppercase text-indigo-400">
+                          Active
+                        </span>
+                      )}
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        handleToggleDivert(ab);
+                        setContextMenu(null);
+                      }}
+                      className={`w-full px-3 py-1.5 text-left hover:bg-stone-800/80 flex items-center justify-between gap-2 cursor-pointer ${
+                        isDivert ? 'text-rose-300' : 'text-amber-300'
+                      }`}
+                    >
+                      <span className="flex items-center gap-2">
+                        <ArrowBendUpRight className="w-3.5 h-3.5 shrink-0" />
+                        <span>{isDivert ? 'Remove Divert' : 'Add as Divert'}</span>
+                      </span>
+                      {isDivert && (
+                        <span className="text-[10px] font-bold uppercase text-amber-400">
+                          Active
+                        </span>
+                      )}
+                    </button>
+                    {!activePlan && (
+                      <div className="px-3 pt-0.5 text-[11px] text-stone-500">
+                        Select or create a plan in Flight Planner
+                      </div>
+                    )}
+                  </div>
+                )}
+
+                {/* Procedures Cascading Flyout Submenu */}
+                {canPlanAirbase && sortedProcedures.length > 0 && (
+                  <div
+                    className="relative"
+                    onMouseEnter={() => setActiveContextSubmenu('procedures')}
+                  >
+                    <button
+                      type="button"
+                      onClick={() =>
+                        setActiveContextSubmenu((prev) =>
+                          prev === 'procedures' ? null : 'procedures'
+                        )
+                      }
+                      className={`w-full px-3 py-1.5 text-left flex items-center justify-between gap-2 cursor-pointer ${
+                        activeContextSubmenu === 'procedures'
+                          ? 'bg-stone-800/90 text-cyan-200'
+                          : 'hover:bg-stone-800/80 text-cyan-300'
+                      }`}
+                    >
+                      <span className="flex items-center gap-2">
+                        <Path className="w-3.5 h-3.5 shrink-0" />
+                        <span>Procedures</span>
+                      </span>
+                      <span className="flex items-center gap-1.5">
+                        <span className="px-1.5 py-0.2 rounded bg-cyan-500/15 border border-cyan-500/30 text-[10px] font-mono text-cyan-300">
+                          {sortedProcedures.length}
+                        </span>
+                        <CaretRight className="w-3 h-3 text-stone-400" />
+                      </span>
+                    </button>
+
+                    {activeContextSubmenu === 'procedures' && (
+                      <div
+                        className={`absolute z-[1310] ${flyoutHorizontalClass} ${flyoutVerticalClass}`}
+                      >
+                        <div className="w-64 max-h-72 overflow-y-auto rounded-xl bg-stone-950/95 border border-stone-700/90 shadow-2xl backdrop-blur-md py-1.5 text-xs text-stone-200">
+                          {procCategories.map((cat, cIdx) => (
+                            <div
+                              key={cat.key}
+                              className={
+                                cIdx > 0 ? 'border-t border-stone-800/80 mt-1 pt-1' : ''
+                              }
+                            >
+                              <div className="px-3 py-0.5 text-[10px] font-bold uppercase tracking-wider text-cyan-400/90">
+                                {cat.label}
+                              </div>
+                              {cat.items.map((proc, pIdx) => {
+                                const procColor =
+                                  proc.color ||
+                                  (proc.type === 'overhead_pattern'
+                                    ? '#a855f7'
+                                    : '#38bdf8');
+                                return (
+                                  <button
+                                    key={`${proc.id ?? proc.name}-${pIdx}`}
+                                    type="button"
+                                    onClick={() => {
+                                      handleApplyProcedure(proc, 'auto');
+                                      setContextMenu(null);
+                                    }}
+                                    className="w-full px-3 py-1.5 text-left hover:bg-stone-800/80 flex items-start gap-2 cursor-pointer"
+                                  >
+                                    <span
+                                      className="w-2 h-2 rounded-full mt-1 shrink-0"
+                                      style={{ backgroundColor: procColor }}
+                                    />
+                                    <div className="min-w-0 flex-1">
+                                      <div className="text-xs font-medium text-stone-100 truncate">
+                                        {proc.name}
+                                      </div>
+                                      <div className="text-[11px] font-mono text-stone-400">
+                                        {proc.runway ? `RWY ${proc.runway} • ` : ''}
+                                        {(proc.waypoints || []).length} fixes
+                                      </div>
+                                    </div>
+                                  </button>
+                                );
+                              })}
+                            </div>
+                          ))}
+                        </div>
+                      </div>
+                    )}
+                  </div>
+                )}
+
+                {/* Open Airbase Popup */}
+                {contextMenu.marker && (
+                  <button
+                    type="button"
+                    onMouseEnter={() => setActiveContextSubmenu(null)}
+                    onClick={() => {
+                      const targetMarker = contextMenu.marker;
+                      setContextMenu(null);
+                      targetMarker?.openPopup();
+                    }}
+                    className="w-full px-3 py-1.5 text-left hover:bg-stone-800/80 flex items-center gap-2 text-stone-200 cursor-pointer"
+                  >
+                    <Info className="w-3.5 h-3.5 text-cyan-400 shrink-0" />
+                    <span>Airbase Info &amp; Frequencies</span>
+                  </button>
+                )}
+
+                {/* Map & Coordinates Cascading Flyout Submenu */}
+                <div
+                  className="relative border-t border-stone-800 mt-0.5 pt-0.5"
+                  onMouseEnter={() => setActiveContextSubmenu('map_tools')}
+                >
+                  <button
+                    type="button"
+                    onClick={() =>
+                      setActiveContextSubmenu((prev) =>
+                        prev === 'map_tools' ? null : 'map_tools'
+                      )
+                    }
+                    className={`w-full px-3 py-1.5 text-left flex items-center justify-between gap-2 cursor-pointer ${
+                      activeContextSubmenu === 'map_tools'
+                        ? 'bg-stone-800/90 text-stone-100'
+                        : 'hover:bg-stone-800/80 text-stone-300'
+                    }`}
+                  >
+                    <span className="flex items-center gap-2">
+                      <Compass className="w-3.5 h-3.5 text-amber-400 shrink-0" />
+                      <span>Map &amp; Coordinates</span>
+                    </span>
+                    <CaretRight className="w-3 h-3 text-stone-400" />
+                  </button>
+
+                  {activeContextSubmenu === 'map_tools' && (
+                    <div
+                      className={`absolute z-[1310] ${flyoutHorizontalClass} ${flyoutVerticalClass}`}
+                    >
+                      <div className="w-60 max-h-80 overflow-y-auto rounded-xl bg-stone-950/95 border border-stone-700/90 shadow-2xl backdrop-blur-md py-1.5 text-xs text-stone-200">
+                        {renderMapToolsItems()}
+                      </div>
+                    </div>
                   )}
-                </>
-              )}
-
-            {/* Flight Path Settings now live in Settings → Map */}
-            <div className="border-t border-stone-800 mt-1 pt-1">
-              <button
-                type="button"
-                onClick={() => {
-                  setContextMenu(null);
-                  openSettingsSubTab('map');
-                }}
-                className="w-full px-3 py-1.5 text-left hover:bg-stone-800/80 flex items-center justify-between text-stone-200 cursor-pointer"
-                title="Route ticks, doghouses and units are configured in Settings → Map"
-              >
-                <span className="flex items-center gap-2">
-                  <SlidersHorizontal className="w-3.5 h-3.5 text-amber-400" />
-                  <span>Map Settings…</span>
-                </span>
-                <span className="text-[11px] text-stone-500">
-                  {tickConfig.type === 'off'
-                    ? 'Ticks off'
-                    : tickConfig.type === 'time'
-                      ? `${tickConfig.interval}m ticks`
-                      : `${tickConfig.interval}${unit} ticks`}
-                </span>
-              </button>
-            </div>
-
-            {mapData?.permissions.canManageThreats && (
-              <button
-                type="button"
-                onClick={() => {
-                  setThreatPick({ lat: contextMenu.lat, lng: contextMenu.lng });
-                  openWindow('threats');
-                  setContextMenu(null);
-                }}
-                className="w-full px-3 py-1.5 text-left hover:bg-stone-800/80 flex items-center gap-2 text-red-300 cursor-pointer"
-              >
-                <ShieldWarning className="w-3.5 h-3.5" />
-                <span>Place Threat Here</span>
-              </button>
-            )}
-          </div>
-        )}
+                </div>
+              </div>
+            );
+          })()}
 
         {/* Bottom-Right Auto-Refresh Control & Radial Countdown Ring */}
         <div className="absolute bottom-6 right-6 z-[1000] pointer-events-auto">

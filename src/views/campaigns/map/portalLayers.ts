@@ -329,7 +329,7 @@ export function renderTheatreBounds(
 /* ============================================================================
  * 3. Airbases Layer (Blue / Red / Neutral + Active Flight Plan Role Badges)
  * ========================================================================== */
-function matchAirbaseRole(airbase: CampaignMapAirbase, activePlan: FlightPlanDetail | null) {
+export function matchAirbaseRole(airbase: CampaignMapAirbase, activePlan: FlightPlanDetail | null) {
   if (!activePlan) {
     return { isDeparture: false, isDestination: false, isDivert: false };
   }
@@ -619,6 +619,11 @@ export function renderAirbasesLayer(
     onApplyProcedure: (proc: CampaignMapProcedure, mode: 'auto' | 'prepend' | 'append') => void;
     onSetAirbaseRole?: (airbase: CampaignMapAirbase, role: 'departure' | 'destination') => void;
     onToggleDivert?: (airbase: CampaignMapAirbase) => void;
+    onAirbaseContextMenu?: (
+      airbase: CampaignMapAirbase,
+      marker: L.Marker,
+      ev: L.LeafletMouseEvent
+    ) => void;
   }
 ): void {
   groups.blue.clearLayers();
@@ -637,6 +642,13 @@ export function renderAirbasesLayer(
 
     const marker = L.marker([ab.lat, ab.lng], {
       icon: getAirbaseMarkerIcon(ab, activePlan),
+    });
+
+    marker.on('contextmenu', (ev: L.LeafletMouseEvent) => {
+      L.DomEvent.preventDefault(ev.originalEvent);
+      L.DomEvent.stopPropagation(ev.originalEvent);
+      L.DomEvent.stopPropagation(ev);
+      callbacks.onAirbaseContextMenu?.(ab, marker, ev);
     });
 
     marker.bindPopup(() => buildAirbasePopupHtml(ab, activePlan), { maxWidth: 320 });
