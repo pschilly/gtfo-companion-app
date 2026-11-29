@@ -593,6 +593,10 @@ function buildAirbasePopupHtml(airbase: CampaignMapAirbase, activePlan: FlightPl
     </div>`;
   }
 
+  html += `<div class="mt-2.5 pt-2 border-t border-stone-800">
+    <button type="button" data-ab-weather="1" class="w-full px-2 py-1 rounded bg-cyan-950/70 hover:bg-cyan-900 text-cyan-200 border border-cyan-700/60 text-xs font-bold cursor-pointer">Weather Report (ATIS)</button>
+  </div>`;
+
   if (activePlan && activePlan.can_edit) {
     html += `<div class="mt-2.5 pt-2 border-t border-stone-800 grid grid-cols-2 gap-1.5">
       <button type="button" data-ab-set-dep="1" class="px-2 py-1 rounded bg-sky-950 hover:bg-sky-900 text-sky-300 border border-sky-700/60 text-xs font-bold cursor-pointer">Set Departure</button>
@@ -624,6 +628,7 @@ export function renderAirbasesLayer(
       marker: L.Marker,
       ev: L.LeafletMouseEvent
     ) => void;
+    onOpenWeather?: (airbase: CampaignMapAirbase) => void;
   }
 ): void {
   groups.blue.clearLayers();
@@ -662,6 +667,13 @@ export function renderAirbasesLayer(
           if (proc) callbacks.onApplyProcedure(proc, 'auto');
         };
       });
+      const weatherBtn = root.querySelector<HTMLButtonElement>('[data-ab-weather]');
+      if (weatherBtn && callbacks.onOpenWeather) {
+        weatherBtn.onclick = () => {
+          callbacks.onOpenWeather?.(ab);
+          marker.closePopup();
+        };
+      }
       const depBtn = root.querySelector<HTMLButtonElement>('[data-ab-set-dep]');
       if (depBtn && callbacks.onSetAirbaseRole) {
         depBtn.onclick = () => {

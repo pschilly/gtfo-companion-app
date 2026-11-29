@@ -1,4 +1,5 @@
 import {
+  CampaignMapAirbaseWeatherReport,
   CampaignMapFlightPlanBrief,
   CampaignMapIsrRequest,
   CampaignMapIsrTarget,
@@ -93,6 +94,37 @@ export async function fetchAirbaseWarehouse(
       weapons: [],
     }
   );
+}
+
+/**
+ * GET /api/v1/companion/campaigns/{campaign}/airbases/weather?airbase=...
+ */
+export async function fetchCampaignAirbaseWeather(
+  baseUrl: string,
+  campaignIdOrSlug: string | number,
+  airbaseName: string,
+  options: CampaignMapAuthOptions & { refresh?: boolean } = {}
+): Promise<CampaignMapAirbaseWeatherReport> {
+  const cleanBase = normalizeCompanionBaseUrl(baseUrl);
+  const endpoint = appendQuery(
+    `${cleanBase}/campaigns/${encodeURIComponent(String(campaignIdOrSlug))}/airbases/weather`,
+    {
+      airbase: airbaseName,
+      refresh: options.refresh ? '1' : undefined,
+      discord_id: options.discordId || undefined,
+    }
+  );
+
+  const res = await sendPortalApiRequest<{
+    success?: boolean;
+    weather?: CampaignMapAirbaseWeatherReport;
+  }>(endpoint, 'GET', undefined, options.token || undefined);
+
+  if (!res?.weather) {
+    throw new Error('Server did not return an airbase weather report.');
+  }
+
+  return res.weather;
 }
 
 /**

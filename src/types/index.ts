@@ -1626,6 +1626,67 @@ export interface CampaignMapAirbase {
   procedures: CampaignMapProcedure[];
 }
 
+export interface AirbaseAtisPressure {
+  pressureIN?: number | string | null;
+  pressureHPA?: number | string | null;
+  pressureMM?: number | string | null;
+}
+
+export interface AirbaseAtisWind {
+  dir?: number | string | null;
+  speed?: number | string | null;
+}
+
+export interface AirbaseAtisCloudLayer {
+  altitudeMin?: number | string | null;
+  altitudeMax?: number | string | null;
+}
+
+export interface AirbaseAtisCloudPreset {
+  readableName?: string | null;
+  thumbnailName?: string | null;
+  layers?: AirbaseAtisCloudLayer[] | null;
+}
+
+export interface AirbaseAtisData {
+  temp?: number | string | null;
+  wind?: AirbaseAtisWind | null;
+  turbulence?: number | string | Array<number | string> | null;
+  visibility?: number | string | null;
+  active_runways?: string[] | null;
+  qfe?: AirbaseAtisPressure | null;
+  qnh?: AirbaseAtisPressure | null;
+  preset?: AirbaseAtisCloudPreset | string | null;
+  clouds?: {
+    base?: number | string | null;
+    density?: number | string | null;
+    thickness?: number | string | null;
+    thickenss?: number | string | null;
+    preset?: AirbaseAtisCloudPreset | string | null;
+  } | null;
+  weather?: {
+    name?: string | null;
+    visibility?: { distance?: number | string | null } | null;
+    clouds?: {
+      base?: number | string | null;
+      density?: number | string | null;
+    } | null;
+    wind?: Record<string, AirbaseAtisWind> | null;
+  } | null;
+}
+
+export interface CampaignMapAirbaseWeatherReport {
+  available: boolean;
+  airbase: string | null;
+  server?: string | null;
+  fetched_at?: string | null;
+  cached?: boolean;
+  reason?: string | null;
+  preset_thumbnail_url?: string | null;
+  fallback_metar?: string | null;
+  atis?: AirbaseAtisData | null;
+}
+
 export interface CampaignMapBullseye {
   name: string;
   coalition?: number | string;

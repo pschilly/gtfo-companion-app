@@ -21,6 +21,7 @@ import {
   SlidersHorizontal,
   Target,
   WarningCircle,
+  Wind,
   X,
 } from '@phosphor-icons/react';
 import { STATIC_CONFIG } from '../../../config/constants';
@@ -112,6 +113,7 @@ import { MeasurePoint, MeasureToolDrawer } from './MeasureToolDrawer';
 import { SupportAssetsDrawer } from './SupportAssetsDrawer';
 import { TacticalMarkingsDrawer } from './TacticalMarkingsDrawer';
 import { ThreatEditorDrawer } from './TacticalEditorsDrawers';
+import { AirbaseWeatherDrawer } from './AirbaseWeatherDrawer';
 import { copyShareLinkToClipboard } from '../../../utils/deepLinks';
 
 interface CampaignMapTabProps {
@@ -124,7 +126,7 @@ interface CampaignMapTabProps {
   onConsumedInitialTarget?: () => void;
 }
 
-type WindowKey = MapToolKey | 'legend';
+type WindowKey = MapToolKey | 'legend' | 'weather';
 
 const DEFAULT_OPEN_WINDOWS: Record<MapToolKey, boolean> = {
   flight: false,
@@ -208,6 +210,7 @@ export const CampaignMapTab: React.FC<CampaignMapTabProps> = ({
   // Floating window visibility & focus stacking
   const [openWindows, setOpenWindows] = useState<Record<MapToolKey, boolean>>(DEFAULT_OPEN_WINDOWS);
   const [legendOpen, setLegendOpen] = useState(false);
+  const [weatherAirbase, setWeatherAirbase] = useState<CampaignMapAirbase | null>(null);
   const [windowOrder, setWindowOrder] = useState<WindowKey[]>([]);
 
   // Active flight plan & planner editing state
@@ -461,6 +464,14 @@ export const CampaignMapTab: React.FC<CampaignMapTabProps> = ({
       }
       setOpenWindows((prev) => ({ ...prev, [key]: true }));
       bringToFront(key);
+    },
+    [bringToFront]
+  );
+
+  const handleOpenAirbaseWeather = useCallback(
+    (ab: CampaignMapAirbase) => {
+      setWeatherAirbase(ab);
+      bringToFront('weather');
     },
     [bringToFront]
   );
@@ -1630,6 +1641,7 @@ export const CampaignMapTab: React.FC<CampaignMapTabProps> = ({
         onSetAirbaseRole: handleSetAirbaseRole,
         onToggleDivert: handleToggleDivert,
         onAirbaseContextMenu: handleAirbaseContextMenu,
+        onOpenWeather: handleOpenAirbaseWeather,
       }
     );
 
@@ -1684,6 +1696,7 @@ export const CampaignMapTab: React.FC<CampaignMapTabProps> = ({
     handleSetAirbaseRole,
     handleToggleDivert,
     handleAirbaseContextMenu,
+    handleOpenAirbaseWeather,
     handleOpenFlightPlan,
     setSelectedCampaignMissionId,
     setSelectedCampaignMissionSection,
@@ -1707,6 +1720,7 @@ export const CampaignMapTab: React.FC<CampaignMapTabProps> = ({
         onSetAirbaseRole: handleSetAirbaseRole,
         onToggleDivert: handleToggleDivert,
         onAirbaseContextMenu: handleAirbaseContextMenu,
+        onOpenWeather: handleOpenAirbaseWeather,
       }
     );
   }, [
@@ -1718,6 +1732,7 @@ export const CampaignMapTab: React.FC<CampaignMapTabProps> = ({
     handleSetAirbaseRole,
     handleToggleDivert,
     handleAirbaseContextMenu,
+    handleOpenAirbaseWeather,
   ]);
 
   // Focused refresh for inactive clustered flight plans when active plan ID switches
@@ -3028,6 +3043,20 @@ export const CampaignMapTab: React.FC<CampaignMapTabProps> = ({
                   </div>
                 )}
 
+                {/* Weather Report (ATIS) */}
+                <button
+                  type="button"
+                  onMouseEnter={() => setActiveContextSubmenu(null)}
+                  onClick={() => {
+                    setContextMenu(null);
+                    handleOpenAirbaseWeather(ab);
+                  }}
+                  className="w-full px-3 py-1.5 text-left hover:bg-stone-800/80 flex items-center gap-2 text-cyan-300 cursor-pointer"
+                >
+                  <Wind className="w-3.5 h-3.5 shrink-0" />
+                  <span>Weather Report (ATIS)</span>
+                </button>
+
                 {/* Open Airbase Popup */}
                 {contextMenu.marker && (
                   <button
@@ -3360,6 +3389,23 @@ export const CampaignMapTab: React.FC<CampaignMapTabProps> = ({
               mapData={mapData}
               zIndex={getZIndex('legend', 1200)}
               onFocus={() => bringToFront('legend')}
+            />
+
+            <AirbaseWeatherDrawer
+              isOpen={Boolean(weatherAirbase)}
+              onClose={() => setWeatherAirbase(null)}
+              zIndex={getZIndex('weather', 1190)}
+              onFocus={() => bringToFront('weather')}
+              apiBaseUrl={baseUrl}
+              campaignIdOrSlug={campaign.id}
+              airbase={weatherAirbase}
+              airbases={mapData.airbases || []}
+              onSelectAirbase={(ab) => {
+                setWeatherAirbase(ab);
+                bringToFront('weather');
+              }}
+              discordId={discordId}
+              token={authToken}
             />
           </>
         )}
