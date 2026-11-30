@@ -14,6 +14,7 @@ import {
   EyeSlash,
   ListChecks,
   Plus,
+  Scales,
   SlidersHorizontal,
   SquaresFour,
   X,
@@ -45,6 +46,7 @@ export const HomeView: React.FC = () => {
     memberProfile,
     setActiveTab,
     checklistSummary,
+    activeElectionSummary,
     userSession,
     homeLayout,
     updateHomeLayout,
@@ -530,6 +532,79 @@ export const HomeView: React.FC = () => {
           </div>
         </div>
       )}
+
+      {/* ACTIVE ELECTION NOTICE BANNER */}
+      {activeElectionSummary &&
+        (activeElectionSummary.status === 'nominations_open' ||
+          activeElectionSummary.status === 'voting_open' ||
+          (activeElectionSummary.status === 'concluded' &&
+            activeElectionSummary.concluded_at &&
+            Date.now() - new Date(activeElectionSummary.concluded_at).getTime() <=
+              14 * 24 * 60 * 60 * 1000)) && (
+          <div
+            onClick={() => setActiveTab('elections')}
+            className={`cursor-pointer group rounded-2xl p-4 sm:p-5 border transition-all shadow-lg flex flex-col sm:flex-row sm:items-center justify-between gap-4 ${
+              activeElectionSummary.status === 'voting_open'
+                ? 'bg-gradient-to-r from-sky-500/15 via-stone-900/90 to-stone-900/90 border-sky-500/40 hover:border-sky-400/60 shadow-sky-500/5'
+                : activeElectionSummary.status === 'concluded'
+                ? 'bg-gradient-to-r from-emerald-500/15 via-stone-900/90 to-stone-900/90 border-emerald-500/40 hover:border-emerald-400/60 shadow-emerald-500/5'
+                : 'bg-gradient-to-r from-amber-500/15 via-stone-900/90 to-stone-900/90 border-amber-500/40 hover:border-amber-400/60 shadow-amber-500/5'
+            }`}
+          >
+            <div className="flex items-start sm:items-center gap-4">
+              <div
+                className={`w-11 h-11 rounded-xl flex items-center justify-center shrink-0 border ${
+                  activeElectionSummary.status === 'voting_open'
+                    ? 'bg-sky-500/20 border-sky-500/40 text-sky-300'
+                    : activeElectionSummary.status === 'concluded'
+                    ? 'bg-emerald-500/20 border-emerald-500/40 text-emerald-300'
+                    : 'bg-amber-500/20 border-amber-500/40 text-amber-300'
+                }`}
+              >
+                <Scales className="w-6 h-6" weight="duotone" />
+              </div>
+              <div>
+                <div className="flex items-center gap-2 flex-wrap">
+                  <span
+                    className={`px-2 py-0.5 rounded text-[10px] font-bold uppercase tracking-wider border ${
+                      activeElectionSummary.status === 'voting_open'
+                        ? 'bg-sky-500/20 text-sky-300 border-sky-500/40'
+                        : activeElectionSummary.status === 'concluded'
+                        ? 'bg-emerald-500/20 text-emerald-300 border-emerald-500/40'
+                        : 'bg-amber-500/20 text-amber-300 border-amber-500/40'
+                    }`}
+                  >
+                    {activeElectionSummary.status_label}
+                  </span>
+                  <h3 className="font-display font-bold text-sm sm:text-base text-stone-100">
+                    {activeElectionSummary.title} — {activeElectionSummary.open_seats} Open Seats
+                  </h3>
+                </div>
+                <p className="text-xs text-stone-300 mt-1 leading-relaxed">
+                  {activeElectionSummary.status === 'nominations_open'
+                    ? 'Nominations are open! CORE Grade 5+ members may self-nominate, and members may submit candidate vouches.'
+                    : activeElectionSummary.status === 'voting_open'
+                    ? `Polls are open! Every member in good standing receives 1 secret ballot to pick up to ${activeElectionSummary.open_seats} candidates.`
+                    : `Voting has concluded for the ${activeElectionSummary.term_year} GTFO Council term. View official results and elected Directors.`}
+                </p>
+              </div>
+            </div>
+
+            <div className="flex items-center gap-2 shrink-0 self-end sm:self-center">
+              <button
+                type="button"
+                onClick={(e) => {
+                  e.stopPropagation();
+                  setActiveTab('elections');
+                }}
+                className="px-4 py-2 rounded-xl bg-amber-500 hover:bg-amber-400 text-stone-950 font-bold text-xs flex items-center gap-2 transition-all shadow-md shadow-amber-500/20 group-hover:translate-x-0.5"
+              >
+                <span>Open Elections</span>
+                <ArrowRight className="w-3.5 h-3.5" />
+              </button>
+            </div>
+          </div>
+        )}
 
       {/* HOME PAGE CUSTOMIZATION BAR & DRAWER */}
       <div className="space-y-4">

@@ -57,6 +57,7 @@ import {
   DevPermissionOverrides,
   DiscordUserSession,
   DownloadProgressEvent,
+  ElectionSummary,
   FlightPlanDetail,
   FlightPlanSummary,
   HomeLayoutPreferences,
@@ -82,6 +83,7 @@ import {
 } from '../utils/devPermissions';
 import { fetchCalendarEvents } from '../services/calendarService';
 import { fetchCampaigns } from '../services/campaignService';
+import { fetchElections } from '../services/electionService';
 import { fetchTrainingMaps, fetchTrainingSorties } from '../services/trainingService';
 import {
   fetchQualificationsCatalog,
@@ -184,6 +186,8 @@ interface AppContextValue {
   syncFlightPlans: () => Promise<void>;
   upcomingCalendarEvents: CalendarEventItem[];
   syncCalendarEvents: () => Promise<void>;
+  activeElectionSummary: ElectionSummary | null;
+  refreshElectionsSummary: () => Promise<void>;
   fetchFiledPlans: (options?: FetchFiledFlightPlansOptions) => Promise<FlightPlanSummary[]>;
   loadFlightPlanDetail: (idOrIdentifier: string | number) => Promise<FlightPlanDetail>;
   saveRouteToDcs: (theatre: string, luaContent: string) => Promise<RoutePresetInstallResult>;
@@ -433,6 +437,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
   const [filedFlightPlans, setFiledFlightPlans] = useState<FlightPlanSummary[]>([]);
   const [isLoadingFlightPlans, setIsLoadingFlightPlans] = useState(false);
   const [upcomingCalendarEvents, setUpcomingCalendarEvents] = useState<CalendarEventItem[]>([]);
+  const [activeElectionSummary, setActiveElectionSummary] = useState<ElectionSummary | null>(null);
 
   // S1 & S3 Task Force State
   const [squadronsList, setSquadronsList] = useState<SquadronDetail[]>([]);
@@ -1604,6 +1609,10 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
             setSelectedFlightPlanId(target.flightPlanId);
           }
           break;
+
+        case 'elections':
+          setActiveTab('elections');
+          break;
       }
 
       addLog('info', 'SYSTEM', `Opened deep link: ${normalized}`);
@@ -1738,6 +1747,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     syncFlightPlans();
     syncCalendarEvents();
     refreshTaskforceData();
+    refreshElectionsSummary();
     refreshCampaigns();
     refreshTrainingMaps();
     refreshTrainingSorties();
@@ -1794,6 +1804,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       syncManifest();
       syncCalendarEvents();
       refreshTaskforceData();
+      refreshElectionsSummary();
       refreshCampaigns();
       refreshTrainingMaps();
       refreshTrainingSorties();
@@ -3002,6 +3013,36 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     }
   }, [addLog, settings.memberPortalApiUrl, userSession?.accessToken]);
 
+  const refreshElectionsSummary = useCallback(async () => {
+    const baseUrl = settings.memberPortalApiUrl || STATIC_CONFIG.portalBaseUrl;
+    const token = userSession?.accessToken;
+    const discordId = memberProfile.discordId || userSession?.id;
+    try {
+      const res = await fetchElections(baseUrl, discordId, null, token);
+      const ae = res.active_election;
+      if (ae) {
+        const qualifiedCount = (ae.nominations || []).filter((n) => n.status === 'qualified').length;
+        setActiveElectionSummary({
+          id: ae.id,
+          title: ae.title,
+          term_year: ae.term_year,
+          status: ae.status,
+          status_label: ae.status_label,
+          open_seats: ae.open_seats,
+          nominations_close_at: ae.nominations_close_at,
+          voting_close_at: ae.voting_close_at,
+          concluded_at: ae.concluded_at,
+          qualified_count: qualifiedCount,
+          total_ballots_cast: ae.total_ballots_cast,
+        });
+      } else {
+        setActiveElectionSummary(null);
+      }
+    } catch {
+      // Non-blocking background sync
+    }
+  }, [memberProfile.discordId, settings.memberPortalApiUrl, userSession?.accessToken, userSession?.id]);
+
   const toggleTrackedQualification = useCallback((certId: number) => {
     setSettings((prev) => {
       const currentTracked = prev.trackedQualificationIds || [];
@@ -3230,6 +3271,8 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         syncFlightPlans,
         upcomingCalendarEvents,
         syncCalendarEvents,
+        activeElectionSummary,
+        refreshElectionsSummary,
         fetchFiledPlans,
         loadFlightPlanDetail,
         saveRouteToDcs,

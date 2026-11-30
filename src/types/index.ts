@@ -29,6 +29,7 @@ export type NavigationTab =
   | 'settings'
   | 'squadrons'
   | 'roster'
+  | 'elections'
   | 'qualifications_zone'
   | 'training_missions'
   | 'training_maps';
@@ -2165,6 +2166,205 @@ export interface TrainingSortieWritePayload {
   notes?: string | null;
   is_concluded?: boolean;
 }
+
+export type ElectionStatus = 'draft' | 'nominations_open' | 'voting_open' | 'concluded' | 'cancelled';
+
+export type ElectionNominationStatus = 'pending' | 'qualified' | 'withdrawn' | 'disqualified';
+
+export type ElectionVoterEligibility = 'all_members' | 'core_only';
+
+export interface ElectionSummary {
+  id: number;
+  title: string;
+  term_year: number;
+  status: ElectionStatus;
+  status_label: string;
+  open_seats: number;
+  nominations_close_at?: string | null;
+  voting_close_at?: string | null;
+  concluded_at?: string | null;
+  qualified_count: number;
+  total_ballots_cast: number;
+}
+
+export interface ElectionMemberSummary {
+  id: number;
+  name: string;
+  discord_id?: string | null;
+  avatar_url?: string | null;
+  grade: string;
+  grade_name: string;
+  grade_number: number;
+  squadron: string;
+  squadron_id?: number | null;
+  seat_role?: string | null;
+}
+
+export interface ElectionVouchItem {
+  id: number;
+  voucher_user_id: number;
+  voucher_name: string;
+  voucher_discord_id?: string | null;
+  voucher_grade: string;
+  voucher_squadron?: string | null;
+  is_same_squadron: boolean;
+  statement?: string | null;
+  created_at?: string | null;
+}
+
+export interface ElectionNominationItem {
+  id: number;
+  election_id: number;
+  user_id: number;
+  status: ElectionNominationStatus;
+  status_label: string;
+  statement: string;
+  candidate: ElectionMemberSummary | null;
+  squadron?: {
+    id: number;
+    name: string;
+    abbreviation?: string | null;
+  } | null;
+  qualified_at?: string | null;
+  qualified_by_name?: string | null;
+  withdrawn_at?: string | null;
+  disqualification_reason?: string | null;
+  vouches_count: number;
+  same_squadron_vouches_count: number;
+  min_vouches_required: number;
+  max_same_squadron_vouches: number;
+  vouch_threshold_met: boolean;
+  vouches: ElectionVouchItem[];
+  viewer_has_vouched: boolean;
+  can_vouch: boolean;
+  vouch_ineligibility_reason?: string | null;
+  is_same_squadron_for_viewer: boolean;
+  can_qualify: boolean;
+  can_step_down: boolean;
+  can_disqualify: boolean;
+  votes_count?: number | null;
+  vote_share_of_ballots?: number | null;
+  is_winner: boolean;
+  created_at?: string | null;
+}
+
+export interface ElectionResultsTallyRow {
+  rank: number;
+  nomination_id: number;
+  user_id: number;
+  discord_id?: string | null;
+  name: string;
+  grade: string;
+  squadron: string;
+  votes: number;
+  vote_share_of_ballots: number;
+  is_winner: boolean;
+}
+
+export interface ElectionResultsSnapshot {
+  total_ballots: number;
+  eligible_voters: number;
+  turnout_percentage: number;
+  open_seats: number;
+  has_cutoff_tie: boolean;
+  winner_nomination_ids: number[];
+  winner_user_ids: number[];
+  tally: ElectionResultsTallyRow[];
+}
+
+export interface ElectionDetail {
+  id: number;
+  title: string;
+  term_year: number;
+  description?: string | null;
+  description_html?: string | null;
+  status: ElectionStatus;
+  status_label: string;
+  total_council_seats: number;
+  senior_seats: number;
+  open_seats: number;
+  rules: {
+    nomination_min_grade: number;
+    nomination_require_core: boolean;
+    vouch_min_grade: number;
+    vouch_require_core: boolean;
+    disallow_council_vouches: boolean;
+    min_vouches_required: number;
+    max_same_squadron_vouches: number;
+    voter_eligibility: ElectionVoterEligibility;
+    voter_eligibility_label: string;
+    voter_min_grade: number;
+  };
+  nominations_open_at?: string | null;
+  nominations_close_at?: string | null;
+  voting_open_at?: string | null;
+  voting_close_at?: string | null;
+  concluded_at?: string | null;
+  director_tags_applied_at?: string | null;
+  discord_channel_id: string;
+  total_ballots_cast: number;
+  eligible_voters_count: number;
+  results?: ElectionResultsSnapshot | null;
+  nominations: ElectionNominationItem[];
+  viewer: {
+    can_manage_elections: boolean;
+    is_strict_council: boolean;
+    is_senior_director: boolean;
+    grade_number: number;
+    is_core: boolean;
+    is_good_standing: boolean;
+    can_nominate: boolean;
+    nomination_ineligibility_reason?: string | null;
+    my_nomination_id?: number | null;
+    can_vote: boolean;
+    voter_ineligibility_reason?: string | null;
+    has_voted: boolean;
+    ballot_cast_at?: string | null;
+  };
+}
+
+export interface ElectionCouncilComposition {
+  total_seats: number;
+  senior_seats: number;
+  elected_seats: number;
+  open_seats?: number;
+  senior_directors: ElectionMemberSummary[];
+  elected_directors: ElectionMemberSummary[];
+}
+
+export interface ElectionsApiResponse {
+  success: boolean;
+  elections: ElectionSummary[];
+  active_election: ElectionDetail | null;
+  council: ElectionCouncilComposition;
+  viewer_permissions: {
+    can_manage_elections: boolean;
+  };
+}
+
+export interface CallElectionPayload {
+  discord_id?: string;
+  title?: string;
+  term_year: number;
+  description?: string | null;
+  total_council_seats?: number;
+  senior_seats?: number;
+  open_seats?: number;
+  nomination_min_grade?: number;
+  nomination_require_core?: boolean;
+  vouch_min_grade?: number;
+  vouch_require_core?: boolean;
+  disallow_council_vouches?: boolean;
+  min_vouches_required?: number;
+  max_same_squadron_vouches?: number;
+  voter_eligibility?: ElectionVoterEligibility;
+  voter_min_grade?: number;
+  nominations_close_at?: string | null;
+  voting_close_at?: string | null;
+  discord_channel_id?: string;
+  open_immediately?: boolean;
+}
+
 
 
 

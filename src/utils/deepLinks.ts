@@ -26,7 +26,8 @@ export type ShareLinkTarget =
       lat?: number | null;
       lng?: number | null;
     }
-  | { type: 'atc'; flightPlanId?: number | string | null };
+  | { type: 'atc'; flightPlanId?: number | string | null }
+  | { type: 'elections'; electionId?: number | null };
 
 const CAMPAIGN_SUB_TABS: ReadonlySet<CampaignDeepLinkSubTab> = new Set([
   'overview',
@@ -164,6 +165,11 @@ export function buildDeepLinkPath(target: ShareLinkTarget): string {
         String(target.flightPlanId).trim() !== ''
         ? `atc/${encodeURIComponent(String(target.flightPlanId).trim())}`
         : 'atc';
+
+    case 'elections':
+      return target.electionId && Number(target.electionId) > 0
+        ? `elections/${Number(target.electionId)}`
+        : 'elections';
   }
 }
 
@@ -374,6 +380,12 @@ export function parseDeepLinkUrl(rawUrl: string): ShareLinkTarget | null {
       return { type: 'atc', flightPlanId };
     }
     return { type: 'atc' };
+  }
+
+  if (root === 'elections') {
+    const rawElectionId = decoded[1];
+    const electionId = rawElectionId && /^\d+$/.test(rawElectionId) ? Number(rawElectionId) : null;
+    return electionId ? { type: 'elections', electionId } : { type: 'elections' };
   }
 
   return null;

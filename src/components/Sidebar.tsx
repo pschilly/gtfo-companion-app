@@ -25,6 +25,7 @@ import {
   Package,
   PaintBrush,
   Rows,
+  Scales,
   Scroll,
   Shield,
   ShieldCheck,
@@ -70,6 +71,7 @@ export const Sidebar: React.FC = () => {
     selectedTrainingMapId,
     setSelectedTrainingMapId,
     trainingSortiesList,
+    activeElectionSummary,
     currentAppVersion,
   } = useApp();
 
@@ -259,6 +261,23 @@ export const Sidebar: React.FC = () => {
           id: 'roster',
           label: 'Taskforce Roster',
           icon: <UserList className="w-4 h-4" />,
+        },
+        {
+          id: 'elections',
+          label: 'GTFO Elections',
+          icon: <Scales className="w-4 h-4" />,
+          badge:
+            activeElectionSummary &&
+            (activeElectionSummary.status === 'nominations_open' ||
+              activeElectionSummary.status === 'voting_open')
+              ? activeElectionSummary.status === 'voting_open'
+                ? 'VOTE'
+                : 'OPEN'
+              : undefined,
+          badgeColor:
+            activeElectionSummary?.status === 'voting_open'
+              ? 'bg-sky-500/20 text-sky-300 border border-sky-500/40 font-bold'
+              : 'bg-amber-500/20 text-amber-300 border border-amber-500/40 font-bold',
         },
       ],
     },
