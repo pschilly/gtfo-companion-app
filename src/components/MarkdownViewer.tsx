@@ -1,4 +1,5 @@
 import React from 'react';
+import { openExternalUrl } from '../services/tauriBridge';
 
 interface MarkdownViewerProps {
   content: string;
@@ -189,14 +190,57 @@ export const MarkdownViewer: React.FC<MarkdownViewerProps> = ({
   );
 };
 
+function isSafeMarkdownUrl(url: string): boolean {
+  const trimmed = url.trim().toLowerCase();
+  return (
+    trimmed.startsWith('https://') ||
+    trimmed.startsWith('http://') ||
+    trimmed.startsWith('mailto:') ||
+    trimmed.startsWith('gtfo://')
+  );
+}
+
+function renderMarkdownLink(
+  href: string,
+  labelNode: React.ReactNode,
+  key: string
+): React.ReactNode {
+  const cleanHref = href.trim();
+  if (!isSafeMarkdownUrl(cleanHref)) {
+    return <React.Fragment key={key}>{labelNode}</React.Fragment>;
+  }
+
+  return (
+    <a
+      key={key}
+      href={cleanHref}
+      target="_blank"
+      rel="noopener noreferrer"
+      onClick={(e) => {
+        e.preventDefault();
+        void openExternalUrl(cleanHref);
+      }}
+      className="text-amber-400 hover:text-amber-300 underline underline-offset-2 decoration-amber-500/50 hover:decoration-amber-400 transition-colors cursor-pointer"
+    >
+      {labelNode}
+    </a>
+  );
+}
+
 /**
  * Parses inline formatting:
- * **bold**, *italic*, `code`, and [link](url)
+ * **bold**, *italic*, ***bold italic***, ~~strikethrough~~, `code`, [link](url), and autolinks
  */
-function renderInlineMarkdown(text: string, compact = false): React.ReactNode {
-  // Regex to match code, bold, italic, and links
+function renderInlineMarkdown(
+  text: string,
+  compact = false,
+  depth = 0
+): React.ReactNode {
+  if (!text || depth > 5) return text;
+
+  // Ordered from highest precedence (code/links) to formatting wrappers to bare URLs
   const pattern =
-    /(`[^`]+`|\*\*[^*]+\*\*|__[^_]+__|(?<!\*)\*(?!\s)[^*]+(?<!\s)\*(?!\*)|(?<!\w)_(?!\s)[^_]+(?<!\s)_(?!\w)|\[[^\]]+\]\([^)]+\)|<br\s*\/?>)/g;
+    /(`[^`]+`|\[(?:[^\[\]]|\[[^\]]*\])+\]\((?:[^()\s]+|\([^()\s]*\))+(?:\s+"[^"]*")?\)|<https?:\/\/[^>\s]+>|\*\*\*(.+?)\*\*\*|(?<!\w)___(?!\s)(.+?)(?<!\s)___(?!\w)|\*\*(.+?)\*\*|(?<!\w)__(?!\s)(.+?)(?<!\s)__(?!\w)|~~(.+?)~~|(?<!\*)\*(?!\s)([^*]+?)(?<!\s)\*(?!\*)|(?<!\w)_(?!\s)([^_]+?)(?<!\s)_(?!\w)|https?:\/\/[^\s<]+|<br\s*\/?>)/g;
 
   const parts: React.ReactNode[] = [];
   let lastIndex = 0;
@@ -208,9 +252,9 @@ function renderInlineMarkdown(text: string, compact = false): React.ReactNode {
     }
 
     const token = match[0];
-    const key = `inline-${match.index}`;
+    const key = `inline-${depth}-${match.index}`;
 
-    if (token === '<br>' || token === '<br/>' || token === '<br />') {
+    if (/^<br\s*\/?>$/i.test(token)) {
       parts.push(<br key={key} />);
     } else if (token.startsWith('`') && token.endsWith('`')) {
       parts.push(
@@ -223,40 +267,71 @@ function renderInlineMarkdown(text: string, compact = false): React.ReactNode {
           {token.slice(1, -1)}
         </code>
       );
-    } else if (
-      (token.startsWith('**') && token.endsWith('**')) ||
-      (token.startsWith('__') && token.endsWith('__'))
-    ) {
-      parts.push(
-        <strong key={key} className="font-semibold text-stone-100">
-          {token.slice(2, -2)}
-        </strong>
-      );
-    } else if (
-      (token.startsWith('*') && token.endsWith('*')) ||
-      (token.startsWith('_') && token.endsWith('_'))
-    ) {
-      parts.push(
-        <em key={key} className="italic text-stone-200">
-          {token.slice(1, -1)}
-        </em>
-      );
     } else if (token.startsWith('[') && token.includes('](')) {
-      const linkMatch = token.match(/^\[([^\]]+)\]\(([^)]+)\)$/);
+      const linkMatch = token.match(
+        /^\[((?:[^\[\]]|\[[^\]]*\])+)\]\((.+?)(?:\s+"[^"]*")?\)$/
+      );
       if (linkMatch) {
         parts.push(
-          <a
-            key={key}
-            href={linkMatch[2]}
-            target="_blank"
-            rel="noopener noreferrer"
-            className="text-amber-400 hover:text-amber-300 underline underline-offset-2 decoration-amber-500/40 hover:decoration-amber-400 transition-colors"
-          >
-            {linkMatch[1]}
-          </a>
+          renderMarkdownLink(
+            linkMatch[2],
+            renderInlineMarkdown(linkMatch[1], compact, depth + 1),
+            key
+          )
         );
       } else {
         parts.push(token);
+      }
+    } else if (
+      (token.startsWith('<http://') || token.startsWith('<https://')) &&
+      token.endsWith('>')
+    ) {
+      const href = token.slice(1, -1);
+      parts.push(renderMarkdownLink(href, href, key));
+    } else if (match[2] !== undefined || match[3] !== undefined) {
+      const inner = match[2] ?? match[3];
+      parts.push(
+        <strong key={key} className="font-semibold text-stone-100">
+          <em className="italic">
+            {renderInlineMarkdown(inner, compact, depth + 1)}
+          </em>
+        </strong>
+      );
+    } else if (match[4] !== undefined || match[5] !== undefined) {
+      const inner = match[4] ?? match[5];
+      parts.push(
+        <strong key={key} className="font-semibold text-stone-100">
+          {renderInlineMarkdown(inner, compact, depth + 1)}
+        </strong>
+      );
+    } else if (match[6] !== undefined) {
+      parts.push(
+        <del key={key} className="line-through text-stone-400">
+          {renderInlineMarkdown(match[6], compact, depth + 1)}
+        </del>
+      );
+    } else if (match[7] !== undefined || match[8] !== undefined) {
+      const inner = match[7] ?? match[8];
+      parts.push(
+        <em key={key} className="italic text-stone-200">
+          {renderInlineMarkdown(inner, compact, depth + 1)}
+        </em>
+      );
+    } else if (token.startsWith('http://') || token.startsWith('https://')) {
+      let url = token;
+      let trailing = '';
+      while (/[.,;:!?)]$/.test(url)) {
+        if (url.endsWith(')')) {
+          const opens = (url.match(/\(/g) || []).length;
+          const closes = (url.match(/\)/g) || []).length;
+          if (closes <= opens) break;
+        }
+        trailing = url.slice(-1) + trailing;
+        url = url.slice(0, -1);
+      }
+      parts.push(renderMarkdownLink(url, url, key));
+      if (trailing) {
+        parts.push(trailing);
       }
     } else {
       parts.push(token);
