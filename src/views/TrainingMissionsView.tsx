@@ -30,6 +30,7 @@ import {
   WarningCircle,
   X,
 } from '@phosphor-icons/react';
+import { AttendeeCallsignControl } from '../components/AttendeeCallsignControl';
 import { ShareLinkButton } from '../components/ShareLinkButton';
 import { AugmenteeBadge, SortieAarWorkbench } from '../components/SortieAarWorkbench';
 import { STATIC_CONFIG } from '../config/constants';
@@ -51,6 +52,7 @@ import {
   CalendarRsvpOptions,
 } from '../types';
 import {
+  compareFlightCallsigns,
   computeNextAvailableCallsign,
   getAuthorizedCallsignsForOption,
   getRoleBadgeStyle,
@@ -1849,7 +1851,20 @@ export const TrainingMissionsView: React.FC = () => {
                     </div>
                   ) : (
                     <div className="rounded-2xl bg-stone-950/80 border border-stone-800 divide-y divide-stone-800/70 overflow-hidden">
-                      {selectedSortie.attendees.map((att, idx) => {
+                      {[...selectedSortie.attendees]
+                        .sort((a, b) =>
+                          compareFlightCallsigns(
+                            a.flight_callsign ||
+                              (a.id ? resolvedAttendeeCallsigns.get(a.id) : null),
+                            b.flight_callsign ||
+                              (b.id ? resolvedAttendeeCallsigns.get(b.id) : null),
+                            a.role,
+                            b.role,
+                            a.callsign,
+                            b.callsign
+                          )
+                        )
+                        .map((att, idx) => {
                         const cs =
                           att.flight_callsign ||
                           (att.id ? resolvedAttendeeCallsigns.get(att.id) : undefined);
@@ -1863,10 +1878,38 @@ export const TrainingMissionsView: React.FC = () => {
                           >
                             <div className="flex flex-wrap items-center gap-2">
                               <AirplaneTilt className="w-4 h-4 text-stone-400 shrink-0" />
-                              {cs && (
-                                <span className="px-2 py-0.5 rounded bg-amber-500/15 border border-amber-500/40 font-mono font-bold text-[11px] text-amber-300">
-                                  {cs}
-                                </span>
+                              {(cs || selectedSortie.can_manage_callsigns) && (
+                                <AttendeeCallsignControl
+                                  eventType="training"
+                                  sortieId={selectedSortie.id}
+                                  attendeeId={att.id}
+                                  pilotName={att.callsign}
+                                  currentCallsign={cs}
+                                  canManage={Boolean(selectedSortie.can_manage_callsigns)}
+                                  isAbsent={isAbsent}
+                                  onSaved={async (newCallsign, updatedEvent) => {
+                                    if (updatedEvent) {
+                                      setDetailEvent(updatedEvent);
+                                    } else {
+                                      setDetailEvent((prev) =>
+                                        prev && prev.id === selectedSortie.id
+                                          ? {
+                                              ...prev,
+                                              attendees: prev.attendees.map((row) =>
+                                                row.id === att.id
+                                                  ? { ...row, flight_callsign: newCallsign }
+                                                  : row
+                                              ),
+                                            }
+                                          : prev
+                                      );
+                                    }
+                                    await Promise.all([
+                                      refreshTrainingSorties(),
+                                      syncCalendarEvents(),
+                                    ]);
+                                  }}
+                                />
                               )}
                               <span
                                 className={`font-display font-semibold ${

@@ -28,8 +28,10 @@ import {
   X,
 } from '@phosphor-icons/react';
 import { useApp } from '../../context/AppContext';
+import { AttendeeCallsignControl } from '../../components/AttendeeCallsignControl';
 import { ShareLinkButton } from '../../components/ShareLinkButton';
 import { AugmenteeBadge } from '../../components/SortieAarWorkbench';
+import { compareFlightCallsigns } from '../../utils/sortieCallsigns';
 import {
   CampaignItem,
   CampaignMissionAor,
@@ -153,7 +155,10 @@ function getRoleBadgeClass(role: string): string {
   }
 }
 
-function groupAttendeeRoster(attendees: CampaignSortieAttendeeItem[]) {
+function groupAttendeeRoster(
+  attendees: CampaignSortieAttendeeItem[],
+  callsignOverrides: Record<number, string> = {}
+) {
   const bluforBySquadron: Record<string, CampaignSortieAttendeeItem[]> = {};
   const opfor: CampaignSortieAttendeeItem[] = [];
 
@@ -171,6 +176,21 @@ function groupAttendeeRoster(attendees: CampaignSortieAttendeeItem[]) {
     bluforBySquadron[key].push(att);
   }
 
+  const sortRosterList = (list: CampaignSortieAttendeeItem[]) =>
+    list.sort((a, b) =>
+      compareFlightCallsigns(
+        callsignOverrides[a.id] ?? a.flightCallsign,
+        callsignOverrides[b.id] ?? b.flightCallsign,
+        a.role,
+        b.role,
+        a.callsign,
+        b.callsign
+      )
+    );
+
+  Object.values(bluforBySquadron).forEach(sortRosterList);
+  sortRosterList(opfor);
+
   return { bluforBySquadron, opfor };
 }
 
@@ -182,13 +202,32 @@ export const CampaignMissionModal: React.FC<CampaignMissionModalProps> = ({
   onOpenExternal,
   onOpenOnMap,
 }) => {
-  const { userSession, openSortieInCalendar, setSelectedFlightPlanId, setActiveTab } = useApp();
+  const {
+    userSession,
+    openSortieInCalendar,
+    setSelectedFlightPlanId,
+    setActiveTab,
+    upcomingCalendarEvents,
+    refreshCampaigns,
+    syncCalendarEvents,
+    devPermissionOverrides,
+  } = useApp();
   const [activeSection, setActiveSection] = useState<MissionModalSection>(initialSection);
   const [lightboxImage, setLightboxImage] = useState<{ url: string; title: string } | null>(null);
+  const [callsignOverrides, setCallsignOverrides] = useState<Record<number, string>>({});
 
   useEffect(() => {
     setActiveSection(initialSection);
+    setCallsignOverrides({});
   }, [initialSection, mission.id]);
+
+  const handleAttendeeCallsignSaved = async (attendeeId: number, newCallsign: string) => {
+    setCallsignOverrides((prev) => ({
+      ...prev,
+      [attendeeId]: newCallsign,
+    }));
+    await Promise.all([refreshCampaigns(), syncCalendarEvents()]);
+  };
 
   useEffect(() => {
     const handleKeyDown = (e: KeyboardEvent) => {
@@ -839,12 +878,30 @@ export const CampaignMissionModal: React.FC<CampaignMissionModalProps> = ({
                 ) : (
                   <div className="space-y-4">
                     {sorties.map((sortie) => {
-                      const grouped = groupAttendeeRoster(sortie.attendees || []);
+                      const grouped = groupAttendeeRoster(
+                        sortie.attendees || [],
+                        callsignOverrides
+                      );
                       const userAtt = userSession?.id
                         ? sortie.attendees.find(
                             (a) => a.discordId && String(a.discordId) === String(userSession.id)
                           )
                         : undefined;
+                      const matchingCalEvent = upcomingCalendarEvents.find(
+                        (ev) => ev.type === 'campaign' && ev.id === sortie.id
+                      );
+                      const liveCanManageCallsigns = Boolean(
+                        sortie.canManageCallsigns || matchingCalEvent?.can_manage_callsigns
+                      );
+                      const canManageCallsigns =
+                        import.meta.env.DEV &&
+                        devPermissionOverrides.enabled &&
+                        devPermissionOverrides.trainingPermissions?.canManageSortieCallsigns !==
+                          undefined
+                          ? Boolean(
+                              devPermissionOverrides.trainingPermissions.canManageSortieCallsigns
+                            )
+                          : liveCanManageCallsigns;
 
                       return (
                         <div
@@ -1046,10 +1103,23 @@ export const CampaignMissionModal: React.FC<CampaignMissionModalProps> = ({
                                               }`}
                                             >
                                               <div className="flex items-center gap-1.5 min-w-0 flex-wrap">
-                                                {att.flightCallsign && (
-                                                  <span className="px-1.5 py-0.2 rounded bg-amber-500/15 border border-amber-500/35 text-amber-300 font-mono font-bold text-[11px]">
-                                                    {att.flightCallsign}
-                                                  </span>
+                                                {(callsignOverrides[att.id] ||
+                                                  att.flightCallsign ||
+                                                  canManageCallsigns) && (
+                                                  <AttendeeCallsignControl
+                                                    eventType="campaign"
+                                                    sortieId={sortie.id}
+                                                    attendeeId={att.id}
+                                                    pilotName={att.callsign}
+                                                    currentCallsign={
+                                                      callsignOverrides[att.id] ?? att.flightCallsign
+                                                    }
+                                                    canManage={canManageCallsigns}
+                                                    isAbsent={isAbsent}
+                                                    onSaved={(newCs) =>
+                                                      handleAttendeeCallsignSaved(att.id, newCs)
+                                                    }
+                                                  />
                                                 )}
                                                 <span
                                                   className={`font-semibold truncate ${
@@ -1112,10 +1182,23 @@ export const CampaignMissionModal: React.FC<CampaignMissionModalProps> = ({
                                           className="px-3 py-2 flex items-center justify-between gap-2 text-xs"
                                         >
                                           <div className="flex items-center gap-1.5 min-w-0 flex-wrap">
-                                            {att.flightCallsign && (
-                                              <span className="px-1.5 py-0.2 rounded bg-rose-500/20 border border-rose-500/40 text-rose-200 font-mono font-bold text-[11px]">
-                                                {att.flightCallsign}
-                                              </span>
+                                            {(callsignOverrides[att.id] ||
+                                              att.flightCallsign ||
+                                              canManageCallsigns) && (
+                                              <AttendeeCallsignControl
+                                                eventType="campaign"
+                                                sortieId={sortie.id}
+                                                attendeeId={att.id}
+                                                pilotName={att.callsign}
+                                                currentCallsign={
+                                                  callsignOverrides[att.id] ?? att.flightCallsign
+                                                }
+                                                canManage={canManageCallsigns}
+                                                isOpfor
+                                                onSaved={(newCs) =>
+                                                  handleAttendeeCallsignSaved(att.id, newCs)
+                                                }
+                                              />
                                             )}
                                             <span className="font-semibold text-rose-200 truncate">
                                               {att.callsign}

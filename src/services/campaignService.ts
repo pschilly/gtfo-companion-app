@@ -160,6 +160,7 @@ function normalizeSortie(raw: unknown): CampaignMissionSortieBrief {
     isConcluded: Boolean(s.isConcluded ?? s.is_concluded ?? false),
     hasAar: Boolean(s.hasAar ?? s.has_aar ?? false),
     canComplete: Boolean(s.canComplete ?? s.can_complete ?? false),
+    canManageCallsigns: Boolean(s.canManageCallsigns ?? s.can_manage_callsigns ?? false),
     notes: s.notes ? String(s.notes) : null,
     notesHtml: s.notesHtml ?? s.notes_html ? String(s.notesHtml ?? s.notes_html) : null,
     allowOpfor: Boolean(s.allowOpfor ?? s.allow_opfor ?? false),
@@ -822,10 +823,12 @@ async function fetchPortalEndpoint<T>(endpoint: string, token?: string): Promise
  */
 export async function fetchCampaigns(
   portalBaseUrl: string,
-  token?: string
+  token?: string,
+  discordId?: string | number | null
 ): Promise<CampaignsResponse> {
   const cleanBase = normalizeCompanionBaseUrl(portalBaseUrl);
-  const endpoint = `${cleanBase}/campaigns`;
+  const query = discordId ? `?discord_id=${encodeURIComponent(String(discordId))}` : '';
+  const endpoint = `${cleanBase}/campaigns${query}`;
 
   try {
     const data = await fetchPortalEndpoint<Record<string, unknown>>(endpoint, token);
@@ -868,10 +871,12 @@ export async function fetchCampaigns(
 export async function fetchCampaignDetail(
   portalBaseUrl: string,
   idOrSlug: number | string,
-  token?: string
+  token?: string,
+  discordId?: string | number | null
 ): Promise<CampaignItem | null> {
   const cleanBase = normalizeCompanionBaseUrl(portalBaseUrl);
-  const endpoint = `${cleanBase}/campaigns/${encodeURIComponent(String(idOrSlug))}`;
+  const query = discordId ? `?discord_id=${encodeURIComponent(String(discordId))}` : '';
+  const endpoint = `${cleanBase}/campaigns/${encodeURIComponent(String(idOrSlug))}${query}`;
 
   try {
     const data = await fetchPortalEndpoint<Record<string, unknown>>(endpoint, token);

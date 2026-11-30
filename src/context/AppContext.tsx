@@ -1662,7 +1662,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     const token = userSession?.accessToken;
     setIsLoadingCampaigns(true);
     try {
-      const res = await fetchCampaigns(baseUrl, token);
+      const res = await fetchCampaigns(baseUrl, token, userSession?.id);
       setCampaignsList(res.campaigns);
       setSelectedCampaignId((prev) => {
         if (prev && res.campaigns.some((c) => c.id === prev)) {
@@ -1675,7 +1675,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     } finally {
       setIsLoadingCampaigns(false);
     }
-  }, [settings.memberPortalApiUrl, userSession?.accessToken]);
+  }, [settings.memberPortalApiUrl, userSession?.accessToken, userSession?.id]);
 
   const refreshTrainingMaps = useCallback(async () => {
     const baseUrl = settings.memberPortalApiUrl || STATIC_CONFIG.portalBaseUrl;

@@ -311,3 +311,74 @@ export function parseFlightCallsign(rawCallsign: string): {
     pos: 1,
   };
 }
+
+/**
+ * Compare two RSVP attendees by flight callsign (e.g. Gypsy 1-1, Gypsy 1-2, Gypsy 2-1, Gypsy 10-1),
+ * then by role rank on matching callsigns (Pilot/Instructor -> Student -> Crew -> Support),
+ * then alphabetically by pilot name.
+ */
+export function compareFlightCallsigns(
+  aCallsign?: string | null,
+  bCallsign?: string | null,
+  aRole?: string | null,
+  bRole?: string | null,
+  aPilot?: string | null,
+  bPilot?: string | null
+): number {
+  const parse = (raw?: string | null): [number, string, number, number] => {
+    const trimmed = (raw || '').trim();
+    if (!trimmed) {
+      return [1, '', 0, 0];
+    }
+
+    const flightMatch = trimmed.match(/^(.+?)\s+(\d+)\s*-\s*(\d+)$/);
+    if (flightMatch) {
+      return [0, flightMatch[1].trim().toLowerCase(), Number(flightMatch[2]), Number(flightMatch[3])];
+    }
+
+    const numMatch = trimmed.match(/^(.+?)[\s-]+(\d+)$/);
+    if (numMatch) {
+      return [0, numMatch[1].trim().toLowerCase(), Number(numMatch[2]), 0];
+    }
+
+    return [0, trimmed.toLowerCase(), 0, 0];
+  };
+
+  const pa = parse(aCallsign);
+  const pb = parse(bCallsign);
+
+  if (pa[0] !== pb[0]) return pa[0] - pb[0];
+
+  const baseCmp = pa[1].localeCompare(pb[1], undefined, { sensitivity: 'base' });
+  if (baseCmp !== 0) return baseCmp;
+
+  if (pa[2] !== pb[2]) return pa[2] - pb[2];
+  if (pa[3] !== pb[3]) return pa[3] - pb[3];
+
+  const roleRank = (role?: string | null): number => {
+    switch ((role || '').trim().toLowerCase()) {
+      case 'pilot':
+      case 'instructor':
+        return 0;
+      case 'student':
+        return 1;
+      case 'crew':
+        return 2;
+      case 'game_master':
+      case 'gm':
+      case 'jtac':
+      case 'atc':
+      case 'gci':
+        return 3;
+      default:
+        return 2;
+    }
+  };
+
+  const rankCmp = roleRank(aRole) - roleRank(bRole);
+  if (rankCmp !== 0) return rankCmp;
+
+  return (aPilot || '').trim().localeCompare((bPilot || '').trim(), undefined, {
+    sensitivity: 'base',
+  });
+}

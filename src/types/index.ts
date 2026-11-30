@@ -1050,6 +1050,7 @@ export interface CalendarEventItem {
   aar_notes?: string | null;
   concluded_at?: string | null;
   can_complete?: boolean;
+  can_manage_callsigns?: boolean;
   training_map_id?: number | null;
   training_map_name?: string | null;
   training_map_slug?: string | null;
@@ -1177,6 +1178,7 @@ export interface CampaignMissionSortieBrief {
   isConcluded: boolean;
   hasAar: boolean;
   canComplete?: boolean;
+  canManageCallsigns?: boolean;
   notes?: string | null;
   notesHtml?: string | null;
   allowOpfor: boolean;
@@ -1546,6 +1548,7 @@ export interface DevTrainingPermissions {
   canCreateTrainingSortie: boolean;
   canCompleteTrainingSortie: boolean;
   canCompleteCampaignSortie?: boolean;
+  canManageSortieCallsigns?: boolean;
   canEditTrainingSortie: boolean;
   canDeleteTrainingSortie: boolean;
 }

@@ -158,3 +158,39 @@ export async function submitCalendarEventComplete(
     token
   );
 }
+
+export interface UpdateCalendarAttendeeCallsignPayload {
+  discord_id: string;
+  callsign: string;
+}
+
+export interface UpdateCalendarAttendeeCallsignResponse {
+  success: boolean;
+  message?: string;
+  attendee_id?: number;
+  flight_callsign?: string;
+  event?: CalendarEventItem;
+}
+
+/**
+ * PATCH /api/v1/companion/calendar/{type}/{id}/attendees/{attendeeId}/callsign
+ * Allows admins, council, squadron leadership, and training leads to update an RSVP callsign.
+ */
+export async function updateCalendarAttendeeCallsign(
+  baseUrl: string,
+  type: CalendarEventType,
+  sortieId: number,
+  attendeeId: number,
+  payload: UpdateCalendarAttendeeCallsignPayload,
+  token?: string
+): Promise<UpdateCalendarAttendeeCallsignResponse> {
+  const cleanBase = normalizeCompanionBaseUrl(baseUrl);
+  const endpoint = `${cleanBase}/calendar/${encodeURIComponent(type)}/${sortieId}/attendees/${attendeeId}/callsign`;
+
+  return await sendPortalApiRequest<UpdateCalendarAttendeeCallsignResponse>(
+    endpoint,
+    'PATCH',
+    payload,
+    token
+  );
+}

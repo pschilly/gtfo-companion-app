@@ -33,9 +33,11 @@ import {
   X,
 } from '@phosphor-icons/react';
 import { useApp } from '../context/AppContext';
+import { AttendeeCallsignControl } from '../components/AttendeeCallsignControl';
 import { ShareLinkButton } from '../components/ShareLinkButton';
 import { AugmenteeBadge, SortieAarWorkbench } from '../components/SortieAarWorkbench';
 import { applyDevOverridesToCalendarEvent } from '../utils/devPermissions';
+import { compareFlightCallsigns } from '../utils/sortieCallsigns';
 import {
   fetchCalendarEventDetail,
   fetchCalendarEvents,
@@ -440,6 +442,7 @@ export const EventCalendarView: React.FC = () => {
     refreshCampaigns,
     refreshTrainingSorties,
     refreshTrainingMaps,
+    syncCalendarEvents,
     syncMemberPortal,
     effectiveTier,
     devPermissionOverrides,
@@ -1333,6 +1336,39 @@ export const EventCalendarView: React.FC = () => {
     }
   };
 
+  const handleAttendeeCallsignSaved = useCallback(
+    async (
+      eventUid: string,
+      eventType: 'campaign' | 'training',
+      attendeeId: number,
+      newCallsign: string,
+      updatedEvent?: CalendarEventItem
+    ) => {
+      setEvents((prev) =>
+        prev.map((ev) => {
+          if (ev.uid !== eventUid) return ev;
+          if (updatedEvent) return updatedEvent;
+          return {
+            ...ev,
+            attendees: ev.attendees.map((row) =>
+              row.id === attendeeId ? { ...row, flight_callsign: newCallsign } : row
+            ),
+            my_rsvp:
+              ev.my_rsvp && ev.my_rsvp.id === attendeeId
+                ? { ...ev.my_rsvp, callsign: newCallsign, flight_callsign: newCallsign }
+                : ev.my_rsvp,
+          };
+        })
+      );
+
+      await Promise.all([
+        syncCalendarEvents(),
+        eventType === 'campaign' ? refreshCampaigns() : refreshTrainingSorties(),
+      ]);
+    },
+    [refreshCampaigns, refreshTrainingSorties, syncCalendarEvents]
+  );
+
   // Group attendees for modal roster display
   const groupedAttendees = useMemo(() => {
     if (!selectedEvent) return { bluforBySquadron: {}, opfor: [] as CalendarEventAttendee[] };
@@ -1353,18 +1389,32 @@ export const EventCalendarView: React.FC = () => {
       }
     });
 
+    const sortByCallsign = (list: CalendarEventAttendee[]) =>
+      [...list].sort((a, b) =>
+        compareFlightCallsigns(
+          a.flight_callsign || (a.id ? resolvedAttendeeCallsigns.get(a.id) : null),
+          b.flight_callsign || (b.id ? resolvedAttendeeCallsigns.get(b.id) : null),
+          a.role,
+          b.role,
+          a.callsign,
+          b.callsign
+        )
+      );
+
     const sortedBlufor: Record<string, CalendarEventAttendee[]> = {};
     if (bluforBySquadron['Command & Support Staff']) {
-      sortedBlufor['Command & Support Staff'] = bluforBySquadron['Command & Support Staff'];
+      sortedBlufor['Command & Support Staff'] = sortByCallsign(
+        bluforBySquadron['Command & Support Staff']
+      );
     }
     Object.keys(bluforBySquadron).sort().forEach((key) => {
       if (key !== 'Command & Support Staff') {
-        sortedBlufor[key] = bluforBySquadron[key];
+        sortedBlufor[key] = sortByCallsign(bluforBySquadron[key]);
       }
     });
 
-    return { bluforBySquadron: sortedBlufor, opfor };
-  }, [selectedEvent]);
+    return { bluforBySquadron: sortedBlufor, opfor: sortByCallsign(opfor) };
+  }, [selectedEvent, resolvedAttendeeCallsigns]);
 
   return (
     <div className="space-y-6 pb-10 w-full max-w-[2400px] mx-auto">
@@ -2670,14 +2720,25 @@ export const EventCalendarView: React.FC = () => {
                                     ) : (
                                       <AirplaneTilt className={`w-4 h-4 shrink-0 ${isAbsent ? 'text-stone-600' : 'text-stone-400'}`} />
                                     )}
-                                    {resolvedFlightCs && (
-                                      <span className={`px-2 py-0.5 rounded font-mono font-bold text-[11px] border ${
-                                        isAbsent
-                                          ? 'bg-stone-800/40 border-stone-700/50 text-stone-500 line-through'
-                                          : 'bg-amber-500/15 border-amber-500/40 text-amber-300'
-                                      }`}>
-                                        {resolvedFlightCs}
-                                      </span>
+                                    {(resolvedFlightCs || selectedEvent.can_manage_callsigns) && (
+                                      <AttendeeCallsignControl
+                                        eventType={selectedEvent.type}
+                                        sortieId={selectedEvent.id}
+                                        attendeeId={att.id}
+                                        pilotName={att.callsign}
+                                        currentCallsign={resolvedFlightCs}
+                                        canManage={Boolean(selectedEvent.can_manage_callsigns)}
+                                        isAbsent={isAbsent}
+                                        onSaved={(newCs, updatedEvent) =>
+                                          handleAttendeeCallsignSaved(
+                                            selectedEvent.uid,
+                                            selectedEvent.type,
+                                            att.id,
+                                            newCs,
+                                            updatedEvent
+                                          )
+                                        }
+                                      />
                                     )}
                                     <span className={`font-display font-semibold ${
                                       isAbsent ? 'line-through text-stone-500' : 'text-stone-100'
@@ -2761,14 +2822,26 @@ export const EventCalendarView: React.FC = () => {
                                 }`}
                               >
                                 <div className="flex items-center gap-2">
-                                  {resolvedOpforCs && (
-                                    <span className={`px-2 py-0.5 rounded border font-mono font-bold text-[11px] ${
-                                      isAbsent
-                                        ? 'bg-stone-800/40 border-stone-700/50 text-stone-500 line-through'
-                                        : 'bg-red-500/20 border-red-500/40 text-red-200'
-                                    }`}>
-                                      {resolvedOpforCs}
-                                    </span>
+                                  {(resolvedOpforCs || selectedEvent.can_manage_callsigns) && (
+                                    <AttendeeCallsignControl
+                                      eventType={selectedEvent.type}
+                                      sortieId={selectedEvent.id}
+                                      attendeeId={att.id}
+                                      pilotName={att.callsign}
+                                      currentCallsign={resolvedOpforCs}
+                                      canManage={Boolean(selectedEvent.can_manage_callsigns)}
+                                      isOpfor
+                                      isAbsent={isAbsent}
+                                      onSaved={(newCs, updatedEvent) =>
+                                        handleAttendeeCallsignSaved(
+                                          selectedEvent.uid,
+                                          selectedEvent.type,
+                                          att.id,
+                                          newCs,
+                                          updatedEvent
+                                        )
+                                      }
+                                    />
                                   )}
                                   <span className={`font-display font-semibold ${
                                     isAbsent ? 'line-through text-stone-500' : 'text-red-200'
