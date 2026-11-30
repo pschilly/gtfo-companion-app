@@ -632,16 +632,7 @@ export const AtcView: React.FC = () => {
     return selectedDetail.route_points.filter((wp) => {
       const act = (wp.action || '').toLowerCase();
       const tp = (wp.type || '').toLowerCase();
-      const nm = (wp.name || '').toUpperCase();
-      return (
-        act.includes('strike') ||
-        act.includes('target') ||
-        act.includes('attack') ||
-        tp.includes('target') ||
-        nm.startsWith('TGT') ||
-        nm.includes('TARGET') ||
-        nm.includes('STRIKE')
-      );
+      return Boolean(wp.is_target) || tp === 'target' || tp === 'tgt' || act === 'tgt';
     });
   }, [selectedDetail?.route_points]);
 

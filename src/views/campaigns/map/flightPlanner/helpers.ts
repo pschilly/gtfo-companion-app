@@ -324,13 +324,11 @@ export function isTargetPoint(pt: Partial<FlightPlanRoutePoint> | null | undefin
   if (!pt) return false;
   const typeUp = String(pt.type || '').toUpperCase();
   const actionUp = String(pt.action || '').toUpperCase();
-  const nameUp = String(pt.name || '').toUpperCase();
   return Boolean(
     pt.is_target ||
       typeUp === 'TARGET' ||
       typeUp === 'TGT' ||
-      actionUp === 'TGT' ||
-      nameUp.startsWith('TGT')
+      actionUp === 'TGT'
   );
 }
 
