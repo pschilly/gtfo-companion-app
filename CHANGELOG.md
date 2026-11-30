@@ -2,6 +2,17 @@
 
 All notable changes to the GTFO Companion App are documented in this file.
 
+## [0.0.23] - 2026-11-30
+- **GTFO Council Elections**:
+  - Added the **Elections** view under **S1 - Personnel** with an active election spotlight banner on the **Home** dashboard and deep-link support (`gtfo://elections`).
+  - Displays the **Council Seat Structure** (4 Permanent Senior Director seats + 3 Elected Director seats, occupancy bar, Incumbent & Open for Vote cards), phase progress stepper, and formatted Markdown election call details.
+  - Supports full member workflows: self-nomination (including incumbent Directors), member vouching with real-time eligibility checks and own-squadron caps, secret ballot voting, and final results display.
+  - Added permission-gated Council management controls to call/edit elections (with rich Markdown toolbar & live preview), qualify/disqualify nominees, advance election phases, sync Discord embeds, and apply Director tags to winners.
+- **Sortie RSVP Callsign Assignment**:
+  - Added inline callsign controls across **Event Calendar**, **Training Missions**, and **Campaign Mission** RSVPs for streamlined flight callsign management.
+- **Flight Planner & ATC Fixes**:
+  - Fixed target point creation behavior in the Flight Planner and ATC views.
+
 ## [0.0.22] - 2026-11-29
 - **Live Airbase Weather Reports (ATIS)**:
   - Added a floating **Airbase Weather Report** window across **Campaign Maps** and **Training Maps**, accessible from airbase map popups and the right-click context menu.
