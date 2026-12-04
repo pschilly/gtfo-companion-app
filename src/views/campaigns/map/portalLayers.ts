@@ -593,8 +593,9 @@ function buildAirbasePopupHtml(airbase: CampaignMapAirbase, activePlan: FlightPl
     </div>`;
   }
 
-  html += `<div class="mt-2.5 pt-2 border-t border-stone-800">
-    <button type="button" data-ab-weather="1" class="w-full px-2 py-1 rounded bg-cyan-950/70 hover:bg-cyan-900 text-cyan-200 border border-cyan-700/60 text-xs font-bold cursor-pointer">Weather Report (ATIS)</button>
+  html += `<div class="mt-2.5 pt-2 border-t border-stone-800 grid grid-cols-2 gap-1.5">
+    <button type="button" data-ab-weather="1" class="px-2 py-1 rounded bg-cyan-950/70 hover:bg-cyan-900 text-cyan-200 border border-cyan-700/60 text-xs font-bold cursor-pointer">Weather (ATIS)</button>
+    <button type="button" data-ab-warehouse="1" class="px-2 py-1 rounded bg-amber-950/70 hover:bg-amber-900 text-amber-200 border border-amber-700/60 text-xs font-bold cursor-pointer">Warehouse</button>
   </div>`;
 
   if (activePlan && activePlan.can_edit) {
@@ -629,6 +630,7 @@ export function renderAirbasesLayer(
       ev: L.LeafletMouseEvent
     ) => void;
     onOpenWeather?: (airbase: CampaignMapAirbase) => void;
+    onOpenWarehouse?: (airbase: CampaignMapAirbase) => void;
   }
 ): void {
   groups.blue.clearLayers();
@@ -671,6 +673,13 @@ export function renderAirbasesLayer(
       if (weatherBtn && callbacks.onOpenWeather) {
         weatherBtn.onclick = () => {
           callbacks.onOpenWeather?.(ab);
+          marker.closePopup();
+        };
+      }
+      const warehouseBtn = root.querySelector<HTMLButtonElement>('[data-ab-warehouse]');
+      if (warehouseBtn && callbacks.onOpenWarehouse) {
+        warehouseBtn.onclick = () => {
+          callbacks.onOpenWarehouse?.(ab);
           marker.closePopup();
         };
       }

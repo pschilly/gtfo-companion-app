@@ -396,7 +396,7 @@ export const FlightPlannerDrawer: React.FC<FlightPlannerDrawerProps> = ({
 
   // Fetch departure airbase warehouse
   const loadWarehouse = useCallback(
-    async (depAirfield?: string | null) => {
+    async (depAirfield?: string | null, forceRefresh = false) => {
       const name = (depAirfield || '').trim();
       if (!name || !baseUrl) {
         setWarehouse(null);
@@ -407,6 +407,7 @@ export const FlightPlannerDrawer: React.FC<FlightPlannerDrawerProps> = ({
         const res = await fetchAirbaseWarehouse(baseUrl, mapData.campaign.id, name, {
           discordId,
           token: authToken,
+          refresh: forceRefresh,
         });
         setWarehouse(res);
       } catch {
@@ -1932,7 +1933,7 @@ export const FlightPlannerDrawer: React.FC<FlightPlannerDrawerProps> = ({
                   token={authToken}
                   warehouse={warehouse}
                   loadingWarehouse={loadingWarehouse}
-                  onRefreshWarehouse={() => void loadWarehouse(activePlan.departure_airfield)}
+                  onRefreshWarehouse={() => void loadWarehouse(activePlan.departure_airfield, true)}
                   onLoadoutPresetsChange={onLoadoutPresetsChange}
                   onMutatePlan={onMutatePlan}
                   onNotify={onNotify}

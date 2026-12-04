@@ -70,13 +70,14 @@ export async function fetchAirbaseWarehouse(
   baseUrl: string,
   campaignIdOrSlug: string | number,
   airbaseName: string,
-  options: CampaignMapAuthOptions = {}
+  options: CampaignMapAuthOptions & { refresh?: boolean } = {}
 ): Promise<CampaignMapWarehouseInventory> {
   const cleanBase = normalizeCompanionBaseUrl(baseUrl);
   const endpoint = appendQuery(
     `${cleanBase}/campaigns/${encodeURIComponent(String(campaignIdOrSlug))}/airbases/warehouse`,
     {
       airbase: airbaseName,
+      refresh: options.refresh ? '1' : undefined,
       discord_id: options.discordId || undefined,
     }
   );

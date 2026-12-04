@@ -2067,9 +2067,33 @@ export interface CampaignMapTasking {
   icon_html?: string;
 }
 
+export interface CampaignMapWarehouseItem {
+  dcs_entity: string;
+  name: string;
+  category: 'bombs' | 'nurs' | 'missiles' | 'containers' | 'droptanks' | string;
+  category_label: string;
+  quantity: number;
+}
+
+export interface CampaignMapWarehouseCategorySummary {
+  value: string;
+  label: string;
+  count: number;
+  total_quantity: number;
+}
+
 export interface CampaignMapWarehouseInventory {
+  available?: boolean;
+  restricted?: boolean;
+  reason?: string | null;
+  airbase?: string | null;
+  server?: string | null;
+  fetched_at?: string;
+  cached?: boolean;
   is_unlimited: boolean;
   weapons: Record<string, number> | Array<any>;
+  items?: CampaignMapWarehouseItem[];
+  categories?: CampaignMapWarehouseCategorySummary[];
 }
 
 export interface CampaignMapPayload {

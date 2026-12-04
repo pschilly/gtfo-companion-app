@@ -20,6 +20,7 @@ import {
   ShieldWarning,
   SlidersHorizontal,
   Target,
+  Warehouse,
   WarningCircle,
   Wind,
   X,
@@ -114,6 +115,7 @@ import { SupportAssetsDrawer } from './SupportAssetsDrawer';
 import { TacticalMarkingsDrawer } from './TacticalMarkingsDrawer';
 import { ThreatEditorDrawer } from './TacticalEditorsDrawers';
 import { AirbaseWeatherDrawer } from './AirbaseWeatherDrawer';
+import { AirbaseWarehouseDrawer } from './AirbaseWarehouseDrawer';
 import { copyShareLinkToClipboard } from '../../../utils/deepLinks';
 
 interface CampaignMapTabProps {
@@ -126,7 +128,7 @@ interface CampaignMapTabProps {
   onConsumedInitialTarget?: () => void;
 }
 
-type WindowKey = MapToolKey | 'legend' | 'weather';
+type WindowKey = MapToolKey | 'legend' | 'weather' | 'warehouse';
 
 const DEFAULT_OPEN_WINDOWS: Record<MapToolKey, boolean> = {
   flight: false,
@@ -211,6 +213,7 @@ export const CampaignMapTab: React.FC<CampaignMapTabProps> = ({
   const [openWindows, setOpenWindows] = useState<Record<MapToolKey, boolean>>(DEFAULT_OPEN_WINDOWS);
   const [legendOpen, setLegendOpen] = useState(false);
   const [weatherAirbase, setWeatherAirbase] = useState<CampaignMapAirbase | null>(null);
+  const [warehouseAirbase, setWarehouseAirbase] = useState<CampaignMapAirbase | null>(null);
   const [windowOrder, setWindowOrder] = useState<WindowKey[]>([]);
 
   // Active flight plan & planner editing state
@@ -472,6 +475,14 @@ export const CampaignMapTab: React.FC<CampaignMapTabProps> = ({
     (ab: CampaignMapAirbase) => {
       setWeatherAirbase(ab);
       bringToFront('weather');
+    },
+    [bringToFront]
+  );
+
+  const handleOpenAirbaseWarehouse = useCallback(
+    (ab: CampaignMapAirbase) => {
+      setWarehouseAirbase(ab);
+      bringToFront('warehouse');
     },
     [bringToFront]
   );
@@ -1642,6 +1653,7 @@ export const CampaignMapTab: React.FC<CampaignMapTabProps> = ({
         onToggleDivert: handleToggleDivert,
         onAirbaseContextMenu: handleAirbaseContextMenu,
         onOpenWeather: handleOpenAirbaseWeather,
+        onOpenWarehouse: handleOpenAirbaseWarehouse,
       }
     );
 
@@ -1697,6 +1709,7 @@ export const CampaignMapTab: React.FC<CampaignMapTabProps> = ({
     handleToggleDivert,
     handleAirbaseContextMenu,
     handleOpenAirbaseWeather,
+    handleOpenAirbaseWarehouse,
     handleOpenFlightPlan,
     setSelectedCampaignMissionId,
     setSelectedCampaignMissionSection,
@@ -1721,6 +1734,7 @@ export const CampaignMapTab: React.FC<CampaignMapTabProps> = ({
         onToggleDivert: handleToggleDivert,
         onAirbaseContextMenu: handleAirbaseContextMenu,
         onOpenWeather: handleOpenAirbaseWeather,
+        onOpenWarehouse: handleOpenAirbaseWarehouse,
       }
     );
   }, [
@@ -1733,6 +1747,7 @@ export const CampaignMapTab: React.FC<CampaignMapTabProps> = ({
     handleToggleDivert,
     handleAirbaseContextMenu,
     handleOpenAirbaseWeather,
+    handleOpenAirbaseWarehouse,
   ]);
 
   // Focused refresh for inactive clustered flight plans when active plan ID switches
@@ -3057,6 +3072,20 @@ export const CampaignMapTab: React.FC<CampaignMapTabProps> = ({
                   <span>Weather Report (ATIS)</span>
                 </button>
 
+                {/* Warehouse (Munitions) */}
+                <button
+                  type="button"
+                  onMouseEnter={() => setActiveContextSubmenu(null)}
+                  onClick={() => {
+                    setContextMenu(null);
+                    handleOpenAirbaseWarehouse(ab);
+                  }}
+                  className="w-full px-3 py-1.5 text-left hover:bg-stone-800/80 flex items-center gap-2 text-amber-300 cursor-pointer"
+                >
+                  <Warehouse className="w-3.5 h-3.5 shrink-0" />
+                  <span>Warehouse (Munitions)</span>
+                </button>
+
                 {/* Open Airbase Popup */}
                 {contextMenu.marker && (
                   <button
@@ -3404,6 +3433,24 @@ export const CampaignMapTab: React.FC<CampaignMapTabProps> = ({
                 setWeatherAirbase(ab);
                 bringToFront('weather');
               }}
+              discordId={discordId}
+              token={authToken}
+            />
+
+            <AirbaseWarehouseDrawer
+              isOpen={Boolean(warehouseAirbase)}
+              onClose={() => setWarehouseAirbase(null)}
+              zIndex={getZIndex('warehouse', 1190)}
+              onFocus={() => bringToFront('warehouse')}
+              apiBaseUrl={baseUrl}
+              campaignIdOrSlug={campaign.id}
+              airbase={warehouseAirbase}
+              airbases={mapData.airbases || []}
+              onSelectAirbase={(ab) => {
+                setWarehouseAirbase(ab);
+                bringToFront('warehouse');
+              }}
+              warehouseCatalog={mapData.warehouseItems}
               discordId={discordId}
               token={authToken}
             />
