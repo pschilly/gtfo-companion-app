@@ -2,6 +2,17 @@
 
 All notable changes to the GTFO Companion App are documented in this file.
 
+## [0.0.24] - 2026-12-04
+- **Task Force News & Announcement Notifications**:
+  - Added the **Task Force News** blog/dispatch feed (paginated, searchable, and scoped strictly to official GTFO Announcements) with a **Latest Task Force News** widget on the **Home** dashboard and deep-link support (`gtfo://news`).
+  - Built a full article reader with formatted Markdown, attached image gallery & zoom lightbox, share links, and direct Discord jump links.
+  - Added strict Council-Member-only announcement management (create, edit, schedule, publish, unpublish, Discord sync, delete, and R2 image uploads) with live Markdown preview.
+  - Wired up background notifications (in-app **Notification Center** with a **News** filter pill & click-to-read routing, system tray badge, desktop OS toasts, and a **Task Force News & Announcements** toggle in **Settings**) for newly published dispatches and headline/content updates.
+- **Airbase Munitions & Warehouse Inventory**:
+  - Added a floating **Airbase Warehouse** drawer on **Campaign Maps**, accessible from airbase map popups and the airbase right-click context menu, displaying live munitions and warehouse inventory.
+- **Markdown Viewer Improvements**:
+  - Added safe external URL handling (`openExternalUrl`) and fenced code block rendering in `MarkdownViewer`.
+
 ## [0.0.23] - 2026-11-30
 - **GTFO Council Elections**:
   - Added the **Elections** view under **S1 - Personnel** with an active election spotlight banner on the **Home** dashboard and deep-link support (`gtfo://elections`).
