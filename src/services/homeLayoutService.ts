@@ -18,6 +18,15 @@ export interface HomeWidgetCatalogEntry {
 
 export const HOME_WIDGET_CATALOG: HomeWidgetCatalogEntry[] = [
   {
+    id: 'task_force_news',
+    title: 'Latest Task Force News',
+    subtitle: 'Council dispatches & announcements',
+    description:
+      'Editorial feed of the latest published Task Force announcements with direct article reader access.',
+    defaultColSpan: 12,
+    defaultEnabled: true,
+  },
+  {
     id: 'upcoming_sorties',
     title: 'Upcoming Sorties & Training',
     subtitle: 'Scheduled taskforce events',
@@ -157,14 +166,20 @@ export function normalizeHomeLayout(raw: unknown): HomeLayoutPreferences | null 
   parsedItems.sort((a, b) => a.order - b.order);
 
   // Append any newly introduced catalog widgets that were absent from saved layout
+  // Place 'task_force_news' at the top if absent so existing users see it immediately
   HOME_WIDGET_CATALOG.forEach((entry) => {
     if (!seenIds.has(entry.id)) {
-      parsedItems.push({
+      const nextItem: HomeWidgetItem = {
         id: entry.id,
         enabled: entry.defaultEnabled,
         colSpan: entry.defaultColSpan,
-        order: parsedItems.length,
-      });
+        order: entry.id === 'task_force_news' ? 0 : parsedItems.length,
+      };
+      if (entry.id === 'task_force_news') {
+        parsedItems.unshift(nextItem);
+      } else {
+        parsedItems.push(nextItem);
+      }
     }
   });
 

@@ -34,6 +34,7 @@ export const NotificationCenterDropdown: React.FC<NotificationCenterDropdownProp
     setSelectedAsset,
     setSelectedFlightPlanId,
     setSelectedCalendarEventUid,
+    setSelectedAnnouncementId,
     upcomingCalendarEvents,
     memberFlightPlans,
     filedFlightPlans,
@@ -83,13 +84,15 @@ export const NotificationCenterDropdown: React.FC<NotificationCenterDropdownProp
     let assets = 0;
     let flightPlan = 0;
     let calendar = 0;
+    let announcement = 0;
     notifications.forEach((n) => {
       if (n.category === 'app') app++;
       else if (n.category === 'livery' || n.category === 'mod') assets++;
       else if (n.category === 'flight_plan') flightPlan++;
       else if (n.category === 'calendar') calendar++;
+      else if (n.category === 'announcement') announcement++;
     });
-    return { all: notifications.length, app, assets, flightPlan, calendar };
+    return { all: notifications.length, announcement, app, assets, flightPlan, calendar };
   }, [notifications]);
 
   const filteredNotifications = notifications.filter((item) => {
@@ -227,6 +230,26 @@ export const NotificationCenterDropdown: React.FC<NotificationCenterDropdownProp
       return;
     }
 
+    if (item.category === 'announcement' || item.actionAnnouncementId !== undefined) {
+      let resolvedAnnouncementId = item.actionAnnouncementId;
+      if (
+        resolvedAnnouncementId === undefined &&
+        (item.fingerprint?.startsWith('news_post:') ||
+          item.fingerprint?.startsWith('news_update:'))
+      ) {
+        const parsedId = Number(item.fingerprint.split(':')[1]);
+        if (Number.isFinite(parsedId) && parsedId > 0) {
+          resolvedAnnouncementId = parsedId;
+        }
+      }
+      if (resolvedAnnouncementId !== undefined) {
+        setSelectedAnnouncementId(resolvedAnnouncementId);
+        setActiveTab('news');
+        setIsOpen(false);
+        return;
+      }
+    }
+
     if (item.actionTab) {
       setActiveTab(item.actionTab);
     }
@@ -306,6 +329,18 @@ export const NotificationCenterDropdown: React.FC<NotificationCenterDropdownProp
             >
               <span>All</span>
               <span className="text-[11px] tabular-nums opacity-80">({counts.all})</span>
+            </button>
+            <button
+              onClick={() => setCategoryFilter('announcement')}
+              className={`px-2.5 py-1 rounded-lg transition-all shrink-0 whitespace-nowrap flex items-center gap-1.5 ${
+                categoryFilter === 'announcement'
+                  ? 'bg-amber-500 text-stone-950 font-bold shadow-sm'
+                  : 'text-stone-400 hover:text-stone-200 hover:bg-stone-800 border border-transparent'
+              }`}
+            >
+              <Megaphone className="w-3 h-3" />
+              <span>News</span>
+              <span className="text-[11px] tabular-nums opacity-80">({counts.announcement})</span>
             </button>
             <button
               onClick={() => setCategoryFilter('calendar')}
@@ -421,12 +456,22 @@ export const NotificationCenterDropdown: React.FC<NotificationCenterDropdownProp
                           ? 'Livery'
                           : item.category === 'mod'
                           ? 'Mod'
+                          : item.category === 'announcement'
+                          ? 'News'
                           : item.category}
                       </span>
 
                       {(item.actionTab || item.category === 'app') && (
                         <span className="text-xs text-amber-400 hover:text-amber-300 flex items-center gap-1 font-semibold">
-                          <span>{item.category === 'flight_plan' ? 'View in ATC' : 'Open'}</span>
+                          <span>
+                            {item.category === 'flight_plan'
+                              ? 'View in ATC'
+                              : item.category === 'announcement' &&
+                                (item.actionAnnouncementId !== undefined ||
+                                  item.actionTab === 'news')
+                              ? 'Read Dispatch'
+                              : 'Open'}
+                          </span>
                           <ArrowSquareOut className="w-3 h-3" />
                         </span>
                       )}

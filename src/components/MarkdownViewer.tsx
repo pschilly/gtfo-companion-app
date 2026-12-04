@@ -22,7 +22,23 @@ export const MarkdownViewer: React.FC<MarkdownViewerProps> = ({
   const lines = content.split(/\r?\n/);
   const blocks: React.ReactNode[] = [];
   let currentList: { type: 'ul' | 'ol'; items: Array<{ text: string; indent: number }> } | null = null;
+  let inCodeBlock = false;
+  let codeBlockLines: string[] = [];
   let blockKey = 0;
+
+  const flushCodeBlock = () => {
+    if (!inCodeBlock) return;
+    blocks.push(
+      <pre
+        key={`code-${blockKey++}`}
+        className="my-2.5 p-3.5 rounded-xl bg-stone-950 border border-stone-800 text-amber-300 font-mono text-xs overflow-x-auto leading-relaxed"
+      >
+        <code>{codeBlockLines.join('\n')}</code>
+      </pre>
+    );
+    codeBlockLines = [];
+    inCodeBlock = false;
+  };
 
   const flushList = () => {
     if (!currentList) return;
@@ -62,6 +78,21 @@ export const MarkdownViewer: React.FC<MarkdownViewerProps> = ({
     const leadingSpaces = (rawLine.match(/^(\s*)/)?.[1] || '').replace(/\t/g, '  ').length;
     const indent = leadingSpaces >= 2 ? 1 : 0;
     const trimmed = rawLine.trim();
+
+    if (trimmed.startsWith('```')) {
+      if (inCodeBlock) {
+        flushCodeBlock();
+      } else {
+        flushList();
+        inCodeBlock = true;
+      }
+      continue;
+    }
+
+    if (inCodeBlock) {
+      codeBlockLines.push(rawLine);
+      continue;
+    }
 
     // Empty line separates paragraphs / lists
     if (!trimmed) {
@@ -178,6 +209,7 @@ export const MarkdownViewer: React.FC<MarkdownViewerProps> = ({
   }
 
   flushList();
+  flushCodeBlock();
 
   return (
     <div

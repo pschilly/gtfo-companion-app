@@ -6,6 +6,7 @@ export type CampaignDeepLinkSubTab = Exclude<CampaignSubTab, 'campaigns_grid'>;
 
 export type ShareLinkTarget =
   | { type: 'home' }
+  | { type: 'news'; announcementId?: number | null }
   | { type: 'calendar'; eventUid?: string | null }
   | { type: 'qualifications'; target?: string | number | null }
   | {
@@ -61,6 +62,11 @@ export function buildDeepLinkPath(target: ShareLinkTarget): string {
   switch (target.type) {
     case 'home':
       return 'home';
+
+    case 'news':
+      return target.announcementId && Number(target.announcementId) > 0
+        ? `news/${Number(target.announcementId)}`
+        : 'news';
 
     case 'calendar':
       return target.eventUid ? `calendar/${encodeURIComponent(target.eventUid)}` : 'calendar';
@@ -223,6 +229,12 @@ export function parseDeepLinkUrl(rawUrl: string): ShareLinkTarget | null {
 
   if (root === 'home') {
     return { type: 'home' };
+  }
+
+  if (root === 'news') {
+    const rawId = decoded[1];
+    const announcementId = rawId && /^\d+$/.test(rawId) ? Number(rawId) : null;
+    return announcementId ? { type: 'news', announcementId } : { type: 'news' };
   }
 
   if (root === 'calendar') {

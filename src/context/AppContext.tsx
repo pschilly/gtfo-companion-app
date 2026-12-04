@@ -42,6 +42,7 @@ import {
 } from '../services/tauriBridge';
 import {
   ActiveSortie,
+  AnnouncementItem,
   AppSettings,
   AssetItem,
   AssetManifest,
@@ -82,6 +83,7 @@ import {
   saveDevPermissionOverrides,
 } from '../utils/devPermissions';
 import { fetchCalendarEvents } from '../services/calendarService';
+import { fetchAnnouncements } from '../services/announcementService';
 import { fetchCampaigns } from '../services/campaignService';
 import { fetchElections } from '../services/electionService';
 import { fetchTrainingMaps, fetchTrainingSorties } from '../services/trainingService';
@@ -186,6 +188,8 @@ interface AppContextValue {
   syncFlightPlans: () => Promise<void>;
   upcomingCalendarEvents: CalendarEventItem[];
   syncCalendarEvents: () => Promise<void>;
+  syncAnnouncements: () => Promise<void>;
+  markAnnouncementSeen: (announcement: AnnouncementItem) => void;
   activeElectionSummary: ElectionSummary | null;
   refreshElectionsSummary: () => Promise<void>;
   fetchFiledPlans: (options?: FetchFiledFlightPlansOptions) => Promise<FlightPlanSummary[]>;
@@ -222,6 +226,10 @@ interface AppContextValue {
   setSelectedFlightPlanId: (id: string | number | null) => void;
   selectedCalendarEventUid: string | null;
   setSelectedCalendarEventUid: (uid: string | null) => void;
+  selectedAnnouncementId: number | null;
+  setSelectedAnnouncementId: (id: number | null) => void;
+  openNewsComposerRequested: boolean;
+  setOpenNewsComposerRequested: (open: boolean) => void;
   highlightedCertId: number | null;
   setHighlightedCertId: (id: number | null) => void;
   hasConfirmedDcsPath: boolean;
@@ -366,6 +374,7 @@ const STORAGE_KEYS = {
   DCS_PATH_CONFIRMED: 'gtfo_dcs_path_confirmed_v1',
   NOTIFICATIONS: 'gtfo_notifications_v1',
   DISMISSED_NOTIFICATIONS: 'gtfo_dismissed_notifications_v1',
+  SEEN_ANNOUNCEMENTS: 'gtfo_seen_announcements_v1',
 };
 
 const DEFAULT_INSTALLED_ATC: InstalledAtcState = {
@@ -402,6 +411,73 @@ function readLegacyMapPreferences(saved: Partial<AppSettings>): Partial<AppSetti
   return migrated;
 }
 
+interface SeenAnnouncementRecord {
+  title: string;
+  contentHash: string;
+  combinedHash: string;
+}
+
+interface SeenAnnouncementsSnapshot {
+  initialized: boolean;
+  items: Record<string, SeenAnnouncementRecord>;
+}
+
+function hashStringFnv1a(input: string): string {
+  let hash = 0x811c9dc5;
+  for (let i = 0; i < input.length; i++) {
+    hash ^= input.charCodeAt(i);
+    hash = Math.imul(hash, 0x01000193);
+  }
+  return (hash >>> 0).toString(16).padStart(8, '0');
+}
+
+function buildAnnouncementRecord(
+  item: Pick<AnnouncementItem, 'title' | 'content'>
+): SeenAnnouncementRecord {
+  const normTitle = (item.title || '').trim();
+  const normContent = (item.content || '').replace(/\r\n/g, '\n').trim();
+  const contentHash = hashStringFnv1a(normContent);
+  const combinedHash = hashStringFnv1a(`${normTitle}\0${normContent}`);
+  return { title: normTitle, contentHash, combinedHash };
+}
+
+function readSeenAnnouncementsSnapshot(): SeenAnnouncementsSnapshot {
+  try {
+    const raw = localStorage.getItem(STORAGE_KEYS.SEEN_ANNOUNCEMENTS);
+    if (!raw) return { initialized: false, items: {} };
+    const parsed = JSON.parse(raw) as Partial<SeenAnnouncementsSnapshot>;
+    if (
+      parsed &&
+      typeof parsed === 'object' &&
+      parsed.items &&
+      typeof parsed.items === 'object'
+    ) {
+      return { initialized: Boolean(parsed.initialized), items: parsed.items };
+    }
+  } catch {
+    // ignore malformed storage
+  }
+  return { initialized: false, items: {} };
+}
+
+function writeSeenAnnouncementsSnapshot(snapshot: SeenAnnouncementsSnapshot): void {
+  try {
+    const entries = Object.entries(snapshot.items);
+    const prunedItems =
+      entries.length > 100
+        ? Object.fromEntries(
+            entries.sort((a, b) => Number(b[0]) - Number(a[0])).slice(0, 100)
+          )
+        : snapshot.items;
+    localStorage.setItem(
+      STORAGE_KEYS.SEEN_ANNOUNCEMENTS,
+      JSON.stringify({ initialized: snapshot.initialized, items: prunedItems })
+    );
+  } catch {
+    // ignore storage quota errors
+  }
+}
+
 export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children }) => {
   const [activeTab, setActiveTab] = useState<NavigationTab>('home');
   const [manifest, setManifest] = useState<AssetManifest>(EMPTY_MANIFEST);
@@ -414,6 +490,8 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
   const [selectedAsset, setSelectedAsset] = useState<AssetItem | null>(null);
   const [selectedFlightPlanId, setSelectedFlightPlanId] = useState<string | number | null>(null);
   const [selectedCalendarEventUid, setSelectedCalendarEventUid] = useState<string | null>(null);
+  const [selectedAnnouncementId, setSelectedAnnouncementId] = useState<number | null>(null);
+  const [openNewsComposerRequested, setOpenNewsComposerRequested] = useState(false);
   const [highlightedCertId, setHighlightedCertId] = useState<number | null>(null);
   const [logs, setLogs] = useState<TelemetryLogEntry[]>([]);
   const [isPortalLive, setIsPortalLive] = useState(false);
@@ -1190,6 +1268,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
           let actionEventUid = n.actionEventUid;
           let actionFlightPlanId = n.actionFlightPlanId;
           let actionAssetId = n.actionAssetId;
+          let actionAnnouncementId = n.actionAnnouncementId;
 
           if (!actionEventUid && n.category === 'calendar') {
             if (fp.startsWith('calendar_event:') || fp.startsWith('calendar_reminder:')) {
@@ -1209,6 +1288,14 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
               if (parts[1]) actionAssetId = parts[1];
             }
           }
+          if (actionAnnouncementId === undefined && n.category === 'announcement') {
+            if (fp.startsWith('news_post:') || fp.startsWith('news_update:')) {
+              const parsedId = Number(fp.split(':')[1]);
+              if (Number.isFinite(parsedId) && parsedId > 0) {
+                actionAnnouncementId = parsedId;
+              }
+            }
+          }
 
           return {
             ...n,
@@ -1216,6 +1303,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
             actionEventUid,
             actionFlightPlanId,
             actionAssetId,
+            actionAnnouncementId,
           };
         });
       } catch {
@@ -1312,6 +1400,13 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
           shouldToast = false;
         if (item.category === 'flight_plan' && !settings.notifyFlightPlans) shouldToast = false;
         if (item.category === 'calendar' && !settings.notifyCalendarEvents) shouldToast = false;
+        if (
+          item.category === 'announcement' &&
+          !item.fingerprint?.startsWith('test_notification:') &&
+          !settings.notifyAnnouncements
+        ) {
+          shouldToast = false;
+        }
 
         if (shouldToast) {
           dispatchDesktopToast(`GTFO: ${item.title}`, item.message);
@@ -1326,6 +1421,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       settings.notifyAssetUpdates,
       settings.notifyFlightPlans,
       settings.notifyCalendarEvents,
+      settings.notifyAnnouncements,
     ]
   );
 
@@ -1483,6 +1579,15 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       switch (target.type) {
         case 'home':
           setActiveTab('home');
+          break;
+
+        case 'news':
+          setActiveTab('news');
+          setSelectedAnnouncementId(
+            target.announcementId && Number(target.announcementId) > 0
+              ? Number(target.announcementId)
+              : null
+          );
           break;
 
         case 'calendar':
@@ -1746,6 +1851,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     syncMemberPortal();
     syncFlightPlans();
     syncCalendarEvents();
+    syncAnnouncements();
     refreshTaskforceData();
     refreshElectionsSummary();
     refreshCampaigns();
@@ -1803,6 +1909,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       syncMemberPortal();
       syncManifest();
       syncCalendarEvents();
+      syncAnnouncements();
       refreshTaskforceData();
       refreshElectionsSummary();
       refreshCampaigns();
@@ -1988,6 +2095,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     syncMemberPortal: () => Promise<void>;
     syncFlightPlans: () => Promise<void>;
     syncCalendarEvents: () => Promise<void>;
+    syncAnnouncements: () => Promise<void>;
     refreshCampaigns: () => Promise<void>;
     refreshTrainingMaps: () => Promise<void>;
     refreshTrainingSorties: () => Promise<void>;
@@ -2006,6 +2114,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         syncMemberPortal: doSyncMemberPortal,
         syncFlightPlans: doSyncFlightPlans,
         syncCalendarEvents: doSyncCalendarEvents,
+        syncAnnouncements: doSyncAnnouncements,
         refreshCampaigns: doRefreshCampaigns,
         refreshTrainingMaps: doRefreshTrainingMaps,
         refreshTrainingSorties: doRefreshTrainingSorties,
@@ -2024,6 +2133,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         doSyncMemberPortal();
         doSyncFlightPlans();
         doSyncCalendarEvents();
+        doSyncAnnouncements();
         doRefreshCampaigns();
         doRefreshTrainingMaps();
         doRefreshTrainingSorties();
@@ -2057,6 +2167,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         syncMemberPortal: doSyncMemberPortal,
         syncFlightPlans: doSyncFlightPlans,
         syncCalendarEvents: doSyncCalendarEvents,
+        syncAnnouncements: doSyncAnnouncements,
         refreshCampaigns: doRefreshCampaigns,
         refreshTrainingMaps: doRefreshTrainingMaps,
         refreshTrainingSorties: doRefreshTrainingSorties,
@@ -2071,6 +2182,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         doSyncMemberPortal();
         doSyncFlightPlans();
         doSyncCalendarEvents();
+        doSyncAnnouncements();
         doRefreshCampaigns();
         doRefreshTrainingMaps();
         doRefreshTrainingSorties();
@@ -2838,11 +2950,121 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     userSession?.id,
   ]);
 
+  const markAnnouncementSeen = useCallback((announcement: AnnouncementItem) => {
+    if (!announcement?.id || !announcement.is_published) return;
+    const prevSnapshot = readSeenAnnouncementsSnapshot();
+    const nextSnapshot: SeenAnnouncementsSnapshot = {
+      initialized: prevSnapshot.initialized,
+      items: {
+        ...prevSnapshot.items,
+        [String(announcement.id)]: buildAnnouncementRecord(announcement),
+      },
+    };
+    writeSeenAnnouncementsSnapshot(nextSnapshot);
+  }, []);
+
+  const syncAnnouncements = useCallback(async () => {
+    const baseUrl = settings.memberPortalApiUrl || STATIC_CONFIG.portalBaseUrl;
+    const discordId = userSession?.id || memberProfile.discordId;
+    const token = userSession?.accessToken;
+
+    try {
+      const res = await fetchAnnouncements(
+        baseUrl,
+        {
+          discordId,
+          page: 1,
+          perPage: 20,
+          status: 'published',
+        },
+        token
+      );
+
+      const items = (res.announcements || []).filter((a) => a && a.id && a.is_published);
+      const prevSnapshot = readSeenAnnouncementsSnapshot();
+
+      if (!prevSnapshot.initialized) {
+        const seedItems: Record<string, SeenAnnouncementRecord> = {};
+        items.forEach((item) => {
+          seedItems[String(item.id)] = buildAnnouncementRecord(item);
+        });
+        writeSeenAnnouncementsSnapshot({ initialized: true, items: seedItems });
+        return;
+      }
+
+      const knownIds = Object.keys(prevSnapshot.items)
+        .map(Number)
+        .filter(Number.isFinite);
+      const minKnownId = knownIds.length >= 20 ? Math.min(...knownIds) : 0;
+      const sevenDaysAgoMs = Date.now() - 7 * 24 * 60 * 60 * 1000;
+      const nextItems: Record<string, SeenAnnouncementRecord> = { ...prevSnapshot.items };
+
+      // Process oldest-to-newest so newer dispatches land at the top of the Notification Center
+      [...items].reverse().forEach((item) => {
+        const key = String(item.id);
+        const nextRec = buildAnnouncementRecord(item);
+        const prevRec = prevSnapshot.items[key];
+        nextItems[key] = nextRec;
+
+        if (!settings.notifyAnnouncements) return;
+
+        if (!prevRec) {
+          const publishedMs = item.published_at ? new Date(item.published_at).getTime() : 0;
+          const isBackfill =
+            minKnownId > 0 &&
+            item.id <= minKnownId &&
+            (!publishedMs || publishedMs < sevenDaysAgoMs);
+
+          if (!isBackfill) {
+            addNotification({
+              title: `Task Force News: ${item.title}`,
+              message: item.excerpt || 'A new Task Force announcement has been posted.',
+              category: 'announcement',
+              actionTab: 'news',
+              actionAnnouncementId: item.id,
+              fingerprint: `news_post:${item.id}:${nextRec.combinedHash}`,
+            });
+          }
+        } else if (prevRec.combinedHash !== nextRec.combinedHash) {
+          const titleChanged = prevRec.title !== nextRec.title;
+          const contentChanged = prevRec.contentHash !== nextRec.contentHash;
+          const changeSummary =
+            titleChanged && contentChanged
+              ? 'Title & content updated'
+              : titleChanged
+              ? 'Headline updated'
+              : 'Content updated';
+
+          addNotification({
+            title: `News Updated: ${item.title}`,
+            message: item.excerpt ? `${changeSummary} — ${item.excerpt}` : `${changeSummary}.`,
+            category: 'announcement',
+            actionTab: 'news',
+            actionAnnouncementId: item.id,
+            fingerprint: `news_update:${item.id}:${nextRec.combinedHash}`,
+          });
+        }
+      });
+
+      writeSeenAnnouncementsSnapshot({ initialized: true, items: nextItems });
+    } catch {
+      // Non-blocking background sync
+    }
+  }, [
+    addNotification,
+    memberProfile.discordId,
+    settings.memberPortalApiUrl,
+    settings.notifyAnnouncements,
+    userSession?.accessToken,
+    userSession?.id,
+  ]);
+
   backgroundSyncHandlersRef.current = {
     syncManifest,
     syncMemberPortal,
     syncFlightPlans,
     syncCalendarEvents,
+    syncAnnouncements,
     refreshCampaigns,
     refreshTrainingMaps,
     refreshTrainingSorties,
@@ -3271,6 +3493,8 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         syncFlightPlans,
         upcomingCalendarEvents,
         syncCalendarEvents,
+        syncAnnouncements,
+        markAnnouncementSeen,
         activeElectionSummary,
         refreshElectionsSummary,
         fetchFiledPlans,
@@ -3289,6 +3513,10 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         setSelectedFlightPlanId,
         selectedCalendarEventUid,
         setSelectedCalendarEventUid,
+        selectedAnnouncementId,
+        setSelectedAnnouncementId,
+        openNewsComposerRequested,
+        setOpenNewsComposerRequested,
         highlightedCertId,
         setHighlightedCertId,
         settings,

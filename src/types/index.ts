@@ -14,6 +14,7 @@ export type RequirementLevel = 'required_all' | 'required_core' | 'optional';
 
 export type NavigationTab =
   | 'home'
+  | 'news'
   | 'dashboard'
   | 'checklist'
   | 'airframes'
@@ -722,6 +723,7 @@ export interface AppNotification {
   actionAssetId?: string;
   actionEventUid?: string;
   actionFlightPlanId?: string | number;
+  actionAnnouncementId?: number;
   metadata?: Record<string, unknown>;
 }
 
@@ -741,6 +743,7 @@ export interface AppSettings {
   notifyAssetUpdates: boolean;
   notifyFlightPlans: boolean;
   notifyCalendarEvents: boolean;
+  notifyAnnouncements: boolean;
   calendarReminderMinutes: number[];
   calendarRemindOnlyAttending: boolean;
   pollingIntervalMinutes: number;
@@ -1108,6 +1111,7 @@ export interface CalendarRsvpResponse {
 }
 
 export type HomeWidgetId =
+  | 'task_force_news'
   | 'upcoming_sorties'
   | 'filed_flight_plans'
   | 'pinned_campaign'
@@ -2389,6 +2393,93 @@ export interface CallElectionPayload {
   open_immediately?: boolean;
 }
 
+export interface AnnouncementImage {
+  path: string;
+  url: string;
+}
 
+export interface AnnouncementMentionLabel {
+  id: string;
+  label: string;
+}
 
+export interface AnnouncementItem {
+  id: number;
+  title: string;
+  content: string;
+  content_display: string;
+  excerpt: string;
+  reading_time_minutes: number;
+  color: string;
+  channel_id: string;
+  channel_label: string;
+  channel_group: string;
+  thumbnail_url: string;
+  cover_image_url: string | null;
+  images: AnnouncementImage[];
+  mentions: string[];
+  mention_labels: AnnouncementMentionLabel[];
+  status: 'published' | 'scheduled' | 'draft';
+  is_published: boolean;
+  is_scheduled: boolean;
+  discord_message_id: string | null;
+  discord_jump_url: string | null;
+  published_at: string | null;
+  created_at: string | null;
+  updated_at: string | null;
+}
+
+export interface AnnouncementMentionOption {
+  value: string;
+  label: string;
+  group: string;
+}
+
+export interface AnnouncementColorOption {
+  value: string;
+  label: string;
+}
+
+export interface AnnouncementPermissions {
+  canCreate: boolean;
+  canUpdate: boolean;
+  canDelete: boolean;
+  canManage: boolean;
+  canViewDrafts: boolean;
+}
+
+export interface AnnouncementsPagination {
+  current_page: number;
+  last_page: number;
+  per_page: number;
+  total: number;
+  from: number | null;
+  to: number | null;
+}
+
+export interface AnnouncementsListResponse {
+  success: boolean;
+  announcements: AnnouncementItem[];
+  pagination: AnnouncementsPagination;
+  counts: {
+    published: number;
+    scheduled: number;
+    draft: number;
+  };
+  permissions: AnnouncementPermissions;
+  mention_options: AnnouncementMentionOption[];
+  color_options: AnnouncementColorOption[];
+}
+
+export interface AnnouncementSavePayload {
+  discord_id?: string;
+  title: string;
+  content: string;
+  color?: string;
+  mentions?: string[];
+  publish_mode?: 'now' | 'schedule' | 'draft';
+  published_at?: string | null;
+  existing_images?: string[];
+  new_images?: Array<{ filename: string; data_url: string }>;
+}
 

@@ -16,6 +16,7 @@ import { ChecklistView } from './views/ChecklistView';
 import { DashboardView } from './views/DashboardView';
 import { HomeView } from './views/HomeView';
 import { LoginGateView } from './views/LoginGateView';
+import { NewsView } from './views/NewsView';
 import { QualificationsView } from './views/QualificationsView';
 import { ServiceRecordView } from './views/ServiceRecordView';
 import { SettingsView } from './views/SettingsView';
@@ -157,6 +158,7 @@ const MainShell: React.FC = () => {
           }
         >
           {activeTab === 'home' && <HomeView />}
+          {activeTab === 'news' && <NewsView />}
           {activeTab === 'calendar' && <EventCalendarView />}
           {activeTab === 'dashboard' && <DashboardView />}
           {activeTab === 'checklist' && <ChecklistView />}

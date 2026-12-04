@@ -1102,6 +1102,25 @@ export const SettingsView: React.FC = () => {
                 />
               </div>
 
+              {/* Notify on Task Force News & Announcements */}
+              <div className="pt-4 flex items-start justify-between gap-4">
+                <div className="space-y-0.5">
+                  <label htmlFor="notifyAnnouncementsToggle" className="text-xs font-semibold text-stone-200 cursor-pointer">
+                    Task Force News &amp; Announcements
+                  </label>
+                  <p className="text-xs text-stone-400 leading-relaxed">
+                    Receive notifications when new Task Force News dispatches are posted or when an existing announcement&apos;s headline or content is updated.
+                  </p>
+                </div>
+                <input
+                  id="notifyAnnouncementsToggle"
+                  type="checkbox"
+                  checked={settings.notifyAnnouncements}
+                  onChange={(e) => updateSettings({ notifyAnnouncements: e.target.checked })}
+                  className="mt-1 h-4 w-4 rounded border-stone-700 bg-stone-950 text-amber-500 focus:ring-amber-500 cursor-pointer"
+                />
+              </div>
+
               {/* Notify on Calendar Operations & Training Sorties */}
               <div className="pt-4 space-y-3">
                 <div className="flex items-start justify-between gap-4">

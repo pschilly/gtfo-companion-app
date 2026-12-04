@@ -22,6 +22,7 @@ import {
   Lock,
   MapTrifold,
   Medal,
+  Newspaper,
   Package,
   PaintBrush,
   Rows,
@@ -460,6 +461,19 @@ export const Sidebar: React.FC = () => {
                 >
                   <CalendarBlank className="w-4 h-4" />
                 </button>
+
+                <button
+                  onClick={() => setActiveTab('news')}
+                  title="Task Force News"
+                  aria-label="Task Force News"
+                  className={`w-10 h-10 mx-auto rounded-xl flex items-center justify-center relative transition-all duration-150 ${
+                    activeTab === 'news'
+                      ? 'bg-amber-500/15 text-amber-400 border border-amber-500/40 shadow-sm'
+                      : 'text-stone-400 hover:text-stone-200 hover:bg-stone-900/70'
+                  }`}
+                >
+                  <Newspaper className="w-4 h-4" />
+                </button>
               </div>
 
               <div className="my-2 border-t border-stone-800/70 mx-2" />
@@ -706,6 +720,22 @@ export const Sidebar: React.FC = () => {
                       <CalendarBlank className="w-4 h-4" />
                     </span>
                     <span className="font-display text-[13px]">Event Calendar</span>
+                  </div>
+                </button>
+
+                <button
+                  onClick={() => setActiveTab('news')}
+                  className={`w-full flex items-center justify-between px-3 py-2 rounded-lg text-sm transition-all duration-150 relative ${
+                    activeTab === 'news'
+                      ? 'font-semibold text-amber-400 bg-amber-500/10 shadow-sm'
+                      : 'text-stone-400 hover:text-stone-200 hover:bg-stone-900/70'
+                  }`}
+                >
+                  <div className="flex items-center gap-2.5">
+                    <span className={activeTab === 'news' ? 'text-amber-400' : 'text-stone-400'}>
+                      <Newspaper className="w-4 h-4" />
+                    </span>
+                    <span className="font-display text-[13px]">Task Force News</span>
                   </div>
                 </button>
               </div>

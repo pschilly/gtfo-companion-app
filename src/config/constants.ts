@@ -43,6 +43,7 @@ export const DEFAULT_SETTINGS: AppSettings = {
   notifyAssetUpdates: true,
   notifyFlightPlans: true,
   notifyCalendarEvents: true,
+  notifyAnnouncements: true,
   calendarReminderMinutes: [1440, 120, 30],
   calendarRemindOnlyAttending: true,
   pollingIntervalMinutes: 30,
