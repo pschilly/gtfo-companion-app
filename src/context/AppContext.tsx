@@ -2121,8 +2121,6 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     userSession?.isGuildMember,
     userSession?.tier,
     userSession?.hasPortalToken,
-    syncMemberPortal,
-    syncManifest,
   ]);
 
   const isPinnedCampaignWidgetEnabled = useMemo(() => {
