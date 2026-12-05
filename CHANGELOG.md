@@ -2,6 +2,14 @@
 
 All notable changes to the GTFO Companion App are documented in this file.
 
+## [0.0.25] - 2026-12-04
+- **S3 Training — Statistical Analysis Centre**:
+  - Added the **Statistical Analysis Centre** under **S3 - Training** with **Overview**, **LSO Board**, and **RSO Board** views plus deep-link & share-link support (`gtfo://training/statistics`, `gtfo://training/statistics/lso/{id}`, `gtfo://training/statistics/rso/{id}`).
+  - **Overview** surfaces live Taskforce and Personal flight analytics (Flight Hours, Sorties, Takeoffs, Landings, Ejections, Crashes, Kills, Deaths, Refuelings, and Sortie Attendance) with server filtering and board summary cards.
+  - **LSO & RSO Boards** include the full 15-pass grading matrix, cumulative pilot statistics table, search & facility/aircraft/flight-rules filters, grade legend, multi-circuit breakdown, interactive carrier/runway radar replay & printout scorecard modal, and permission-gated pass/circuit invalidation & restoration.
+- **UI & UX Consistency**:
+  - Standardized page headers (`PageHeader`) and visual styling across views, along with refinements to Task Force News, Settings, Flight Planner, and Tauri backend helpers.
+
 ## [0.0.24] - 2026-12-04
 - **Task Force News & Announcement Notifications**:
   - Added the **Task Force News** blog/dispatch feed (paginated, searchable, and scoped strictly to official GTFO Announcements) with a **Latest Task Force News** widget on the **Home** dashboard and deep-link support (`gtfo://news`).
