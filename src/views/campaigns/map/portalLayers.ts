@@ -1953,33 +1953,34 @@ export function renderClusteredFlightPlansLayer(
       const logoHtml = f.squadron_logo
         ? `<img src="${escapeHtml(
             f.squadron_logo
-          )}" style="height:22px;width:auto;border-radius:3px;object-fit:contain;" />`
-        : `<svg style="width:16px;height:16px;color:#f59e0b;" viewBox="0 0 24 24" fill="currentColor"><path d="M21 16v-2l-8-5V3.5c0-.83-.67-1.5-1.5-1.5S10 2.67 10 3.5V9l-8 5v2l8-2.5V19l-2 1.5V22l3.5-1 3.5 1v-1.5L13 19v-5.5l8 2.5z"/></svg>`;
+          )}" class="shrink-0" style="height:22px;width:auto;border-radius:3px;object-fit:contain;" />`
+        : `<svg class="shrink-0" style="width:16px;height:16px;color:#f59e0b;" viewBox="0 0 24 24" fill="currentColor"><path d="M21 16v-2l-8-5V3.5c0-.83-.67-1.5-1.5-1.5S10 2.67 10 3.5V9l-8 5v2l8-2.5V19l-2 1.5V22l3.5-1 3.5 1v-1.5L13 19v-5.5l8 2.5z"/></svg>`;
       const csIcon = L.divIcon({
         className: 'bg-transparent border-0',
-        html: `<div class="flex items-center gap-2 px-2.5 py-1.5 bg-stone-900/95 hover:bg-stone-800 border border-amber-500/70 rounded-lg shadow-xl backdrop-blur-md cursor-pointer">
+        html: `<div class="inline-flex w-max max-w-[320px] -translate-x-1/2 -translate-y-1/2 items-center gap-2 px-2.5 py-1.5 bg-stone-900/95 hover:bg-stone-800 border border-amber-500/70 rounded-lg shadow-xl backdrop-blur-md cursor-pointer">
           ${logoHtml}
-          <div class="flex flex-col text-left leading-tight">
-            <div class="flex items-center gap-1.5">
-              <span class="text-xs font-bold text-amber-300 font-mono whitespace-nowrap">${escapeHtml(
+          <div class="flex flex-col text-left leading-tight min-w-0">
+            <div class="flex items-center gap-1.5 min-w-0">
+              <span class="text-xs font-bold text-amber-300 font-mono truncate">${escapeHtml(
                 f.callsign || f.name || f.identifier
               )}</span>
-              ${f.is_opfor ? `<span class="text-[11px] font-bold px-1 rounded bg-red-950/80 text-red-400 border border-red-700/80">OPFOR</span>` : ''}
+              ${f.is_opfor ? `<span class="text-[11px] font-bold px-1 rounded bg-red-950/80 text-red-400 border border-red-700/80 shrink-0">OPFOR</span>` : ''}
               ${
                 f.airframe_abbr || f.airframe_name
-                  ? `<span class="text-[11px] font-semibold px-1 rounded bg-sky-950/80 text-sky-300 border border-sky-800/80 whitespace-nowrap">${escapeHtml(
+                  ? `<span class="text-[11px] font-semibold px-1 rounded bg-sky-950/80 text-sky-300 border border-sky-800/80 whitespace-nowrap shrink-0 uppercase">${escapeHtml(
                       f.airframe_abbr || f.airframe_name
                     )}</span>`
                   : ''
               }
             </div>
-            <span class="text-[11px] text-stone-400 font-mono mt-0.5">${f._calcDist} • ${
+            <span class="text-[11px] text-stone-400 font-mono mt-0.5 whitespace-nowrap">${f._calcDist} • ${
           f._calcTime
         }</span>
           </div>
         </div>`,
-        iconSize: [200, 48],
-        iconAnchor: [100, 24],
+        iconSize: [0, 0],
+        iconAnchor: [0, 0],
+        popupAnchor: [0, -24],
       });
 
       const marker = L.marker([cluster.lat, cluster.lon], {
@@ -2023,27 +2024,28 @@ export function renderClusteredFlightPlansLayer(
       const first = cluster.flights[0];
       const clusterIcon = L.divIcon({
         className: 'bg-transparent border-0',
-        html: `<div class="flex items-center gap-2 px-2.5 py-1.5 bg-stone-900/95 hover:bg-stone-800 border border-amber-500/70 rounded-lg shadow-xl backdrop-blur-md cursor-pointer">
+        html: `<div class="inline-flex w-max max-w-[300px] -translate-x-1/2 -translate-y-1/2 items-center gap-2 px-2.5 py-1.5 bg-stone-900/95 hover:bg-stone-800 border border-amber-500/70 rounded-lg shadow-xl backdrop-blur-md cursor-pointer">
           ${
             first.squadron_logo
               ? `<img src="${escapeHtml(
                   first.squadron_logo
-                )}" style="height:22px;width:auto;border-radius:3px;" />`
+                )}" class="shrink-0" style="height:22px;width:auto;border-radius:3px;" />`
               : ''
           }
-          <div class="flex flex-col text-left leading-tight">
-            <span class="text-xs font-bold text-amber-300 tabular-nums">${count} Flight Plans</span>
-            <span class="text-[11px] text-stone-400 font-mono truncate max-w-[140px]">${escapeHtml(
+          <div class="flex flex-col text-left leading-tight min-w-0">
+            <span class="text-xs font-bold text-amber-300 tabular-nums whitespace-nowrap">${count} Flight Plans</span>
+            <span class="text-[11px] text-stone-400 font-mono truncate max-w-[160px]">${escapeHtml(
               cluster.flights
                 .slice(0, 2)
                 .map((fl) => fl.callsign || fl.identifier)
                 .join(', ')
             )}${count > 2 ? ` +${count - 2}` : ''}</span>
           </div>
-          <span class="text-[11px] font-bold font-mono tabular-nums px-1.5 py-0.5 rounded bg-amber-500/20 text-amber-300 border border-amber-500/40">${count}x</span>
+          <span class="text-[11px] font-bold font-mono tabular-nums px-1.5 py-0.5 rounded bg-amber-500/20 text-amber-300 border border-amber-500/40 shrink-0">${count}x</span>
         </div>`,
-        iconSize: [200, 48],
-        iconAnchor: [100, 24],
+        iconSize: [0, 0],
+        iconAnchor: [0, 0],
+        popupAnchor: [0, -24],
       });
 
       const marker = L.marker([cluster.lat, cluster.lon], {

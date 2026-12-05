@@ -13,9 +13,11 @@ import {
   Sparkle,
   Stack,
   Trash,
+  Warehouse,
   Warning,
 } from '@phosphor-icons/react';
 import { AssetCard } from '../components/AssetCard';
+import { PageHeader } from '../components/PageHeader';
 import { useApp } from '../context/AppContext';
 import { RequirementLevel } from '../types';
 import { formatShortDate } from '../utils/formatters';
@@ -212,42 +214,55 @@ export const AssetManagerView: React.FC<AssetManagerViewProps> = ({
   return (
     <div className="space-y-6 pb-8 w-full max-w-[2400px] mx-auto">
       {/* Top Header & Sub-Tab Navigation */}
-      <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-4 pb-4 border-b border-stone-800/80">
-        <div>
-          <h1 className="font-display text-2xl sm:text-3xl font-bold bg-gradient-to-r from-amber-200 via-amber-400 to-amber-200 bg-clip-text text-transparent">
-            Asset Manager
-          </h1>
-          <p className="text-xs text-stone-400 mt-0.5">
-            {subTab === 'library'
-              ? 'Manage, verify, and update all GTFO assets installed in your local DCS environment.'
-              : subTab === 'liveries'
-              ? 'Synchronizes directly into Saved Games\\DCS\\Liveries\\<Aircraft>'
-              : 'Synchronizes directly into Saved Games\\DCS\\Mods\\tech'}
-          </p>
-        </div>
-
-        {/* Sub-Tab Pills */}
-        <div className="flex flex-wrap items-center gap-2 p-1 rounded-2xl bg-stone-900/90 border border-stone-800 shadow-sm w-fit">
-          {tabs.map((tab) => {
-            const isActive = subTab === tab.id;
-            return (
-              <button
-                key={tab.id}
-                onClick={() => handleSelectSubTab(tab.id)}
-                className={`flex items-center gap-2 px-4 py-2 rounded-xl text-xs font-medium transition-all cursor-pointer ${
-                  isActive
-                    ? 'bg-amber-500 text-stone-950 font-bold shadow-md shadow-amber-500/20'
-                    : 'text-stone-400 hover:text-stone-200 hover:bg-stone-800/80'
-                }`}
-              >
-                <span className={isActive ? 'text-stone-950' : 'text-amber-400'}>{tab.icon}</span>
-                <span>{tab.label}</span>
-                {tab.badge}
-              </button>
-            );
-          })}
-        </div>
-      </div>
+      <PageHeader
+        ariaLabel="Asset Manager breadcrumb"
+        breadcrumbs={[
+          { label: 'S4 - Logistics', icon: <Warehouse className="w-3.5 h-3.5" /> },
+          {
+            label: 'Asset Manager',
+            onClick: () => handleSelectSubTab('library'),
+          },
+          {
+            label:
+              subTab === 'library'
+                ? 'Installed Library'
+                : subTab === 'liveries'
+                ? 'Airframe Liveries'
+                : 'Mods',
+            icon: tabs.find((t) => t.id === subTab)?.icon,
+          },
+        ]}
+        title="Asset Manager"
+        subtitle={
+          subTab === 'library'
+            ? 'Manage, verify, and update all GTFO assets installed in your local DCS environment.'
+            : subTab === 'liveries'
+            ? 'Synchronizes directly into Saved Games\\DCS\\Liveries\\<Aircraft>'
+            : 'Synchronizes directly into Saved Games\\DCS\\Mods\\tech'
+        }
+        actions={
+          <div className="flex flex-wrap items-center gap-2 p-1 rounded-2xl bg-stone-950/90 border border-stone-800 shadow-sm w-fit">
+            {tabs.map((tab) => {
+              const isActive = subTab === tab.id;
+              return (
+                <button
+                  key={tab.id}
+                  onClick={() => handleSelectSubTab(tab.id)}
+                  className={`flex items-center gap-2 px-4 py-2 rounded-xl text-xs font-medium transition-all cursor-pointer ${
+                    isActive
+                      ? 'bg-amber-500 text-stone-950 font-bold shadow-md shadow-amber-500/20'
+                      : 'text-stone-400 hover:text-stone-200 hover:bg-stone-800/80'
+                  }`}
+                >
+                  <span className={isActive ? 'text-stone-950' : 'text-amber-400'}>{tab.icon}</span>
+                  <span>{tab.label}</span>
+                  {tab.badge}
+                </button>
+              );
+            })}
+          </div>
+        }
+      />
 
       {/* ============================================================ */}
       {/* TAB 1: INSTALLED LIBRARY                                     */}

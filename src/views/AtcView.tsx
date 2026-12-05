@@ -38,6 +38,7 @@ import {
   User,
   WarningCircle,
 } from '@phosphor-icons/react';
+import { PageHeader } from '../components/PageHeader';
 import { useApp } from '../context/AppContext';
 import { ShareLinkButton } from '../components/ShareLinkButton';
 import {
@@ -1325,114 +1326,127 @@ export const AtcView: React.FC = () => {
   return (
     <div className="space-y-6 w-full max-w-[2400px] mx-auto">
       {/* Top Header Banner */}
-      <div className="relative rounded-2xl overflow-hidden border border-stone-800 bg-stone-900/85 p-6 shadow-xl">
-        <div className="absolute -top-24 -right-24 w-96 h-96 rounded-full bg-amber-500/10 blur-3xl pointer-events-none" />
-        <div className="relative z-10 flex flex-col lg:flex-row lg:items-center justify-between gap-5">
-          <div className="space-y-2 max-w-3xl">
-            <h1 className="font-display text-2xl sm:text-3xl font-bold tracking-tight bg-gradient-to-r from-amber-200 via-amber-400 to-amber-200 bg-clip-text text-transparent">
-              Operational Air Traffic Control
-            </h1>
-            <p className="text-sm text-stone-400 leading-relaxed">
-              Centralized hub for filed flight plans, data cartridges, and route presets.
-            </p>
-          </div>
-
-          <div className="flex flex-wrap items-center gap-3 shrink-0">
-            <ShareLinkButton target={{ type: 'atc' }} label="Share ATC" />
+      <PageHeader
+        ariaLabel="Air Traffic Control breadcrumb"
+        breadcrumbs={[
+          { label: 'S2 - Operations', icon: <Crosshair className="w-3.5 h-3.5" /> },
+          {
+            label: 'Air Traffic Control',
+            icon: <Compass className="w-3.5 h-3.5" />,
+          },
+          {
+            label: viewMode === 'member' ? 'My Plans' : 'ATC Filed Plans',
+            icon:
+              viewMode === 'member' ? (
+                <User className="w-3.5 h-3.5" />
+              ) : (
+                <Broadcast className="w-3.5 h-3.5" />
+              ),
+            badge:
+              viewMode === 'member'
+                ? memberFlightPlans.length
+                : filedFlightPlans.length,
+          },
+        ]}
+        title="Operational Air Traffic Control"
+        subtitle="Centralized hub for filed flight plans, data cartridges, and route presets."
+        actions={
+          <>
+            <ShareLinkButton target={{ type: 'atc' }} label="Share ATC" className="h-10" />
 
             <button
               onClick={() => syncFlightPlans()}
               disabled={isLoadingFlightPlans}
-              className="px-4 py-2.5 rounded-xl bg-stone-800 hover:bg-stone-700 border border-stone-700 text-stone-200 text-xs font-semibold flex items-center gap-2 transition-all disabled:opacity-50"
+              className="h-10 px-3.5 rounded-xl bg-stone-950 hover:bg-stone-800 border border-stone-800 hover:border-amber-500/40 text-stone-300 hover:text-amber-300 text-xs font-medium flex items-center gap-2 transition-all disabled:opacity-50 cursor-pointer"
             >
               <ArrowsClockwise
-                className={`w-4 h-4 text-amber-400 ${isLoadingFlightPlans ? 'animate-spin' : ''}`}
+                className={`w-3.5 h-3.5 text-amber-400 ${isLoadingFlightPlans ? 'animate-spin' : ''}`}
               />
-              <span>SYNC PORTAL FLIGHT PLANS</span>
+              <span>Sync Flight Plans</span>
             </button>
-          </div>
-        </div>
-
-        {/* View Mode Switcher & Stats Bar */}
-        <div className="relative z-10 mt-6 pt-5 border-t border-stone-800/90 flex flex-col md:flex-row md:items-center justify-between gap-4">
-          <div className="inline-flex p-1 bg-stone-950/80 border border-stone-800 rounded-xl">
-            <button
-              onClick={() => {
-                setViewMode('member');
-                if (memberFlightPlans[0]) setSelectedPlanId(memberFlightPlans[0].id);
-              }}
-              className={`px-3.5 py-2 rounded-lg text-xs font-display font-semibold transition-all flex items-center gap-2 ${
-                viewMode === 'member'
-                  ? 'bg-amber-500 text-stone-950 shadow-md font-bold'
-                  : 'text-stone-400 hover:text-stone-200'
-              }`}
-            >
-              <User className="w-4 h-4" />
-              <span>My Plans</span>
-              <span className="px-1.5 py-0.2 rounded-full bg-stone-900/60 text-[11px] font-mono tabular-nums">
-                {memberFlightPlans.length}
-              </span>
-            </button>
-
-            <button
-              onClick={() => {
-                setViewMode('filed');
-                const firstVisible = sortPlans(
-                  filedFlightPlans.filter((p) => isPlanInFiledScope(p, effectiveFiledScope)),
-                  sortMode
-                )[0];
-                if (firstVisible) setSelectedPlanId(firstVisible.id);
-              }}
-              className={`px-3.5 py-2 rounded-lg text-xs font-display font-semibold transition-all flex items-center gap-2 ${
-                viewMode === 'filed'
-                  ? 'bg-emerald-500 text-stone-950 shadow-md font-bold'
-                  : 'text-stone-400 hover:text-stone-200'
-              }`}
-            >
-              <Broadcast className="w-4 h-4" />
-              <span>ATC Filed Plans</span>
-              <span className="px-1.5 py-0.2 rounded-full bg-stone-900/60 text-[11px] font-mono tabular-nums">
-                {filedFlightPlans.length}
-              </span>
-            </button>
-          </div>
-
-          {/* Stat Badges for Active Mode */}
-          {viewMode === 'member' && (
-            <div className="flex flex-wrap items-center gap-2 text-xs tabular-nums">
-              <span className="px-2.5 py-1 rounded-lg bg-stone-950 border border-stone-800 text-stone-300">
-                Missions: <strong className="font-mono text-amber-400">{memberFlightPlansMeta.missions_count}</strong>
-              </span>
-              <span className="px-2.5 py-1 rounded-lg bg-stone-950 border border-stone-800 text-stone-300">
-                Authored: <strong className="font-mono text-amber-400">{memberFlightPlansMeta.authored_count}</strong>
-              </span>
-              <span className="px-2.5 py-1 rounded-lg bg-stone-950 border border-stone-800 text-stone-300">
-                Private: <strong className="font-mono text-purple-400">{memberFlightPlansMeta.private_count}</strong>
-              </span>
-            </div>
-          )}
-
-          {viewMode === 'filed' && (
-            <div className="flex flex-wrap items-center gap-2 text-xs tabular-nums">
-              <span className="px-2.5 py-1 rounded-lg bg-stone-950 border border-stone-800 text-stone-300">
-                Total Filed: <strong className="font-mono text-emerald-400">{filedFlightPlans.length}</strong>
-              </span>
-              {hasActiveScopeContext && (
-                <span
-                  className="px-2.5 py-1 rounded-lg bg-stone-950 border border-stone-800 text-stone-300 truncate max-w-[18rem]"
-                  title={
-                    activeOrOpenMissionNames.length > 0
-                      ? `Active / Open missions: ${activeOrOpenMissionNames.join(', ')}`
-                      : `Active sortie: ${activeSortie?.name}`
-                  }
-                >
-                  Active / Open: <strong className="font-mono text-amber-400">{activeFiledCount}</strong>
+          </>
+        }
+        footer={
+          <div className="flex flex-col md:flex-row md:items-center justify-between gap-4">
+            <div className="inline-flex p-1 bg-stone-950/80 border border-stone-800 rounded-xl">
+              <button
+                onClick={() => {
+                  setViewMode('member');
+                  if (memberFlightPlans[0]) setSelectedPlanId(memberFlightPlans[0].id);
+                }}
+                className={`px-3.5 py-2 rounded-lg text-xs font-display font-semibold transition-all flex items-center gap-2 ${
+                  viewMode === 'member'
+                    ? 'bg-amber-500 text-stone-950 shadow-md font-bold'
+                    : 'text-stone-400 hover:text-stone-200'
+                }`}
+              >
+                <User className="w-4 h-4" />
+                <span>My Plans</span>
+                <span className="px-1.5 py-0.2 rounded-full bg-stone-900/60 text-[11px] font-mono tabular-nums">
+                  {memberFlightPlans.length}
                 </span>
-              )}
+              </button>
+
+              <button
+                onClick={() => {
+                  setViewMode('filed');
+                  const firstVisible = sortPlans(
+                    filedFlightPlans.filter((p) => isPlanInFiledScope(p, effectiveFiledScope)),
+                    sortMode
+                  )[0];
+                  if (firstVisible) setSelectedPlanId(firstVisible.id);
+                }}
+                className={`px-3.5 py-2 rounded-lg text-xs font-display font-semibold transition-all flex items-center gap-2 ${
+                  viewMode === 'filed'
+                    ? 'bg-emerald-500 text-stone-950 shadow-md font-bold'
+                    : 'text-stone-400 hover:text-stone-200'
+                }`}
+              >
+                <Broadcast className="w-4 h-4" />
+                <span>ATC Filed Plans</span>
+                <span className="px-1.5 py-0.2 rounded-full bg-stone-900/60 text-[11px] font-mono tabular-nums">
+                  {filedFlightPlans.length}
+                </span>
+              </button>
             </div>
-          )}
-        </div>
-      </div>
+
+            {/* Stat Badges for Active Mode */}
+            {viewMode === 'member' && (
+              <div className="flex flex-wrap items-center gap-2 text-xs tabular-nums">
+                <span className="px-2.5 py-1 rounded-lg bg-stone-950 border border-stone-800 text-stone-300">
+                  Missions: <strong className="font-mono text-amber-400">{memberFlightPlansMeta.missions_count}</strong>
+                </span>
+                <span className="px-2.5 py-1 rounded-lg bg-stone-950 border border-stone-800 text-stone-300">
+                  Authored: <strong className="font-mono text-amber-400">{memberFlightPlansMeta.authored_count}</strong>
+                </span>
+                <span className="px-2.5 py-1 rounded-lg bg-stone-950 border border-stone-800 text-stone-300">
+                  Private: <strong className="font-mono text-purple-400">{memberFlightPlansMeta.private_count}</strong>
+                </span>
+              </div>
+            )}
+
+            {viewMode === 'filed' && (
+              <div className="flex flex-wrap items-center gap-2 text-xs tabular-nums">
+                <span className="px-2.5 py-1 rounded-lg bg-stone-950 border border-stone-800 text-stone-300">
+                  Total Filed: <strong className="font-mono text-emerald-400">{filedFlightPlans.length}</strong>
+                </span>
+                {hasActiveScopeContext && (
+                  <span
+                    className="px-2.5 py-1 rounded-lg bg-stone-950 border border-stone-800 text-stone-300 truncate max-w-[18rem]"
+                    title={
+                      activeOrOpenMissionNames.length > 0
+                        ? `Active / Open missions: ${activeOrOpenMissionNames.join(', ')}`
+                        : `Active sortie: ${activeSortie?.name}`
+                    }
+                  >
+                    Active / Open: <strong className="font-mono text-amber-400">{activeFiledCount}</strong>
+                  </span>
+                )}
+              </div>
+            )}
+          </div>
+        }
+      />
 
       {/* Main Master-Detail Grid */}
       <div className="grid grid-cols-1 lg:grid-cols-12 gap-6">

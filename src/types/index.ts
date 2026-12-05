@@ -405,6 +405,9 @@ export interface FlightPlanSummary {
     discord_id: string | null;
   } | null;
   is_dtc_compatible: boolean;
+  can_edit?: boolean;
+  can_delete?: boolean;
+  can_file_atc?: boolean;
   detail_url?: string;
   download_urls: FlightPlanDownloadUrls;
   file_atc_url?: string;
@@ -472,6 +475,7 @@ export interface FlightPlanDetail extends FlightPlanSummary {
   flight_plan_id?: number;
   can_edit?: boolean;
   can_delete?: boolean;
+  can_file_atc?: boolean;
   is_f18?: boolean;
   is_f16?: boolean;
   is_f14?: boolean;
@@ -2020,6 +2024,7 @@ export interface CampaignMapFlightPlanBrief {
   filed_at?: string | null;
   can_edit: boolean;
   can_delete: boolean;
+  can_file_atc?: boolean;
   color: string;
   route_points: Array<any>;
   points_count: number;
@@ -2427,6 +2432,19 @@ export interface AnnouncementItem {
   published_at: string | null;
   created_at: string | null;
   updated_at: string | null;
+}
+
+export interface AnnouncementNeighbor {
+  id: number;
+  title: string;
+  published_at: string | null;
+  created_at: string | null;
+  status: 'published' | 'scheduled' | 'draft';
+}
+
+export interface AnnouncementNeighbors {
+  newer: AnnouncementNeighbor | null;
+  older: AnnouncementNeighbor | null;
 }
 
 export interface AnnouncementMentionOption {

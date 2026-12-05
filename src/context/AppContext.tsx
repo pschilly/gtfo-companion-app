@@ -39,6 +39,7 @@ import {
   updateDcsNicknameCommand,
   installJf17CustomAirspaceCommand,
   getJf17CustomAirspacePathCommand,
+  appendAppLogCommand,
 } from '../services/tauriBridge';
 import {
   ActiveSortie,
@@ -361,6 +362,7 @@ interface NavigationHistoryEntry {
   activeCampaignSubTab: CampaignSubTab;
   selectedTrainingMapId: number | null;
   rosterSquadronFilter: string | null;
+  selectedAnnouncementId: number | null;
 }
 
 const MAX_NAVIGATION_HISTORY = 50;
@@ -709,6 +711,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         activeCampaignSubTab: 'overview',
         selectedTrainingMapId: null,
         rosterSquadronFilter: null,
+        selectedAnnouncementId: null,
       },
     ],
     index: 0,
@@ -731,6 +734,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       activeCampaignSubTab: activeTab === 'campaigns' ? activeCampaignSubTab : 'overview',
       selectedTrainingMapId: activeTab === 'training_maps' ? selectedTrainingMapId : null,
       rosterSquadronFilter: activeTab === 'roster' ? rosterSquadronFilter : null,
+      selectedAnnouncementId: activeTab === 'news' ? selectedAnnouncementId : null,
     };
 
     const { entries, index } = navHistoryRef.current;
@@ -742,7 +746,8 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       prev.selectedCampaignId === next.selectedCampaignId &&
       prev.activeCampaignSubTab === next.activeCampaignSubTab &&
       prev.selectedTrainingMapId === next.selectedTrainingMapId &&
-      prev.rosterSquadronFilter === next.rosterSquadronFilter
+      prev.rosterSquadronFilter === next.rosterSquadronFilter &&
+      prev.selectedAnnouncementId === next.selectedAnnouncementId
     ) {
       return;
     }
@@ -784,6 +789,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     activeCampaignSubTab,
     selectedTrainingMapId,
     rosterSquadronFilter,
+    selectedAnnouncementId,
   ]);
 
   const applyHistoryEntry = useCallback((entry: NavigationHistoryEntry) => {
@@ -801,6 +807,11 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       }
     } else if (entry.activeTab === 'roster') {
       setRosterSquadronFilter(entry.rosterSquadronFilter);
+    } else if (entry.activeTab === 'news') {
+      setSelectedAnnouncementId(entry.selectedAnnouncementId);
+    }
+    if (entry.activeTab !== 'news') {
+      setSelectedAnnouncementId(null);
     }
     setActiveTab(entry.activeTab);
   }, []);
@@ -981,6 +992,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         source,
         message,
       };
+      appendAppLogCommand(level, source, message);
       setLogs((prev) => [entry, ...prev.slice(0, 149)]);
     },
     []

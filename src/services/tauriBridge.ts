@@ -972,4 +972,14 @@ export async function sendPortalApiRequest<T = any>(
   return (await resp.json()) as T;
 }
 
+export function appendAppLogCommand(level: string, source: string, message: string): void {
+  if (!isTauriRuntime()) return;
+  invoke('append_app_log', { level, source, message }).catch(() => {});
+}
+
+export async function getAppLogsDirCommand(): Promise<string> {
+  if (!isTauriRuntime()) return '';
+  return await invoke<string>('get_app_logs_dir');
+}
+
 

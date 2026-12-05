@@ -226,7 +226,7 @@ export const CampaignMapTab: React.FC<CampaignMapTabProps> = ({
       devPermissionOverrides.enabled &&
       devPermissionOverrides.forceRecordsReadOnly
     ) {
-      return { ...rawActivePlan, can_edit: false };
+      return { ...rawActivePlan, can_edit: false, can_delete: false, can_file_atc: false };
     }
     return rawActivePlan;
   }, [rawActivePlan, devPermissionOverrides]);
@@ -675,7 +675,7 @@ export const CampaignMapTab: React.FC<CampaignMapTabProps> = ({
         );
         if (!isCtrlPressed || !openWindowsFlightRef.current) return;
         const plan = activePlanRef.current;
-        if (!plan || plan.can_edit === false) return;
+        if (!plan || plan.can_edit !== true) return;
 
         if (clickEv.originalEvent && typeof clickEv.originalEvent.stopPropagation === 'function') {
           clickEv.originalEvent.stopPropagation();
@@ -813,8 +813,9 @@ export const CampaignMapTab: React.FC<CampaignMapTabProps> = ({
   // Open a specific flight plan into activePlan + open Flight Planner floating window
   const mutatePlan = useCallback(
     (updater: (prev: FlightPlanDetail) => FlightPlanDetail) => {
+      if (!activePlanRef.current || activePlanRef.current.can_edit !== true) return;
       setActivePlan((prev) => {
-        if (!prev) return prev;
+        if (!prev || prev.can_edit !== true) return prev;
         return updater(prev);
       });
       setIsPlanDirty(true);
@@ -1014,10 +1015,10 @@ export const CampaignMapTab: React.FC<CampaignMapTabProps> = ({
     (latlng: L.LatLng, targetSeq = activeSequence) => {
       const plan = activePlanRef.current;
       const map = mapRef.current;
-      if (!plan || !map || !mapData?.permissions.canManageFlightPlans) return;
+      if (!plan || !map || plan.can_edit !== true) return;
 
       const af =
-        mapData.airframesCatalog.find((a) => Number(a.id) === Number(plan.airframe_id)) || null;
+        mapData?.airframesCatalog.find((a) => Number(a.id) === Number(plan.airframe_id)) || null;
       const isF14 = isF14Airframe(plan, af);
       const pts = [...(plan.route_points || [])];
 
@@ -1165,7 +1166,7 @@ export const CampaignMapTab: React.FC<CampaignMapTabProps> = ({
   const handleAddTargetPoint = useCallback(
     (coords: { lat: number; lng: number }, customData?: Partial<FlightPlanRoutePoint>) => {
       const plan = activePlanRef.current;
-      if (!plan || !mapData?.permissions.canManageFlightPlans) return;
+      if (!plan || plan.can_edit !== true) return;
       const cleanLat = Number(coords.lat.toFixed(6));
       const cleanLng = Number(coords.lng.toFixed(6));
       const pts = [...(plan.route_points || [])];
@@ -1207,7 +1208,7 @@ export const CampaignMapTab: React.FC<CampaignMapTabProps> = ({
   const handleAddAdditionalPoint = useCallback(
     (coords: { lat: number; lng: number }, customData?: Partial<FlightPlanRoutePoint>) => {
       const plan = activePlanRef.current;
-      if (!plan || !mapData?.permissions.canManageFlightPlans) return;
+      if (!plan || plan.can_edit !== true) return;
       const pts = [...(plan.route_points || [])];
       const existingAdd = pts.filter((p) => isAdditionalPoint(p));
       if (existingAdd.length >= 40) {
@@ -1358,6 +1359,10 @@ export const CampaignMapTab: React.FC<CampaignMapTabProps> = ({
           'warning',
           `Open a flight plan first to insert "${proc.name}", then re-click the procedure action.`
         );
+        return;
+      }
+      if (plan.can_edit !== true) {
+        handleNotify('warning', 'This flight plan is read-only. Copy it first to apply procedures.');
         return;
       }
 
@@ -1519,6 +1524,10 @@ export const CampaignMapTab: React.FC<CampaignMapTabProps> = ({
         );
         return;
       }
+      if (plan.can_edit !== true) {
+        handleNotify('warning', 'This flight plan is read-only. Copy it first to change airfields.');
+        return;
+      }
       const { isDeparture, isDestination } = matchAirbaseRole(airbase, plan);
       const isAlreadyRole = role === 'departure' ? isDeparture : isDestination;
       const shouldClear = toggleOffIfCurrent && isAlreadyRole;
@@ -1549,6 +1558,10 @@ export const CampaignMapTab: React.FC<CampaignMapTabProps> = ({
           'warning',
           `Create or select a flight plan to toggle ${airbase.name} as a divert airfield.`
         );
+        return;
+      }
+      if (plan.can_edit !== true) {
+        handleNotify('warning', 'This flight plan is read-only. Copy it first to change diverts.');
         return;
       }
       const matchKey = airbase.name.trim().toLowerCase();
@@ -1856,9 +1869,7 @@ export const CampaignMapTab: React.FC<CampaignMapTabProps> = ({
       plan: activePlan,
       airframe: af,
       mapData,
-      editable: Boolean(
-        activePlan && activePlan.can_edit !== false && mapData?.permissions.canManageFlightPlans
-      ),
+      editable: Boolean(activePlan && activePlan.can_edit === true),
       isOpen: openWindows.flight,
       unit,
       activeSequence,
@@ -2205,9 +2216,7 @@ export const CampaignMapTab: React.FC<CampaignMapTabProps> = ({
 
       const lat = Number(e.latlng.lat.toFixed(6));
       const lng = Number(e.latlng.lng.toFixed(6));
-      const canEditPlan = Boolean(
-        activePlan && activePlan.can_edit !== false && mapData?.permissions.canManageFlightPlans
-      );
+      const canEditPlan = Boolean(activePlan && activePlan.can_edit === true);
 
       if (avionicsDrawTarget && activePlan && canEditPlan) {
         const res = appendPointToAvionicsDrawTarget(
@@ -2648,9 +2657,7 @@ export const CampaignMapTab: React.FC<CampaignMapTabProps> = ({
                   <span>Add Measure Point Here</span>
                 </button>
 
-                {activePlan &&
-                  activePlan.can_edit !== false &&
-                  mapData?.permissions.canManageFlightPlans && (
+                {activePlan && activePlan.can_edit === true && (
                     <>
                       <button
                         type="button"
@@ -2785,12 +2792,7 @@ export const CampaignMapTab: React.FC<CampaignMapTabProps> = ({
               ab,
               activePlan
             );
-            const canPlanAirbase =
-              Boolean(
-                mapData?.permissions.canManageFlightPlans ||
-                  mapData?.permissions.canCreateFlightPlan
-              ) &&
-              (!activePlan || activePlan.can_edit !== false);
+            const canPlanAirbase = Boolean(activePlan && activePlan.can_edit === true);
 
             const sortedProcedures = [...(ab.procedures || [])];
             const procCategories: Array<{

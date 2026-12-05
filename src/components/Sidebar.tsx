@@ -74,6 +74,7 @@ export const Sidebar: React.FC = () => {
     trainingSortiesList,
     activeElectionSummary,
     currentAppVersion,
+    setSelectedAnnouncementId,
   } = useApp();
 
   const [showLogoutConfirm, setShowLogoutConfirm] = useState(false);
@@ -463,7 +464,10 @@ export const Sidebar: React.FC = () => {
                 </button>
 
                 <button
-                  onClick={() => setActiveTab('news')}
+                  onClick={() => {
+                    setSelectedAnnouncementId(null);
+                    setActiveTab('news');
+                  }}
                   title="Task Force News"
                   aria-label="Task Force News"
                   className={`w-10 h-10 mx-auto rounded-xl flex items-center justify-center relative transition-all duration-150 ${
@@ -724,7 +728,10 @@ export const Sidebar: React.FC = () => {
                 </button>
 
                 <button
-                  onClick={() => setActiveTab('news')}
+                  onClick={() => {
+                    setSelectedAnnouncementId(null);
+                    setActiveTab('news');
+                  }}
                   className={`w-full flex items-center justify-between px-3 py-2 rounded-lg text-sm transition-all duration-150 relative ${
                     activeTab === 'news'
                       ? 'font-semibold text-amber-400 bg-amber-500/10 shadow-sm'

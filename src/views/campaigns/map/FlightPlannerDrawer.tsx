@@ -254,13 +254,18 @@ export const FlightPlannerDrawer: React.FC<FlightPlannerDrawerProps> = ({
 
   const canEdit = useMemo(() => {
     if (!activePlan) return false;
-    if (typeof activePlan.can_edit === 'boolean') return activePlan.can_edit;
-    return Boolean(mapData.permissions?.canManageFlightPlans);
-  }, [activePlan, mapData.permissions]);
+    return activePlan.can_edit === true;
+  }, [activePlan]);
 
   const canDelete = useMemo(() => {
     if (!activePlan) return false;
     if (typeof activePlan.can_delete === 'boolean') return activePlan.can_delete;
+    return canEdit;
+  }, [activePlan, canEdit]);
+
+  const canFileAtc = useMemo(() => {
+    if (!activePlan) return false;
+    if (typeof activePlan.can_file_atc === 'boolean') return activePlan.can_file_atc;
     return canEdit;
   }, [activePlan, canEdit]);
 
@@ -865,7 +870,7 @@ export const FlightPlannerDrawer: React.FC<FlightPlannerDrawerProps> = ({
 
   // Delete plan
   const handleConfirmDeletePlan = async () => {
-    if (!activePlan) return;
+    if (!activePlan || !canDelete) return;
     setIsBusy(true);
     try {
       await deleteCampaignFlightPlan(baseUrl, activePlan.id, { discordId, token: authToken });
@@ -888,7 +893,7 @@ export const FlightPlannerDrawer: React.FC<FlightPlannerDrawerProps> = ({
 
   // File / Refile with ATC
   const handleFileWithAtc = async () => {
-    if (!activePlan) return;
+    if (!activePlan || !canFileAtc) return;
     setIsSendingAtc(true);
     try {
       if (isPlanDirty && canEdit) {
@@ -1024,7 +1029,7 @@ export const FlightPlannerDrawer: React.FC<FlightPlannerDrawerProps> = ({
 
   // Header Badge & Actions inside FloatingToolWindow titlebar
   const titlebarBadge = activePlan ? (
-    <div className="flex items-center gap-1.5 mr-1 max-w-[200px]">
+    <div className="flex items-center gap-1.5 mr-1 max-w-[260px]">
       <span className="text-xs font-bold text-white truncate">
         {activePlan.callsign || activePlan.name || 'Draft Plan'}
       </span>
@@ -1037,6 +1042,14 @@ export const FlightPlannerDrawer: React.FC<FlightPlannerDrawerProps> = ({
       >
         {activePlan.is_opfor ? 'OPFOR' : 'BLUFOR'}
       </span>
+      {!canEdit && (
+        <span
+          title="Read-only plan: Copy or Export it for your own edits"
+          className="text-[10px] font-semibold px-1.5 py-0.5 rounded uppercase shrink-0 border bg-stone-800/90 text-stone-300 border-stone-700"
+        >
+          Read-Only
+        </span>
+      )}
     </div>
   ) : undefined;
 
@@ -2146,22 +2159,24 @@ export const FlightPlannerDrawer: React.FC<FlightPlannerDrawerProps> = ({
 
 
 
-                <button
-                  type="button"
-                  disabled={isSendingAtc}
-                  onClick={() => void handleFileWithAtc()}
-                  title={activePlan.filed_at ? `Filed with ATC: ${activePlan.filed_at}` : 'File with ATC'}
-                  className="px-3 py-1 rounded bg-sky-500 hover:bg-sky-400 text-stone-950 font-bold text-xs transition-colors flex items-center gap-1.5 shadow-sm disabled:opacity-50 cursor-pointer"
-                >
-                  <PaperPlaneTilt className="size-3.5" weight="bold" />
-                  <span>
-                    {isSendingAtc
-                      ? 'Filing...'
-                      : activePlan.filed_at
-                        ? 'Refile with ATC'
-                        : 'File with ATC'}
-                  </span>
-                </button>
+                {canFileAtc && (
+                  <button
+                    type="button"
+                    disabled={isSendingAtc}
+                    onClick={() => void handleFileWithAtc()}
+                    title={activePlan.filed_at ? `Filed with ATC: ${activePlan.filed_at}` : 'File with ATC'}
+                    className="px-3 py-1 rounded bg-sky-500 hover:bg-sky-400 text-stone-950 font-bold text-xs transition-colors flex items-center gap-1.5 shadow-sm disabled:opacity-50 cursor-pointer"
+                  >
+                    <PaperPlaneTilt className="size-3.5" weight="bold" />
+                    <span>
+                      {isSendingAtc
+                        ? 'Filing...'
+                        : activePlan.filed_at
+                          ? 'Refile with ATC'
+                          : 'File with ATC'}
+                    </span>
+                  </button>
+                )}
 
                 {/* Upward Export Dropdown */}
                 <div ref={exportMenuRef} className="relative">
@@ -2222,26 +2237,30 @@ export const FlightPlannerDrawer: React.FC<FlightPlannerDrawerProps> = ({
                           </button>
                         )}
 
-                        <div className="border-t border-stone-800 my-0.5" />
+                        {canFileAtc && (
+                          <>
+                            <div className="border-t border-stone-800 my-0.5" />
 
-                        <button
-                          type="button"
-                          onClick={() => {
-                            setExportMenuOpen(false);
-                            void handleFileWithAtc();
-                          }}
-                          className="text-left px-3 py-1.5 text-xs text-sky-400 hover:bg-stone-800 hover:text-sky-300 rounded transition-colors flex items-center justify-between gap-4 font-medium whitespace-nowrap cursor-pointer"
-                        >
-                          <span>
-                            {activePlan.filed_at
-                              ? 'Refile with ATC (Discord)'
-                              : 'File with ATC (Discord)'}
-                          </span>
-                          <PaperPlaneTilt
-                            className="size-4 text-sky-400 shrink-0"
-                            weight="duotone"
-                          />
-                        </button>
+                            <button
+                              type="button"
+                              onClick={() => {
+                                setExportMenuOpen(false);
+                                void handleFileWithAtc();
+                              }}
+                              className="text-left px-3 py-1.5 text-xs text-sky-400 hover:bg-stone-800 hover:text-sky-300 rounded transition-colors flex items-center justify-between gap-4 font-medium whitespace-nowrap cursor-pointer"
+                            >
+                              <span>
+                                {activePlan.filed_at
+                                  ? 'Refile with ATC (Discord)'
+                                  : 'File with ATC (Discord)'}
+                              </span>
+                              <PaperPlaneTilt
+                                className="size-4 text-sky-400 shrink-0"
+                                weight="duotone"
+                              />
+                            </button>
+                          </>
+                        )}
                       </div>
                     </div>
                   )}

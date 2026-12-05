@@ -3,12 +3,12 @@ import {
   AirplaneTakeoff,
   ArrowsClockwise,
   CaretDown,
-  CaretRight,
   Check,
   GlobeHemisphereWest,
   GraduationCap,
   MapTrifold,
 } from '@phosphor-icons/react';
+import { PageHeader } from '../components/PageHeader';
 import { ShareLinkButton } from '../components/ShareLinkButton';
 import { useApp } from '../context/AppContext';
 import { TrainingMapItem } from '../types';
@@ -75,69 +75,38 @@ export const TrainingMapsView: React.FC = () => {
       }
     >
       {/* HEADER & TRAINING MAP SELECTION CONTROLS */}
-      <div
-        className={
-          hasMaps
-            ? 'relative z-30 rounded-2xl border border-stone-800 bg-stone-900/90 px-4 py-3 shadow-xl space-y-2 shrink-0'
-            : 'relative z-30 rounded-3xl border border-stone-800 bg-stone-900/90 p-5 sm:p-6 shadow-xl space-y-4'
-        }
-      >
-        {/* Breadcrumb */}
-        <nav
-          aria-label="Training map breadcrumb"
-          className={`flex flex-wrap items-center gap-1.5 text-xs font-medium text-stone-400 border-b border-stone-800/70 ${
-            hasMaps ? 'pb-2' : 'pb-3'
-          }`}
-        >
-          <span className="inline-flex items-center gap-1.5 text-stone-300 font-semibold">
-            <GraduationCap className="w-3.5 h-3.5 text-sky-400" />
-            <span>S3 - Training</span>
-          </span>
-
-          <CaretRight className="w-3 h-3 text-stone-600 shrink-0" />
-
-          <span className="px-1.5 py-0.5 text-stone-300">Training Maps</span>
-
-          {selectedTrainingMap && (
-            <>
-              <CaretRight className="w-3 h-3 text-stone-600 shrink-0" />
-              <span className="px-1.5 py-0.5 text-stone-200 max-w-[240px] truncate font-medium">
-                {selectedTrainingMap.name}
+      <PageHeader
+        compact={hasMaps}
+        className="relative z-30"
+        ariaLabel="Training map breadcrumb"
+        breadcrumbs={[
+          { label: 'S3 - Training', icon: <GraduationCap className="w-3.5 h-3.5" /> },
+          { label: 'Training Maps' },
+          ...(selectedTrainingMap
+            ? [{ label: selectedTrainingMap.name }]
+            : []),
+          {
+            label: 'Tactical Map & Flight Planner',
+            icon: <MapTrifold className="w-3.5 h-3.5" />,
+          },
+        ]}
+        title={
+          <span className="flex flex-wrap items-center gap-2.5">
+            <span>
+              {selectedTrainingMap
+                ? `${selectedTrainingMap.name} — Training Map`
+                : 'S3 Training Maps & Flight Planners'}
+            </span>
+            {selectedTrainingMap?.dcsServer && (
+              <span className="px-2.5 py-0.5 rounded-full bg-sky-500/15 text-sky-300 border border-sky-500/30 text-xs font-semibold inline-flex items-center gap-1.5">
+                <span className="w-1.5 h-1.5 rounded-full bg-sky-400 animate-pulse" />
+                <span>{selectedTrainingMap.dcsServer}</span>
               </span>
-            </>
-          )}
-
-          <CaretRight className="w-3 h-3 text-stone-600 shrink-0" />
-
-          <span className="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full bg-sky-500/15 border border-sky-500/30 text-sky-300 font-bold">
-            <MapTrifold className="w-3.5 h-3.5" />
-            <span>Tactical Map &amp; Flight Planner</span>
+            )}
           </span>
-        </nav>
-
-        <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-4">
-          <div className="space-y-1.5">
-            <div className="flex flex-wrap items-center gap-2.5">
-              <h1
-                className={`font-display font-bold text-stone-100 ${
-                  hasMaps ? 'text-lg sm:text-xl' : 'text-2xl sm:text-3xl'
-                }`}
-              >
-                {selectedTrainingMap
-                  ? `${selectedTrainingMap.name} — Training Map`
-                  : 'S3 Training Maps & Flight Planners'}
-              </h1>
-
-              {selectedTrainingMap?.dcsServer && (
-                <span className="px-2.5 py-0.5 rounded-full bg-sky-500/15 text-sky-300 border border-sky-500/30 text-xs font-semibold inline-flex items-center gap-1.5">
-                  <span className="w-1.5 h-1.5 rounded-full bg-sky-400 animate-pulse" />
-                  <span>{selectedTrainingMap.dcsServer}</span>
-                </span>
-              )}
-            </div>
-          </div>
-
-          <div className="flex flex-wrap items-center gap-2 shrink-0">
+        }
+        actions={
+          <>
             {trainingMapsList.length > 0 && selectedTrainingMap && (
               <div ref={mapMenuRef} className="relative">
                 <button
@@ -315,9 +284,9 @@ export const TrainingMapsView: React.FC = () => {
               />
               <span>Refresh</span>
             </button>
-          </div>
-        </div>
-      </div>
+          </>
+        }
+      />
 
       {/* EMPTY / LOADING STATE OR EMBEDDED MAP */}
       {!selectedTrainingMap ? (

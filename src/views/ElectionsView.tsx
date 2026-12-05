@@ -22,6 +22,7 @@ import {
   X,
 } from '@phosphor-icons/react';
 import { MarkdownViewer } from '../components/MarkdownViewer';
+import { PageHeader } from '../components/PageHeader';
 import { STATIC_CONFIG } from '../config/constants';
 import { useApp } from '../context/AppContext';
 import {
@@ -720,62 +721,75 @@ export const ElectionsView: React.FC = () => {
   };
 
   return (
-    <div className="max-w-7xl mx-auto space-y-6 pb-10">
+    <div className="space-y-6 pb-10 w-full max-w-[2400px] mx-auto">
       {/* Header */}
-      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
-        <div>
-          <div className="flex items-center gap-2.5">
-            <div className="w-9 h-9 rounded-xl bg-amber-500/15 border border-amber-500/30 flex items-center justify-center text-amber-400">
-              <Scales className="w-5 h-5" weight="duotone" />
-            </div>
-            <div>
-              <h1 className="font-display font-bold text-2xl text-stone-100">
-                GTFO Council Elections
-              </h1>
-              <p className="text-xs text-stone-400">
-                Annual elections for elected seats of the GTFO Council
-              </p>
-            </div>
-          </div>
-        </div>
+      <PageHeader
+        ariaLabel="Elections breadcrumb"
+        breadcrumbs={[
+          { label: 'S1 - Personnel', icon: <UsersFour className="w-3.5 h-3.5" /> },
+          ...(activeElection
+            ? [
+                { label: 'GTFO Elections' },
+                {
+                  label: `${activeElection.term_year} Election`,
+                  icon: <Scales className="w-3.5 h-3.5" />,
+                },
+              ]
+            : [
+                {
+                  label: 'GTFO Elections',
+                  icon: <Scales className="w-3.5 h-3.5" />,
+                },
+              ]),
+        ]}
+        badges={
+          activeElection ? (
+            <span className="px-2.5 py-0.5 rounded-full bg-amber-500/15 border border-amber-500/30 text-amber-300 text-[11px] font-semibold">
+              {activeElection.status_label}
+            </span>
+          ) : undefined
+        }
+        title="GTFO Council Elections"
+        subtitle="Annual elections for elected seats of the GTFO Council."
+        actions={
+          <>
+            {elections.length > 0 && (
+              <select
+                value={selectedElectionId ?? activeElection?.id ?? ''}
+                onChange={(e) => handleSelectElection(Number(e.target.value))}
+                className="h-10 px-3 rounded-xl bg-stone-950 border border-stone-800 text-xs font-semibold text-stone-200 focus:outline-none focus:border-amber-500/50"
+              >
+                {elections.map((el) => (
+                  <option key={el.id} value={el.id}>
+                    {el.term_year} — {el.title} ({el.status_label})
+                  </option>
+                ))}
+              </select>
+            )}
 
-        <div className="flex flex-wrap items-center gap-2">
-          {elections.length > 0 && (
-            <select
-              value={selectedElectionId ?? activeElection?.id ?? ''}
-              onChange={(e) => handleSelectElection(Number(e.target.value))}
-              className="px-3 py-2 rounded-xl bg-stone-900 border border-stone-800 text-xs font-semibold text-stone-200 focus:outline-none focus:border-amber-500/50"
-            >
-              {elections.map((el) => (
-                <option key={el.id} value={el.id}>
-                  {el.term_year} — {el.title} ({el.status_label})
-                </option>
-              ))}
-            </select>
-          )}
-
-          <button
-            type="button"
-            onClick={() => loadData(selectedElectionId)}
-            disabled={isLoading || isSubmitting}
-            className="px-3 py-2 rounded-xl bg-stone-900 hover:bg-stone-800 border border-stone-800 text-xs font-semibold text-stone-300 inline-flex items-center gap-1.5 transition"
-          >
-            <ArrowsClockwise className={`w-3.5 h-3.5 ${isLoading ? 'animate-spin' : ''}`} />
-            Refresh
-          </button>
-
-          {canManage && (
             <button
               type="button"
-              onClick={openCallElectionModal}
-              className="px-3.5 py-2 rounded-xl bg-amber-500 hover:bg-amber-400 text-stone-950 text-xs font-bold inline-flex items-center gap-1.5 shadow-md shadow-amber-500/20 transition"
+              onClick={() => loadData(selectedElectionId)}
+              disabled={isLoading || isSubmitting}
+              className="h-10 px-3 rounded-xl bg-stone-950 hover:bg-stone-800 border border-stone-800 hover:border-amber-500/40 text-stone-300 hover:text-amber-300 text-xs font-medium inline-flex items-center gap-1.5 transition cursor-pointer disabled:opacity-50"
             >
-              <Megaphone className="w-4 h-4" weight="fill" />
-              Call Election
+              <ArrowsClockwise className={`w-3.5 h-3.5 text-amber-400 ${isLoading ? 'animate-spin' : ''}`} />
+              <span>Refresh</span>
             </button>
-          )}
-        </div>
-      </div>
+
+            {canManage && (
+              <button
+                type="button"
+                onClick={openCallElectionModal}
+                className="h-10 px-3.5 rounded-xl bg-amber-500 hover:bg-amber-400 text-stone-950 text-xs font-bold inline-flex items-center gap-1.5 shadow-md shadow-amber-500/20 transition cursor-pointer"
+              >
+                <Megaphone className="w-4 h-4" weight="fill" />
+                <span>Call Election</span>
+              </button>
+            )}
+          </>
+        }
+      />
 
       {/* Inline Feedback Banner */}
       {feedback && (

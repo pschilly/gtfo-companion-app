@@ -1,5 +1,6 @@
 import {
   AnnouncementItem,
+  AnnouncementNeighbors,
   AnnouncementPermissions,
   AnnouncementsListResponse,
   AnnouncementSavePayload,
@@ -53,7 +54,12 @@ export async function fetchAnnouncementDetail(
   announcementId: number,
   discordId?: string,
   token?: string
-): Promise<{ success: boolean; announcement: AnnouncementItem; permissions?: AnnouncementPermissions }> {
+): Promise<{
+  success: boolean;
+  announcement: AnnouncementItem;
+  neighbors?: AnnouncementNeighbors;
+  permissions?: AnnouncementPermissions;
+}> {
   const cleanBase = normalizeCompanionBaseUrl(baseUrl);
   const qs = discordId ? `?discord_id=${encodeURIComponent(discordId)}` : '';
   const endpoint = `${cleanBase}/announcements/${announcementId}${qs}`;

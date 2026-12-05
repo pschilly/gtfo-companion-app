@@ -31,6 +31,7 @@ import {
   X,
 } from '@phosphor-icons/react';
 import { AttendeeCallsignControl } from '../components/AttendeeCallsignControl';
+import { PageHeader } from '../components/PageHeader';
 import { ShareLinkButton } from '../components/ShareLinkButton';
 import { AugmenteeBadge, SortieAarWorkbench } from '../components/SortieAarWorkbench';
 import { STATIC_CONFIG } from '../config/constants';
@@ -816,52 +817,33 @@ export const TrainingMissionsView: React.FC = () => {
   return (
     <div className="space-y-6 pb-10 w-full max-w-[2400px] mx-auto">
       {/* HEADER CARD */}
-      <div className="rounded-3xl border border-stone-800 bg-stone-900/90 p-5 sm:p-6 shadow-xl space-y-4">
-        <nav
-          aria-label="Training missions breadcrumb"
-          className="flex flex-wrap items-center gap-1.5 text-xs font-medium text-stone-400 border-b border-stone-800/70 pb-3"
-        >
-          <span className="inline-flex items-center gap-1.5 text-stone-300 font-semibold">
-            <GraduationCap className="w-3.5 h-3.5 text-sky-400" />
-            <span>S3 - Training</span>
-          </span>
-          <CaretRight className="w-3 h-3 text-stone-600 shrink-0" />
-          <span className="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full bg-sky-500/15 border border-sky-500/30 text-sky-300 font-bold">
-            <AirplaneTakeoff className="w-3.5 h-3.5" />
-            <span>Training Missions</span>
-            <span className="px-1.5 py-0.2 rounded-full bg-sky-500/20 text-sky-200 text-[11px] tabular-nums">
-              {upcomingCount}
+      <PageHeader
+        ariaLabel="Training missions breadcrumb"
+        breadcrumbs={[
+          { label: 'S3 - Training', icon: <GraduationCap className="w-3.5 h-3.5" /> },
+          {
+            label: 'Training Missions',
+            icon: <AirplaneTakeoff className="w-3.5 h-3.5" />,
+            badge: upcomingCount,
+          },
+        ]}
+        badges={
+          <>
+            <span className="px-2 py-0.5 rounded-full bg-amber-500/15 border border-amber-500/30 text-amber-300 text-[11px] font-semibold tabular-nums">
+              {upcomingCount} Upcoming
             </span>
-          </span>
-        </nav>
-
-        <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-4">
-          <div className="space-y-1.5">
-            <div className="flex items-center gap-2 flex-wrap">
-              <span className="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full bg-sky-500/15 border border-sky-500/30 text-sky-300 font-mono text-[11px] font-bold uppercase tracking-wider">
-                <GraduationCap className="w-3 h-3" />
-                S3 - Training // Training Missions
-              </span>
-              <span className="px-2 py-0.5 rounded-full bg-amber-500/15 border border-amber-500/30 text-amber-300 text-[11px] font-semibold tabular-nums">
-                {upcomingCount} Upcoming
-              </span>
-              <span className="px-2 py-0.5 rounded-full bg-emerald-500/15 border border-emerald-500/30 text-emerald-300 text-[11px] font-semibold tabular-nums">
-                {attendingCount} My RSVPs
-              </span>
-              <span className="px-2 py-0.5 rounded-full bg-stone-800 border border-stone-700 text-stone-300 text-[11px] font-semibold tabular-nums">
-                {concludedCount} Completed
-              </span>
-            </div>
-
-            <h1 className="font-display font-bold text-2xl sm:text-3xl text-stone-100">
-              S3 Training Missions &amp; Sorties
-            </h1>
-            <p className="text-xs text-stone-400 max-w-2xl">
-              Scheduled flight clinics, carrier qualification hops, checkrides, and tactical training sorties. Inspect syllabus notes, RSVP with your aircraft, or jump straight into the Training Map flight planner.
-            </p>
-          </div>
-
-          <div className="flex flex-wrap items-center gap-2 shrink-0">
+            <span className="px-2 py-0.5 rounded-full bg-emerald-500/15 border border-emerald-500/30 text-emerald-300 text-[11px] font-semibold tabular-nums">
+              {attendingCount} My RSVPs
+            </span>
+            <span className="px-2 py-0.5 rounded-full bg-stone-800 border border-stone-700 text-stone-300 text-[11px] font-semibold tabular-nums">
+              {concludedCount} Completed
+            </span>
+          </>
+        }
+        title="S3 Training Missions & Sorties"
+        subtitle="Scheduled flight clinics, carrier qualification hops, checkrides, and tactical training sorties. Inspect syllabus notes, RSVP with your aircraft, or jump straight into the Training Map flight planner."
+        actions={
+          <>
             {effectiveTrainingPermissions.can_create && (
               <button
                 type="button"
@@ -902,9 +884,9 @@ export const TrainingMissionsView: React.FC = () => {
               />
               <span>Refresh</span>
             </button>
-          </div>
-        </div>
-      </div>
+          </>
+        }
+      />
 
       {/* FILTER & VIEW TOOLBAR */}
       <div className="rounded-2xl border border-stone-800 bg-stone-900/90 p-3.5 flex flex-col xl:flex-row xl:items-center justify-between gap-3">

@@ -7,7 +7,6 @@ import {
   Binoculars,
   BookOpen,
   CaretDown,
-  CaretRight,
   Check,
   Crosshair,
   GlobeHemisphereWest,
@@ -17,6 +16,7 @@ import {
   Rows,
   SquaresFour,
 } from '@phosphor-icons/react';
+import { PageBreadcrumbItem, PageHeader } from '../components/PageHeader';
 import { useApp } from '../context/AppContext';
 import { ShareLinkButton } from '../components/ShareLinkButton';
 import { openExternalUrl } from '../services/tauriBridge';
@@ -147,7 +147,6 @@ export const CampaignsView: React.FC = () => {
     CampaignSubTab,
     {
       label: string;
-      code: string;
       title: string;
       subtitle: string;
       icon: React.ReactNode;
@@ -156,7 +155,6 @@ export const CampaignsView: React.FC = () => {
   > = {
     overview: {
       label: 'Overview',
-      code: 'S2 - Operations // Campaigns // Overview',
       title: selectedCampaign ? `${selectedCampaign.name} — Overview` : 'Campaign Overview',
       subtitle:
         'Operational progress, logistics resource pools, active missions, and recent supply activity.',
@@ -164,7 +162,6 @@ export const CampaignsView: React.FC = () => {
     },
     map: {
       label: 'Campaign Map',
-      code: 'S2 - Operations // Campaigns // Tactical Map',
       title: selectedCampaign ? `${selectedCampaign.name} — Campaign Map` : 'Campaign Map',
       subtitle:
         'Live interactive theater map, SAM threats, support orbits, ISR recon, and DCS flight plan editor.',
@@ -172,7 +169,6 @@ export const CampaignsView: React.FC = () => {
     },
     lore: {
       label: 'Campaign Lore',
-      code: 'S2 - Operations // Campaigns // Lore',
       title: `${campaignPrefix}Campaign Lore`,
       subtitle:
         'Published theater chronicles, campaign backstory chapters, and field audio/video briefings.',
@@ -181,7 +177,6 @@ export const CampaignsView: React.FC = () => {
     },
     missions: {
       label: 'Missions',
-      code: 'S2 - Operations // Campaigns // Missions',
       title: `${campaignPrefix}Missions`,
       subtitle:
         'Scheduled and completed operational sorties, SMEAC briefings, and tactical mission objectives.',
@@ -190,7 +185,6 @@ export const CampaignsView: React.FC = () => {
     },
     intel: {
       label: 'Intel Reports',
-      code: 'S2 - Operations // Campaigns // Intel',
       title: `${campaignPrefix}Intel Reports`,
       subtitle:
         'Field intelligence dispatches, reconnaissance imagery, sortie After Action Reports, and BDA.',
@@ -199,7 +193,6 @@ export const CampaignsView: React.FC = () => {
     },
     airframes: {
       label: 'Airframes',
-      code: 'S2 - Operations // Campaigns // Airframes',
       title: `${campaignPrefix}Airframes`,
       subtitle:
         'Tracked campaign airframe inventory across assigned squadrons and deployed theater airbases.',
@@ -210,7 +203,6 @@ export const CampaignsView: React.FC = () => {
     },
     campaigns_grid: {
       label: 'All Active Campaigns',
-      code: 'S2 - Operations // Campaigns // Directory',
       title: 'All Active Theater Campaigns',
       subtitle:
         'Browse ongoing theater campaigns, inspect live progress, or pin a campaign to your Home dashboard.',
@@ -222,6 +214,31 @@ export const CampaignsView: React.FC = () => {
   const currentMeta = subPageMeta[activeCampaignSubTab] ?? subPageMeta.overview;
   const isMapSubTab = activeCampaignSubTab === 'map';
 
+  const breadcrumbs: PageBreadcrumbItem[] = [
+    {
+      label: 'S2 - Operations',
+      icon: <Crosshair className="w-3.5 h-3.5" />,
+    },
+    {
+      label: 'Campaigns',
+      onClick: () => setActiveCampaignSubTab('campaigns_grid'),
+    },
+    ...(selectedCampaign && activeCampaignSubTab !== 'campaigns_grid'
+      ? [
+          {
+            label: selectedCampaign.name,
+            onClick: () => setActiveCampaignSubTab('overview'),
+            title: `Jump to ${selectedCampaign.name} Overview`,
+          },
+        ]
+      : []),
+    {
+      label: currentMeta.label,
+      icon: currentMeta.icon,
+      badge: typeof currentMeta.badge === 'number' ? currentMeta.badge : undefined,
+    },
+  ];
+
   return (
     <div
       className={
@@ -231,89 +248,20 @@ export const CampaignsView: React.FC = () => {
       }
     >
       {/* HEADER & CAMPAIGN SELECTION CONTROLS */}
-      <div
-        className={
-          isMapSubTab
-            ? 'relative z-30 rounded-2xl border border-stone-800 bg-stone-900/90 px-4 py-3 shadow-xl space-y-2 shrink-0'
-            : 'relative z-30 rounded-3xl border border-stone-800 bg-stone-900/90 p-5 sm:p-6 shadow-xl space-y-4'
+      <PageHeader
+        compact={isMapSubTab}
+        className="relative z-30"
+        ariaLabel="Campaign breadcrumb"
+        breadcrumbs={breadcrumbs}
+        badges={
+          <span className="px-2 py-0.5 rounded-full bg-emerald-500/15 border border-emerald-500/30 text-emerald-300 text-[11px] font-semibold tabular-nums">
+            {activeCampaigns.length} Active
+          </span>
         }
-      >
-        {/* Updating Campaign Breadcrumb */}
-        <nav
-          aria-label="Campaign breadcrumb"
-          className={`flex flex-wrap items-center gap-1.5 text-xs font-medium text-stone-400 border-b border-stone-800/70 ${
-            isMapSubTab ? 'pb-2' : 'pb-3'
-          }`}
-        >
-          <span className="inline-flex items-center gap-1.5 text-stone-300 font-semibold">
-            <Crosshair className="w-3.5 h-3.5 text-amber-400" />
-            <span>S2 - Operations</span>
-          </span>
-
-          <CaretRight className="w-3 h-3 text-stone-600 shrink-0" />
-
-          <button
-            type="button"
-            onClick={() => setActiveCampaignSubTab('campaigns_grid')}
-            className="px-1.5 py-0.5 rounded-md hover:bg-stone-800 hover:text-amber-300 transition-colors"
-          >
-            Campaigns
-          </button>
-
-          {selectedCampaign && activeCampaignSubTab !== 'campaigns_grid' && (
-            <>
-              <CaretRight className="w-3 h-3 text-stone-600 shrink-0" />
-              <button
-                type="button"
-                onClick={() => setActiveCampaignSubTab('overview')}
-                className="px-1.5 py-0.5 rounded-md hover:bg-stone-800 text-stone-200 hover:text-amber-300 transition-colors max-w-[220px] truncate"
-                title={`Jump to ${selectedCampaign.name} Overview`}
-              >
-                {selectedCampaign.name}
-              </button>
-            </>
-          )}
-
-          <CaretRight className="w-3 h-3 text-stone-600 shrink-0" />
-
-          <span className="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full bg-amber-500/15 border border-amber-500/30 text-amber-300 font-bold">
-            {currentMeta.icon}
-            <span>{currentMeta.label}</span>
-            {typeof currentMeta.badge === 'number' && (
-              <span className="px-1.5 py-0.2 rounded-full bg-amber-500/20 text-amber-200 text-[11px] tabular-nums">
-                {currentMeta.badge}
-              </span>
-            )}
-          </span>
-        </nav>
-
-        <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-4">
-          <div className="space-y-1.5">
-            {!isMapSubTab && (
-              <div className="flex items-center gap-2 flex-wrap">
-                <span className="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full bg-amber-500/15 border border-amber-500/30 text-amber-300 font-mono text-[11px] font-bold uppercase tracking-wider">
-                  <Crosshair className="w-3 h-3" />
-                  {currentMeta.code}
-                </span>
-                <span className="px-2 py-0.5 rounded-full bg-emerald-500/15 border border-emerald-500/30 text-emerald-300 text-[11px] font-semibold tabular-nums">
-                  {activeCampaigns.length} Active
-                </span>
-              </div>
-            )}
-
-            <h1
-              className={`font-display font-bold text-stone-100 ${
-                isMapSubTab ? 'text-lg sm:text-xl' : 'text-2xl sm:text-3xl'
-              }`}
-            >
-              {currentMeta.title}
-            </h1>
-            {!isMapSubTab && (
-              <p className="text-xs text-stone-400 max-w-2xl">{currentMeta.subtitle}</p>
-            )}
-          </div>
-
-          <div className="flex flex-wrap items-center gap-2 shrink-0">
+        title={currentMeta.title}
+        subtitle={currentMeta.subtitle}
+        actions={
+          <>
             {activeCampaignSubTab !== 'campaigns_grid' &&
               activeCampaigns.length > 0 &&
               selectedCampaign && (
@@ -560,9 +508,9 @@ export const CampaignsView: React.FC = () => {
               />
               <span>Refresh</span>
             </button>
-          </div>
-        </div>
-      </div>
+          </>
+        }
+      />
 
       {/* EMPTY / LOADING STATE */}
       {activeCampaigns.length === 0 ? (

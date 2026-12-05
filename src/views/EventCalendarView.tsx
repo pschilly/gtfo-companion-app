@@ -14,6 +14,7 @@ import {
   Funnel,
   GlobeHemisphereWest,
   GraduationCap,
+  House,
   Info,
   ListBullets,
   Lock,
@@ -34,6 +35,7 @@ import {
 } from '@phosphor-icons/react';
 import { useApp } from '../context/AppContext';
 import { AttendeeCallsignControl } from '../components/AttendeeCallsignControl';
+import { PageHeader } from '../components/PageHeader';
 import { ShareLinkButton } from '../components/ShareLinkButton';
 import { AugmenteeBadge, SortieAarWorkbench } from '../components/SortieAarWorkbench';
 import { applyDevOverridesToCalendarEvent } from '../utils/devPermissions';
@@ -429,6 +431,7 @@ export const EventCalendarView: React.FC = () => {
     userSession,
     memberProfile,
     settings,
+    setActiveTab,
     addLog,
     selectedCalendarEventUid,
     setSelectedCalendarEventUid,
@@ -1419,40 +1422,39 @@ export const EventCalendarView: React.FC = () => {
   return (
     <div className="space-y-6 pb-10 w-full max-w-[2400px] mx-auto">
       {/* TOP HEADER BANNER */}
-      <div className="relative rounded-3xl overflow-hidden border border-stone-800 bg-stone-900/90 shadow-2xl p-6 sm:p-7">
-        <div className="absolute -top-28 -left-24 w-96 h-96 rounded-full bg-amber-500/10 blur-3xl pointer-events-none" />
-        <div className="absolute -bottom-28 -right-24 w-96 h-96 rounded-full bg-sky-500/10 blur-3xl pointer-events-none" />
-
-        <div className="relative z-10 flex flex-col lg:flex-row lg:items-center justify-between gap-5">
-          <div className="space-y-2 max-w-2xl">
-            <div className="flex flex-wrap items-center gap-2">
-              <span className="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full bg-amber-500/15 border border-amber-500/30 text-amber-300 text-[11px] font-semibold uppercase tracking-wider">
-                <CalendarBlank className="w-3.5 h-3.5 text-amber-400" />
-                <span>Operations &amp; Training</span>
-              </span>
-              {stats.attendingCount > 0 && (
-                <span className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full bg-emerald-500/15 border border-emerald-500/30 text-emerald-300 text-[11px] font-semibold uppercase tracking-wider tabular-nums">
-                  <CheckCircle weight="fill" className="w-3 h-3 text-emerald-400" />
-                  <span>{stats.attendingCount} Active RSVP{stats.attendingCount === 1 ? '' : 's'}</span>
-                </span>
-              )}
-              <ShareLinkButton
-                target={{ type: 'calendar' }}
-                label="Share Calendar"
-                size="sm"
-              />
-            </div>
-
-            <h1 className="font-display text-2xl sm:text-3xl font-bold text-stone-100">
-              Taskforce Event Calendar
-            </h1>
-            <p className="text-xs sm:text-sm text-stone-400 leading-relaxed">
-              Unified schedule for official Campaign Operations and Training Sorties. Click any sortie to inspect the flight roster, briefing notes, and submit or update your aircraft RSVP.
-            </p>
-          </div>
-
-          {/* Summary Stat Pills */}
-          <div className="grid grid-cols-2 sm:grid-cols-4 gap-2.5 shrink-0">
+      <PageHeader
+        ariaLabel="Event Calendar breadcrumb"
+        breadcrumbs={[
+          {
+            label: 'GTFO',
+            icon: <House className="w-3.5 h-3.5" />,
+            onClick: () => setActiveTab('home'),
+          },
+          {
+            label: 'Event Calendar',
+            icon: <CalendarBlank className="w-3.5 h-3.5" />,
+            badge: stats.total,
+          },
+        ]}
+        badges={
+          stats.attendingCount > 0 ? (
+            <span className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full bg-emerald-500/15 border border-emerald-500/30 text-emerald-300 text-[11px] font-semibold uppercase tracking-wider tabular-nums">
+              <CheckCircle weight="fill" className="w-3 h-3 text-emerald-400" />
+              <span>{stats.attendingCount} Active RSVP{stats.attendingCount === 1 ? '' : 's'}</span>
+            </span>
+          ) : undefined
+        }
+        title="Taskforce Event Calendar"
+        subtitle="Unified schedule for official Campaign Operations and Training Sorties. Click any sortie to inspect the flight roster, briefing notes, and submit or update your aircraft RSVP."
+        actions={
+          <ShareLinkButton
+            target={{ type: 'calendar' }}
+            label="Share Calendar"
+            className="h-10"
+          />
+        }
+        footer={
+          <div className="grid grid-cols-2 sm:grid-cols-4 gap-2.5">
             <div className="px-3.5 py-2.5 rounded-2xl bg-stone-950/80 border border-stone-800/90 text-center">
               <p className="text-[11px] font-semibold tracking-wider uppercase text-stone-400">Total Window</p>
               <p className="text-lg font-display font-bold tabular-nums text-stone-100 mt-0.5">{stats.total}</p>
@@ -1470,8 +1472,8 @@ export const EventCalendarView: React.FC = () => {
               <p className="text-lg font-display font-bold tabular-nums text-emerald-400 mt-0.5">{stats.attendingCount}</p>
             </div>
           </div>
-        </div>
-      </div>
+        }
+      />
 
       {/* CONTROLS BAR: FILTERS, VIEW MODE, & MONTH NAVIGATION */}
       <div className="p-4 rounded-2xl bg-stone-900/90 border border-stone-800 flex flex-col lg:flex-row lg:items-center justify-between gap-4 shadow-lg">

@@ -18,6 +18,7 @@ import {
   Users,
   Warning,
 } from '@phosphor-icons/react';
+import { PageHeader } from '../components/PageHeader';
 import { STATIC_CONFIG } from '../config/constants';
 import { useApp } from '../context/AppContext';
 import { GTFO_GRADE_META } from '../data/portalData';
@@ -95,29 +96,27 @@ export const DashboardView: React.FC = () => {
 
   return (
     <div className="space-y-6 pb-8 w-full max-w-[2400px] mx-auto">
-      {/* MEMBER DOSSIER HERO CARD (KB Theme) */}
-      <div className="relative rounded-2xl overflow-hidden border border-stone-800 bg-stone-900/90 shadow-2xl">
-        {/* Decorative KB Amber/Red Glows */}
-        <div className="absolute -top-28 -left-24 w-96 h-96 rounded-full bg-amber-500/10 blur-3xl pointer-events-none" />
-        <div className="absolute -bottom-28 -right-24 w-96 h-96 rounded-full bg-red-500/10 blur-3xl pointer-events-none" />
-
-        {/* Top Dossier Status Bar */}
-        <div className="relative z-10 px-6 py-3.5 bg-stone-950/80 border-b border-stone-800 flex flex-wrap items-center justify-between gap-3">
-          <div className="flex items-center gap-3">
-            <span className="inline-flex items-center gap-1.5 text-xs font-display font-semibold uppercase tracking-wider text-amber-400">
-              <SquaresFour className="w-3.5 h-3.5" />
-              <span>Member Dossier</span>
-            </span>
-          </div>
-
-          <div className="flex items-center gap-2">
+      <PageHeader
+        ariaLabel="Member Dossier breadcrumb"
+        breadcrumbs={[
+          { label: 'Your Dossier', icon: <SquaresFour className="w-3.5 h-3.5" /> },
+          {
+            label: 'Overview',
+            icon: <SquaresFour className="w-3.5 h-3.5" />,
+            badge: memberProfile.grade,
+          },
+        ]}
+        title="Member Dossier"
+        subtitle="Pilot identity, grade progression, squadron assignment, and mission readiness."
+        actions={
+          <>
             <button
               onClick={handlePortalRefresh}
               disabled={isSyncingPortal}
-              className="px-3 py-1 rounded-lg bg-stone-900 hover:bg-stone-800 border border-stone-800 text-stone-300 text-xs font-medium flex items-center gap-1.5 transition-all"
+              className="h-10 px-3.5 rounded-xl bg-stone-950 hover:bg-stone-800 border border-stone-800 hover:border-amber-500/40 text-stone-300 hover:text-amber-300 text-xs font-medium flex items-center gap-1.5 transition-all cursor-pointer disabled:opacity-50"
             >
               <ArrowsClockwise
-                className={`w-3 h-3 text-amber-400 ${isSyncingPortal ? 'animate-spin' : ''}`}
+                className={`w-3.5 h-3.5 text-amber-400 ${isSyncingPortal ? 'animate-spin' : ''}`}
               />
               <span>Sync Portal</span>
             </button>
@@ -126,13 +125,20 @@ export const DashboardView: React.FC = () => {
               href={STATIC_CONFIG.kbUrl}
               target="_blank"
               rel="noreferrer"
-              className="px-3 py-1 rounded-lg bg-stone-900 hover:bg-stone-800 border border-stone-800 text-amber-400 text-xs font-medium flex items-center gap-1 transition-all"
+              className="h-10 px-3.5 rounded-xl bg-stone-950 hover:bg-stone-800 border border-stone-800 hover:border-amber-500/40 text-amber-400 text-xs font-medium flex items-center gap-1.5 transition-all"
             >
               <span>Knowledge Base</span>
-              <ArrowSquareOut className="w-3 h-3" />
+              <ArrowSquareOut className="w-3.5 h-3.5" />
             </a>
-          </div>
-        </div>
+          </>
+        }
+      />
+
+      {/* MEMBER DOSSIER HERO CARD (KB Theme) */}
+      <div className="relative rounded-2xl overflow-hidden border border-stone-800 bg-stone-900/90 shadow-2xl">
+        {/* Decorative KB Amber/Red Glows */}
+        <div className="absolute -top-28 -left-24 w-96 h-96 rounded-full bg-amber-500/10 blur-3xl pointer-events-none" />
+        <div className="absolute -bottom-28 -right-24 w-96 h-96 rounded-full bg-red-500/10 blur-3xl pointer-events-none" />
 
         {/* Main Dossier Body: 3 Columns (Pilot Identity & Tier | Grade Progression | Squadron Assignment) */}
         <div className="relative z-10 p-6 grid grid-cols-1 lg:grid-cols-12 gap-6 items-stretch">

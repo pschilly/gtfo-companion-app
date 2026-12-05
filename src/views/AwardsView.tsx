@@ -5,8 +5,10 @@ import {
   Medal,
   Shield,
   Sparkle,
+  SquaresFour,
   Star,
 } from '@phosphor-icons/react';
+import { PageHeader } from '../components/PageHeader';
 import { STATIC_CONFIG } from '../config/constants';
 import { useApp } from '../context/AppContext';
 import { formatShortDate } from '../utils/formatters';
@@ -22,7 +24,7 @@ const HtmlRenderer: React.FC<{ html: string; className?: string }> = ({ html, cl
 };
 
 export const AwardsView: React.FC = () => {
-  const { memberProfile } = useApp();
+  const { memberProfile, setActiveTab } = useApp();
   const [selectedCategory, setSelectedCategory] = useState<string>('all');
 
   const awards = memberProfile.awards || [];
@@ -48,31 +50,34 @@ export const AwardsView: React.FC = () => {
   return (
     <div className="space-y-6 pb-8 w-full max-w-[2400px] mx-auto">
       {/* Header Banner */}
-      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 pb-4 border-b border-stone-800/80">
-        <div>
-          <div className="flex items-center gap-2">
-            <h1 className="font-display text-2xl sm:text-3xl font-bold bg-gradient-to-r from-amber-200 via-amber-400 to-amber-200 bg-clip-text text-transparent">
-              Awards &amp; Decorations
-            </h1>
-            {/* <span className="px-2 py-0.5 rounded bg-amber-500/20 border border-amber-500/40 text-amber-300 text-[11px] font-bold tabular-nums">
-              {awards.length} COMMENDATION{awards.length === 1 ? '' : 'S'}
-            </span> */}
-          </div>
-          <p className="text-xs text-stone-400 mt-0.5">
-            Official record of your campaign stars, community achievements, and other decorations.
-          </p>
-        </div>
-
-        <a
-          href={STATIC_CONFIG.kbUrl}
-          target="_blank"
-          rel="noreferrer"
-          className="px-3.5 py-2 rounded-xl bg-stone-900 hover:bg-stone-800 border border-stone-700 text-amber-400 text-xs font-medium flex items-center gap-1.5 transition-colors shrink-0"
-        >
-          <span>Awards Criteria</span>
-          <ArrowSquareOut className="w-3.5 h-3.5" />
-        </a>
-      </div>
+      <PageHeader
+        ariaLabel="Awards breadcrumb"
+        breadcrumbs={[
+          {
+            label: 'Your Dossier',
+            icon: <SquaresFour className="w-3.5 h-3.5" />,
+            onClick: () => setActiveTab('dashboard'),
+          },
+          {
+            label: 'Awards & Ribbons',
+            icon: <Medal className="w-3.5 h-3.5" />,
+            badge: awards.length || undefined,
+          },
+        ]}
+        title="Awards & Decorations"
+        subtitle="Official record of your campaign stars, community achievements, and other decorations."
+        actions={
+          <a
+            href={STATIC_CONFIG.kbUrl}
+            target="_blank"
+            rel="noreferrer"
+            className="h-10 px-3.5 rounded-xl bg-stone-950 hover:bg-stone-800 border border-stone-800 hover:border-amber-500/40 text-amber-400 text-xs font-medium flex items-center gap-1.5 transition-colors shrink-0"
+          >
+            <span>Awards Criteria</span>
+            <ArrowSquareOut className="w-3.5 h-3.5" />
+          </a>
+        }
+      />
 
       {/* Authorized Military Ribbon Rack Showcase */}
       {awards.length > 0 && (

@@ -4,9 +4,10 @@ use rand::RngCore;
 use serde::{Deserialize, Serialize};
 use sha1::Sha1;
 use sha2::{Digest, Sha256};
-use std::fs::{self, File};
+use std::fs::{self, File, OpenOptions};
 use std::io::{self, Read, Seek, SeekFrom, Write};
 use std::path::{Path, PathBuf};
+use std::sync::{Mutex, OnceLock};
 use tauri::{
     menu::{Menu, MenuItem},
     tray::{MouseButton, MouseButtonState, TrayIconBuilder, TrayIconEvent},
@@ -197,6 +198,203 @@ fn get_portable_data_dir() -> PathBuf {
         .join("GTFO_Companion_App");
     let _ = fs::create_dir_all(&fallback);
     fallback
+}
+
+const CURRENT_LOG_FILE_NAME: &str = "gtfo-app.log";
+const MAX_LOG_FILES: usize = 10;
+
+struct AppLoggerState {
+    logs_dir: PathBuf,
+    current_log_path: PathBuf,
+}
+
+static APP_LOGGER: OnceLock<Mutex<AppLoggerState>> = OnceLock::new();
+
+struct ArchivedLogEntry {
+    path: PathBuf,
+    date: String,
+    seq: u32,
+}
+
+fn is_dir_writable(dir: &Path) -> bool {
+    if fs::create_dir_all(dir).is_err() {
+        return false;
+    }
+    let probe = dir.join(".gtfo_log_write_probe");
+    match OpenOptions::new().create(true).write(true).truncate(true).open(&probe) {
+        Ok(file) => {
+            drop(file);
+            let _ = fs::remove_file(&probe);
+            true
+        }
+        Err(_) => false,
+    }
+}
+
+fn resolve_writable_logs_dir() -> PathBuf {
+    if let Ok(exe_path) = std::env::current_exe() {
+        if let Some(exe_dir) = exe_path.parent() {
+            let logs_dir = exe_dir.join("logs");
+            if is_dir_writable(&logs_dir) {
+                return logs_dir;
+            }
+        }
+    }
+
+    let fallback = std::env::var("LOCALAPPDATA")
+        .map(PathBuf::from)
+        .unwrap_or_else(|_| PathBuf::from("."))
+        .join("GTFO_Companion_App")
+        .join("logs");
+    let _ = fs::create_dir_all(&fallback);
+    fallback
+}
+
+fn parse_archived_log_name(file_name: &str) -> Option<(String, u32)> {
+    let core = file_name.strip_prefix("gtfo-app-")?.strip_suffix(".log")?;
+    let parts: Vec<&str> = core.split('-').collect();
+    if parts.len() != 4 {
+        return None;
+    }
+    if parts[0].len() != 4 || parts[1].len() != 2 || parts[2].len() != 2 || parts[3].is_empty() {
+        return None;
+    }
+    if !parts.iter().all(|p| p.chars().all(|c| c.is_ascii_digit())) {
+        return None;
+    }
+    let seq: u32 = parts[3].parse().ok()?;
+    if seq == 0 {
+        return None;
+    }
+    Some((format!("{}-{}-{}", parts[0], parts[1], parts[2]), seq))
+}
+
+fn list_archived_logs(logs_dir: &Path) -> Vec<ArchivedLogEntry> {
+    let mut entries = Vec::new();
+    let Ok(read_dir) = fs::read_dir(logs_dir) else {
+        return entries;
+    };
+    for entry in read_dir.flatten() {
+        let path = entry.path();
+        if !path.is_file() {
+            continue;
+        }
+        if let Some(name) = path.file_name().and_then(|n| n.to_str()) {
+            if let Some((date, seq)) = parse_archived_log_name(name) {
+                entries.push(ArchivedLogEntry { path, date, seq });
+            }
+        }
+    }
+    entries
+}
+
+fn rotate_and_prune_logs_in_dir(
+    logs_dir: &Path,
+    archive_date_override: Option<&str>,
+    max_total_files: usize,
+) -> io::Result<PathBuf> {
+    fs::create_dir_all(logs_dir)?;
+    let current_path = logs_dir.join(CURRENT_LOG_FILE_NAME);
+
+    if current_path.exists() {
+        let meta = fs::metadata(&current_path)?;
+        if meta.len() > 0 {
+            let archive_date = if let Some(d) = archive_date_override {
+                d.to_string()
+            } else {
+                meta.modified()
+                    .ok()
+                    .map(|m| {
+                        chrono::DateTime::<chrono::Local>::from(m)
+                            .format("%Y-%m-%d")
+                            .to_string()
+                    })
+                    .unwrap_or_else(|| chrono::Local::now().format("%Y-%m-%d").to_string())
+            };
+
+            let mut same_date: Vec<ArchivedLogEntry> = list_archived_logs(logs_dir)
+                .into_iter()
+                .filter(|e| e.date == archive_date)
+                .collect();
+            same_date.sort_by(|a, b| b.seq.cmp(&a.seq));
+
+            for entry in same_date {
+                let target_name = format!("gtfo-app-{}-{:02}.log", archive_date, entry.seq + 1);
+                let _ = fs::rename(&entry.path, logs_dir.join(target_name));
+            }
+
+            let first_archive = logs_dir.join(format!("gtfo-app-{}-01.log", archive_date));
+            fs::rename(&current_path, first_archive)?;
+        }
+    }
+
+    File::create(&current_path)?;
+
+    let mut all_archives = list_archived_logs(logs_dir);
+    all_archives.sort_by(|a, b| b.date.cmp(&a.date).then_with(|| a.seq.cmp(&b.seq)));
+    let max_archives = max_total_files.saturating_sub(1);
+    for old in all_archives.into_iter().skip(max_archives) {
+        let _ = fs::remove_file(&old.path);
+    }
+
+    Ok(current_path)
+}
+
+fn ensure_app_logger() -> &'static Mutex<AppLoggerState> {
+    APP_LOGGER.get_or_init(|| {
+        let logs_dir = resolve_writable_logs_dir();
+        let current_log_path = rotate_and_prune_logs_in_dir(&logs_dir, None, MAX_LOG_FILES)
+            .unwrap_or_else(|_| logs_dir.join(CURRENT_LOG_FILE_NAME));
+        Mutex::new(AppLoggerState {
+            logs_dir,
+            current_log_path,
+        })
+    })
+}
+
+fn write_app_log_line(level: &str, source: &str, message: &str) -> Result<(), String> {
+    let logger = ensure_app_logger();
+    let state = logger.lock().map_err(|_| "Logger lock poisoned".to_string())?;
+    let ts = chrono::Local::now().format("%Y-%m-%d %H:%M:%S");
+    let lvl = if level.trim().is_empty() {
+        "INFO".to_string()
+    } else {
+        level.trim().to_ascii_uppercase()
+    };
+    let src = if source.trim().is_empty() {
+        "SYSTEM".to_string()
+    } else {
+        source.trim().to_ascii_uppercase()
+    };
+    let clean_msg = message.replace(['\r', '\n'], " ");
+
+    let mut file = OpenOptions::new()
+        .create(true)
+        .append(true)
+        .open(&state.current_log_path)
+        .map_err(|e| format!("Failed to open log file: {}", e))?;
+
+    writeln!(file, "[{}] [{}] [{}] {}", ts, lvl, src, clean_msg)
+        .map_err(|e| format!("Failed to write log line: {}", e))
+}
+
+fn init_app_logger() {
+    let logs_dir_display = {
+        let logger = ensure_app_logger();
+        logger
+            .lock()
+            .map(|s| s.logs_dir.display().to_string())
+            .unwrap_or_default()
+    };
+    let _ = write_app_log_line(
+        "INFO",
+        "SYSTEM",
+        &format!(
+            "=== GTFO Companion App v{} started (logs: {}) ===",
+            env!("CARGO_PKG_VERSION"),
+            logs_dir_display
+        ),
+    );
 }
 
 fn get_installed_state_file() -> PathBuf {
@@ -2758,6 +2956,18 @@ fn update_tray_notification_badge(app: AppHandle, unread_count: u32) -> Result<(
     Ok(())
 }
 
+#[tauri::command]
+fn append_app_log(level: String, source: String, message: String) -> Result<(), String> {
+    write_app_log_line(&level, &source, &message)
+}
+
+#[tauri::command]
+fn get_app_logs_dir() -> Result<String, String> {
+    let logger = ensure_app_logger();
+    let state = logger.lock().map_err(|_| "Logger lock poisoned".to_string())?;
+    Ok(state.logs_dir.to_string_lossy().to_string())
+}
+
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
     #[cfg(desktop)]
@@ -2785,6 +2995,8 @@ pub fn run() {
         .plugin(tauri_plugin_updater::Builder::new().build())
         .plugin(tauri_plugin_process::init())
         .setup(|app| {
+            init_app_logger();
+
             #[cfg(any(target_os = "windows", target_os = "linux"))]
             {
                 let _ = app.deep_link().register_all();
@@ -2826,6 +3038,7 @@ pub fn run() {
                             }
                         }
                         "quit" => {
+                            let _ = write_app_log_line("INFO", "SYSTEM", "Application exiting via tray menu.");
                             app.exit(0);
                         }
                         _ => {}
@@ -2947,7 +3160,9 @@ pub fn run() {
             show_main_window,
             hide_main_window,
             minimize_main_window,
-            update_tray_notification_badge
+            update_tray_notification_badge,
+            append_app_log,
+            get_app_logs_dir
         ])
         .run(tauri::generate_context!())
         .expect("error while running GTFO Companion App");
@@ -3080,5 +3295,67 @@ nicknames =
         assert_eq!(normalize_dcs_theatre_file_name("Caucasus"), "Caucasus.lua");
         assert_eq!(normalize_dcs_theatre_file_name("South Atlantic"), "SouthAtlantic.lua");
         assert_eq!(normalize_dcs_theatre_file_name("Mariana Islands"), "MarianaIslands.lua");
+    }
+
+    #[test]
+    fn test_parse_archived_log_name() {
+        assert_eq!(
+            parse_archived_log_name("gtfo-app-2026-12-04-01.log"),
+            Some(("2026-12-04".to_string(), 1))
+        );
+        assert_eq!(
+            parse_archived_log_name("gtfo-app-2026-12-04-10.log"),
+            Some(("2026-12-04".to_string(), 10))
+        );
+        assert_eq!(parse_archived_log_name("gtfo-app.log"), None);
+        assert_eq!(parse_archived_log_name("gtfo-app-2026-12-04-00.log"), None);
+        assert_eq!(parse_archived_log_name("gtfo-app-26-12-04-01.log"), None);
+        assert_eq!(parse_archived_log_name("other-2026-12-04-01.log"), None);
+    }
+
+    #[test]
+    fn test_log_rotation_ordering_and_retention() {
+        let test_dir = std::env::temp_dir().join(format!("gtfo_log_rotation_test_{}", std::process::id()));
+        let _ = fs::remove_dir_all(&test_dir);
+        fs::create_dir_all(&test_dir).unwrap();
+
+        // Simulate 12 startups across two dates (6 on 2026-12-04, 6 on 2026-12-05)
+        for i in 1..=12 {
+            let date = if i <= 6 { "2026-12-04" } else { "2026-12-05" };
+            let current = rotate_and_prune_logs_in_dir(&test_dir, Some(date), 10).unwrap();
+            fs::write(&current, format!("session-{}", i)).unwrap();
+        }
+
+        // Current log holds the latest active session
+        let current_content = fs::read_to_string(test_dir.join("gtfo-app.log")).unwrap();
+        assert_eq!(current_content, "session-12");
+
+        // On 2026-12-05 (sessions 6..11 archived as -06..-01), -01 is most recent (session-11) and -02 is next older (session-10)
+        assert_eq!(
+            fs::read_to_string(test_dir.join("gtfo-app-2026-12-05-01.log")).unwrap(),
+            "session-11"
+        );
+        assert_eq!(
+            fs::read_to_string(test_dir.join("gtfo-app-2026-12-05-02.log")).unwrap(),
+            "session-10"
+        );
+
+        // Total log files in directory must be capped at 10 (gtfo-app.log + 9 archives)
+        let mut files: Vec<String> = fs::read_dir(&test_dir)
+            .unwrap()
+            .flatten()
+            .filter_map(|e| e.file_name().into_string().ok())
+            .collect();
+        files.sort();
+        assert_eq!(files.len(), 10);
+
+        // With 6 archives on 2026-12-05 (-01..-06), only the 3 newest 2026-12-04 archives (-01..-03) remain
+        assert!(files.contains(&"gtfo-app-2026-12-05-06.log".to_string()));
+        assert!(files.contains(&"gtfo-app-2026-12-04-01.log".to_string()));
+        assert!(files.contains(&"gtfo-app-2026-12-04-03.log".to_string()));
+        assert!(!files.contains(&"gtfo-app-2026-12-04-04.log".to_string()));
+        assert!(!files.contains(&"gtfo-app-2026-12-04-05.log".to_string()));
+
+        let _ = fs::remove_dir_all(&test_dir);
     }
 }

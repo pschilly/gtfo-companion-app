@@ -11,6 +11,7 @@ import {
   Clock,
   Eye,
   EyeSlash,
+  House,
   Image as ImageIcon,
   MagnifyingGlass,
   Megaphone,
@@ -23,6 +24,7 @@ import {
   X,
 } from '@phosphor-icons/react';
 import { MarkdownViewer } from '../components/MarkdownViewer';
+import { PageHeader } from '../components/PageHeader';
 import { ShareLinkButton } from '../components/ShareLinkButton';
 import { STATIC_CONFIG } from '../config/constants';
 import { useApp } from '../context/AppContext';
@@ -41,6 +43,7 @@ import {
   AnnouncementImage,
   AnnouncementItem,
   AnnouncementMentionOption,
+  AnnouncementNeighbors,
   AnnouncementPermissions,
   AnnouncementsPagination,
 } from '../types';
@@ -127,6 +130,7 @@ export const NewsView: React.FC = () => {
     memberProfile,
     userSession,
     settings,
+    setActiveTab,
     addNotification,
     markAnnouncementSeen,
     selectedAnnouncementId,
@@ -163,8 +167,10 @@ export const NewsView: React.FC = () => {
   const [isLoading, setIsLoading] = useState(true);
   const [loadError, setLoadError] = useState<string | null>(null);
 
-  // Reader modal & image lightbox state
+  // Article page & image lightbox state
   const [activeArticle, setActiveArticle] = useState<AnnouncementItem | null>(null);
+  const [serverNeighbors, setServerNeighbors] =
+    useState<AnnouncementNeighbors | null>(null);
   const [isLoadingArticle, setIsLoadingArticle] = useState(false);
   const [lightboxUrl, setLightboxUrl] = useState<string | null>(null);
   const [isActionRunning, setIsActionRunning] = useState(false);
@@ -189,6 +195,35 @@ export const NewsView: React.FC = () => {
   const fileInputRef = useRef<HTMLInputElement | null>(null);
   const announcementsRef = useRef<AnnouncementItem[]>([]);
   announcementsRef.current = announcements;
+
+  const neighbors = useMemo<AnnouncementNeighbors>(() => {
+    if (serverNeighbors !== null) {
+      return serverNeighbors;
+    }
+    if (selectedAnnouncementId === null) {
+      return { newer: null, older: null };
+    }
+    const idx = announcements.findIndex((a) => a.id === selectedAnnouncementId);
+    if (idx < 0) {
+      return { newer: null, older: null };
+    }
+    const toNeighbor = (item: AnnouncementItem | null) =>
+      item
+        ? {
+            id: item.id,
+            title: item.title,
+            published_at: item.published_at,
+            created_at: item.created_at,
+            status: item.status,
+          }
+        : null;
+    return {
+      newer: toNeighbor(idx > 0 ? announcements[idx - 1] : null),
+      older: toNeighbor(
+        idx + 1 < announcements.length ? announcements[idx + 1] : null
+      ),
+    };
+  }, [serverNeighbors, announcements, selectedAnnouncementId]);
 
   const canManageNews = useMemo(() => {
     const liveCanManage = Boolean(permissions.canCreate);
@@ -258,14 +293,46 @@ export const NewsView: React.FC = () => {
     void loadFeed();
   }, [loadFeed]);
 
-  // Open specific article requested from Home widget, Notification Center, or deep link
-  useEffect(() => {
-    if (!selectedAnnouncementId) return;
+  const openArticle = useCallback(
+    (articleOrId: AnnouncementItem | number) => {
+      if (typeof articleOrId === 'number') {
+        setActiveArticle((prev) => (prev && prev.id === articleOrId ? prev : null));
+        setSelectedAnnouncementId(articleOrId);
+      } else {
+        setActiveArticle(articleOrId);
+        setSelectedAnnouncementId(articleOrId.id);
+      }
+      setConfirmDeleteId(null);
+      if (typeof document !== 'undefined') {
+        document.querySelector('main')?.scrollTo({ top: 0, behavior: 'smooth' });
+      }
+    },
+    [setSelectedAnnouncementId]
+  );
 
-    const existing = announcementsRef.current.find((a) => a.id === selectedAnnouncementId);
+  // Open specific article requested from listing card, Home widget, Notification Center, or deep link
+  useEffect(() => {
+    if (!selectedAnnouncementId) {
+      setActiveArticle(null);
+      setServerNeighbors(null);
+      setIsLoadingArticle(false);
+      setConfirmDeleteId(null);
+      return;
+    }
+
+    setServerNeighbors(null);
+
+    const existing = announcementsRef.current.find(
+      (a) => a.id === selectedAnnouncementId
+    );
+
     if (existing) {
       setActiveArticle(existing);
       setConfirmDeleteId(null);
+    } else {
+      setActiveArticle((prev) =>
+        prev && prev.id === selectedAnnouncementId ? prev : null
+      );
     }
 
     let isMounted = true;
@@ -278,6 +345,12 @@ export const NewsView: React.FC = () => {
         if (!isMounted || !res.announcement) return;
         const fresh = res.announcement;
         setActiveArticle(fresh);
+        if (res.neighbors) {
+          setServerNeighbors(res.neighbors);
+        }
+        if (res.permissions) {
+          setPermissions(res.permissions);
+        }
         setConfirmDeleteId(null);
         if (fresh.is_published) {
           markAnnouncementSeen(fresh);
@@ -368,7 +441,7 @@ export const NewsView: React.FC = () => {
     setOpenNewsComposerRequested,
   ]);
 
-  // Escape key closes lightbox / modals safely
+  // Escape key closes lightbox / composer safely
   useEffect(() => {
     const onKeyDown = (e: KeyboardEvent) => {
       if (e.key !== 'Escape') return;
@@ -376,22 +449,11 @@ export const NewsView: React.FC = () => {
         setLightboxUrl(null);
       } else if (composerOpen && !isSavingComposer) {
         setComposerOpen(false);
-      } else if (activeArticle && !isActionRunning) {
-        setActiveArticle(null);
-        setSelectedAnnouncementId(null);
-        setConfirmDeleteId(null);
       }
     };
     window.addEventListener('keydown', onKeyDown);
     return () => window.removeEventListener('keydown', onKeyDown);
-  }, [
-    lightboxUrl,
-    composerOpen,
-    isSavingComposer,
-    activeArticle,
-    isActionRunning,
-    setSelectedAnnouncementId,
-  ]);
+  }, [lightboxUrl, composerOpen, isSavingComposer]);
 
   const groupedMentions = useMemo(() => {
     const groups = new Map<string, AnnouncementMentionOption[]>();
@@ -494,6 +556,7 @@ export const NewsView: React.FC = () => {
           authToken
         );
         setActiveArticle(res.announcement);
+        setSelectedAnnouncementId(res.announcement.id);
         if (res.announcement.is_published) {
           markAnnouncementSeen(res.announcement);
         }
@@ -520,6 +583,7 @@ export const NewsView: React.FC = () => {
           authToken
         );
         setActiveArticle(res.announcement);
+        setSelectedAnnouncementId(res.announcement.id);
         if (res.announcement.is_published) {
           markAnnouncementSeen(res.announcement);
         }
@@ -626,55 +690,542 @@ export const NewsView: React.FC = () => {
   const closeReader = () => {
     setActiveArticle(null);
     setSelectedAnnouncementId(null);
+    setServerNeighbors(null);
     setConfirmDeleteId(null);
+    if (typeof document !== 'undefined') {
+      document.querySelector('main')?.scrollTo({ top: 0, behavior: 'smooth' });
+    }
   };
 
   return (
-    <div className="space-y-6 pb-10 w-full max-w-[2400px] mx-auto">
-      {/* Header Banner */}
-      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 pb-4 border-b border-stone-800/80">
-        <div>
-          <div className="flex items-center gap-2.5 flex-wrap">
-            <span className="px-2.5 py-0.5 rounded bg-amber-500/20 border border-amber-500/40 text-amber-300 font-mono text-[11px] font-bold tracking-wider">
-              S1 // COUNCIL DISPATCHES
-            </span>
-            <h1 className="font-display text-2xl sm:text-3xl font-bold bg-gradient-to-r from-amber-200 via-amber-400 to-amber-200 bg-clip-text text-transparent">
-              Task Force News
-            </h1>
-          </div>
-          <p className="text-xs text-stone-400 mt-1">
-            Official GTFO announcements, Council directives, and operational updates.
-          </p>
-        </div>
-
-        <div className="flex flex-wrap items-center gap-2.5 shrink-0">
-          <ShareLinkButton target={{ type: 'news' }} label="Share" />
-
-          <button
-            type="button"
-            onClick={() => void loadFeed()}
-            disabled={isLoading}
-            className="px-3.5 py-2 rounded-xl bg-stone-900 hover:bg-stone-800 border border-stone-700 text-stone-300 hover:text-amber-300 text-xs font-medium flex items-center gap-1.5 transition-colors disabled:opacity-50 cursor-pointer"
-          >
-            <ArrowsClockwise
-              className={`w-3.5 h-3.5 text-amber-400 ${isLoading ? 'animate-spin' : ''}`}
-            />
-            <span>Refresh</span>
-          </button>
-
-          {canManageNews && (
+    <div className="space-y-6 pb-12 w-full max-w-[2400px] mx-auto">
+      {/* Shared Header Banner */}
+      <PageHeader
+        ariaLabel="Task Force News breadcrumb"
+        breadcrumbs={[
+          {
+            label: 'GTFO',
+            icon: <House className="w-3.5 h-3.5" />,
+            onClick: () => setActiveTab('home'),
+          },
+          ...(selectedAnnouncementId !== null
+            ? [
+                {
+                  label: 'Task Force News',
+                  onClick: closeReader,
+                  title: 'Back to Task Force News',
+                },
+                {
+                  label: activeArticle?.title || `Dispatch #${selectedAnnouncementId}`,
+                  icon: <Megaphone className="w-3.5 h-3.5" />,
+                },
+              ]
+            : [
+                {
+                  label: 'Task Force News',
+                  icon: <Newspaper className="w-3.5 h-3.5" />,
+                },
+              ]),
+        ]}
+        title={
+          selectedAnnouncementId !== null ? (
             <button
               type="button"
-              onClick={openComposerForNew}
-              className="px-4 py-2 rounded-xl bg-amber-500 hover:bg-amber-400 text-stone-950 font-display font-bold text-xs flex items-center gap-1.5 transition-colors shadow-lg shadow-amber-500/15 cursor-pointer"
+              onClick={closeReader}
+              className="font-display font-bold text-stone-100 hover:text-amber-300 transition-colors text-left cursor-pointer"
+              title="Back to Task Force News"
             >
-              <Plus className="w-3.5 h-3.5" weight="bold" />
-              <span>New Announcement</span>
+              Task Force News
             </button>
-          )}
-        </div>
-      </div>
+          ) : (
+            'Task Force News'
+          )
+        }
+        subtitle="Official GTFO announcements, Council directives, and operational updates."
+        actions={
+          <>
+            {selectedAnnouncementId !== null ? (
+              <>
+                {activeArticle && (
+                  <ShareLinkButton
+                    target={{ type: 'news', announcementId: activeArticle.id }}
+                    label="Share"
+                    title="Copy link to this announcement"
+                    className="h-10"
+                  />
+                )}
+                {activeArticle?.discord_jump_url && (
+                  <a
+                    href={activeArticle.discord_jump_url}
+                    target="_blank"
+                    rel="noreferrer"
+                    className="h-10 px-3.5 rounded-xl bg-stone-950 hover:bg-stone-800 border border-stone-800 hover:border-sky-500/40 text-xs font-medium text-sky-300 inline-flex items-center gap-1.5 transition-colors"
+                    title="Open in Discord"
+                  >
+                    <span>Discord</span>
+                    <ArrowSquareOut className="w-3.5 h-3.5" />
+                  </a>
+                )}
+              </>
+            ) : (
+              <>
+                <ShareLinkButton target={{ type: 'news' }} label="Share" className="h-10" />
 
+                <button
+                  type="button"
+                  onClick={() => void loadFeed()}
+                  disabled={isLoading}
+                  className="h-10 px-3.5 rounded-xl bg-stone-950 hover:bg-stone-800 border border-stone-800 hover:border-amber-500/40 text-stone-300 hover:text-amber-300 text-xs font-medium flex items-center gap-1.5 transition-colors disabled:opacity-50 cursor-pointer"
+                >
+                  <ArrowsClockwise
+                    className={`w-3.5 h-3.5 text-amber-400 ${isLoading ? 'animate-spin' : ''}`}
+                  />
+                  <span>Refresh</span>
+                </button>
+              </>
+            )}
+
+            {canManageNews && (
+              <button
+                type="button"
+                onClick={openComposerForNew}
+                className="h-10 px-4 rounded-xl bg-amber-500 hover:bg-amber-400 text-stone-950 font-display font-bold text-xs flex items-center gap-1.5 transition-colors shadow-lg shadow-amber-500/15 cursor-pointer"
+              >
+                <Plus className="w-3.5 h-3.5" weight="bold" />
+                <span>New Announcement</span>
+              </button>
+            )}
+          </>
+        }
+      />
+
+      {selectedAnnouncementId !== null ? (
+        /* ==================== FULL-PAGE ARTICLE READER ==================== */
+        <div className="space-y-6 animate-fadeIn">
+          {/* Navigation Toolbar Bar */}
+          <div className="p-3.5 rounded-2xl bg-stone-900/85 border border-stone-800 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+            <div className="flex items-center gap-3 flex-wrap min-w-0">
+              <button
+                type="button"
+                onClick={closeReader}
+                className="px-3.5 py-2 rounded-xl bg-stone-950 hover:bg-stone-800 border border-stone-800 hover:border-amber-500/40 text-stone-200 hover:text-amber-300 text-xs font-semibold inline-flex items-center gap-2 transition-colors cursor-pointer shrink-0"
+              >
+                <ArrowLeft className="w-4 h-4 text-amber-400" weight="bold" />
+                <span>Back to Task Force News</span>
+              </button>
+
+              <div className="hidden md:flex items-center gap-2 text-xs text-stone-500 font-mono min-w-0">
+                <button
+                  type="button"
+                  onClick={closeReader}
+                  className="hover:text-amber-300 transition-colors cursor-pointer shrink-0"
+                >
+                  Task Force News
+                </button>
+                <span>/</span>
+                <span className="text-stone-300 truncate max-w-[380px]">
+                  {activeArticle?.title || `Dispatch #${selectedAnnouncementId}`}
+                </span>
+              </div>
+            </div>
+
+            <div className="flex items-center gap-1.5 shrink-0">
+              <button
+                type="button"
+                disabled={!neighbors.newer}
+                onClick={() => neighbors.newer && openArticle(neighbors.newer.id)}
+                title={neighbors.newer ? `Newer: ${neighbors.newer.title}` : 'No newer dispatch'}
+                className="px-3 py-2 rounded-xl bg-stone-950 hover:bg-stone-800 border border-stone-800 hover:border-amber-500/40 text-xs font-medium text-stone-200 hover:text-amber-300 disabled:opacity-35 disabled:hover:bg-stone-950 disabled:hover:border-stone-800 disabled:hover:text-stone-200 inline-flex items-center gap-1.5 transition-colors cursor-pointer disabled:cursor-default"
+              >
+                <ArrowLeft className="w-3.5 h-3.5" />
+                <span>Newer</span>
+              </button>
+
+              <button
+                type="button"
+                disabled={!neighbors.older}
+                onClick={() => neighbors.older && openArticle(neighbors.older.id)}
+                title={neighbors.older ? `Older: ${neighbors.older.title}` : 'No older dispatch'}
+                className="px-3 py-2 rounded-xl bg-stone-950 hover:bg-stone-800 border border-stone-800 hover:border-amber-500/40 text-xs font-medium text-stone-200 hover:text-amber-300 disabled:opacity-35 disabled:hover:bg-stone-950 disabled:hover:border-stone-800 disabled:hover:text-stone-200 inline-flex items-center gap-1.5 transition-colors cursor-pointer disabled:cursor-default"
+              >
+                <span>Older</span>
+                <ArrowRight className="w-3.5 h-3.5" />
+              </button>
+            </div>
+          </div>
+
+          {/* Full-Width Two-Column Editorial Layout */}
+          <div className="grid grid-cols-1 xl:grid-cols-12 gap-6 items-start">
+            <div className="xl:col-span-8 2xl:col-span-9 space-y-6 min-w-0">
+              {/* Inline Article Loading State */}
+              {isLoadingArticle && !activeArticle ? (
+                <div className="p-16 rounded-2xl bg-stone-900/90 border border-stone-800 shadow-xl flex flex-col items-center justify-center gap-3 text-xs text-stone-400">
+                  <ArrowsClockwise className="w-6 h-6 text-amber-400 animate-spin" />
+                  <span>Loading dispatch...</span>
+                </div>
+              ) : activeArticle ? (
+                <>
+                  <article className="rounded-2xl bg-stone-900/90 border border-stone-800 shadow-xl overflow-hidden text-stone-200">
+                    <div
+                      className="h-1.5 w-full"
+                      style={{ backgroundColor: activeArticle.color || '#deb553' }}
+                    />
+
+                    {/* Article Header */}
+                    <header className="p-6 sm:p-8 border-b border-stone-800/80 space-y-4">
+                      <div className="flex items-start gap-4">
+                        {activeArticle.thumbnail_url ? (
+                          <img
+                            src={activeArticle.thumbnail_url}
+                            alt={activeArticle.title}
+                            className="w-12 h-12 rounded-xl object-contain bg-stone-950 border border-stone-800 p-1 shrink-0"
+                          />
+                        ) : (
+                          <div className="w-12 h-12 rounded-xl bg-amber-500/15 border border-amber-500/30 flex items-center justify-center shrink-0">
+                            <Megaphone className="w-6 h-6 text-amber-400" />
+                          </div>
+                        )}
+
+                        <div className="min-w-0 flex-1 space-y-2">
+                          <div className="flex flex-wrap items-center gap-2 text-xs">
+                            <span className="px-2.5 py-0.5 rounded-full bg-amber-500/20 border border-amber-500/40 text-amber-300 text-[11px] font-bold uppercase tracking-wider">
+                              COUNCIL DISPATCH
+                            </span>
+                            {activeArticle.status !== 'published' && (
+                              <span
+                                className={`px-2.5 py-0.5 rounded-full border text-[11px] font-bold uppercase ${
+                                  getStatusBadge(activeArticle.status).classes
+                                }`}
+                              >
+                                {getStatusBadge(activeArticle.status).label}
+                              </span>
+                            )}
+                            <span className="text-stone-400 font-mono inline-flex items-center gap-1.5">
+                              <Calendar className="w-3.5 h-3.5 text-stone-500" />
+                              <span>
+                                {formatDisplayDate(
+                                  activeArticle.published_at || activeArticle.created_at,
+                                  true
+                                )}
+                              </span>
+                            </span>
+                            <span className="text-stone-600">•</span>
+                            <span className="text-stone-400 inline-flex items-center gap-1">
+                              <Clock className="w-3.5 h-3.5 text-stone-500" />
+                              <span>{activeArticle.reading_time_minutes} min read</span>
+                            </span>
+                          </div>
+
+                          <h1 className="font-display text-2xl sm:text-3xl font-bold text-stone-100 leading-tight">
+                            {activeArticle.title}
+                          </h1>
+                        </div>
+                      </div>
+
+                      {activeArticle.mention_labels.length > 0 && (
+                        <div className="flex flex-wrap items-center gap-2 pt-1">
+                          <span className="text-[11px] font-semibold uppercase tracking-wider text-stone-500">
+                            Audience:
+                          </span>
+                          {activeArticle.mention_labels.map((m) => (
+                            <span
+                              key={m.id}
+                              className="px-2 py-0.5 rounded bg-amber-500/10 border border-amber-500/30 text-amber-300 text-[11px] font-semibold"
+                            >
+                              @{m.label}
+                            </span>
+                          ))}
+                        </div>
+                      )}
+                    </header>
+
+                    {/* Article Body & Attached Imagery */}
+                    <div className="p-6 sm:p-8 space-y-8">
+                      <MarkdownViewer
+                        content={activeArticle.content_display || activeArticle.content}
+                      />
+
+                      {activeArticle.images.length > 0 && (
+                        <div className="pt-6 border-t border-stone-800/80 space-y-3">
+                          <div className="text-xs font-bold uppercase tracking-wider text-stone-400 flex items-center gap-2">
+                            <ImageIcon className="w-4 h-4 text-amber-400" />
+                            <span>
+                              Attached Imagery ({activeArticle.images.length})
+                            </span>
+                          </div>
+                          <div
+                            className={`grid gap-4 ${
+                              activeArticle.images.length === 1
+                                ? 'grid-cols-1'
+                                : 'grid-cols-1 sm:grid-cols-2'
+                            }`}
+                          >
+                            {activeArticle.images.map((img, idx) => (
+                              <button
+                                key={img.path || idx}
+                                type="button"
+                                onClick={() => setLightboxUrl(img.url)}
+                                className="relative rounded-2xl overflow-hidden bg-stone-950 border border-stone-800 hover:border-amber-500/50 transition-all group cursor-zoom-in"
+                              >
+                                <img
+                                  src={img.url}
+                                  alt={`${activeArticle.title} attachment ${idx + 1}`}
+                                  className="w-full max-h-[480px] object-contain bg-stone-950"
+                                  loading="lazy"
+                                />
+                              </button>
+                            ))}
+                          </div>
+                        </div>
+                      )}
+                    </div>
+
+                    {/* Council Management Footer */}
+                    {canManageNews && (
+                      <div className="p-4 sm:px-8 border-t border-stone-800/80 bg-stone-950/60 flex flex-wrap items-center justify-between gap-3">
+                        <div className="flex flex-wrap items-center gap-2">
+                          <button
+                            type="button"
+                            disabled={isActionRunning}
+                            onClick={() => openComposerForEdit(activeArticle)}
+                            className="px-3.5 py-1.5 rounded-xl bg-stone-800 hover:bg-stone-700 border border-stone-700 text-xs font-semibold text-stone-100 flex items-center gap-1.5 cursor-pointer disabled:opacity-50"
+                          >
+                            <PencilSimple className="w-3.5 h-3.5 text-amber-400" />
+                            <span>Edit</span>
+                          </button>
+
+                          {!activeArticle.is_published && (
+                            <button
+                              type="button"
+                              disabled={isActionRunning}
+                              onClick={() => void handleArticleAction('publish', activeArticle)}
+                              className="px-3.5 py-1.5 rounded-xl bg-emerald-500/20 hover:bg-emerald-500/30 border border-emerald-500/40 text-xs font-semibold text-emerald-200 flex items-center gap-1.5 cursor-pointer disabled:opacity-50"
+                            >
+                              <Eye className="w-3.5 h-3.5" />
+                              <span>Publish Now</span>
+                            </button>
+                          )}
+
+                          {activeArticle.is_published && (
+                            <>
+                              <button
+                                type="button"
+                                disabled={isActionRunning}
+                                onClick={() => void handleArticleAction('sync', activeArticle)}
+                                className="px-3.5 py-1.5 rounded-xl bg-sky-500/15 hover:bg-sky-500/25 border border-sky-500/40 text-xs font-semibold text-sky-200 flex items-center gap-1.5 cursor-pointer disabled:opacity-50"
+                              >
+                                <ArrowsClockwise
+                                  className={`w-3.5 h-3.5 ${isActionRunning ? 'animate-spin' : ''}`}
+                                />
+                                <span>Sync Discord</span>
+                              </button>
+
+                              <button
+                                type="button"
+                                disabled={isActionRunning}
+                                onClick={() =>
+                                  void handleArticleAction('unpublish', activeArticle)
+                                }
+                                className="px-3.5 py-1.5 rounded-xl bg-amber-500/15 hover:bg-amber-500/25 border border-amber-500/40 text-xs font-semibold text-amber-200 flex items-center gap-1.5 cursor-pointer disabled:opacity-50"
+                              >
+                                <EyeSlash className="w-3.5 h-3.5" />
+                                <span>Unpublish</span>
+                              </button>
+                            </>
+                          )}
+                        </div>
+
+                        <div>
+                          {confirmDeleteId === activeArticle.id ? (
+                            <div className="flex items-center gap-2">
+                              <span className="text-xs text-rose-300 font-semibold">
+                                Delete permanently?
+                              </span>
+                              <button
+                                type="button"
+                                disabled={isActionRunning}
+                                onClick={() => void handleArticleAction('delete', activeArticle)}
+                                className="px-3 py-1.5 rounded-xl bg-rose-600 hover:bg-rose-500 text-white text-xs font-bold cursor-pointer disabled:opacity-50"
+                              >
+                                Confirm Delete
+                              </button>
+                              <button
+                                type="button"
+                                disabled={isActionRunning}
+                                onClick={() => setConfirmDeleteId(null)}
+                                className="px-2.5 py-1.5 rounded-xl bg-stone-800 hover:bg-stone-700 text-xs text-stone-300 cursor-pointer"
+                              >
+                                Cancel
+                              </button>
+                            </div>
+                          ) : (
+                            <button
+                              type="button"
+                              disabled={isActionRunning}
+                              onClick={() => setConfirmDeleteId(activeArticle.id)}
+                              className="px-3.5 py-1.5 rounded-xl bg-rose-950/60 hover:bg-rose-900/70 border border-rose-500/40 text-xs font-semibold text-rose-300 flex items-center gap-1.5 cursor-pointer disabled:opacity-50"
+                            >
+                              <Trash className="w-3.5 h-3.5" />
+                              <span>Delete</span>
+                            </button>
+                          )}
+                        </div>
+                      </div>
+                    )}
+                  </article>
+
+                  {/* Bottom Previous / Next Dispatch Navigation */}
+                  <nav
+                    aria-label="Adjacent Dispatches"
+                    className="grid grid-cols-1 sm:grid-cols-2 gap-4"
+                  >
+                    {neighbors.newer ? (
+                      <button
+                        type="button"
+                        onClick={() => openArticle(neighbors.newer!.id)}
+                        className="p-4 rounded-2xl bg-stone-900/90 hover:bg-stone-900 border border-stone-800 hover:border-amber-500/45 text-left transition-all group cursor-pointer flex items-center gap-3.5 shadow-xl"
+                      >
+                        <div className="w-9 h-9 rounded-xl bg-stone-950 border border-stone-800 flex items-center justify-center text-stone-400 group-hover:text-amber-400 group-hover:-translate-x-0.5 transition-all shrink-0">
+                          <ArrowLeft className="w-4 h-4" />
+                        </div>
+                        <div className="min-w-0 flex-1 space-y-0.5">
+                          <div className="text-[11px] font-bold uppercase tracking-wider text-amber-400/90">
+                            Newer Dispatch
+                          </div>
+                          <div className="font-display font-bold text-sm text-stone-100 group-hover:text-amber-300 truncate transition-colors">
+                            {neighbors.newer.title}
+                          </div>
+                          <div className="text-[11px] font-mono text-stone-500">
+                            {formatDisplayDate(
+                              neighbors.newer.published_at || neighbors.newer.created_at
+                            )}
+                          </div>
+                        </div>
+                      </button>
+                    ) : (
+                      <div className="p-4 rounded-2xl bg-stone-900/40 border border-stone-800/70 flex items-center gap-3 text-xs text-stone-500">
+                        <ArrowLeft className="w-4 h-4 text-stone-600 shrink-0" />
+                        <div>
+                          <div className="font-semibold text-stone-400">Latest Dispatch</div>
+                          <div className="text-[11px] text-stone-500">You&apos;re up to date.</div>
+                        </div>
+                      </div>
+                    )}
+
+                    {neighbors.older ? (
+                      <button
+                        type="button"
+                        onClick={() => openArticle(neighbors.older!.id)}
+                        className="p-4 rounded-2xl bg-stone-900/90 hover:bg-stone-900 border border-stone-800 hover:border-amber-500/45 text-right transition-all group cursor-pointer flex items-center justify-end gap-3.5 shadow-xl"
+                      >
+                        <div className="min-w-0 flex-1 space-y-0.5">
+                          <div className="text-[11px] font-bold uppercase tracking-wider text-amber-400/90">
+                            Older Dispatch
+                          </div>
+                          <div className="font-display font-bold text-sm text-stone-100 group-hover:text-amber-300 truncate transition-colors">
+                            {neighbors.older.title}
+                          </div>
+                          <div className="text-[11px] font-mono text-stone-500">
+                            {formatDisplayDate(
+                              neighbors.older.published_at || neighbors.older.created_at
+                            )}
+                          </div>
+                        </div>
+                        <div className="w-9 h-9 rounded-xl bg-stone-950 border border-stone-800 flex items-center justify-center text-stone-400 group-hover:text-amber-400 group-hover:translate-x-0.5 transition-all shrink-0">
+                          <ArrowRight className="w-4 h-4" />
+                        </div>
+                      </button>
+                    ) : (
+                      <div className="p-4 rounded-2xl bg-stone-900/40 border border-stone-800/70 flex items-center justify-end gap-3 text-right text-xs text-stone-500">
+                        <div>
+                          <div className="font-semibold text-stone-400">Oldest Dispatch</div>
+                          <div className="text-[11px] text-stone-500">Beginning of archive.</div>
+                        </div>
+                        <ArrowRight className="w-4 h-4 text-stone-600 shrink-0" />
+                      </div>
+                    )}
+                  </nav>
+                </>
+              ) : null}
+            </div>
+
+            {/* Right Sidebar: Recent Dispatches */}
+            <aside className="xl:col-span-4 2xl:col-span-3 space-y-4">
+              <div className="rounded-2xl bg-stone-900/90 border border-stone-800 shadow-xl overflow-hidden">
+                <div className="px-5 py-3.5 border-b border-stone-800/80 flex items-center justify-between gap-2">
+                  <div className="font-display font-bold text-sm text-stone-100 flex items-center gap-2">
+                    <Newspaper className="w-4 h-4 text-amber-400" />
+                    <span>Recent Dispatches</span>
+                  </div>
+                  <button
+                    type="button"
+                    onClick={closeReader}
+                    className="text-xs text-amber-400 hover:text-amber-300 font-semibold cursor-pointer"
+                  >
+                    All News
+                  </button>
+                </div>
+
+                {isLoading && announcements.length === 0 ? (
+                  <div className="px-5 py-8 flex items-center justify-center gap-2 text-xs text-stone-400">
+                    <ArrowsClockwise className="w-4 h-4 text-amber-400 animate-spin" />
+                    <span>Loading dispatches...</span>
+                  </div>
+                ) : announcements.length === 0 ? (
+                  <div className="px-5 py-6 text-xs text-stone-500 text-center">
+                    No recent dispatches available.
+                  </div>
+                ) : (
+                  <div className="divide-y divide-stone-800/70">
+                    {announcements.map((item) => {
+                      const isCurrent = item.id === selectedAnnouncementId;
+                      return (
+                        <button
+                          key={item.id}
+                          type="button"
+                          onClick={() => openArticle(item)}
+                          className={`w-full text-left px-5 py-3.5 transition-colors cursor-pointer flex items-start gap-3 group border-l-2 ${
+                            isCurrent
+                              ? 'bg-amber-500/10 border-l-amber-400'
+                              : 'hover:bg-stone-800/50 border-l-transparent'
+                          }`}
+                        >
+                          <div className="min-w-0 flex-1 space-y-1">
+                            <div className="flex items-center justify-between gap-2 text-[11px] font-mono text-stone-500">
+                              <span>
+                                {formatDisplayDate(item.published_at || item.created_at)}
+                              </span>
+                              <div className="flex items-center gap-2 shrink-0">
+                                {isCurrent && (
+                                  <span className="px-1.5 py-0.5 rounded bg-amber-500/20 border border-amber-500/40 text-amber-300 text-[10px] font-bold uppercase tracking-wider">
+                                    Reading
+                                  </span>
+                                )}
+                                <span>{item.reading_time_minutes} min</span>
+                              </div>
+                            </div>
+                            <div
+                              className={`font-display text-sm leading-snug line-clamp-2 transition-colors ${
+                                isCurrent
+                                  ? 'text-amber-300 font-semibold'
+                                  : 'text-stone-200 font-medium group-hover:text-amber-300'
+                              }`}
+                            >
+                              {item.title}
+                            </div>
+                          </div>
+                        </button>
+                      );
+                    })}
+                  </div>
+                )}
+              </div>
+            </aside>
+          </div>
+        </div>
+      ) : (
+        /* ==================== TASK FORCE NEWS LISTING ==================== */
+        <>
       {/* Filter & Search Toolbar */}
       <div className="p-3.5 rounded-2xl bg-stone-900/85 border border-stone-800 flex flex-col lg:flex-row lg:items-center justify-between gap-3">
         <div className="flex flex-col sm:flex-row items-stretch sm:items-center gap-2.5 flex-1">
@@ -786,7 +1337,7 @@ export const NewsView: React.FC = () => {
           {/* Featured Lead Dispatch */}
           {leadArticle && (
             <article
-              onClick={() => setActiveArticle(leadArticle)}
+              onClick={() => openArticle(leadArticle)}
               className="rounded-3xl bg-stone-900/90 border border-stone-800 hover:border-amber-500/50 transition-all overflow-hidden shadow-2xl cursor-pointer group"
             >
               <div
@@ -892,7 +1443,7 @@ export const NewsView: React.FC = () => {
                 return (
                   <article
                     key={article.id}
-                    onClick={() => setActiveArticle(article)}
+                    onClick={() => openArticle(article)}
                     className="rounded-2xl bg-stone-900/90 border border-stone-800 hover:border-amber-500/45 transition-all overflow-hidden shadow-xl cursor-pointer group flex flex-col justify-between"
                   >
                     <div>
@@ -1034,264 +1585,8 @@ export const NewsView: React.FC = () => {
           )}
         </div>
       )}
-
-      {/* Article Reader Loading Overlay */}
-      {isLoadingArticle &&
-        typeof document !== 'undefined' &&
-        createPortal(
-          <div className="fixed inset-0 !m-0 z-[1400] bg-stone-950/80 backdrop-blur-sm flex items-center justify-center">
-            <div className="p-6 rounded-2xl bg-stone-900 border border-stone-800 flex items-center gap-3 text-xs text-stone-200 shadow-2xl">
-              <ArrowsClockwise className="w-5 h-5 text-amber-400 animate-spin" />
-              <span>Loading dispatch...</span>
-            </div>
-          </div>,
-          document.body
-        )}
-
-      {/* Full Article Reader Modal */}
-      {activeArticle &&
-        typeof document !== 'undefined' &&
-        createPortal(
-          <div
-            onClick={() => {
-              if (!isActionRunning) closeReader();
-            }}
-            className="fixed inset-0 !m-0 w-screen h-screen z-[1400] flex items-center justify-center p-4 bg-stone-950/85 backdrop-blur-md animate-fadeIn"
-          >
-            <div
-              onClick={(e) => e.stopPropagation()}
-              className="w-full max-w-4xl max-h-[90vh] flex flex-col rounded-3xl bg-stone-900 border border-stone-700 shadow-2xl overflow-hidden text-stone-200"
-            >
-              <div
-                className="h-1.5 w-full shrink-0"
-                style={{ backgroundColor: activeArticle.color || '#deb553' }}
-              />
-
-              {/* Reader Header */}
-              <div className="p-5 sm:p-6 border-b border-stone-800 bg-stone-950/75 flex items-start justify-between gap-4 shrink-0">
-                <div className="flex items-start gap-3.5 min-w-0">
-                  {activeArticle.thumbnail_url ? (
-                    <img
-                      src={activeArticle.thumbnail_url}
-                      alt={activeArticle.title}
-                      className="w-11 h-11 rounded-xl object-contain bg-stone-900 border border-stone-800 p-1 shrink-0"
-                    />
-                  ) : (
-                    <div className="w-11 h-11 rounded-xl bg-amber-500/15 border border-amber-500/30 flex items-center justify-center shrink-0">
-                      <Megaphone className="w-5 h-5 text-amber-400" />
-                    </div>
-                  )}
-
-                  <div className="min-w-0 space-y-1">
-                    <div className="flex flex-wrap items-center gap-2 text-[11px]">
-                      <span
-                        className={`px-2 py-0.5 rounded border font-bold uppercase ${
-                          getStatusBadge(activeArticle.status).classes
-                        }`}
-                      >
-                        {getStatusBadge(activeArticle.status).label}
-                      </span>
-                      <span className="text-stone-400 font-mono">
-                        {formatDisplayDate(
-                          activeArticle.published_at || activeArticle.created_at,
-                          true
-                        )}
-                      </span>
-                      <span className="text-stone-500">•</span>
-                      <span className="text-stone-400">
-                        {activeArticle.reading_time_minutes} min read
-                      </span>
-                    </div>
-
-                    <h2 className="font-display text-xl sm:text-2xl font-bold text-stone-100 leading-tight">
-                      {activeArticle.title}
-                    </h2>
-                  </div>
-                </div>
-
-                <div className="flex items-center gap-2 shrink-0">
-                  <ShareLinkButton
-                    target={{ type: 'news', announcementId: activeArticle.id }}
-                    iconOnly
-                    title="Copy link to this announcement"
-                  />
-                  {activeArticle.discord_jump_url && (
-                    <a
-                      href={activeArticle.discord_jump_url}
-                      target="_blank"
-                      rel="noreferrer"
-                      className="px-3 py-1.5 rounded-xl bg-stone-900 hover:bg-stone-800 border border-stone-700 text-xs font-medium text-sky-300 flex items-center gap-1.5"
-                      title="Open in Discord"
-                    >
-                      <span>Discord</span>
-                      <ArrowSquareOut className="w-3.5 h-3.5" />
-                    </a>
-                  )}
-                  <button
-                    type="button"
-                    onClick={closeReader}
-                    className="p-1.5 rounded-xl text-stone-400 hover:text-stone-100 hover:bg-stone-800 transition-colors cursor-pointer"
-                    aria-label="Close article"
-                  >
-                    <X className="w-5 h-5" />
-                  </button>
-                </div>
-              </div>
-
-              {/* Reader Scrollable Body */}
-              <div className="flex-1 overflow-y-auto p-6 sm:p-8 space-y-6">
-                {activeArticle.mention_labels.length > 0 && (
-                  <div className="flex flex-wrap items-center gap-2 pb-4 border-b border-stone-800/70">
-                    <span className="text-[11px] font-semibold uppercase tracking-wider text-stone-500">
-                      Audience:
-                    </span>
-                    {activeArticle.mention_labels.map((m) => (
-                      <span
-                        key={m.id}
-                        className="px-2.5 py-0.5 rounded-full bg-amber-500/15 border border-amber-500/35 text-amber-300 text-xs font-semibold"
-                      >
-                        @{m.label}
-                      </span>
-                    ))}
-                  </div>
-                )}
-
-                <MarkdownViewer
-                  content={activeArticle.content_display || activeArticle.content}
-                />
-
-                {/* Image Attachments Gallery */}
-                {activeArticle.images.length > 0 && (
-                  <div className="pt-4 border-t border-stone-800/80 space-y-3">
-                    <div className="text-xs font-bold uppercase tracking-wider text-stone-400 flex items-center gap-2">
-                      <ImageIcon className="w-4 h-4 text-amber-400" />
-                      <span>
-                        Attached Imagery ({activeArticle.images.length})
-                      </span>
-                    </div>
-                    <div
-                      className={`grid gap-3 ${
-                        activeArticle.images.length === 1
-                          ? 'grid-cols-1'
-                          : 'grid-cols-1 sm:grid-cols-2'
-                      }`}
-                    >
-                      {activeArticle.images.map((img, idx) => (
-                        <button
-                          key={img.path || idx}
-                          type="button"
-                          onClick={() => setLightboxUrl(img.url)}
-                          className="relative rounded-2xl overflow-hidden bg-stone-950 border border-stone-800 hover:border-amber-500/50 transition-all group cursor-zoom-in"
-                        >
-                          <img
-                            src={img.url}
-                            alt={`${activeArticle.title} attachment ${idx + 1}`}
-                            className="w-full max-h-96 object-contain bg-stone-950"
-                            loading="lazy"
-                          />
-                        </button>
-                      ))}
-                    </div>
-                  </div>
-                )}
-              </div>
-
-              {/* Council Management Footer */}
-              {canManageNews && (
-                <div className="p-4 sm:px-6 border-t border-stone-800 bg-stone-950/85 flex flex-wrap items-center justify-between gap-3 shrink-0">
-                  <div className="flex flex-wrap items-center gap-2">
-                    <button
-                      type="button"
-                      disabled={isActionRunning}
-                      onClick={() => openComposerForEdit(activeArticle)}
-                      className="px-3.5 py-1.5 rounded-xl bg-stone-800 hover:bg-stone-700 border border-stone-700 text-xs font-semibold text-stone-100 flex items-center gap-1.5 cursor-pointer disabled:opacity-50"
-                    >
-                      <PencilSimple className="w-3.5 h-3.5 text-amber-400" />
-                      <span>Edit</span>
-                    </button>
-
-                    {!activeArticle.is_published && (
-                      <button
-                        type="button"
-                        disabled={isActionRunning}
-                        onClick={() => void handleArticleAction('publish', activeArticle)}
-                        className="px-3.5 py-1.5 rounded-xl bg-emerald-500/20 hover:bg-emerald-500/30 border border-emerald-500/40 text-xs font-semibold text-emerald-200 flex items-center gap-1.5 cursor-pointer disabled:opacity-50"
-                      >
-                        <Eye className="w-3.5 h-3.5" />
-                        <span>Publish Now</span>
-                      </button>
-                    )}
-
-                    {activeArticle.is_published && (
-                      <>
-                        <button
-                          type="button"
-                          disabled={isActionRunning}
-                          onClick={() => void handleArticleAction('sync', activeArticle)}
-                          className="px-3.5 py-1.5 rounded-xl bg-sky-500/15 hover:bg-sky-500/25 border border-sky-500/40 text-xs font-semibold text-sky-200 flex items-center gap-1.5 cursor-pointer disabled:opacity-50"
-                        >
-                          <ArrowsClockwise
-                            className={`w-3.5 h-3.5 ${isActionRunning ? 'animate-spin' : ''}`}
-                          />
-                          <span>Sync Discord</span>
-                        </button>
-
-                        <button
-                          type="button"
-                          disabled={isActionRunning}
-                          onClick={() =>
-                            void handleArticleAction('unpublish', activeArticle)
-                          }
-                          className="px-3.5 py-1.5 rounded-xl bg-amber-500/15 hover:bg-amber-500/25 border border-amber-500/40 text-xs font-semibold text-amber-200 flex items-center gap-1.5 cursor-pointer disabled:opacity-50"
-                        >
-                          <EyeSlash className="w-3.5 h-3.5" />
-                          <span>Unpublish</span>
-                        </button>
-                      </>
-                    )}
-                  </div>
-
-                  <div>
-                    {confirmDeleteId === activeArticle.id ? (
-                      <div className="flex items-center gap-2">
-                        <span className="text-xs text-rose-300 font-semibold">
-                          Delete permanently?
-                        </span>
-                        <button
-                          type="button"
-                          disabled={isActionRunning}
-                          onClick={() => void handleArticleAction('delete', activeArticle)}
-                          className="px-3 py-1.5 rounded-xl bg-rose-600 hover:bg-rose-500 text-white text-xs font-bold cursor-pointer disabled:opacity-50"
-                        >
-                          Confirm Delete
-                        </button>
-                        <button
-                          type="button"
-                          disabled={isActionRunning}
-                          onClick={() => setConfirmDeleteId(null)}
-                          className="px-2.5 py-1.5 rounded-xl bg-stone-800 hover:bg-stone-700 text-xs text-stone-300 cursor-pointer"
-                        >
-                          Cancel
-                        </button>
-                      </div>
-                    ) : (
-                      <button
-                        type="button"
-                        disabled={isActionRunning}
-                        onClick={() => setConfirmDeleteId(activeArticle.id)}
-                        className="px-3.5 py-1.5 rounded-xl bg-rose-950/60 hover:bg-rose-900/70 border border-rose-500/40 text-xs font-semibold text-rose-300 flex items-center gap-1.5 cursor-pointer disabled:opacity-50"
-                      >
-                        <Trash className="w-3.5 h-3.5" />
-                        <span>Delete</span>
-                      </button>
-                    )}
-                  </div>
-                </div>
-              )}
-            </div>
-          </div>,
-          document.body
-        )}
+        </>
+      )}
 
       {/* Image Zoom Lightbox */}
       {lightboxUrl &&

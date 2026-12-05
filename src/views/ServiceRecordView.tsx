@@ -17,6 +17,7 @@ import {
   NotePencil,
   Scroll,
   Shield,
+  SquaresFour,
   TrendDown,
   TrendUp,
   UserCheck,
@@ -24,6 +25,7 @@ import {
   UsersFour,
   XCircle,
 } from '@phosphor-icons/react';
+import { PageHeader } from '../components/PageHeader';
 import { AugmenteeBadge } from '../components/SortieAarWorkbench';
 import { useApp } from '../context/AppContext';
 import { ServiceRecordEntry } from '../types';
@@ -158,7 +160,7 @@ function formatRelativeTime(iso?: string | null): string {
 }
 
 export const ServiceRecordView: React.FC = () => {
-  const { memberProfile, syncMemberPortal } = useApp();
+  const { memberProfile, syncMemberPortal, setActiveTab } = useApp();
   const [selectedGroup, setSelectedGroup] = useState<FilterGroup>('all');
   const [searchQuery, setSearchQuery] = useState('');
   const [isSyncing, setIsSyncing] = useState(false);
@@ -259,30 +261,33 @@ export const ServiceRecordView: React.FC = () => {
   return (
     <div className="space-y-6 pb-8 w-full max-w-[2400px] mx-auto">
       {/* Header Banner */}
-      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 pb-4 border-b border-stone-800/80">
-        <div>
-          <div className="flex items-center gap-2">
-            <h1 className="font-display text-2xl sm:text-3xl font-bold bg-gradient-to-r from-amber-200 via-amber-400 to-amber-200 bg-clip-text text-transparent">
-              My Service Record
-            </h1>
-          </div>
-          <p className="text-xs text-stone-400 mt-0.5">
-            Your chronological personnel file, sortie attendance ledger, rank promotions, and experience logs.
-          </p>
-        </div>
-
-        <div className="flex items-center gap-2 shrink-0">
+      <PageHeader
+        ariaLabel="Service Record breadcrumb"
+        breadcrumbs={[
+          {
+            label: 'Your Dossier',
+            icon: <SquaresFour className="w-3.5 h-3.5" />,
+            onClick: () => setActiveTab('dashboard'),
+          },
+          {
+            label: 'Service Record',
+            icon: <Scroll className="w-3.5 h-3.5" />,
+          },
+        ]}
+        title="My Service Record"
+        subtitle="Your chronological personnel file, sortie attendance ledger, rank promotions, and experience logs."
+        actions={
           <button
             onClick={handleRefresh}
             disabled={isSyncing}
-            className="px-3 py-2 rounded-xl bg-stone-900 hover:bg-stone-800 border border-stone-700 text-stone-300 hover:text-amber-300 text-xs font-medium flex items-center gap-1.5 transition-colors disabled:opacity-50"
+            className="h-10 px-3.5 rounded-xl bg-stone-950 hover:bg-stone-800 border border-stone-800 hover:border-amber-500/40 text-stone-300 hover:text-amber-300 text-xs font-medium flex items-center gap-1.5 transition-colors disabled:opacity-50 cursor-pointer"
             title="Sync latest service record entries from Member Portal"
           >
-            <ArrowsClockwise className={`w-3.5 h-3.5 ${isSyncing ? 'animate-spin text-amber-400' : ''}`} />
+            <ArrowsClockwise className={`w-3.5 h-3.5 text-amber-400 ${isSyncing ? 'animate-spin' : ''}`} />
             <span>Sync</span>
           </button>
-        </div>
-      </div>
+        }
+      />
 
       {/* Sortie Attendance Stats Overview (matches ServiceRecordAttendanceStatsWidget) */}
       <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">

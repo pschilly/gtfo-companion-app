@@ -23,6 +23,7 @@ import {
   UsersFour,
   X,
 } from '@phosphor-icons/react';
+import { PageHeader } from '../components/PageHeader';
 import { useApp } from '../context/AppContext';
 import { TaskForceMember, TaskForceRibbon } from '../types';
 import { formatShortDate, stripHtml } from '../utils/formatters';
@@ -1137,41 +1138,52 @@ export const TaskForceRosterView: React.FC = () => {
   return (
     <div className="space-y-6 pb-12 w-full max-w-[2400px] mx-auto">
       {/* Top Header */}
-      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 pb-4 border-b border-stone-800/80">
-        <div>
-          <div className="flex items-center gap-2.5">
-            <span className="px-2.5 py-0.5 rounded bg-amber-500/20 border border-amber-500/40 text-amber-300 font-mono text-[11px] font-bold tracking-wider">
-              S1 // PERSONNEL
-            </span>
-            <h1 className="font-display text-2xl font-bold bg-gradient-to-r from-amber-200 via-amber-400 to-amber-200 bg-clip-text text-transparent">
-              Task Force Roster
-            </h1>
-          </div>
-          <p className="text-xs text-stone-400 mt-1">
-            Official Global Task Force Overlord roster.
-          </p>
-        </div>
+      <PageHeader
+        ariaLabel="Task Force Roster breadcrumb"
+        breadcrumbs={[
+          { label: 'S1 - Personnel', icon: <UsersFour className="w-3.5 h-3.5" /> },
+          {
+            label: 'Taskforce Roster',
+            onClick: () => setActiveView('roster'),
+          },
+          {
+            label: activeView === 'leadership' ? 'Leadership' : 'Full Roster',
+            icon:
+              activeView === 'leadership' ? (
+                <Crown className="w-3.5 h-3.5" />
+              ) : (
+                <UsersFour className="w-3.5 h-3.5" />
+              ),
+            badge:
+              activeView === 'leadership'
+                ? totalUniqueLeaders
+                : taskForceRoster.length,
+          },
+        ]}
+        title="Task Force Roster"
+        subtitle="Official Global Task Force Overlord roster."
+        actions={
+          <>
+            <button
+              onClick={() => setActiveTab('settings')}
+              className="h-10 px-3 rounded-xl bg-stone-950 hover:bg-stone-800 border border-stone-800 hover:border-amber-500/40 text-stone-300 hover:text-amber-300 text-xs font-medium flex items-center gap-1.5 transition-colors cursor-pointer"
+              title="Configure Roster Defaults in Settings"
+            >
+              <Gear className="w-3.5 h-3.5 text-stone-400" />
+              <span>Roster Settings</span>
+            </button>
 
-        <div className="flex items-center gap-2.5 self-start sm:self-auto">
-          <button
-            onClick={() => setActiveTab('settings')}
-            className="px-3 py-2 rounded-xl bg-stone-900 hover:bg-stone-800 border border-stone-800 text-stone-400 hover:text-amber-300 text-xs font-medium flex items-center gap-1.5 transition-colors shadow-sm"
-            title="Configure Roster Defaults in Settings"
-          >
-            <Gear className="w-3.5 h-3.5 text-stone-400" />
-            <span>Roster Settings</span>
-          </button>
-
-          <button
-            onClick={() => refreshTaskforceData()}
-            disabled={isLoadingTaskforce}
-            className="px-3.5 py-2 rounded-xl bg-stone-900 hover:bg-stone-800 border border-stone-700 text-stone-300 hover:text-amber-300 text-xs font-medium flex items-center gap-2 transition-colors shrink-0 shadow-sm disabled:opacity-50"
-          >
-            <ArrowsClockwise className={`w-3.5 h-3.5 text-amber-400 ${isLoadingTaskforce ? 'animate-spin' : ''}`} />
-            <span>{isLoadingTaskforce ? 'Refreshing...' : 'Refresh Roster'}</span>
-          </button>
-        </div>
-      </div>
+            <button
+              onClick={() => refreshTaskforceData()}
+              disabled={isLoadingTaskforce}
+              className="h-10 px-3.5 rounded-xl bg-stone-950 hover:bg-stone-800 border border-stone-800 hover:border-amber-500/40 text-stone-300 hover:text-amber-300 text-xs font-medium flex items-center gap-2 transition-colors shrink-0 disabled:opacity-50 cursor-pointer"
+            >
+              <ArrowsClockwise className={`w-3.5 h-3.5 text-amber-400 ${isLoadingTaskforce ? 'animate-spin' : ''}`} />
+              <span>{isLoadingTaskforce ? 'Refreshing...' : 'Refresh Roster'}</span>
+            </button>
+          </>
+        }
+      />
 
       {/* Sub-View Switcher: Leadership Chain of Command vs Full Roster */}
       <div className="inline-flex p-1 rounded-xl bg-stone-950/90 border border-stone-800 shadow-sm">

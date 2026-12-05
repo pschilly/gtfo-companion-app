@@ -1,5 +1,4 @@
 import React, { useEffect, useState } from 'react';
-import { ActivityConsole } from './components/ActivityConsole';
 import { AppUpdateModal } from './components/AppUpdateModal';
 import { AssetDetailsModal } from './components/AssetDetailsModal';
 import { LoginModal } from './components/LoginModal';
@@ -179,8 +178,6 @@ const MainShell: React.FC = () => {
           )}
           {activeTab === 'settings' && <SettingsView />}
         </main>
-
-        <ActivityConsole />
       </div>
 
       <AssetDetailsModal />
