@@ -41,6 +41,7 @@ export const CampaignsView: React.FC = () => {
     setSelectedCampaignMissionSection,
     activeCampaignSubTab,
     setActiveCampaignSubTab,
+    canViewSection,
     isLoadingCampaigns,
     refreshCampaigns,
     pinnedCampaignId,
@@ -68,6 +69,13 @@ export const CampaignsView: React.FC = () => {
 
   const [isCampaignMenuOpen, setIsCampaignMenuOpen] = useState(false);
   const campaignMenuRef = useRef<HTMLDivElement | null>(null);
+  const canViewCampaignMap = canViewSection('campaign_map');
+
+  useEffect(() => {
+    if (activeCampaignSubTab === 'map' && !canViewCampaignMap) {
+      setActiveCampaignSubTab('overview');
+    }
+  }, [activeCampaignSubTab, canViewCampaignMap, setActiveCampaignSubTab]);
 
   useEffect(() => {
     if (!isCampaignMenuOpen) return;
@@ -696,12 +704,13 @@ export const CampaignsView: React.FC = () => {
                 onNavigateSubTab={setActiveCampaignSubTab}
                 onInspectMission={handleInspectMission}
                 onOpenMissionOnMap={(missionId) => {
+                  if (!canViewCampaignMap) return;
                   setMapFocusMissionId(missionId);
                   setActiveCampaignSubTab('map');
                 }}
               />
             )}
-            {activeCampaignSubTab === 'map' && (
+            {activeCampaignSubTab === 'map' && canViewCampaignMap && (
               <CampaignMapTab
                 campaign={selectedCampaign}
                 initialMissionId={mapFocusMissionId}
@@ -725,6 +734,7 @@ export const CampaignsView: React.FC = () => {
                 campaign={selectedCampaign}
                 onInspectMission={handleInspectMission}
                 onOpenOnMap={(missionId) => {
+                  if (!canViewCampaignMap) return;
                   setMapFocusMissionId(missionId);
                   setActiveCampaignSubTab('map');
                 }}
@@ -736,6 +746,7 @@ export const CampaignsView: React.FC = () => {
                 onOpenExternal={handleOpenExternal}
                 onInspectMission={handleInspectMission}
                 onOpenOnMap={(missionId) => {
+                  if (!canViewCampaignMap) return;
                   setMapFocusMissionId(missionId);
                   setActiveCampaignSubTab('map');
                 }}
@@ -759,6 +770,7 @@ export const CampaignsView: React.FC = () => {
           }}
           onOpenExternal={handleOpenExternal}
           onOpenOnMap={(missionId) => {
+            if (!canViewCampaignMap) return;
             setSelectedCampaignMissionId(null);
             setSelectedCampaignMissionSection('overview');
             setSelectedCampaignId(inspectedMissionContext.campaign.id);

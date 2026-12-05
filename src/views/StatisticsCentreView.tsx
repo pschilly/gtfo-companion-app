@@ -1,4 +1,4 @@
-import React from 'react';
+import React, { useEffect } from 'react';
 import { AirplaneLanding, Anchor, ChartBar } from '@phosphor-icons/react';
 import { ShareLinkButton } from '../components/ShareLinkButton';
 import { useApp } from '../context/AppContext';
@@ -10,27 +10,46 @@ export const StatisticsCentreView: React.FC = () => {
   const {
     activeStatisticsSubTab,
     setActiveStatisticsSubTab,
+    canViewSection,
     pendingStatisticsPass,
     clearPendingStatisticsPass,
   } = useApp();
 
   const tabs: Array<{ id: StatisticsSubTab; label: string; icon: React.ReactNode }> = [
-    {
-      id: 'overview',
-      label: 'Overview',
-      icon: <ChartBar className="w-4 h-4" weight="duotone" />,
-    },
-    {
-      id: 'lso_board',
-      label: 'LSO Board',
-      icon: <Anchor className="w-4 h-4" weight="duotone" />,
-    },
-    {
-      id: 'rso_board',
-      label: 'RSO Board',
-      icon: <AirplaneLanding className="w-4 h-4" weight="duotone" />,
-    },
+    ...(canViewSection('statistics')
+      ? [
+          {
+            id: 'overview' as StatisticsSubTab,
+            label: 'Overview',
+            icon: <ChartBar className="w-4 h-4" weight="duotone" />,
+          },
+        ]
+      : []),
+    ...(canViewSection('statistics_lso')
+      ? [
+          {
+            id: 'lso_board' as StatisticsSubTab,
+            label: 'LSO Board',
+            icon: <Anchor className="w-4 h-4" weight="duotone" />,
+          },
+        ]
+      : []),
+    ...(canViewSection('statistics_rso')
+      ? [
+          {
+            id: 'rso_board' as StatisticsSubTab,
+            label: 'RSO Board',
+            icon: <AirplaneLanding className="w-4 h-4" weight="duotone" />,
+          },
+        ]
+      : []),
   ];
+
+  useEffect(() => {
+    if (tabs.length > 0 && !tabs.some((tab) => tab.id === activeStatisticsSubTab)) {
+      setActiveStatisticsSubTab(tabs[0].id);
+    }
+  }, [activeStatisticsSubTab, setActiveStatisticsSubTab, tabs]);
 
   const subtitle =
     activeStatisticsSubTab === 'lso_board'
@@ -88,11 +107,11 @@ export const StatisticsCentreView: React.FC = () => {
       </div>
 
       {/* Sub-tab Body */}
-      {activeStatisticsSubTab === 'overview' && (
+      {activeStatisticsSubTab === 'overview' && canViewSection('statistics') && (
         <StatisticsOverviewTab onNavigateBoard={setActiveStatisticsSubTab} />
       )}
 
-      {activeStatisticsSubTab === 'lso_board' && (
+      {activeStatisticsSubTab === 'lso_board' && canViewSection('statistics_lso') && (
         <GradingBoardTab
           board="lso"
           initialPassId={
@@ -102,7 +121,7 @@ export const StatisticsCentreView: React.FC = () => {
         />
       )}
 
-      {activeStatisticsSubTab === 'rso_board' && (
+      {activeStatisticsSubTab === 'rso_board' && canViewSection('statistics_rso') && (
         <GradingBoardTab
           board="rso"
           initialPassId={

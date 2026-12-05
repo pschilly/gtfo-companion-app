@@ -56,9 +56,11 @@ const DEFAULT_COLORS: AnnouncementColorOption[] = [
 ];
 
 const DEFAULT_PERMISSIONS: AnnouncementPermissions = {
+  canView: true,
   canCreate: false,
   canUpdate: false,
   canDelete: false,
+  canPublish: false,
   canManage: false,
   canViewDrafts: false,
 };
@@ -137,6 +139,7 @@ export const NewsView: React.FC = () => {
     setSelectedAnnouncementId,
     openNewsComposerRequested,
     setOpenNewsComposerRequested,
+    permissions: portalPermissions,
     devPermissionOverrides,
   } = useApp();
 
@@ -225,19 +228,49 @@ export const NewsView: React.FC = () => {
     };
   }, [serverNeighbors, announcements, selectedAnnouncementId]);
 
-  const canManageNews = useMemo(() => {
-    const liveCanManage = Boolean(permissions.canCreate);
-    if (!liveCanManage) return false;
-    if (
-      import.meta.env.DEV &&
+  const isDevNewsRestricted = Boolean(
+    import.meta.env.DEV &&
       devPermissionOverrides.enabled &&
       (devPermissionOverrides.forceRecordsReadOnly ||
         devPermissionOverrides.mapPermissions.isCouncil === false)
-    ) {
-      return false;
-    }
-    return true;
-  }, [permissions.canCreate, devPermissionOverrides]);
+  );
+
+  const effectivePermissions = useMemo(
+    () => ({
+      ...portalPermissions.crud.announcements,
+      ...permissions,
+    }),
+    [permissions, portalPermissions.crud.announcements]
+  );
+
+  const canViewDraftNews = useMemo(
+    () => !isDevNewsRestricted && Boolean(effectivePermissions.canViewDrafts),
+    [effectivePermissions.canViewDrafts, isDevNewsRestricted]
+  );
+
+  const canCreateNews = useMemo(
+    () => !isDevNewsRestricted && Boolean(effectivePermissions.canCreate),
+    [effectivePermissions.canCreate, isDevNewsRestricted]
+  );
+
+  const canUpdateNews = useMemo(
+    () => !isDevNewsRestricted && Boolean(effectivePermissions.canUpdate),
+    [effectivePermissions.canUpdate, isDevNewsRestricted]
+  );
+
+  const canDeleteNews = useMemo(
+    () => !isDevNewsRestricted && Boolean(effectivePermissions.canDelete),
+    [effectivePermissions.canDelete, isDevNewsRestricted]
+  );
+
+  const canPublishNews = useMemo(
+    () =>
+      !isDevNewsRestricted &&
+      Boolean(effectivePermissions.canPublish ?? effectivePermissions.canUpdate),
+    [effectivePermissions.canPublish, effectivePermissions.canUpdate, isDevNewsRestricted]
+  );
+
+  const canOpenComposer = canCreateNews || canUpdateNews;
 
   // Debounce search query
   useEffect(() => {
@@ -248,13 +281,13 @@ export const NewsView: React.FC = () => {
     return () => window.clearTimeout(timer);
   }, [searchInput]);
 
-  // Reset status filter back to published if Council permissions are lost/toggled off
+  // Reset status filter back to published if Draft viewing permissions are lost/toggled off
   useEffect(() => {
-    if (!canManageNews && statusFilter !== 'published') {
+    if (!canViewDraftNews && statusFilter !== 'published') {
       setStatusFilter('published');
       setPage(1);
     }
-  }, [canManageNews, statusFilter]);
+  }, [canViewDraftNews, statusFilter]);
 
   const loadFeed = useCallback(async () => {
     setIsLoading(true);
@@ -391,52 +424,57 @@ export const NewsView: React.FC = () => {
   ]);
 
   const openComposerForNew = useCallback(() => {
+    if (!canCreateNews) return;
     setEditingArticle(null);
     setComposerTab('write');
     setFormTitle('');
     setFormColor('#deb553');
     setFormMentions([]);
-    setFormPublishMode('now');
+    setFormPublishMode(canPublishNews ? 'now' : 'draft');
     setFormScheduledAt(toLocalDateTimeInputValue());
     setFormContent('');
     setFormExistingImages([]);
     setFormNewImages([]);
     setComposerError(null);
     setComposerOpen(true);
-  }, []);
+  }, [canCreateNews, canPublishNews]);
 
-  const openComposerForEdit = useCallback((article: AnnouncementItem) => {
-    setEditingArticle(article);
-    setComposerTab('write');
-    setFormTitle(article.title);
-    setFormColor(article.color || '#deb553');
-    setFormMentions(article.mentions || []);
-    setFormPublishMode(
-      article.status === 'scheduled'
-        ? 'schedule'
-        : article.status === 'draft'
-        ? 'draft'
-        : 'now'
-    );
-    setFormScheduledAt(toLocalDateTimeInputValue(article.published_at));
-    setFormContent(article.content || '');
-    setFormExistingImages(article.images || []);
-    setFormNewImages([]);
-    setComposerError(null);
-    setComposerOpen(true);
-  }, []);
+  const openComposerForEdit = useCallback(
+    (article: AnnouncementItem) => {
+      if (!canUpdateNews) return;
+      setEditingArticle(article);
+      setComposerTab('write');
+      setFormTitle(article.title);
+      setFormColor(article.color || '#deb553');
+      setFormMentions(article.mentions || []);
+      const desiredMode =
+        article.status === 'scheduled'
+          ? 'schedule'
+          : article.status === 'draft'
+          ? 'draft'
+          : 'now';
+      setFormPublishMode(canPublishNews ? desiredMode : 'draft');
+      setFormScheduledAt(toLocalDateTimeInputValue(article.published_at));
+      setFormContent(article.content || '');
+      setFormExistingImages(article.images || []);
+      setFormNewImages([]);
+      setComposerError(null);
+      setComposerOpen(true);
+    },
+    [canPublishNews, canUpdateNews]
+  );
 
   // Honor "+ Post" jump from Home widget once permissions are known
   useEffect(() => {
     if (!openNewsComposerRequested || isLoading) return;
-    if (canManageNews) {
+    if (canCreateNews) {
       openComposerForNew();
     }
     setOpenNewsComposerRequested(false);
   }, [
     openNewsComposerRequested,
     isLoading,
-    canManageNews,
+    canCreateNews,
     openComposerForNew,
     setOpenNewsComposerRequested,
   ]);
@@ -514,7 +552,8 @@ export const NewsView: React.FC = () => {
 
   const handleSaveComposer = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (!canManageNews || isSavingComposer) return;
+    const canSubmit = editingArticle ? canUpdateNews : canCreateNews;
+    if (!canSubmit || isSavingComposer) return;
 
     if (!formTitle.trim()) {
       setComposerError('Please enter a headline title.');
@@ -619,7 +658,9 @@ export const NewsView: React.FC = () => {
     action: 'publish' | 'unpublish' | 'sync' | 'delete',
     article: AnnouncementItem
   ) => {
-    if (!canManageNews || isActionRunning) return;
+    const isPermitted =
+      action === 'delete' ? canDeleteNews : canPublishNews;
+    if (!isPermitted || isActionRunning) return;
     setIsActionRunning(true);
     try {
       if (action === 'publish') {
@@ -785,7 +826,7 @@ export const NewsView: React.FC = () => {
               </>
             )}
 
-            {canManageNews && (
+            {canCreateNews && (
               <button
                 type="button"
                 onClick={openComposerForNew}
@@ -981,20 +1022,22 @@ export const NewsView: React.FC = () => {
                     </div>
 
                     {/* Council Management Footer */}
-                    {canManageNews && (
+                    {(canUpdateNews || canPublishNews || canDeleteNews) && (
                       <div className="p-4 sm:px-8 border-t border-stone-800/80 bg-stone-950/60 flex flex-wrap items-center justify-between gap-3">
                         <div className="flex flex-wrap items-center gap-2">
-                          <button
-                            type="button"
-                            disabled={isActionRunning}
-                            onClick={() => openComposerForEdit(activeArticle)}
-                            className="px-3.5 py-1.5 rounded-xl bg-stone-800 hover:bg-stone-700 border border-stone-700 text-xs font-semibold text-stone-100 flex items-center gap-1.5 cursor-pointer disabled:opacity-50"
-                          >
-                            <PencilSimple className="w-3.5 h-3.5 text-amber-400" />
-                            <span>Edit</span>
-                          </button>
+                          {canUpdateNews && (
+                            <button
+                              type="button"
+                              disabled={isActionRunning}
+                              onClick={() => openComposerForEdit(activeArticle)}
+                              className="px-3.5 py-1.5 rounded-xl bg-stone-800 hover:bg-stone-700 border border-stone-700 text-xs font-semibold text-stone-100 flex items-center gap-1.5 cursor-pointer disabled:opacity-50"
+                            >
+                              <PencilSimple className="w-3.5 h-3.5 text-amber-400" />
+                              <span>Edit</span>
+                            </button>
+                          )}
 
-                          {!activeArticle.is_published && (
+                          {canPublishNews && !activeArticle.is_published && (
                             <button
                               type="button"
                               disabled={isActionRunning}
@@ -1006,7 +1049,7 @@ export const NewsView: React.FC = () => {
                             </button>
                           )}
 
-                          {activeArticle.is_published && (
+                          {canPublishNews && activeArticle.is_published && (
                             <>
                               <button
                                 type="button"
@@ -1035,41 +1078,43 @@ export const NewsView: React.FC = () => {
                           )}
                         </div>
 
-                        <div>
-                          {confirmDeleteId === activeArticle.id ? (
-                            <div className="flex items-center gap-2">
-                              <span className="text-xs text-rose-300 font-semibold">
-                                Delete permanently?
-                              </span>
+                        {canDeleteNews && (
+                          <div>
+                            {confirmDeleteId === activeArticle.id ? (
+                              <div className="flex items-center gap-2">
+                                <span className="text-xs text-rose-300 font-semibold">
+                                  Delete permanently?
+                                </span>
+                                <button
+                                  type="button"
+                                  disabled={isActionRunning}
+                                  onClick={() => void handleArticleAction('delete', activeArticle)}
+                                  className="px-3 py-1.5 rounded-xl bg-rose-600 hover:bg-rose-500 text-white text-xs font-bold cursor-pointer disabled:opacity-50"
+                                >
+                                  Confirm Delete
+                                </button>
+                                <button
+                                  type="button"
+                                  disabled={isActionRunning}
+                                  onClick={() => setConfirmDeleteId(null)}
+                                  className="px-2.5 py-1.5 rounded-xl bg-stone-800 hover:bg-stone-700 text-xs text-stone-300 cursor-pointer"
+                                >
+                                  Cancel
+                                </button>
+                              </div>
+                            ) : (
                               <button
                                 type="button"
                                 disabled={isActionRunning}
-                                onClick={() => void handleArticleAction('delete', activeArticle)}
-                                className="px-3 py-1.5 rounded-xl bg-rose-600 hover:bg-rose-500 text-white text-xs font-bold cursor-pointer disabled:opacity-50"
+                                onClick={() => setConfirmDeleteId(activeArticle.id)}
+                                className="px-3.5 py-1.5 rounded-xl bg-rose-950/60 hover:bg-rose-900/70 border border-rose-500/40 text-xs font-semibold text-rose-300 flex items-center gap-1.5 cursor-pointer disabled:opacity-50"
                               >
-                                Confirm Delete
+                                <Trash className="w-3.5 h-3.5" />
+                                <span>Delete</span>
                               </button>
-                              <button
-                                type="button"
-                                disabled={isActionRunning}
-                                onClick={() => setConfirmDeleteId(null)}
-                                className="px-2.5 py-1.5 rounded-xl bg-stone-800 hover:bg-stone-700 text-xs text-stone-300 cursor-pointer"
-                              >
-                                Cancel
-                              </button>
-                            </div>
-                          ) : (
-                            <button
-                              type="button"
-                              disabled={isActionRunning}
-                              onClick={() => setConfirmDeleteId(activeArticle.id)}
-                              className="px-3.5 py-1.5 rounded-xl bg-rose-950/60 hover:bg-rose-900/70 border border-rose-500/40 text-xs font-semibold text-rose-300 flex items-center gap-1.5 cursor-pointer disabled:opacity-50"
-                            >
-                              <Trash className="w-3.5 h-3.5" />
-                              <span>Delete</span>
-                            </button>
-                          )}
-                        </div>
+                            )}
+                          </div>
+                        )}
                       </div>
                     )}
                   </article>
@@ -1252,7 +1297,7 @@ export const NewsView: React.FC = () => {
         </div>
 
         {/* Council-only Status Tabs */}
-        {canManageNews && (
+        {canViewDraftNews && (
           <div className="flex flex-wrap items-center gap-1 bg-stone-950 p-1 rounded-xl border border-stone-800 text-xs font-medium self-start lg:self-auto">
             {(
               [
@@ -1615,7 +1660,7 @@ export const NewsView: React.FC = () => {
         )}
 
       {/* Council-only Announcement Composer / Editor Modal */}
-      {canManageNews &&
+      {canOpenComposer &&
         composerOpen &&
         typeof document !== 'undefined' &&
         createPortal(
@@ -1717,11 +1762,16 @@ export const NewsView: React.FC = () => {
                     </label>
                     <div className="flex flex-wrap items-center gap-2">
                       {(
-                        [
-                          { key: 'now', label: 'Publish Now' },
-                          { key: 'schedule', label: 'Schedule' },
-                          { key: 'draft', label: 'Save as Draft' },
-                        ] as const
+                        (canPublishNews
+                          ? [
+                              { key: 'now', label: 'Publish Now' },
+                              { key: 'schedule', label: 'Schedule' },
+                              { key: 'draft', label: 'Save as Draft' },
+                            ]
+                          : [{ key: 'draft', label: 'Save as Draft' }]) as ReadonlyArray<{
+                          key: 'now' | 'schedule' | 'draft';
+                          label: string;
+                        }>
                       ).map((mode) => (
                         <button
                           key={mode.key}

@@ -1,9 +1,11 @@
 import React, { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState } from 'react';
 import { DEFAULT_SETTINGS, EMPTY_MANIFEST, STATIC_CONFIG } from '../config/constants';
 import {
+  buildDefaultCompanionPermissions,
   buildFallbackMemberProfile,
   GTFO_GRADE_META,
   GTFO_SQUADRONS,
+  normalizeCompanionPermissions,
   setLiveSquadronsRegistry,
 } from '../data/portalData';
 import {
@@ -58,6 +60,8 @@ import {
   CalendarRsvpOptions,
   CampaignItem,
   CampaignMapPermissions,
+  CompanionPermissions,
+  CompanionSectionKey,
   CampaignSubTab,
   ChecklistSummary,
   DcsEnvironmentInfo,
@@ -171,6 +175,8 @@ interface AppContextValue {
   userSession: DiscordUserSession | null;
   liveEffectiveTier: UserTier;
   effectiveTier: UserTier;
+  permissions: CompanionPermissions;
+  canViewSection: (section: CompanionSectionKey) => boolean;
   devPermissionOverrides: DevPermissionOverrides;
   setDevPermissionOverrides: (next: DevPermissionOverrides) => void;
   resetDevPermissionOverrides: () => void;
@@ -1037,6 +1043,147 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     return liveEffectiveTier;
   }, [devPermissionOverrides, liveEffectiveTier]);
 
+  const permissions: CompanionPermissions = useMemo(() => {
+    const base = normalizeCompanionPermissions(memberProfile.permissions, effectiveTier, {
+      isCouncil: Boolean(memberProfile.isCouncilMember),
+      isSquadronLeader: Boolean(memberProfile.isSquadronLeader),
+    });
+
+    if (!import.meta.env.DEV || !devPermissionOverrides.enabled) {
+      return base;
+    }
+
+    const next: CompanionPermissions = {
+      ...base,
+      views: { ...base.views },
+      crud: {
+        announcements: { ...base.crud.announcements },
+        elections: { ...base.crud.elections },
+        training_sorties: { ...base.crud.training_sorties },
+        calendar: { ...base.crud.calendar },
+        flight_plans: { ...base.crud.flight_plans },
+        campaign_map: { ...base.crud.campaign_map },
+        statistics: { ...base.crud.statistics },
+        roster: { ...base.crud.roster },
+      },
+    };
+
+    if (devPermissionOverrides.tierOverride !== 'default') {
+      const isOverrideCore = devPermissionOverrides.tierOverride === 'core';
+      next.is_core = isOverrideCore;
+      next.views.core_assets = isOverrideCore;
+    }
+
+    const mp = devPermissionOverrides.mapPermissions || {};
+    if (typeof mp.isCouncil === 'boolean') {
+      next.is_council = mp.isCouncil;
+      next.is_strict_council = mp.isCouncil;
+    }
+    if (typeof mp.canViewMap === 'boolean') next.views.campaign_map = mp.canViewMap;
+    if (typeof mp.canCreateFlightPlan === 'boolean') next.crud.flight_plans.can_create = mp.canCreateFlightPlan;
+    if (typeof mp.canManageFlightPlans === 'boolean') next.crud.flight_plans.can_manage_any = mp.canManageFlightPlans;
+    if (typeof mp.canManageBothCoalitions === 'boolean') next.crud.flight_plans.can_manage_both_coalitions = mp.canManageBothCoalitions;
+    if (typeof mp.canManageThreats === 'boolean') next.crud.campaign_map.can_manage_threats = mp.canManageThreats;
+    if (typeof mp.canManageSupportAssets === 'boolean') next.crud.campaign_map.can_manage_support_assets = mp.canManageSupportAssets;
+    if (typeof mp.canCreateTacticalMarkings === 'boolean') next.crud.campaign_map.can_create_tactical_markings = mp.canCreateTacticalMarkings;
+    if (typeof mp.canManageCampaignTacticalMarkings === 'boolean') next.crud.campaign_map.can_manage_campaign_tactical_markings = mp.canManageCampaignTacticalMarkings;
+    if (typeof mp.canManageMissionTacticalMarkings === 'boolean') next.crud.campaign_map.can_manage_mission_tactical_markings = mp.canManageMissionTacticalMarkings;
+    if (typeof mp.canManageSortieTacticalMarkings === 'boolean') next.crud.campaign_map.can_manage_sortie_tactical_markings = mp.canManageSortieTacticalMarkings;
+    if (typeof mp.canManageSharedTacticalMarkings === 'boolean') next.crud.campaign_map.can_manage_shared_tactical_markings = mp.canManageSharedTacticalMarkings;
+    if (typeof mp.canViewIsr === 'boolean') next.crud.campaign_map.can_view_isr = mp.canViewIsr;
+    if (typeof mp.canRequestIsr === 'boolean') next.crud.campaign_map.can_request_isr = mp.canRequestIsr;
+    if (typeof mp.canMarkupIsr === 'boolean') next.crud.campaign_map.can_markup_isr = mp.canMarkupIsr;
+    if (typeof mp.canManageIsr === 'boolean') next.crud.campaign_map.can_manage_isr = mp.canManageIsr;
+    if (typeof mp.canEditMissionAor === 'boolean') next.crud.campaign_map.can_edit_mission_aor = mp.canEditMissionAor;
+
+    const tp = devPermissionOverrides.trainingPermissions || {};
+    if (typeof tp.canCreateTrainingSortie === 'boolean') next.crud.training_sorties.can_create = tp.canCreateTrainingSortie;
+    if (typeof tp.canEditTrainingSortie === 'boolean') next.crud.training_sorties.can_edit = tp.canEditTrainingSortie;
+    if (typeof tp.canDeleteTrainingSortie === 'boolean') next.crud.training_sorties.can_delete = tp.canDeleteTrainingSortie;
+    if (typeof tp.canCompleteTrainingSortie === 'boolean') next.crud.training_sorties.can_complete = tp.canCompleteTrainingSortie;
+    if (typeof tp.canCompleteCampaignSortie === 'boolean') next.crud.calendar.can_complete_campaign_sortie = tp.canCompleteCampaignSortie;
+    if (typeof tp.canManageSortieCallsigns === 'boolean') {
+      next.crud.training_sorties.can_manage_callsigns = tp.canManageSortieCallsigns;
+      next.crud.calendar.can_manage_callsigns = tp.canManageSortieCallsigns;
+    }
+    if (typeof tp.canInvalidateLsoPass === 'boolean') next.crud.statistics.can_manage_lso = tp.canInvalidateLsoPass;
+    if (typeof tp.canInvalidateRsoPass === 'boolean') next.crud.statistics.can_manage_rso = tp.canInvalidateRsoPass;
+
+    if (mp.isCouncil === false && mp.isSuperAdmin === false) {
+      next.crud.roster = {
+        can_manage_member: false,
+        can_update_user: false,
+        can_assign_squadron: false,
+        can_dismiss_squadron: false,
+        can_override_squadron_qualification: false,
+      };
+    } else if (mp.isCouncil === true || mp.isSuperAdmin === true) {
+      next.crud.roster = {
+        can_manage_member: true,
+        can_update_user: true,
+        can_assign_squadron: true,
+        can_dismiss_squadron: true,
+        can_override_squadron_qualification: true,
+      };
+    }
+
+    const rp = devPermissionOverrides.rosterPermissions || {};
+    if (typeof rp.canManageMember === 'boolean') next.crud.roster.can_manage_member = rp.canManageMember;
+    if (typeof rp.canUpdateUser === 'boolean') next.crud.roster.can_update_user = rp.canUpdateUser;
+    if (typeof rp.canAssignSquadron === 'boolean') next.crud.roster.can_assign_squadron = rp.canAssignSquadron;
+    if (typeof rp.canDismissSquadron === 'boolean') next.crud.roster.can_dismiss_squadron = rp.canDismissSquadron;
+    if (typeof rp.canOverrideSquadronQualification === 'boolean') {
+      next.crud.roster.can_override_squadron_qualification = rp.canOverrideSquadronQualification;
+    }
+
+    if (devPermissionOverrides.forceRecordsReadOnly) {
+      next.is_council = false;
+      next.is_strict_council = false;
+      next.crud.announcements = {
+        ...next.crud.announcements,
+        canViewDrafts: false,
+        canCreate: false,
+        canUpdate: false,
+        canDelete: false,
+        canPublish: false,
+        canManage: false,
+      };
+      next.crud.elections = {
+        ...next.crud.elections,
+        can_create: false,
+        can_update: false,
+        can_manage_nominations: false,
+        can_manage_phases: false,
+        can_manage_elections: false,
+      };
+      next.crud.roster = {
+        can_manage_member: false,
+        can_update_user: false,
+        can_assign_squadron: false,
+        can_dismiss_squadron: false,
+        can_override_squadron_qualification: false,
+      };
+    }
+
+    return next;
+  }, [
+    devPermissionOverrides,
+    effectiveTier,
+    memberProfile.isCouncilMember,
+    memberProfile.isSquadronLeader,
+    memberProfile.permissions,
+  ]);
+
+  const latestPermissionsRef = useRef<CompanionPermissions>(permissions);
+  latestPermissionsRef.current = permissions;
+
+  const canViewSection = useCallback(
+    (section: CompanionSectionKey): boolean => {
+      return Boolean(permissions.views?.[section]);
+    },
+    [permissions.views]
+  );
+
   const addLog = useCallback(
     (
       level: TelemetryLogEntry['level'],
@@ -1159,6 +1306,9 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       setIsPortalLive(profileRes.fromLiveApi);
 
       if (profileRes.fromLiveApi) {
+        if (profileRes.profile.permissions) {
+          latestPermissionsRef.current = profileRes.profile.permissions;
+        }
         setMemberProfile(profileRes.profile);
         localStorage.setItem(STORAGE_KEYS.PORTAL_PROFILE, JSON.stringify(profileRes.profile));
         if (profileRes.profile.homeLayout) {
@@ -1264,6 +1414,10 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
   );
 
   const syncManifest = useCallback(async () => {
+    if (!latestPermissionsRef.current.views?.assets) {
+      setManifest(EMPTY_MANIFEST);
+      return;
+    }
     setIsSyncingManifest(true);
     addLog('info', 'MANIFEST', 'Syncing asset manifest from GTFO Member Portal...');
     try {
@@ -1869,6 +2023,10 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
   }, []);
 
   const refreshCampaigns = useCallback(async () => {
+    if (!latestPermissionsRef.current.views?.campaigns) {
+      setCampaignsList([]);
+      return;
+    }
     const baseUrl = settings.memberPortalApiUrl || STATIC_CONFIG.portalBaseUrl;
     const token = userSession?.accessToken;
     setIsLoadingCampaigns(true);
@@ -1889,6 +2047,10 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
   }, [settings.memberPortalApiUrl, userSession?.accessToken, userSession?.id]);
 
   const refreshTrainingMaps = useCallback(async () => {
+    if (!latestPermissionsRef.current.views?.training_maps) {
+      setTrainingMapsList([]);
+      return;
+    }
     const baseUrl = settings.memberPortalApiUrl || STATIC_CONFIG.portalBaseUrl;
     const token = userSession?.accessToken;
     setIsLoadingTrainingMaps(true);
@@ -1909,6 +2071,10 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
   }, [settings.memberPortalApiUrl, userSession?.accessToken]);
 
   const refreshTrainingSorties = useCallback(async () => {
+    if (!latestPermissionsRef.current.views?.training_missions) {
+      setTrainingSortiesList([]);
+      return;
+    }
     const baseUrl = settings.memberPortalApiUrl || STATIC_CONFIG.portalBaseUrl;
     const discordId = userSession?.id || memberProfile.discordId;
     const token = userSession?.accessToken;
@@ -2104,16 +2270,17 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
           setIsSyncingHomeLayout(false);
         });
 
-      syncMemberPortal();
-      syncManifest();
-      syncFlightPlans();
-      syncCalendarEvents();
-      syncAnnouncements();
-      refreshTaskforceData();
-      refreshElectionsSummary();
-      refreshCampaigns();
-      refreshTrainingMaps();
-      refreshTrainingSorties();
+      void syncMemberPortal().finally(() => {
+        syncManifest();
+        syncFlightPlans();
+        syncCalendarEvents();
+        syncAnnouncements();
+        refreshTaskforceData();
+        refreshElectionsSummary();
+        refreshCampaigns();
+        refreshTrainingMaps();
+        refreshTrainingSorties();
+      });
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [
@@ -2551,15 +2718,18 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
 
   const canAccessAsset = useCallback(
     (asset: AssetItem): boolean => {
+      if (!canViewSection('assets')) {
+        return false;
+      }
       if (asset.requiredTier === 'community') {
         return effectiveTier === 'community' || effectiveTier === 'core';
       }
       if (asset.requiredTier === 'core') {
-        return effectiveTier === 'core';
+        return Boolean(permissions.views.core_assets);
       }
       return false;
     },
-    [effectiveTier]
+    [canViewSection, effectiveTier, permissions.views.core_assets]
   );
 
   const isRequiredForCurrentUser = useCallback(
@@ -3042,6 +3212,11 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
   );
 
   const syncFlightPlans = useCallback(async () => {
+    if (!latestPermissionsRef.current.views?.atc) {
+      setMemberFlightPlans([]);
+      setFiledFlightPlans([]);
+      return;
+    }
     setIsLoadingFlightPlans(true);
     addLog('info', 'ATC', 'Fetching Member & Filed Flight Plans from Portal...');
     const baseUrl = settings.memberPortalApiUrl || STATIC_CONFIG.portalBaseUrl;
@@ -3082,6 +3257,10 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
   }, [addLog, memberProfile.discordId, settings.memberPortalApiUrl, userSession?.accessToken, userSession?.id]);
 
   const syncCalendarEvents = useCallback(async () => {
+    if (!latestPermissionsRef.current.views?.calendar) {
+      setUpcomingCalendarEvents([]);
+      return;
+    }
     const baseUrl = settings.memberPortalApiUrl || STATIC_CONFIG.portalBaseUrl;
     const discordId = userSession?.id || memberProfile.discordId;
     const token = userSession?.accessToken;
@@ -3168,6 +3347,9 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
   }, []);
 
   const syncAnnouncements = useCallback(async () => {
+    if (!latestPermissionsRef.current.views?.news) {
+      return;
+    }
     const baseUrl = settings.memberPortalApiUrl || STATIC_CONFIG.portalBaseUrl;
     const discordId = userSession?.id || memberProfile.discordId;
     const token = userSession?.accessToken;
@@ -3361,10 +3543,13 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     addLog('info', 'PORTAL', 'Fetching Task Force squadrons, roster, and qualifications catalog...');
 
     try {
+      const views = latestPermissionsRef.current.views;
       const [sqs, rosterRes, quals] = await Promise.all([
-        fetchSquadrons(baseUrl, token),
-        fetchTaskForceRoster(baseUrl, { tier: 'all' }, token),
-        fetchQualificationsCatalog(baseUrl, token),
+        views?.squadrons ? fetchSquadrons(baseUrl, token) : Promise.resolve([]),
+        views?.roster
+          ? fetchTaskForceRoster(baseUrl, { tier: 'all' }, token)
+          : Promise.resolve({ members: [], total: 0, coreCount: 0, communityCount: 0 }),
+        views?.qualifications ? fetchQualificationsCatalog(baseUrl, token) : Promise.resolve([]),
       ]);
 
       setSquadronsList(sqs);
@@ -3440,6 +3625,10 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
   }, [addLog, settings.memberPortalApiUrl, userSession?.accessToken]);
 
   const refreshElectionsSummary = useCallback(async () => {
+    if (!latestPermissionsRef.current.views?.elections) {
+      setActiveElectionSummary(null);
+      return;
+    }
     const baseUrl = settings.memberPortalApiUrl || STATIC_CONFIG.portalBaseUrl;
     const token = userSession?.accessToken;
     const discordId = memberProfile.discordId || userSession?.id;
@@ -3689,6 +3878,9 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     void logoutPortalSessionCommand(baseUrl);
     setUserSession(null);
     localStorage.removeItem(STORAGE_KEYS.SESSION);
+    localStorage.removeItem(STORAGE_KEYS.PORTAL_PROFILE);
+    setMemberProfile(buildFallbackMemberProfile(null, 'guest'));
+    latestPermissionsRef.current = buildDefaultCompanionPermissions('guest');
     addLog('info', 'AUTH', 'Signed out of Discord and revoked portal token.');
   }, [addLog, settings.memberPortalApiUrl]);
 
@@ -3713,6 +3905,8 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         userSession,
         liveEffectiveTier,
         effectiveTier,
+        permissions,
+        canViewSection,
         devPermissionOverrides,
         setDevPermissionOverrides,
         resetDevPermissionOverrides,

@@ -224,8 +224,95 @@ export interface MemberPortalProfile {
   serviceRecordStats?: ServiceRecordStats;
   flightHoursLogged: number;
   homeLayout?: HomeLayoutPreferences | null;
+  permissions?: CompanionPermissions | null;
   portalSyncSource: 'portal_api' | 'discord_fallback';
   lastPortalSyncAt: string;
+}
+
+export type CompanionSectionKey =
+  | 'news'
+  | 'calendar'
+  | 'squadrons'
+  | 'roster'
+  | 'elections'
+  | 'campaigns'
+  | 'campaign_map'
+  | 'atc'
+  | 'qualifications'
+  | 'training_maps'
+  | 'training_missions'
+  | 'statistics'
+  | 'statistics_lso'
+  | 'statistics_rso'
+  | 'assets'
+  | 'core_assets';
+
+export type CompanionViewPermissions = Record<CompanionSectionKey, boolean>;
+
+export interface CompanionPermissions {
+  roles: string[];
+  is_super_admin: boolean;
+  is_council: boolean;
+  is_strict_council: boolean;
+  is_squadron_leader: boolean;
+  is_core: boolean;
+  views: CompanionViewPermissions;
+  crud: {
+    announcements: AnnouncementPermissions;
+    elections: {
+      can_view: boolean;
+      can_create: boolean;
+      can_update: boolean;
+      can_manage_nominations: boolean;
+      can_manage_phases: boolean;
+      can_manage_elections: boolean;
+    };
+    training_sorties: {
+      can_create: boolean;
+      can_edit: boolean;
+      can_delete: boolean;
+      can_complete: boolean;
+      can_rsvp: boolean;
+      can_manage_callsigns: boolean;
+    };
+    calendar: {
+      can_complete_campaign_sortie: boolean;
+      can_rsvp_campaign_blufor: boolean;
+      can_rsvp_campaign_opfor: boolean;
+      can_manage_callsigns: boolean;
+    };
+    flight_plans: {
+      can_create: boolean;
+      can_manage_any: boolean;
+      can_manage_both_coalitions: boolean;
+    };
+    campaign_map: {
+      can_manage_threats: boolean;
+      can_manage_support_assets: boolean;
+      can_create_tactical_markings: boolean;
+      can_manage_campaign_tactical_markings: boolean;
+      can_manage_mission_tactical_markings: boolean;
+      can_manage_sortie_tactical_markings: boolean;
+      can_manage_shared_tactical_markings: boolean;
+      can_view_isr: boolean;
+      can_request_isr: boolean;
+      can_markup_isr: boolean;
+      can_manage_isr: boolean;
+      can_edit_mission_aor: boolean;
+      can_refresh_warehouse: boolean;
+    };
+    statistics: {
+      can_manage_lso: boolean;
+      can_manage_rso: boolean;
+    };
+    roster: {
+      can_manage_member: boolean;
+      can_update_user: boolean;
+      can_assign_squadron: boolean;
+      can_dismiss_squadron: boolean;
+      can_override_squadron_qualification: boolean;
+    };
+  };
 }
 
 export type DcsTheatre =
@@ -1645,12 +1732,21 @@ export interface DevTrainingPermissions {
   canInvalidateRsoPass?: boolean;
 }
 
+export interface DevRosterPermissions {
+  canManageMember: boolean;
+  canUpdateUser: boolean;
+  canAssignSquadron: boolean;
+  canDismissSquadron: boolean;
+  canOverrideSquadronQualification: boolean;
+}
+
 export interface DevPermissionOverrides {
   enabled: boolean;
   presetId: string;
   tierOverride: 'default' | UserTier;
   mapPermissions: Partial<CampaignMapPermissions>;
   trainingPermissions: Partial<DevTrainingPermissions>;
+  rosterPermissions?: Partial<DevRosterPermissions>;
   forceRecordsReadOnly: boolean;
 }
 
@@ -2423,6 +2519,10 @@ export interface ElectionDetail {
   results?: ElectionResultsSnapshot | null;
   nominations: ElectionNominationItem[];
   viewer: {
+    can_create?: boolean;
+    can_update?: boolean;
+    can_manage_nominations?: boolean;
+    can_manage_phases?: boolean;
     can_manage_elections: boolean;
     is_strict_council: boolean;
     is_senior_director: boolean;
@@ -2454,6 +2554,10 @@ export interface ElectionsApiResponse {
   active_election: ElectionDetail | null;
   council: ElectionCouncilComposition;
   viewer_permissions: {
+    can_create?: boolean;
+    can_update?: boolean;
+    can_manage_nominations?: boolean;
+    can_manage_phases?: boolean;
     can_manage_elections: boolean;
   };
 }
@@ -2542,9 +2646,11 @@ export interface AnnouncementColorOption {
 }
 
 export interface AnnouncementPermissions {
+  canView?: boolean;
   canCreate: boolean;
   canUpdate: boolean;
   canDelete: boolean;
+  canPublish?: boolean;
   canManage: boolean;
   canViewDrafts: boolean;
 }

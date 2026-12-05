@@ -52,6 +52,7 @@ export const ElectionsView: React.FC = () => {
     userSession,
     memberProfile,
     refreshElectionsSummary,
+    permissions: portalPermissions,
     devPermissionOverrides,
     addLog,
   } = useApp();
@@ -64,7 +65,7 @@ export const ElectionsView: React.FC = () => {
   const [selectedElectionId, setSelectedElectionId] = useState<number | null>(null);
   const [activeElection, setActiveElection] = useState<ElectionDetail | null>(null);
   const [council, setCouncil] = useState<ElectionCouncilComposition | null>(null);
-  const [canManageGlobal, setCanManageGlobal] = useState(false);
+  const [viewerPermissions, setViewerPermissions] = useState(() => portalPermissions.crud.elections);
 
   const [isLoading, setIsLoading] = useState(true);
   const [isSubmitting, setIsSubmitting] = useState(false);
@@ -126,7 +127,12 @@ export const ElectionsView: React.FC = () => {
         setElections(res.elections || []);
         setActiveElection(res.active_election || null);
         setCouncil(res.council || null);
-        setCanManageGlobal(Boolean(res.viewer_permissions?.can_manage_elections));
+        if (res.viewer_permissions) {
+          setViewerPermissions((prev) => ({
+            ...prev,
+            ...res.viewer_permissions,
+          }));
+        }
         if (res.active_election && !targetElectionId && !selectedElectionId) {
           setSelectedElectionId(res.active_election.id);
         }
@@ -481,24 +487,94 @@ export const ElectionsView: React.FC = () => {
     [activeElection]
   );
 
-  const canManage = useMemo(() => {
-    const liveCanManage = Boolean(activeElection?.viewer?.can_manage_elections ?? canManageGlobal);
-    if (import.meta.env.DEV && devPermissionOverrides.enabled) {
-      if (devPermissionOverrides.forceRecordsReadOnly) {
-        return false;
+  const resolveElectionPermission = useCallback(
+    (
+      viewerValue: boolean | undefined,
+      globalValue: boolean | undefined,
+      fallbackManage: boolean
+    ): boolean => {
+      if (import.meta.env.DEV && devPermissionOverrides.enabled) {
+        if (devPermissionOverrides.forceRecordsReadOnly) {
+          return false;
+        }
+        if (
+          typeof devPermissionOverrides.mapPermissions.isCouncil === 'boolean' ||
+          typeof devPermissionOverrides.mapPermissions.isSuperAdmin === 'boolean'
+        ) {
+          return Boolean(
+            devPermissionOverrides.mapPermissions.isCouncil ||
+              devPermissionOverrides.mapPermissions.isSuperAdmin
+          );
+        }
       }
-      if (
-        typeof devPermissionOverrides.mapPermissions.isCouncil === 'boolean' ||
-        typeof devPermissionOverrides.mapPermissions.isSuperAdmin === 'boolean'
-      ) {
-        return Boolean(
-          devPermissionOverrides.mapPermissions.isCouncil ||
-            devPermissionOverrides.mapPermissions.isSuperAdmin
-        );
-      }
-    }
-    return liveCanManage;
-  }, [activeElection?.viewer?.can_manage_elections, canManageGlobal, devPermissionOverrides]);
+      return Boolean(viewerValue ?? globalValue ?? fallbackManage);
+    },
+    [devPermissionOverrides]
+  );
+
+  const canManage = useMemo(
+    () =>
+      resolveElectionPermission(
+        activeElection?.viewer?.can_manage_elections,
+        viewerPermissions.can_manage_elections,
+        false
+      ),
+    [
+      activeElection?.viewer?.can_manage_elections,
+      resolveElectionPermission,
+      viewerPermissions.can_manage_elections,
+    ]
+  );
+
+  const canCreateElection = useMemo(
+    () =>
+      resolveElectionPermission(
+        activeElection?.viewer?.can_create,
+        viewerPermissions.can_create,
+        canManage
+      ),
+    [activeElection?.viewer?.can_create, canManage, resolveElectionPermission, viewerPermissions.can_create]
+  );
+
+  const canUpdateElection = useMemo(
+    () =>
+      resolveElectionPermission(
+        activeElection?.viewer?.can_update,
+        viewerPermissions.can_update,
+        canManage
+      ),
+    [activeElection?.viewer?.can_update, canManage, resolveElectionPermission, viewerPermissions.can_update]
+  );
+
+  const canManageNominations = useMemo(
+    () =>
+      resolveElectionPermission(
+        activeElection?.viewer?.can_manage_nominations,
+        viewerPermissions.can_manage_nominations,
+        canManage
+      ),
+    [
+      activeElection?.viewer?.can_manage_nominations,
+      canManage,
+      resolveElectionPermission,
+      viewerPermissions.can_manage_nominations,
+    ]
+  );
+
+  const canManagePhases = useMemo(
+    () =>
+      resolveElectionPermission(
+        activeElection?.viewer?.can_manage_phases,
+        viewerPermissions.can_manage_phases,
+        canManage
+      ),
+    [
+      activeElection?.viewer?.can_manage_phases,
+      canManage,
+      resolveElectionPermission,
+      viewerPermissions.can_manage_phases,
+    ]
+  );
 
   const renderNominationCard = (nom: ElectionNominationItem) => {
     const isQualified = nom.status === 'qualified';
@@ -677,7 +753,7 @@ export const ElectionsView: React.FC = () => {
             )
           )}
 
-          {canManage && nom.can_qualify && (
+          {canManageNominations && nom.can_qualify && (
             <button
               type="button"
               disabled={isSubmitting}
@@ -701,7 +777,7 @@ export const ElectionsView: React.FC = () => {
             </button>
           )}
 
-          {canManage && nom.can_disqualify && (
+          {canManageNominations && nom.can_disqualify && (
             <button
               type="button"
               disabled={isSubmitting}
@@ -777,7 +853,7 @@ export const ElectionsView: React.FC = () => {
               <span>Refresh</span>
             </button>
 
-            {canManage && (
+            {canCreateElection && (
               <button
                 type="button"
                 onClick={openCallElectionModal}
@@ -1181,12 +1257,12 @@ export const ElectionsView: React.FC = () => {
             </div>
 
             {/* Council Phase Management Bar */}
-            {canManage && (
+            {(canManagePhases || canUpdateElection) && (
               <div className="flex flex-wrap items-center gap-2 pt-3 border-t border-stone-800">
                 <span className="text-[11px] font-bold uppercase tracking-wider text-stone-400 mr-1">
                   Council Controls:
                 </span>
-                {activeElection.status === 'draft' && (
+                {canManagePhases && activeElection.status === 'draft' && (
                   <button
                     type="button"
                     disabled={isSubmitting}
@@ -1201,7 +1277,7 @@ export const ElectionsView: React.FC = () => {
                     Open Nominations
                   </button>
                 )}
-                {activeElection.status === 'nominations_open' && (
+                {canManagePhases && activeElection.status === 'nominations_open' && (
                   <button
                     type="button"
                     disabled={isSubmitting}
@@ -1216,7 +1292,7 @@ export const ElectionsView: React.FC = () => {
                     Open Voting & Post Ballot
                   </button>
                 )}
-                {activeElection.status === 'voting_open' && (
+                {canManagePhases && activeElection.status === 'voting_open' && (
                   <button
                     type="button"
                     disabled={isSubmitting}
@@ -1232,41 +1308,47 @@ export const ElectionsView: React.FC = () => {
                     Conclude & Post Results
                   </button>
                 )}
-                {activeElection.status === 'concluded' && !activeElection.director_tags_applied_at && (
+                {canManagePhases &&
+                  activeElection.status === 'concluded' &&
+                  !activeElection.director_tags_applied_at && (
+                    <button
+                      type="button"
+                      disabled={isSubmitting}
+                      onClick={() =>
+                        handlePhaseAction(
+                          'apply_director_tags',
+                          'Assign the Director tag to the newly elected winners and remove it from outgoing elected Directors? Senior Directors will not be modified.'
+                        )
+                      }
+                      className="px-3 py-1.5 rounded-xl bg-amber-500 hover:bg-amber-400 text-stone-950 text-xs font-bold inline-flex items-center gap-1.5 transition"
+                    >
+                      <ShieldCheck className="w-3.5 h-3.5" weight="fill" />
+                      Apply Director Tags to Winners
+                    </button>
+                  )}
+                {canUpdateElection &&
+                  activeElection.status !== 'concluded' &&
+                  activeElection.status !== 'cancelled' && (
+                    <button
+                      type="button"
+                      disabled={isSubmitting}
+                      onClick={openEditElectionModal}
+                      className="px-3 py-1.5 rounded-xl bg-stone-800 hover:bg-stone-700 border border-stone-700 text-stone-200 text-xs font-semibold inline-flex items-center gap-1.5 transition"
+                    >
+                      <PencilSimple className="w-3.5 h-3.5" />
+                      Edit Election
+                    </button>
+                  )}
+                {canManagePhases && (
                   <button
                     type="button"
                     disabled={isSubmitting}
-                    onClick={() =>
-                      handlePhaseAction(
-                        'apply_director_tags',
-                        'Assign the Director tag to the newly elected winners and remove it from outgoing elected Directors? Senior Directors will not be modified.'
-                      )
-                    }
-                    className="px-3 py-1.5 rounded-xl bg-amber-500 hover:bg-amber-400 text-stone-950 text-xs font-bold inline-flex items-center gap-1.5 transition"
+                    onClick={() => handlePhaseAction('sync_discord')}
+                    className="px-3 py-1.5 rounded-xl bg-stone-800 hover:bg-stone-700 border border-stone-700 text-stone-200 text-xs font-semibold transition"
                   >
-                    <ShieldCheck className="w-3.5 h-3.5" weight="fill" />
-                    Apply Director Tags to Winners
+                    Sync Discord Embeds
                   </button>
                 )}
-                {activeElection.status !== 'concluded' && activeElection.status !== 'cancelled' && (
-                  <button
-                    type="button"
-                    disabled={isSubmitting}
-                    onClick={openEditElectionModal}
-                    className="px-3 py-1.5 rounded-xl bg-stone-800 hover:bg-stone-700 border border-stone-700 text-stone-200 text-xs font-semibold inline-flex items-center gap-1.5 transition"
-                  >
-                    <PencilSimple className="w-3.5 h-3.5" />
-                    Edit Election
-                  </button>
-                )}
-                <button
-                  type="button"
-                  disabled={isSubmitting}
-                  onClick={() => handlePhaseAction('sync_discord')}
-                  className="px-3 py-1.5 rounded-xl bg-stone-800 hover:bg-stone-700 border border-stone-700 text-stone-200 text-xs font-semibold transition"
-                >
-                  Sync Discord Embeds
-                </button>
               </div>
             )}
 

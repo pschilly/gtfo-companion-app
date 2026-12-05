@@ -1,4 +1,5 @@
 import React, { useEffect, useState } from 'react';
+import { ShieldWarning } from '@phosphor-icons/react';
 import { AppUpdateModal } from './components/AppUpdateModal';
 import { AssetDetailsModal } from './components/AssetDetailsModal';
 import { LoginModal } from './components/LoginModal';
@@ -8,6 +9,7 @@ import { Sidebar } from './components/Sidebar';
 import { TopBar } from './components/TopBar';
 import { AppProvider, useApp } from './context/AppContext';
 import { openExternalUrl } from './services/tauriBridge';
+import { CompanionSectionKey, NavigationTab } from './types';
 import { AirframesView } from './views/AirframesView';
 import { AssetManagerView } from './views/AssetManagerView';
 import { AwardsView } from './views/AwardsView';
@@ -31,9 +33,28 @@ import { TrainingMapsView } from './views/TrainingMapsView';
 import { TrainingMissionsView } from './views/TrainingMissionsView';
 import { StatisticsCentreView } from './views/StatisticsCentreView';
 
+const TAB_SECTION_MAP: Partial<Record<NavigationTab, CompanionSectionKey>> = {
+  news: 'news',
+  calendar: 'calendar',
+  qualifications_zone: 'qualifications',
+  training_missions: 'training_missions',
+  training_maps: 'training_maps',
+  statistics: 'statistics',
+  squadrons: 'squadrons',
+  roster: 'roster',
+  elections: 'elections',
+  campaigns: 'campaigns',
+  atc: 'atc',
+  library: 'assets',
+  liveries: 'assets',
+  mods: 'assets',
+};
+
 const MainShell: React.FC = () => {
   const {
     activeTab,
+    setActiveTab,
+    canViewSection,
     activeCampaignSubTab,
     trainingMapsList,
     userSession,
@@ -41,9 +62,12 @@ const MainShell: React.FC = () => {
     goForward,
   } = useApp();
   const [searchQuery, setSearchQuery] = useState('');
+  const requiredSection = TAB_SECTION_MAP[activeTab];
+  const isTabRestricted = Boolean(requiredSection && !canViewSection(requiredSection));
   const isFullHeightMapView =
-    (activeTab === 'campaigns' && activeCampaignSubTab === 'map') ||
-    (activeTab === 'training_maps' && trainingMapsList.length > 0);
+    !isTabRestricted &&
+    ((activeTab === 'campaigns' && activeCampaignSubTab === 'map') ||
+      (activeTab === 'training_maps' && trainingMapsList.length > 0));
 
   useEffect(() => {
     const handleDocumentClick = (e: MouseEvent) => {
@@ -159,29 +183,54 @@ const MainShell: React.FC = () => {
               : 'flex-1 overflow-y-auto p-4 sm:p-6'
           }
         >
-          {activeTab === 'home' && <HomeView />}
-          {activeTab === 'news' && <NewsView />}
-          {activeTab === 'calendar' && <EventCalendarView />}
-          {activeTab === 'dashboard' && <DashboardView />}
-          {activeTab === 'flight_log' && <FlightLogView />}
-          {activeTab === 'checklist' && <ChecklistView />}
-          {activeTab === 'airframes' && <AirframesView />}
-          {activeTab === 'qualifications' && <QualificationsView />}
-          {activeTab === 'qualifications_zone' && <QualificationsZoneView />}
-          {activeTab === 'training_missions' && <TrainingMissionsView />}
-          {activeTab === 'training_maps' && <TrainingMapsView />}
-          {activeTab === 'statistics' && <StatisticsCentreView />}
-          {activeTab === 'squadrons' && <SquadronsView />}
-          {activeTab === 'roster' && <TaskForceRosterView />}
-          {activeTab === 'elections' && <ElectionsView />}
-          {activeTab === 'awards' && <AwardsView />}
-          {activeTab === 'service_record' && <ServiceRecordView />}
-          {activeTab === 'campaigns' && <CampaignsView />}
-          {activeTab === 'atc' && <AtcView />}
-          {(activeTab === 'library' || activeTab === 'liveries' || activeTab === 'mods') && (
-            <AssetManagerView searchQuery={searchQuery} />
+          {isTabRestricted ? (
+            <div className="max-w-xl mx-auto mt-16 rounded-3xl border border-amber-500/30 bg-stone-900/90 p-8 text-center space-y-4 shadow-xl">
+              <div className="w-12 h-12 rounded-2xl bg-amber-500/10 border border-amber-500/30 flex items-center justify-center mx-auto text-amber-400">
+                <ShieldWarning className="w-6 h-6" weight="duotone" />
+              </div>
+              <div className="space-y-1.5">
+                <h2 className="font-display font-bold text-lg text-stone-100">
+                  Access Restricted
+                </h2>
+                <p className="text-sm text-stone-400">
+                  Your current Member Portal role and permissions do not grant access to this section.
+                </p>
+              </div>
+              <button
+                type="button"
+                onClick={() => setActiveTab('home')}
+                className="px-4 py-2 rounded-xl bg-amber-500 hover:bg-amber-400 text-stone-950 font-semibold text-xs transition-colors cursor-pointer"
+              >
+                Return to Home
+              </button>
+            </div>
+          ) : (
+            <>
+              {activeTab === 'home' && <HomeView />}
+              {activeTab === 'news' && <NewsView />}
+              {activeTab === 'calendar' && <EventCalendarView />}
+              {activeTab === 'dashboard' && <DashboardView />}
+              {activeTab === 'flight_log' && <FlightLogView />}
+              {activeTab === 'checklist' && <ChecklistView />}
+              {activeTab === 'airframes' && <AirframesView />}
+              {activeTab === 'qualifications' && <QualificationsView />}
+              {activeTab === 'qualifications_zone' && <QualificationsZoneView />}
+              {activeTab === 'training_missions' && <TrainingMissionsView />}
+              {activeTab === 'training_maps' && <TrainingMapsView />}
+              {activeTab === 'statistics' && <StatisticsCentreView />}
+              {activeTab === 'squadrons' && <SquadronsView />}
+              {activeTab === 'roster' && <TaskForceRosterView />}
+              {activeTab === 'elections' && <ElectionsView />}
+              {activeTab === 'awards' && <AwardsView />}
+              {activeTab === 'service_record' && <ServiceRecordView />}
+              {activeTab === 'campaigns' && <CampaignsView />}
+              {activeTab === 'atc' && <AtcView />}
+              {(activeTab === 'library' || activeTab === 'liveries' || activeTab === 'mods') && (
+                <AssetManagerView searchQuery={searchQuery} />
+              )}
+              {activeTab === 'settings' && <SettingsView />}
+            </>
           )}
-          {activeTab === 'settings' && <SettingsView />}
         </main>
       </div>
 

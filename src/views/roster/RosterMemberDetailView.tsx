@@ -290,8 +290,9 @@ export const RosterMemberDetailView: React.FC<RosterMemberDetailViewProps> = ({
       return { ...DEFAULT_VIEWER_PERMISSIONS };
     }
     const mp = devPermissionOverrides.mapPermissions || {};
-    if (mp.isCouncil || mp.isSuperAdmin) {
-      return {
+    let resolved: RosterMemberPermissions = { ...viewerPermissions };
+    if (mp.isCouncil === true || mp.isSuperAdmin === true) {
+      resolved = {
         can_manage_member: true,
         can_update_status: true,
         can_update_group: true,
@@ -299,12 +300,34 @@ export const RosterMemberDetailView: React.FC<RosterMemberDetailViewProps> = ({
         can_manage_xp: true,
         can_assign_squadron: true,
         can_dismiss_squadron: true,
-        can_override_squadron_qualification: Boolean(mp.isSuperAdmin),
+        can_override_squadron_qualification: true,
         is_council: Boolean(mp.isCouncil || mp.isSuperAdmin),
         is_super_admin: Boolean(mp.isSuperAdmin),
       };
+    } else if (mp.isCouncil === false && mp.isSuperAdmin === false) {
+      resolved = { ...DEFAULT_VIEWER_PERMISSIONS };
     }
-    return viewerPermissions;
+
+    const rp = devPermissionOverrides.rosterPermissions || {};
+    if (typeof rp.canManageMember === 'boolean') {
+      resolved.can_manage_member = rp.canManageMember;
+    }
+    if (typeof rp.canUpdateUser === 'boolean') {
+      resolved.can_update_status = rp.canUpdateUser;
+      resolved.can_update_group = rp.canUpdateUser;
+      resolved.can_change_callsign = rp.canUpdateUser;
+      resolved.can_manage_xp = rp.canUpdateUser;
+    }
+    if (typeof rp.canAssignSquadron === 'boolean') {
+      resolved.can_assign_squadron = rp.canAssignSquadron;
+    }
+    if (typeof rp.canDismissSquadron === 'boolean') {
+      resolved.can_dismiss_squadron = rp.canDismissSquadron;
+    }
+    if (typeof rp.canOverrideSquadronQualification === 'boolean') {
+      resolved.can_override_squadron_qualification = rp.canOverrideSquadronQualification;
+    }
+    return resolved;
   }, [devPermissionOverrides, viewerPermissions]);
 
   const displayMember = detail || summaryMember || null;
@@ -483,7 +506,13 @@ export const RosterMemberDetailView: React.FC<RosterMemberDetailViewProps> = ({
       label: 'Squadron Assignment',
       enabled: effectivePermissions.can_assign_squadron || effectivePermissions.can_dismiss_squadron,
     },
+    {
+      label: 'Qualification Override',
+      enabled: effectivePermissions.can_override_squadron_qualification,
+    },
   ];
+
+  const enabledCapabilities = capabilityPills.filter((cap) => cap.enabled);
 
   return (
     <div className="space-y-6 pb-12 w-full max-w-[2400px] mx-auto">
@@ -601,18 +630,12 @@ export const RosterMemberDetailView: React.FC<RosterMemberDetailViewProps> = ({
           </div>
 
           <div className="flex flex-wrap items-center gap-2">
-            {capabilityPills.map((cap) => (
+            {enabledCapabilities.map((cap) => (
               <span
                 key={cap.label}
-                className={`px-2.5 py-1 rounded-lg border text-[11px] font-semibold flex items-center gap-1.5 ${
-                  cap.enabled
-                    ? 'bg-stone-950/80 border-amber-500/35 text-amber-200'
-                    : 'bg-stone-950/40 border-stone-800 text-stone-500'
-                }`}
+                className="px-2.5 py-1 rounded-lg border text-[11px] font-semibold flex items-center gap-1.5 bg-stone-950/80 border-amber-500/35 text-amber-200"
               >
-                <CheckCircle
-                  className={`w-3.5 h-3.5 ${cap.enabled ? 'text-emerald-400' : 'text-stone-600'}`}
-                />
+                <CheckCircle className="w-3.5 h-3.5 text-emerald-400" />
                 <span>{cap.label}</span>
               </span>
             ))}

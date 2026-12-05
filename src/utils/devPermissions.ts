@@ -3,6 +3,7 @@ import {
   CampaignMapPayload,
   CampaignMapPermissions,
   DevPermissionOverrides,
+  DevRosterPermissions,
   DevTrainingPermissions,
   TrainingSortiesPermissions,
   UserTier,
@@ -16,6 +17,7 @@ export const DEFAULT_DEV_PERMISSION_OVERRIDES: DevPermissionOverrides = {
   tierOverride: 'default',
   mapPermissions: {},
   trainingPermissions: {},
+  rosterPermissions: {},
   forceRecordsReadOnly: false,
 };
 
@@ -26,6 +28,7 @@ export interface DevPermissionPreset {
   tierOverride: 'default' | UserTier;
   mapPermissions: Partial<CampaignMapPermissions>;
   trainingPermissions: Partial<DevTrainingPermissions>;
+  rosterPermissions: Partial<DevRosterPermissions>;
   forceRecordsReadOnly: boolean;
 }
 
@@ -37,6 +40,7 @@ export const DEV_PERMISSION_PRESETS: DevPermissionPreset[] = [
     tierOverride: 'default',
     mapPermissions: {},
     trainingPermissions: {},
+    rosterPermissions: {},
     forceRecordsReadOnly: false,
   },
   {
@@ -69,6 +73,13 @@ export const DEV_PERMISSION_PRESETS: DevPermissionPreset[] = [
       canDeleteTrainingSortie: false,
       canInvalidateLsoPass: false,
       canInvalidateRsoPass: false,
+    },
+    rosterPermissions: {
+      canManageMember: false,
+      canUpdateUser: false,
+      canAssignSquadron: false,
+      canDismissSquadron: false,
+      canOverrideSquadronQualification: false,
     },
     forceRecordsReadOnly: true,
   },
@@ -103,6 +114,13 @@ export const DEV_PERMISSION_PRESETS: DevPermissionPreset[] = [
       canInvalidateLsoPass: false,
       canInvalidateRsoPass: false,
     },
+    rosterPermissions: {
+      canManageMember: false,
+      canUpdateUser: false,
+      canAssignSquadron: false,
+      canDismissSquadron: false,
+      canOverrideSquadronQualification: false,
+    },
     forceRecordsReadOnly: false,
   },
   {
@@ -135,6 +153,13 @@ export const DEV_PERMISSION_PRESETS: DevPermissionPreset[] = [
       canDeleteTrainingSortie: false,
       canInvalidateLsoPass: false,
       canInvalidateRsoPass: false,
+    },
+    rosterPermissions: {
+      canManageMember: false,
+      canUpdateUser: false,
+      canAssignSquadron: false,
+      canDismissSquadron: false,
+      canOverrideSquadronQualification: false,
     },
     forceRecordsReadOnly: false,
   },
@@ -169,6 +194,13 @@ export const DEV_PERMISSION_PRESETS: DevPermissionPreset[] = [
       canInvalidateLsoPass: false,
       canInvalidateRsoPass: false,
     },
+    rosterPermissions: {
+      canManageMember: false,
+      canUpdateUser: false,
+      canAssignSquadron: false,
+      canDismissSquadron: false,
+      canOverrideSquadronQualification: false,
+    },
     forceRecordsReadOnly: false,
   },
   {
@@ -202,6 +234,13 @@ export const DEV_PERMISSION_PRESETS: DevPermissionPreset[] = [
       canInvalidateLsoPass: false,
       canInvalidateRsoPass: false,
     },
+    rosterPermissions: {
+      canManageMember: false,
+      canUpdateUser: false,
+      canAssignSquadron: false,
+      canDismissSquadron: false,
+      canOverrideSquadronQualification: false,
+    },
     forceRecordsReadOnly: false,
   },
   {
@@ -234,6 +273,13 @@ export const DEV_PERMISSION_PRESETS: DevPermissionPreset[] = [
       canDeleteTrainingSortie: false,
       canInvalidateLsoPass: false,
       canInvalidateRsoPass: false,
+    },
+    rosterPermissions: {
+      canManageMember: false,
+      canUpdateUser: false,
+      canAssignSquadron: false,
+      canDismissSquadron: false,
+      canOverrideSquadronQualification: false,
     },
     forceRecordsReadOnly: false,
   },
@@ -272,8 +318,26 @@ export const DEV_PERMISSION_PRESETS: DevPermissionPreset[] = [
       canInvalidateLsoPass: true,
       canInvalidateRsoPass: true,
     },
+    rosterPermissions: {
+      canManageMember: true,
+      canUpdateUser: true,
+      canAssignSquadron: true,
+      canDismissSquadron: true,
+      canOverrideSquadronQualification: true,
+    },
     forceRecordsReadOnly: false,
   },
+];
+
+export const DEV_ROSTER_PERMISSION_ITEMS: Array<{
+  key: keyof DevRosterPermissions;
+  label: string;
+}> = [
+  { key: 'canManageMember', label: 'MemberManagement Section' },
+  { key: 'canUpdateUser', label: 'Update:User (Status/Group/Callsign/XP)' },
+  { key: 'canAssignSquadron', label: 'AssignUserSquadron' },
+  { key: 'canDismissSquadron', label: 'DismissUserSquadron' },
+  { key: 'canOverrideSquadronQualification', label: 'OverrideSquadronQualification' },
 ];
 
 export const DEV_TRAINING_PERMISSION_ITEMS: Array<{
@@ -364,6 +428,10 @@ export function loadDevPermissionOverrides(): DevPermissionOverrides {
       trainingPermissions:
         parsed.trainingPermissions && typeof parsed.trainingPermissions === 'object'
           ? parsed.trainingPermissions
+          : {},
+      rosterPermissions:
+        parsed.rosterPermissions && typeof parsed.rosterPermissions === 'object'
+          ? parsed.rosterPermissions
           : {},
       forceRecordsReadOnly: Boolean(parsed.forceRecordsReadOnly),
     };

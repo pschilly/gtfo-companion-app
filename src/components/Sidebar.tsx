@@ -46,7 +46,7 @@ import {
 } from '@phosphor-icons/react';
 import { STATIC_CONFIG } from '../config/constants';
 import { useApp } from '../context/AppContext';
-import { CampaignSubTab, NavigationTab, StatisticsSubTab } from '../types';
+import { CampaignSubTab, CompanionSectionKey, NavigationTab, StatisticsSubTab } from '../types';
 import { getCampaignTotalIntelCount } from '../views/campaigns/utils';
 import { LogoutConfirmModal } from './LogoutConfirmModal';
 
@@ -56,6 +56,7 @@ export const Sidebar: React.FC = () => {
   const {
     activeTab,
     setActiveTab,
+    canViewSection,
     manifest,
     installedAssets,
     outdatedAssets,
@@ -174,11 +175,15 @@ export const Sidebar: React.FC = () => {
       label: 'Overview',
       icon: <Rows className="w-4 h-4" />,
     },
-    {
-      subTab: 'map',
-      label: 'Campaign Map',
-      icon: <MapTrifold className="w-4 h-4" />,
-    },
+    ...(canViewSection('campaign_map')
+      ? [
+          {
+            subTab: 'map' as CampaignSubTab,
+            label: 'Campaign Map',
+            icon: <MapTrifold className="w-4 h-4" />,
+          },
+        ]
+      : []),
     {
       subTab: 'lore',
       label: 'Campaign Lore',
@@ -213,28 +218,41 @@ export const Sidebar: React.FC = () => {
     label: string;
     icon: React.ReactNode;
   }> = [
-    {
-      subTab: 'overview',
-      label: 'Overview',
-      icon: <ChartBar className="w-4 h-4" />,
-    },
-    {
-      subTab: 'lso_board',
-      label: 'LSO Board',
-      icon: <Anchor className="w-4 h-4" />,
-    },
-    {
-      subTab: 'rso_board',
-      label: 'RSO Board',
-      icon: <AirplaneLanding className="w-4 h-4" />,
-    },
+    ...(canViewSection('statistics')
+      ? [
+          {
+            subTab: 'overview' as StatisticsSubTab,
+            label: 'Overview',
+            icon: <ChartBar className="w-4 h-4" />,
+          },
+        ]
+      : []),
+    ...(canViewSection('statistics_lso')
+      ? [
+          {
+            subTab: 'lso_board' as StatisticsSubTab,
+            label: 'LSO Board',
+            icon: <Anchor className="w-4 h-4" />,
+          },
+        ]
+      : []),
+    ...(canViewSection('statistics_rso')
+      ? [
+          {
+            subTab: 'rso_board' as StatisticsSubTab,
+            label: 'RSO Board',
+            icon: <AirplaneLanding className="w-4 h-4" />,
+          },
+        ]
+      : []),
   ];
 
-  const navSections: {
+  const rawNavSections: {
     title: string;
     icon: React.ReactNode;
     items: {
       id?: NavigationTab;
+      sectionKey?: CompanionSectionKey;
       label: string;
       icon: React.ReactNode;
       href?: string;
@@ -290,16 +308,19 @@ export const Sidebar: React.FC = () => {
       items: [
         {
           id: 'squadrons',
+          sectionKey: 'squadrons',
           label: 'Squadrons',
           icon: <AirplaneTilt className="w-[18px] h-[18px]" />,
         },
         {
           id: 'roster',
+          sectionKey: 'roster',
           label: 'Taskforce Roster',
           icon: <UserList className="w-[18px] h-[18px]" />,
         },
         {
           id: 'elections',
+          sectionKey: 'elections',
           label: 'GTFO Elections',
           icon: <Scales className="w-[18px] h-[18px]" />,
           badge:
@@ -323,6 +344,7 @@ export const Sidebar: React.FC = () => {
       items: [
         {
           id: 'campaigns',
+          sectionKey: 'campaigns',
           label: 'Campaigns',
           icon: <Crosshair className="w-[18px] h-[18px]" />,
           badge: activeCampaignsCount > 0 ? activeCampaignsCount : undefined,
@@ -330,6 +352,7 @@ export const Sidebar: React.FC = () => {
         },
         {
           id: 'atc',
+          sectionKey: 'atc',
           label: 'Air Traffic Control',
           icon: <Compass className="w-[18px] h-[18px]" />,
           badge: memberFlightPlans?.length || undefined,
@@ -343,11 +366,13 @@ export const Sidebar: React.FC = () => {
       items: [
         {
           id: 'statistics',
+          sectionKey: 'statistics',
           label: 'Statistical Analysis Centre',
           icon: <ChartBar className="w-[18px] h-[18px]" />,
         },
         {
           id: 'training_missions',
+          sectionKey: 'training_missions',
           label: 'Training Missions',
           icon: <AirplaneTakeoff className="w-[18px] h-[18px]" />,
           badge: upcomingTrainingSortiesCount > 0 ? upcomingTrainingSortiesCount : undefined,
@@ -355,6 +380,7 @@ export const Sidebar: React.FC = () => {
         },
         {
           id: 'training_maps',
+          sectionKey: 'training_maps',
           label: 'Training Maps',
           icon: <MapTrifold className="w-[18px] h-[18px]" />,
           badge: trainingMapsList.length > 0 ? trainingMapsList.length : undefined,
@@ -362,6 +388,7 @@ export const Sidebar: React.FC = () => {
         },
         {
           id: 'qualifications_zone',
+          sectionKey: 'qualifications',
           label: 'Qualifications Zone',
           icon: <GraduationCap className="w-[18px] h-[18px]" />,
           badge: (settings.trackedQualificationIds || []).length > 0
@@ -382,6 +409,7 @@ export const Sidebar: React.FC = () => {
       items: [
         {
           id: 'library',
+          sectionKey: 'assets',
           label: 'Asset Manager',
           icon: <Package className="w-[18px] h-[18px]" />,
           badge: outdatedAssets.length > 0 ? outdatedAssets.length : totalAssetsCount,
@@ -393,6 +421,13 @@ export const Sidebar: React.FC = () => {
       ],
     },
   ];
+
+  const navSections = rawNavSections
+    .map((section) => ({
+      ...section,
+      items: section.items.filter((item) => !item.sectionKey || canViewSection(item.sectionKey)),
+    }))
+    .filter((section) => section.items.length > 0);
 
   const activeDcsPath =
     settings.dcsSavedGamesPath || dcsEnv?.activeSavedGamesPath || 'Detecting...';
@@ -489,34 +524,38 @@ export const Sidebar: React.FC = () => {
                   <House className="w-4 h-4" />
                 </button>
 
-                <button
-                  onClick={() => setActiveTab('calendar')}
-                  title="Event Calendar"
-                  aria-label="Event Calendar"
-                  className={`w-10 h-10 mx-auto rounded-xl flex items-center justify-center relative transition-all duration-150 ${
-                    activeTab === 'calendar'
-                      ? 'bg-amber-500/15 text-amber-400 border border-amber-500/40 shadow-sm'
-                      : 'text-stone-400 hover:text-stone-200 hover:bg-stone-900/70'
-                  }`}
-                >
-                  <CalendarBlank className="w-4 h-4" />
-                </button>
+                {canViewSection('calendar') && (
+                  <button
+                    onClick={() => setActiveTab('calendar')}
+                    title="Event Calendar"
+                    aria-label="Event Calendar"
+                    className={`w-10 h-10 mx-auto rounded-xl flex items-center justify-center relative transition-all duration-150 ${
+                      activeTab === 'calendar'
+                        ? 'bg-amber-500/15 text-amber-400 border border-amber-500/40 shadow-sm'
+                        : 'text-stone-400 hover:text-stone-200 hover:bg-stone-900/70'
+                    }`}
+                  >
+                    <CalendarBlank className="w-4 h-4" />
+                  </button>
+                )}
 
-                <button
-                  onClick={() => {
-                    setSelectedAnnouncementId(null);
-                    setActiveTab('news');
-                  }}
-                  title="Task Force News"
-                  aria-label="Task Force News"
-                  className={`w-10 h-10 mx-auto rounded-xl flex items-center justify-center relative transition-all duration-150 ${
-                    activeTab === 'news'
-                      ? 'bg-amber-500/15 text-amber-400 border border-amber-500/40 shadow-sm'
-                      : 'text-stone-400 hover:text-stone-200 hover:bg-stone-900/70'
-                  }`}
-                >
-                  <Newspaper className="w-4 h-4" />
-                </button>
+                {canViewSection('news') && (
+                  <button
+                    onClick={() => {
+                      setSelectedAnnouncementId(null);
+                      setActiveTab('news');
+                    }}
+                    title="Task Force News"
+                    aria-label="Task Force News"
+                    className={`w-10 h-10 mx-auto rounded-xl flex items-center justify-center relative transition-all duration-150 ${
+                      activeTab === 'news'
+                        ? 'bg-amber-500/15 text-amber-400 border border-amber-500/40 shadow-sm'
+                        : 'text-stone-400 hover:text-stone-200 hover:bg-stone-900/70'
+                    }`}
+                  >
+                    <Newspaper className="w-4 h-4" />
+                  </button>
+                )}
               </div>
 
               <div className="my-2 border-t border-stone-800/70 mx-2" />
@@ -782,40 +821,44 @@ export const Sidebar: React.FC = () => {
                   </div>
                 </button>
 
-                <button
-                  onClick={() => setActiveTab('calendar')}
-                  className={`w-full flex items-center justify-between px-3 py-2 rounded-lg text-[15px] transition-all duration-150 relative ${
-                    activeTab === 'calendar'
-                      ? 'font-semibold text-amber-400 bg-amber-500/10 shadow-sm'
-                      : 'text-stone-400 hover:text-stone-200 hover:bg-stone-900/70'
-                  }`}
-                >
-                  <div className="flex items-center gap-2.5 min-w-0">
-                    <span className={`shrink-0 ${activeTab === 'calendar' ? 'text-amber-400' : 'text-stone-400'}`}>
-                      <CalendarBlank className="w-[18px] h-[18px]" />
-                    </span>
-                    <span className="font-display text-[15px] truncate">Event Calendar</span>
-                  </div>
-                </button>
+                {canViewSection('calendar') && (
+                  <button
+                    onClick={() => setActiveTab('calendar')}
+                    className={`w-full flex items-center justify-between px-3 py-2 rounded-lg text-[15px] transition-all duration-150 relative ${
+                      activeTab === 'calendar'
+                        ? 'font-semibold text-amber-400 bg-amber-500/10 shadow-sm'
+                        : 'text-stone-400 hover:text-stone-200 hover:bg-stone-900/70'
+                    }`}
+                  >
+                    <div className="flex items-center gap-2.5 min-w-0">
+                      <span className={`shrink-0 ${activeTab === 'calendar' ? 'text-amber-400' : 'text-stone-400'}`}>
+                        <CalendarBlank className="w-[18px] h-[18px]" />
+                      </span>
+                      <span className="font-display text-[15px] truncate">Event Calendar</span>
+                    </div>
+                  </button>
+                )}
 
-                <button
-                  onClick={() => {
-                    setSelectedAnnouncementId(null);
-                    setActiveTab('news');
-                  }}
-                  className={`w-full flex items-center justify-between px-3 py-2 rounded-lg text-[15px] transition-all duration-150 relative ${
-                    activeTab === 'news'
-                      ? 'font-semibold text-amber-400 bg-amber-500/10 shadow-sm'
-                      : 'text-stone-400 hover:text-stone-200 hover:bg-stone-900/70'
-                  }`}
-                >
-                  <div className="flex items-center gap-2.5 min-w-0">
-                    <span className={`shrink-0 ${activeTab === 'news' ? 'text-amber-400' : 'text-stone-400'}`}>
-                      <Newspaper className="w-[18px] h-[18px]" />
-                    </span>
-                    <span className="font-display text-[15px] truncate">Task Force News</span>
-                  </div>
-                </button>
+                {canViewSection('news') && (
+                  <button
+                    onClick={() => {
+                      setSelectedAnnouncementId(null);
+                      setActiveTab('news');
+                    }}
+                    className={`w-full flex items-center justify-between px-3 py-2 rounded-lg text-[15px] transition-all duration-150 relative ${
+                      activeTab === 'news'
+                        ? 'font-semibold text-amber-400 bg-amber-500/10 shadow-sm'
+                        : 'text-stone-400 hover:text-stone-200 hover:bg-stone-900/70'
+                    }`}
+                  >
+                    <div className="flex items-center gap-2.5 min-w-0">
+                      <span className={`shrink-0 ${activeTab === 'news' ? 'text-amber-400' : 'text-stone-400'}`}>
+                        <Newspaper className="w-[18px] h-[18px]" />
+                      </span>
+                      <span className="font-display text-[15px] truncate">Task Force News</span>
+                    </div>
+                  </button>
+                )}
               </div>
 
               {/* Collapsible Category Sections */}

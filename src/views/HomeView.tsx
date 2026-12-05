@@ -24,7 +24,7 @@ import { useApp } from '../context/AppContext';
 import { GTFO_GRADE_META } from '../data/portalData';
 import { fetchHeroImages, HeroImageItem } from '../services/heroService';
 import { HOME_WIDGET_CATALOG } from '../services/homeLayoutService';
-import { HomeWidgetColSpan, HomeWidgetId, HomeWidgetItem } from '../types';
+import { CompanionSectionKey, HomeWidgetColSpan, HomeWidgetId, HomeWidgetItem } from '../types';
 import { getWidgetIcon, HomeWidgetRenderer } from './widgets';
 
 const COL_SPAN_CLASS: Record<HomeWidgetColSpan, string> = {
@@ -41,10 +41,20 @@ const COL_SPAN_OPTIONS: { span: HomeWidgetColSpan; label: string }[] = [
   { span: 12, label: 'Full' },
 ];
 
+const WIDGET_SECTION_MAP: Partial<Record<HomeWidgetId, CompanionSectionKey>> = {
+  task_force_news: 'news',
+  upcoming_sorties: 'calendar',
+  filed_flight_plans: 'atc',
+  my_flight_plans: 'atc',
+  pinned_campaign: 'campaigns',
+  tracked_qualifications: 'qualifications',
+};
+
 export const HomeView: React.FC = () => {
   const {
     memberProfile,
     setActiveTab,
+    canViewSection,
     checklistSummary,
     activeElectionSummary,
     userSession,
@@ -132,9 +142,20 @@ export const HomeView: React.FC = () => {
     return [...homeLayout.widgets].sort((a, b) => a.order - b.order);
   }, [homeLayout.widgets]);
 
+  const permittedWidgetCatalog = useMemo(() => {
+    return HOME_WIDGET_CATALOG.filter((entry) => {
+      const section = WIDGET_SECTION_MAP[entry.id];
+      return !section || canViewSection(section);
+    });
+  }, [canViewSection]);
+
   const enabledWidgets = useMemo(() => {
-    return orderedWidgets.filter((w) => w.enabled);
-  }, [orderedWidgets]);
+    return orderedWidgets.filter((w) => {
+      if (!w.enabled) return false;
+      const section = WIDGET_SECTION_MAP[w.id];
+      return !section || canViewSection(section);
+    });
+  }, [canViewSection, orderedWidgets]);
 
   const catalogById = useMemo(() => {
     return new Map(HOME_WIDGET_CATALOG.map((c) => [c.id, c]));
@@ -534,7 +555,8 @@ export const HomeView: React.FC = () => {
       )}
 
       {/* ACTIVE ELECTION NOTICE BANNER */}
-      {activeElectionSummary &&
+      {canViewSection('elections') &&
+        activeElectionSummary &&
         (activeElectionSummary.status === 'nominations_open' ||
           activeElectionSummary.status === 'voting_open' ||
           (activeElectionSummary.status === 'concluded' &&
@@ -680,7 +702,7 @@ export const HomeView: React.FC = () => {
             </div>
 
             <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 2xl:grid-cols-4 gap-3">
-              {HOME_WIDGET_CATALOG.map((entry) => {
+              {permittedWidgetCatalog.map((entry) => {
                 const stateItem = orderedWidgets.find((w) => w.id === entry.id);
                 const isEnabled = stateItem?.enabled ?? entry.defaultEnabled;
                 const colSpan = stateItem?.colSpan ?? entry.defaultColSpan;

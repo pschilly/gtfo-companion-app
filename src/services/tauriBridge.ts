@@ -13,6 +13,7 @@ import {
   AssetManifest,
   AtcFlightPlanPackage,
   AtcKneeboardItem,
+  CompanionPermissions,
   DcsDtcData,
   DcsEnvironmentInfo,
   DcsNicknameInfo,
@@ -147,6 +148,7 @@ export interface PortalAuthExchangeResult {
   roleIds?: string[];
   serverNickname?: string | null;
   discordId?: string | null;
+  permissions?: CompanionPermissions | null;
 }
 
 export interface PortalTokenRefreshResult {
@@ -211,6 +213,7 @@ export async function exchangeDiscordTokenForPortalToken(
     roleIds: Array.isArray(userObj.role_ids) ? userObj.role_ids.map(String) : [],
     serverNickname: typeof userObj.server_nickname === 'string' ? userObj.server_nickname : null,
     discordId: typeof userObj.discord_id === 'string' ? userObj.discord_id : null,
+    permissions: (data.permissions as CompanionPermissions | undefined) ?? null,
   };
 }
 

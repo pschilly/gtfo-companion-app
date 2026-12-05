@@ -1711,6 +1711,506 @@ async fn fetch_discord_profile_and_guild(
     })
 }
 
+fn escape_html(input: &str) -> String {
+    let mut escaped = String::with_capacity(input.len());
+    for ch in input.chars() {
+        match ch {
+            '&' => escaped.push_str("&amp;"),
+            '<' => escaped.push_str("&lt;"),
+            '>' => escaped.push_str("&gt;"),
+            '"' => escaped.push_str("&quot;"),
+            '\'' => escaped.push_str("&#39;"),
+            _ => escaped.push(ch),
+        }
+    }
+    escaped
+}
+
+fn build_oauth_callback_html(success: bool, error_detail: Option<&str>) -> String {
+    let state_class = if success { "state-success" } else { "state-error" };
+    let badge_text = if success {
+        "Clearance Verified"
+    } else {
+        "Authorization Incomplete"
+    };
+    let headline = if success {
+        "Discord Sign-In Complete"
+    } else {
+        "Authentication Cancelled"
+    };
+    let body_copy = if success {
+        "Your Discord identity and Global Task Force Overlord role clearance have been securely verified and handed off to the <strong class=\"highlight\">GTFO Companion App</strong>.".to_string()
+    } else {
+        let detail = error_detail
+            .map(str::trim)
+            .filter(|s| !s.is_empty())
+            .unwrap_or("Discord authorization was cancelled or did not return an authorization code. Return to the GTFO Companion App to try again.");
+        escape_html(detail)
+    };
+    let handoff_value = if success { "SECURE" } else { "ABORTED" };
+    let action_hint = if success {
+        "You may now close this browser tab and return to the app."
+    } else {
+        "Close this tab and restart sign-in from the GTFO Companion App."
+    };
+
+    let status_icon_svg = if success {
+        r##"<svg class="status-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+          <path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z"/>
+          <path class="check-path" d="m9 12 2 2 4-4"/>
+        </svg>"##
+    } else {
+        r##"<svg class="status-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+          <path d="m21.73 18-8-14a2 2 0 0 0-3.48 0l-8 14A2 2 0 0 0 4 21h16a2 2 0 0 0 1.73-3Z"/>
+          <path d="M12 9v4"/>
+          <path d="M12 17h.01"/>
+        </svg>"##
+    };
+
+    r##"<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>GTFO Companion App // Auth Complete</title>
+  <link rel="icon" type="image/png" href="https://cdn.globaltaskforceoverlord.org/GTFO-Logo.png" />
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Barlow+Semi+Condensed:wght@600;700&family=IBM+Plex+Mono:wght@400;500;600;700&family=IBM+Plex+Sans:wght@400;500;600;700&display=swap" rel="stylesheet" />
+  <style>
+    *, *::before, *::after {
+      box-sizing: border-box;
+    }
+
+    :root {
+      color-scheme: dark;
+      --bg-base: #0c0a09;
+      --card-bg: rgba(24, 21, 19, 0.92);
+      --card-footer: rgba(12, 10, 9, 0.94);
+      --border-stone: rgba(68, 64, 60, 0.75);
+      --text-primary: #f5f5f4;
+      --text-secondary: #a8a29e;
+      --text-muted: #78716c;
+      --amber: #f59e0b;
+      --amber-light: #fcd34d;
+      --emerald: #34d399;
+      --emerald-bg: rgba(16, 185, 129, 0.12);
+      --emerald-border: rgba(52, 211, 153, 0.35);
+      --danger: #f87171;
+      --danger-bg: rgba(239, 68, 68, 0.12);
+      --danger-border: rgba(248, 113, 113, 0.38);
+    }
+
+    html, body {
+      margin: 0;
+      padding: 0;
+      min-height: 100vh;
+      background-color: var(--bg-base);
+      color: var(--text-primary);
+      font-family: 'IBM Plex Sans', 'Segoe UI', system-ui, -apple-system, sans-serif;
+      -webkit-font-smoothing: antialiased;
+    }
+
+    .page-shell {
+      min-height: 100vh;
+      width: 100%;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      padding: 24px;
+      position: relative;
+      overflow: hidden;
+      background-color: #0c0a09;
+      background-image:
+        radial-gradient(circle at 85% 10%, rgba(245, 158, 11, 0.11), transparent 42%),
+        radial-gradient(circle at 15% 85%, rgba(220, 38, 38, 0.08), transparent 45%),
+        url('https://kb.globaltaskforceoverlord.org/_next/static/media/Topo-BG.42bcc957.jpg');
+      background-size: cover;
+      background-position: center;
+      background-attachment: fixed;
+    }
+
+    .page-shell::before {
+      content: '';
+      position: fixed;
+      inset: 0;
+      background: radial-gradient(circle at center, rgba(12, 10, 9, 0.48) 0%, rgba(12, 10, 9, 0.9) 100%);
+      pointer-events: none;
+    }
+
+    .ambient-glow {
+      position: fixed;
+      top: -150px;
+      left: 50%;
+      transform: translateX(-50%);
+      width: 620px;
+      height: 300px;
+      border-radius: 9999px;
+      background: rgba(245, 158, 11, 0.12);
+      filter: blur(110px);
+      pointer-events: none;
+    }
+
+    .card {
+      position: relative;
+      z-index: 10;
+      width: 100%;
+      max-width: 460px;
+      border-radius: 18px;
+      background: var(--card-bg);
+      backdrop-filter: blur(18px);
+      -webkit-backdrop-filter: blur(18px);
+      border: 1px solid var(--border-stone);
+      box-shadow: 0 28px 64px -16px rgba(0, 0, 0, 0.85), 0 0 0 1px rgba(255, 255, 255, 0.03) inset;
+      overflow: hidden;
+      animation: fadeSlideUp 0.38s cubic-bezier(0.16, 1, 0.3, 1) forwards;
+    }
+
+    .card-hairline {
+      height: 2px;
+      width: 100%;
+    }
+
+    .state-success .card-hairline {
+      background: linear-gradient(90deg, transparent 0%, var(--emerald) 35%, var(--amber) 70%, transparent 100%);
+    }
+
+    .state-error .card-hairline {
+      background: linear-gradient(90deg, transparent 0%, var(--danger) 40%, var(--amber) 75%, transparent 100%);
+    }
+
+    .corner-tick {
+      position: absolute;
+      width: 10px;
+      height: 10px;
+      border-color: rgba(245, 158, 11, 0.45);
+      border-style: solid;
+      pointer-events: none;
+    }
+
+    .tick-tl { top: 10px; left: 10px; border-width: 1.5px 0 0 1.5px; border-top-left-radius: 3px; }
+    .tick-tr { top: 10px; right: 10px; border-width: 1.5px 1.5px 0 0; border-top-right-radius: 3px; }
+    .tick-bl { bottom: 48px; left: 10px; border-width: 0 0 1.5px 1.5px; border-bottom-left-radius: 3px; }
+    .tick-br { bottom: 48px; right: 10px; border-width: 0 1.5px 1.5px 0; border-bottom-right-radius: 3px; }
+
+    .brand-header {
+      padding: 28px 28px 22px;
+      text-align: center;
+      border-bottom: 1px solid rgba(41, 37, 36, 0.85);
+      background: linear-gradient(180deg, rgba(12, 10, 9, 0.55) 0%, transparent 100%);
+    }
+
+    .logo-wrap {
+      width: 84px;
+      height: 84px;
+      margin: 0 auto 14px;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      filter: drop-shadow(0 8px 20px rgba(245, 158, 11, 0.18));
+    }
+
+    .logo-wrap img {
+      width: 100%;
+      height: 100%;
+      object-fit: contain;
+    }
+
+    .app-title {
+      margin: 0;
+      font-family: 'Barlow Semi Condensed', 'IBM Plex Sans', sans-serif;
+      font-weight: 700;
+      font-size: 26px;
+      line-height: 1.15;
+      letter-spacing: 0.03em;
+      background: linear-gradient(90deg, #fde68a 0%, #fbbf24 50%, #fde68a 100%);
+      -webkit-background-clip: text;
+      background-clip: text;
+      color: transparent;
+    }
+
+    .org-subtitle {
+      margin-top: 5px;
+      font-size: 11px;
+      font-weight: 600;
+      letter-spacing: 0.18em;
+      text-transform: uppercase;
+      color: #d6d3d1;
+    }
+
+    .card-body {
+      padding: 24px 28px 26px;
+      text-align: center;
+    }
+
+    .status-badge {
+      display: inline-flex;
+      align-items: center;
+      gap: 7px;
+      padding: 5px 12px;
+      border-radius: 9999px;
+      font-family: 'IBM Plex Mono', monospace;
+      font-size: 11px;
+      font-weight: 600;
+      letter-spacing: 0.08em;
+      text-transform: uppercase;
+      margin-bottom: 14px;
+    }
+
+    .state-success .status-badge {
+      color: var(--emerald);
+      background: var(--emerald-bg);
+      border: 1px solid var(--emerald-border);
+    }
+
+    .state-error .status-badge {
+      color: var(--danger);
+      background: var(--danger-bg);
+      border: 1px solid var(--danger-border);
+    }
+
+    .status-icon-circle {
+      width: 52px;
+      height: 52px;
+      margin: 0 auto 14px;
+      border-radius: 14px;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+    }
+
+    .state-success .status-icon-circle {
+      color: var(--emerald);
+      background: rgba(16, 185, 129, 0.12);
+      border: 1px solid rgba(52, 211, 153, 0.35);
+      box-shadow: 0 0 28px rgba(16, 185, 129, 0.15);
+    }
+
+    .state-error .status-icon-circle {
+      color: var(--danger);
+      background: rgba(239, 68, 68, 0.12);
+      border: 1px solid rgba(248, 113, 113, 0.35);
+      box-shadow: 0 0 28px rgba(239, 68, 68, 0.15);
+    }
+
+    .status-icon {
+      width: 26px;
+      height: 26px;
+    }
+
+    .check-path {
+      stroke-dasharray: 16;
+      stroke-dashoffset: 16;
+      animation: drawCheck 0.45s 0.2s ease-out forwards;
+    }
+
+    .headline {
+      margin: 0 0 8px;
+      font-family: 'Barlow Semi Condensed', 'IBM Plex Sans', sans-serif;
+      font-size: 20px;
+      font-weight: 700;
+      color: var(--text-primary);
+      letter-spacing: 0.02em;
+    }
+
+    .message {
+      margin: 0 0 18px;
+      font-size: 13.5px;
+      line-height: 1.6;
+      color: var(--text-secondary);
+    }
+
+    .highlight {
+      color: var(--text-primary);
+      font-weight: 600;
+    }
+
+    .telemetry-strip {
+      display: grid;
+      grid-template-columns: 1fr 1fr;
+      gap: 8px;
+      margin-bottom: 18px;
+      padding: 10px 12px;
+      border-radius: 12px;
+      background: rgba(12, 10, 9, 0.72);
+      border: 1px solid rgba(41, 37, 36, 0.9);
+      font-family: 'IBM Plex Mono', monospace;
+      font-size: 11px;
+    }
+
+    .telemetry-item {
+      display: flex;
+      flex-direction: column;
+      gap: 2px;
+      align-items: center;
+    }
+
+    .telemetry-label {
+      color: var(--text-muted);
+      font-size: 10px;
+      letter-spacing: 0.08em;
+    }
+
+    .telemetry-value {
+      color: #e7e5e4;
+      font-weight: 600;
+    }
+
+    .state-success .telemetry-value.accent {
+      color: var(--emerald);
+    }
+
+    .state-error .telemetry-value.accent {
+      color: var(--danger);
+    }
+
+    .close-btn {
+      width: 100%;
+      padding: 12px 18px;
+      border: none;
+      border-radius: 12px;
+      background: var(--amber);
+      color: #0c0a09;
+      font-family: 'Barlow Semi Condensed', 'IBM Plex Sans', sans-serif;
+      font-size: 14px;
+      font-weight: 700;
+      letter-spacing: 0.04em;
+      text-transform: uppercase;
+      cursor: pointer;
+      transition: background-color 0.15s ease, transform 0.1s ease, box-shadow 0.15s ease;
+      box-shadow: 0 10px 24px -8px rgba(245, 158, 11, 0.45);
+    }
+
+    .close-btn:hover {
+      background: #fbbf24;
+    }
+
+    .close-btn:active {
+      transform: translateY(1px);
+    }
+
+    .action-hint {
+      margin: 10px 0 0;
+      font-size: 12px;
+      color: var(--text-muted);
+      min-height: 16px;
+    }
+
+    .card-footer {
+      padding: 13px 24px;
+      background: var(--card-footer);
+      border-top: 1px solid rgba(41, 37, 36, 0.85);
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      font-family: 'IBM Plex Mono', monospace;
+      font-size: 10.5px;
+      letter-spacing: 0.08em;
+      color: var(--text-muted);
+      text-transform: uppercase;
+    }
+
+    @keyframes fadeSlideUp {
+      from {
+        opacity: 0;
+        transform: translateY(12px) scale(0.985);
+      }
+      to {
+        opacity: 1;
+        transform: translateY(0) scale(1);
+      }
+    }
+
+    @keyframes drawCheck {
+      to {
+        stroke-dashoffset: 0;
+      }
+    }
+  </style>
+</head>
+<body class="__STATE_CLASS__">
+  <div class="page-shell">
+    <div class="ambient-glow"></div>
+
+    <main class="card" role="main">
+      <div class="card-hairline"></div>
+      <span class="corner-tick tick-tl"></span>
+      <span class="corner-tick tick-tr"></span>
+      <span class="corner-tick tick-bl"></span>
+      <span class="corner-tick tick-br"></span>
+
+      <header class="brand-header">
+        <div class="logo-wrap">
+          <img src="https://cdn.globaltaskforceoverlord.org/GTFO-Logo.png" alt="Global Task Force Overlord" />
+        </div>
+        <h1 class="app-title">Companion App</h1>
+        <div class="org-subtitle">GLOBAL TASK FORCE OVERLORD</div>
+      </header>
+
+      <section class="card-body">
+        <div class="status-icon-circle">
+          __STATUS_ICON__
+        </div>
+
+        <div class="status-badge">__STATUS_BADGE__</div>
+        <h2 class="headline">__HEADLINE__</h2>
+        <p class="message">__BODY_COPY__</p>
+
+        <div class="telemetry-strip">
+          <div class="telemetry-item">
+            <span class="telemetry-label">PROTOCOL</span>
+            <span class="telemetry-value">PKCE S256</span>
+          </div>
+          <div class="telemetry-item">
+            <span class="telemetry-label">HANDOFF</span>
+            <span class="telemetry-value accent">__HANDOFF_VALUE__</span>
+          </div>
+        </div>
+
+        <button id="close-tab-btn" type="button" class="close-btn">Close Browser Tab</button>
+        <p id="close-hint" class="action-hint">__ACTION_HINT__</p>
+      </section>
+
+      <footer class="card-footer">
+        <span>GTFO COMPANION APP</span>
+        <span>DISCORD OAUTH2 // PKCE</span>
+      </footer>
+    </main>
+  </div>
+
+  <script>
+    (function () {
+      try {
+        if (window.history && window.history.replaceState) {
+          window.history.replaceState({}, document.title, '/callback');
+        }
+      } catch (_) {}
+
+      var btn = document.getElementById('close-tab-btn');
+      var hint = document.getElementById('close-hint');
+      if (btn) {
+        btn.addEventListener('click', function () {
+          window.close();
+          window.setTimeout(function () {
+            if (!window.closed && hint) {
+              hint.textContent = 'Browser security prevented auto-close — please close this tab manually (Ctrl+W).';
+            }
+          }, 150);
+        });
+      }
+    })();
+  </script>
+</body>
+</html>"##
+        .replace("__STATE_CLASS__", state_class)
+        .replace("__STATUS_ICON__", status_icon_svg)
+        .replace("__STATUS_BADGE__", badge_text)
+        .replace("__HEADLINE__", headline)
+        .replace("__BODY_COPY__", &body_copy)
+        .replace("__HANDOFF_VALUE__", handoff_value)
+        .replace("__ACTION_HINT__", action_hint)
+}
+
 #[tauri::command]
 async fn start_discord_oauth(
     client_id: String,
@@ -1758,26 +2258,51 @@ async fn start_discord_oauth(
     let request_str = String::from_utf8_lossy(&buffer[..bytes_read]);
 
     let first_line = request_str.lines().next().unwrap_or("");
-    let code = first_line
+    let query_str = first_line
         .split_whitespace()
         .nth(1)
         .and_then(|path| path.split('?').nth(1))
-        .and_then(|query| {
-            query.split('&').find_map(|pair| {
-                let mut kv = pair.splitn(2, '=');
-                if kv.next() == Some("code") {
-                    kv.next().map(|v| v.to_string())
-                } else {
-                    None
-                }
-            })
-        });
+        .unwrap_or("");
 
-    let html_response = "HTTP/1.1 200 OK\r\nContent-Type: text/html; charset=utf-8\r\nConnection: close\r\n\r\n<!DOCTYPE html><html><head><title>GTFO Companion App // Auth Complete</title></head><body style='background:#0c0a09;color:#e7e5e4;font-family:sans-serif;display:flex;align-items:center;justify-content:center;height:100vh;margin:0;'><div style='padding:36px;border:1px solid #f59e0b;border-radius:12px;background:#1c1917;text-align:center;max-width:460px;'><h2 style='color:#fbbf24;margin-top:0;letter-spacing:0.05em;'>GLOBAL TASK FORCE OVERLORD</h2><p style='color:#a8a29e;line-height:1.6;'>Your Discord clearance has been verified and transmitted to the <strong style='color:#f5f5f4;'>GTFO Companion App</strong>. You may close this browser tab.</p></div></body></html>";
-    let _ = stream.write_all(html_response.as_bytes()).await;
+    let mut code: Option<String> = None;
+    let mut oauth_error: Option<String> = None;
+    let mut oauth_error_description: Option<String> = None;
+
+    for pair in query_str.split('&') {
+        if pair.is_empty() {
+            continue;
+        }
+        let mut kv = pair.splitn(2, '=');
+        let key = kv.next().unwrap_or("");
+        let raw_val = kv.next().unwrap_or("").replace('+', " ");
+        let decoded_val = urlencoding::decode(&raw_val)
+            .map(|cow| cow.into_owned())
+            .unwrap_or(raw_val);
+
+        match key {
+            "code" if !decoded_val.is_empty() => code = Some(decoded_val),
+            "error" if !decoded_val.is_empty() => oauth_error = Some(decoded_val),
+            "error_description" if !decoded_val.is_empty() => {
+                oauth_error_description = Some(decoded_val)
+            }
+            _ => {}
+        }
+    }
+
+    let error_detail = oauth_error_description.or(oauth_error);
+    let html_body = build_oauth_callback_html(code.is_some(), error_detail.as_deref());
+    let http_response = format!(
+        "HTTP/1.1 200 OK\r\nContent-Type: text/html; charset=utf-8\r\nContent-Length: {}\r\nCache-Control: no-store\r\nConnection: close\r\n\r\n{}",
+        html_body.len(),
+        html_body
+    );
+    let _ = stream.write_all(http_response.as_bytes()).await;
     let _ = stream.flush().await;
 
-    let auth_code = code.ok_or_else(|| "No authorization code received from Discord callback.".to_string())?;
+    let auth_code = code.ok_or_else(|| match error_detail {
+        Some(detail) => format!("Discord authorization failed: {}", detail),
+        None => "No authorization code received from Discord callback.".to_string(),
+    })?;
 
     let client = reqwest::Client::new();
     let params = [

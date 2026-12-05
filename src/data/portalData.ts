@@ -1,6 +1,8 @@
 import {
   AdminPositionDetail,
   AtcFlightPlanPackage,
+  CompanionPermissions,
+  CompanionSectionKey,
   DiscordUserSession,
   MemberAward,
   MemberCertificate,
@@ -845,6 +847,10 @@ export function normalizeMemberPortalProfile(
     })(),
     flightHoursLogged: typeof raw.flightHoursLogged === 'number' ? raw.flightHoursLogged : 0,
     homeLayout: normalizeHomeLayout(rawHomeLayout),
+    permissions: normalizeCompanionPermissions(raw.permissions, rosterTier === 'CORE' ? 'core' : 'community', {
+      isCouncil: Boolean(raw.isCouncilMember ?? raw.is_council_member ?? false),
+      isSquadronLeader: Boolean(raw.isSquadronLeader ?? raw.is_squadron_leader ?? false),
+    }),
     portalSyncSource: 'portal_api',
     lastPortalSyncAt: new Date().toISOString(),
   };
@@ -902,8 +908,166 @@ export function buildFallbackMemberProfile(
       totalEntries: 0,
     },
     flightHoursLogged: 0,
+    permissions: buildDefaultCompanionPermissions(effectiveTier),
     portalSyncSource: 'discord_fallback',
     lastPortalSyncAt: new Date().toISOString(),
+  };
+}
+
+export function buildDefaultCompanionPermissions(
+  effectiveTier: UserTier,
+  flags?: { isCouncil?: boolean; isSquadronLeader?: boolean }
+): CompanionPermissions {
+  const isCore = effectiveTier === 'core';
+  const isCouncil = Boolean(flags?.isCouncil);
+  const isSquadronLeader = Boolean(flags?.isSquadronLeader);
+
+  return {
+    roles: [isCore ? 'member' : 'guest'],
+    is_super_admin: false,
+    is_council: isCouncil,
+    is_strict_council: isCouncil,
+    is_squadron_leader: isSquadronLeader,
+    is_core: isCore,
+    views: {
+      news: true,
+      calendar: true,
+      squadrons: true,
+      roster: true,
+      elections: true,
+      campaigns: true,
+      campaign_map: true,
+      atc: true,
+      qualifications: true,
+      training_maps: true,
+      training_missions: true,
+      statistics: true,
+      statistics_lso: true,
+      statistics_rso: true,
+      assets: true,
+      core_assets: isCore,
+    },
+    crud: {
+      announcements: {
+        canView: true,
+        canViewDrafts: isCouncil,
+        canCreate: isCouncil,
+        canUpdate: isCouncil,
+        canDelete: isCouncil,
+        canPublish: isCouncil,
+        canManage: isCouncil,
+      },
+      elections: {
+        can_view: true,
+        can_create: isCouncil,
+        can_update: isCouncil,
+        can_manage_nominations: isCouncil,
+        can_manage_phases: isCouncil,
+        can_manage_elections: isCouncil,
+      },
+      training_sorties: {
+        can_create: false,
+        can_edit: false,
+        can_delete: false,
+        can_complete: false,
+        can_rsvp: isCore,
+        can_manage_callsigns: false,
+      },
+      calendar: {
+        can_complete_campaign_sortie: false,
+        can_rsvp_campaign_blufor: isCore,
+        can_rsvp_campaign_opfor: false,
+        can_manage_callsigns: false,
+      },
+      flight_plans: {
+        can_create: isCore,
+        can_manage_any: isCouncil,
+        can_manage_both_coalitions: isCouncil,
+      },
+      campaign_map: {
+        can_manage_threats: isCouncil,
+        can_manage_support_assets: isCouncil,
+        can_create_tactical_markings: isCore,
+        can_manage_campaign_tactical_markings: isCouncil,
+        can_manage_mission_tactical_markings: isCouncil,
+        can_manage_sortie_tactical_markings: isCouncil,
+        can_manage_shared_tactical_markings: isCouncil,
+        can_view_isr: isCore,
+        can_request_isr: false,
+        can_markup_isr: false,
+        can_manage_isr: false,
+        can_edit_mission_aor: isCouncil,
+        can_refresh_warehouse: false,
+      },
+      statistics: {
+        can_manage_lso: false,
+        can_manage_rso: false,
+      },
+      roster: {
+        can_manage_member: false,
+        can_update_user: false,
+        can_assign_squadron: false,
+        can_dismiss_squadron: false,
+        can_override_squadron_qualification: false,
+      },
+    },
+  };
+}
+
+export function normalizeCompanionPermissions(
+  rawPermissions: unknown,
+  fallbackTier: UserTier,
+  flags?: { isCouncil?: boolean; isSquadronLeader?: boolean }
+): CompanionPermissions {
+  const defaults = buildDefaultCompanionPermissions(fallbackTier, flags);
+  if (!rawPermissions || typeof rawPermissions !== 'object') {
+    return defaults;
+  }
+
+  const raw = rawPermissions as Record<string, any>;
+  const rawViews = (raw.views && typeof raw.views === 'object' ? raw.views : {}) as Record<string, unknown>;
+  const views = { ...defaults.views };
+  (Object.keys(defaults.views) as CompanionSectionKey[]).forEach((key) => {
+    if (typeof rawViews[key] === 'boolean') {
+      views[key] = rawViews[key] as boolean;
+    }
+  });
+
+  const rawCrud = (raw.crud && typeof raw.crud === 'object' ? raw.crud : {}) as Record<string, any>;
+  const mergeBoolGroup = <T extends Record<string, any>>(base: T, incoming: unknown): T => {
+    if (!incoming || typeof incoming !== 'object') {
+      return base;
+    }
+    const next = { ...base };
+    const inc = incoming as Record<string, unknown>;
+    Object.keys(base).forEach((k) => {
+      if (typeof inc[k] === 'boolean') {
+        (next as Record<string, unknown>)[k] = inc[k];
+      }
+    });
+    return next;
+  };
+
+  return {
+    roles: Array.isArray(raw.roles) ? raw.roles.map(String) : defaults.roles,
+    is_super_admin: typeof raw.is_super_admin === 'boolean' ? raw.is_super_admin : defaults.is_super_admin,
+    is_council: typeof raw.is_council === 'boolean' ? raw.is_council : defaults.is_council,
+    is_strict_council:
+      typeof raw.is_strict_council === 'boolean' ? raw.is_strict_council : defaults.is_strict_council,
+    is_squadron_leader:
+      typeof raw.is_squadron_leader === 'boolean' ? raw.is_squadron_leader : defaults.is_squadron_leader,
+    is_core: typeof raw.is_core === 'boolean' ? raw.is_core : defaults.is_core,
+    views,
+    crud: {
+      announcements: mergeBoolGroup(defaults.crud.announcements, rawCrud.announcements),
+      elections: mergeBoolGroup(defaults.crud.elections, rawCrud.elections),
+      training_sorties: mergeBoolGroup(defaults.crud.training_sorties, rawCrud.training_sorties),
+      calendar: mergeBoolGroup(defaults.crud.calendar, rawCrud.calendar),
+      flight_plans: mergeBoolGroup(defaults.crud.flight_plans, rawCrud.flight_plans),
+      campaign_map: mergeBoolGroup(defaults.crud.campaign_map, rawCrud.campaign_map),
+      statistics: mergeBoolGroup(defaults.crud.statistics, rawCrud.statistics),
+      roster: mergeBoolGroup(defaults.crud.roster, rawCrud.roster),
+    },
   };
 }
 
