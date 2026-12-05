@@ -2,6 +2,14 @@
 
 All notable changes to the GTFO Companion App are documented in this file.
 
+## [0.0.26] - 2026-12-05
+- **Secure Portal API Authentication & Credential Storage**:
+  - Added Discord OAuth-to-Sanctum Bearer token exchange (`/api/v1/companion/auth/discord`), silent token rotation, and session logout revocation.
+  - Stored Portal API tokens securely in **Windows Credential Manager** via the Rust `keyring` backend and stripped all secret tokens from `localStorage`.
+  - Gated startup background API requests until authentication is verified, added seamless `v0.0.25` → `v0.0.26` session auto-upgrade, automatic `401` recovery back to the login gate, and authenticated PDF opening.
+- **Task Force Roster Profiles, Personal Flight Log & Ribbon Rack**:
+  - Added the dedicated **Roster Member Detail** view (`RosterMemberDetailView`), **Personal Flight Log** and **Flight Record** sections, and visual **Ribbon Rack** display with updated deep-link and sidebar navigation.
+
 ## [0.0.25] - 2026-12-04
 - **S3 Training — Statistical Analysis Centre**:
   - Added the **Statistical Analysis Centre** under **S3 - Training** with **Overview**, **LSO Board**, and **RSO Board** views plus deep-link & share-link support (`gtfo://training/statistics`, `gtfo://training/statistics/lso/{id}`, `gtfo://training/statistics/rso/{id}`).
