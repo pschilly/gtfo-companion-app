@@ -62,6 +62,7 @@ import {
   ElectionSummary,
   FlightPlanDetail,
   FlightPlanSummary,
+  GradingBoardType,
   HomeLayoutPreferences,
   HomeWidgetItem,
   InstalledAssetRecord,
@@ -72,6 +73,7 @@ import {
   NavigationTab,
   QualificationCourse,
   SquadronDetail,
+  StatisticsSubTab,
   TaskForceMember,
   TelemetryLogEntry,
   TrainingMapItem,
@@ -346,6 +348,12 @@ interface AppContextValue {
     }
   ) => void;
   openTrainingMission: (sortieId: number) => void;
+  // S3 Training: Statistical Analysis Centre
+  activeStatisticsSubTab: StatisticsSubTab;
+  setActiveStatisticsSubTab: (tab: StatisticsSubTab) => void;
+  pendingStatisticsPass: { board: GradingBoardType; passId: number } | null;
+  clearPendingStatisticsPass: () => void;
+  openStatisticsPass: (board: GradingBoardType, passId: number) => void;
   pinnedCampaignId: number | null;
   pinCampaignToHome: (campaignId: number | null) => void;
   homeLayout: HomeLayoutPreferences;
@@ -361,6 +369,7 @@ interface NavigationHistoryEntry {
   selectedCampaignId: number | null;
   activeCampaignSubTab: CampaignSubTab;
   selectedTrainingMapId: number | null;
+  activeStatisticsSubTab: StatisticsSubTab;
   rosterSquadronFilter: string | null;
   selectedAnnouncementId: number | null;
 }
@@ -554,6 +563,24 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
   const [isLoadingTrainingMaps, setIsLoadingTrainingMaps] = useState(false);
   const [isLoadingTrainingSorties, setIsLoadingTrainingSorties] = useState(false);
 
+  // S3 Training: Statistical Analysis Centre State
+  const [activeStatisticsSubTab, setActiveStatisticsSubTab] =
+    useState<StatisticsSubTab>('overview');
+  const [pendingStatisticsPass, setPendingStatisticsPass] = useState<{
+    board: GradingBoardType;
+    passId: number;
+  } | null>(null);
+
+  const clearPendingStatisticsPass = useCallback(() => {
+    setPendingStatisticsPass(null);
+  }, []);
+
+  const openStatisticsPass = useCallback((board: GradingBoardType, passId: number) => {
+    setActiveStatisticsSubTab(board === 'lso' ? 'lso_board' : 'rso_board');
+    setPendingStatisticsPass({ board, passId });
+    setActiveTab('statistics');
+  }, []);
+
   const clearTrainingMapFocusTargets = useCallback(() => {
     setTrainingMapFocusFlightPlanId(null);
     setTrainingMapFocusCoords(null);
@@ -710,6 +737,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         selectedCampaignId: null,
         activeCampaignSubTab: 'overview',
         selectedTrainingMapId: null,
+        activeStatisticsSubTab: 'overview',
         rosterSquadronFilter: null,
         selectedAnnouncementId: null,
       },
@@ -733,6 +761,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       selectedCampaignId: activeTab === 'campaigns' ? selectedCampaignId : null,
       activeCampaignSubTab: activeTab === 'campaigns' ? activeCampaignSubTab : 'overview',
       selectedTrainingMapId: activeTab === 'training_maps' ? selectedTrainingMapId : null,
+      activeStatisticsSubTab: activeTab === 'statistics' ? activeStatisticsSubTab : 'overview',
       rosterSquadronFilter: activeTab === 'roster' ? rosterSquadronFilter : null,
       selectedAnnouncementId: activeTab === 'news' ? selectedAnnouncementId : null,
     };
@@ -746,6 +775,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       prev.selectedCampaignId === next.selectedCampaignId &&
       prev.activeCampaignSubTab === next.activeCampaignSubTab &&
       prev.selectedTrainingMapId === next.selectedTrainingMapId &&
+      prev.activeStatisticsSubTab === next.activeStatisticsSubTab &&
       prev.rosterSquadronFilter === next.rosterSquadronFilter &&
       prev.selectedAnnouncementId === next.selectedAnnouncementId
     ) {
@@ -788,6 +818,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     selectedCampaignId,
     activeCampaignSubTab,
     selectedTrainingMapId,
+    activeStatisticsSubTab,
     rosterSquadronFilter,
     selectedAnnouncementId,
   ]);
@@ -805,6 +836,8 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       if (entry.selectedTrainingMapId !== null) {
         setSelectedTrainingMapId(entry.selectedTrainingMapId);
       }
+    } else if (entry.activeTab === 'statistics') {
+      setActiveStatisticsSubTab(entry.activeStatisticsSubTab);
     } else if (entry.activeTab === 'roster') {
       setRosterSquadronFilter(entry.rosterSquadronFilter);
     } else if (entry.activeTab === 'news') {
@@ -1729,6 +1762,23 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
 
         case 'elections':
           setActiveTab('elections');
+          break;
+
+        case 'statistics':
+          setActiveStatisticsSubTab(target.subTab || 'overview');
+          if (
+            target.passId &&
+            target.passId > 0 &&
+            (target.subTab === 'lso_board' || target.subTab === 'rso_board')
+          ) {
+            setPendingStatisticsPass({
+              board: target.subTab === 'lso_board' ? 'lso' : 'rso',
+              passId: target.passId,
+            });
+          } else {
+            setPendingStatisticsPass(null);
+          }
+          setActiveTab('statistics');
           break;
       }
 
@@ -3638,6 +3688,11 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         refreshTrainingSorties,
         openTrainingMap,
         openTrainingMission,
+        activeStatisticsSubTab,
+        setActiveStatisticsSubTab,
+        pendingStatisticsPass,
+        clearPendingStatisticsPass,
+        openStatisticsPass,
         pinnedCampaignId,
         pinCampaignToHome,
         homeLayout,

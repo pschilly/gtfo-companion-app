@@ -317,7 +317,10 @@ export const DevPermissionsDropdown: React.FC = () => {
 
               <div className="space-y-1">
                 {DEV_TRAINING_PERMISSION_ITEMS.map((item) => {
-                  const liveVal = trainingSortiesPermissions.can_create;
+                  const liveVal =
+                    item.key === 'canInvalidateLsoPass' || item.key === 'canInvalidateRsoPass'
+                      ? Boolean(liveMapPermissions?.isCouncil || liveMapPermissions?.isSuperAdmin)
+                      : trainingSortiesPermissions.can_create;
                   const overrideVal = devPermissionOverrides.enabled
                     ? devPermissionOverrides.trainingPermissions?.[item.key]
                     : undefined;

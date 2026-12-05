@@ -33,7 +33,10 @@ export type NavigationTab =
   | 'elections'
   | 'qualifications_zone'
   | 'training_missions'
-  | 'training_maps';
+  | 'training_maps'
+  | 'statistics';
+
+export type StatisticsSubTab = 'overview' | 'lso_board' | 'rso_board';
 
 export type MemberGradeLevel =
   | 'G0'
@@ -1560,6 +1563,8 @@ export interface DevTrainingPermissions {
   canManageSortieCallsigns?: boolean;
   canEditTrainingSortie: boolean;
   canDeleteTrainingSortie: boolean;
+  canInvalidateLsoPass?: boolean;
+  canInvalidateRsoPass?: boolean;
 }
 
 export interface DevPermissionOverrides {
@@ -2499,5 +2504,374 @@ export interface AnnouncementSavePayload {
   published_at?: string | null;
   existing_images?: string[];
   new_images?: Array<{ filename: string; data_url: string }>;
+}
+
+export type GradingBoardType = 'lso' | 'rso';
+
+export interface StatisticsServerOption {
+  value: string;
+  label: string;
+}
+
+export interface TaskforceFlightStats {
+  total_players: number;
+  flight_hours: number;
+  avg_playtime_minutes: number;
+  total_sorties: number;
+  takeoffs: number;
+  landings: number;
+  ejections: number;
+  crashes: number;
+  kills: number;
+  deaths: number;
+  pvp_kills: number;
+  pvp_deaths: number;
+  refuelings: number;
+}
+
+export interface PersonalAttendanceStats {
+  attended: number;
+  absent: number;
+  pending: number;
+  total_rsvps: number;
+  rate: number | null;
+  rate_formatted: string;
+}
+
+export interface PersonalFlightStats {
+  has_ucid: boolean;
+  dcs_ucid?: string | null;
+  flight_hours: number;
+  takeoffs: number;
+  landings: number;
+  ejections: number;
+  crashes: number;
+  kills: number;
+  deaths: number;
+  pvp_kills: number;
+  pvp_deaths: number;
+  kills_planes: number;
+  kills_helicopters: number;
+  kills_ground: number;
+  kills_ships: number;
+  kills_sams: number;
+  deaths_planes: number;
+  deaths_helicopters: number;
+  deaths_ground: number;
+  deaths_ships: number;
+  deaths_sams: number;
+  teamkills: number;
+  refuelings: number;
+  attendance: PersonalAttendanceStats;
+}
+
+export interface GradingBoardSummary {
+  total_landings: number;
+  avg_score: number;
+  perfect_passes: number;
+  perfect_percentage: number;
+  top_pilot: string;
+  top_pilot_avg: number;
+  best_score: number;
+}
+
+export interface StatisticsOverviewResponse {
+  success: boolean;
+  dcs_available: boolean;
+  servers: StatisticsServerOption[];
+  selected_servers: string[];
+  taskforce: TaskforceFlightStats;
+  personal: PersonalFlightStats;
+  boards_summary: {
+    lso: GradingBoardSummary;
+    rso: GradingBoardSummary;
+  };
+  permissions: {
+    can_manage_lso: boolean;
+    can_manage_rso: boolean;
+  };
+}
+
+export interface GradingPassMetrics {
+  touchdown_sink_rate_fpm?: number | null;
+  touchdown_centerline_dev_m?: number | null;
+  touchdown_dist_m?: number | null;
+  touchdown_eval?: string | null;
+  touchdown_pitch_deg?: number | null;
+  final_lineup_rms_m?: number | null;
+  final_glidepath_rms_ft?: number | null;
+  max_turn_g?: number | null;
+  max_turn_bank_deg?: number | null;
+  wire?: number | null;
+  groove_time_s?: number | null;
+  pattern_time_str?: string | null;
+  pattern_time_s?: number | null;
+  initial_speed_kts?: number | null;
+  downwind_speed_kts?: number | null;
+  base_speed_kts?: number | null;
+  final_speed_kts?: number | null;
+  threshold_speed_kts?: number | null;
+  touchdown_speed_kts?: number | null;
+  [key: string]: unknown;
+}
+
+export interface GradingPassChip {
+  id: number;
+  circuit_num: number;
+  total_circuits: number;
+  pilot_name: string;
+  user_id?: number | null;
+  aircraft_type?: string | null;
+  facility_type?: string | null;
+  facility_name?: string | null;
+  runway?: string | null;
+  wire?: number | null;
+  theatre?: string | null;
+  flight_rules?: string | null;
+  grade: string;
+  score: number;
+  pass_type?: string | null;
+  details?: string | null;
+  metrics?: GradingPassMetrics;
+  callouts?: string[];
+  pass_timestamp?: string | null;
+  created_at?: string | null;
+  is_valid: boolean;
+}
+
+export interface GradingBoardPilotRow {
+  pilot_name: string;
+  user_id?: number | null;
+  total_passes: number;
+  avg_score: number;
+  best_score: number;
+  best_grade: string;
+  worst_score: number;
+  worst_grade: string;
+  perfect_count: number;
+  avg_sink_rate: number | null;
+  avg_centerline_dev: number | null;
+  top_wire?: number | null;
+  passes: Array<GradingPassChip | null>;
+  last_time?: string | null;
+}
+
+export interface GradingBoardResponse {
+  success: boolean;
+  board: GradingBoardType;
+  limit: number;
+  summary: GradingBoardSummary;
+  pilots: GradingBoardPilotRow[];
+  filter_options: {
+    facilities: string[];
+    aircraft: string[];
+    flight_rules: Array<{ value: string; label: string }>;
+  };
+  invalidated_count: number;
+  permissions: {
+    can_manage: boolean;
+  };
+}
+
+export interface TelemetryPoint {
+  rx?: number;
+  ry?: number;
+  local_x_m?: number;
+  local_y_m?: number;
+  x?: number;
+  y?: number;
+  z?: number;
+  alt_agl_m?: number;
+  alt_msl_m?: number;
+  alt_agl_ft?: number;
+  alt_msl_ft?: number;
+  alt?: number;
+  speed_knots?: number;
+  speed_kts?: number;
+  speed?: number;
+  bank_deg?: number;
+  bank?: number;
+  section?: string;
+  section_detail?: string;
+  phase?: string;
+  leg?: string;
+  circuit_num?: number;
+  circuitNum?: number;
+  is_touchdown?: boolean;
+}
+
+export interface LsoReplayConfig {
+  carrierName: string;
+  carrierClass: string;
+  carrierBrc: number;
+  carrierFb: number;
+  carrierSpeed: number;
+  deckAngle: number;
+  deckLength: number;
+  deckWidth: number;
+  wodKts: number;
+  wodDir: number;
+  wire?: number | null;
+  passType: string;
+  flightRules: string;
+  touchdownDist: number;
+  centerlineDev: number;
+  touchdownSink: number;
+  touchdownPitch: number;
+  speeds: {
+    initial: number;
+    downwind: number;
+    base: number;
+    final: number;
+    touchdown: number;
+  };
+  altitudes: {
+    initial: number;
+    downwind: number;
+    base: number;
+    final: number;
+  };
+  grade: string;
+  score: number;
+  pilot: string;
+  aircraft: string;
+  carrierImageUrl?: string;
+  carrierRawImageUrl?: string;
+  telemetry?: TelemetryPoint[] | null;
+  carrierInfo?: {
+    glideslope_deg?: number;
+    [key: string]: unknown;
+  };
+}
+
+export interface RsoCircuitConfig {
+  circuitNum: number;
+  passType: string;
+  grade: string;
+  score: number;
+  spacingM: number;
+  maxBank: number;
+  touchdownDist: number;
+  centerlineDev: number;
+  touchdownSink: number;
+  speeds: {
+    initial: number;
+    downwind: number;
+    base: number;
+    final: number;
+    touchdown: number;
+  };
+  altitudes: {
+    initial: number;
+    downwind: number;
+    base: number;
+    final: number;
+  };
+  callouts?: string[];
+}
+
+export interface RsoReplayConfig {
+  runwayId: string;
+  reciprocalId?: string | null;
+  parallelRunwayId?: string | null;
+  latOffsetM?: number;
+  runwayLength: number;
+  runwayWidth: number;
+  runwayHeading: number;
+  reciprocalHeading: number;
+  facilityName: string;
+  entryType: string;
+  trafficType: string;
+  patternType: 'LEFT' | 'RIGHT' | 'STRAIGHT_IN' | string;
+  spacingM: number;
+  maxBank: number;
+  touchdownDist: number;
+  centerlineDev: number;
+  touchdownSink: number;
+  touchdownPitch: number;
+  speeds: {
+    initial: number;
+    downwind: number;
+    base: number;
+    final: number;
+    threshold: number;
+    touchdown: number;
+  };
+  altitudes: {
+    initial: number;
+    downwind: number;
+    base: number;
+    final: number;
+  };
+  grade: string;
+  score: number;
+  pilot: string;
+  aircraft: string;
+  passType: string;
+  circuits: RsoCircuitConfig[];
+  telemetry?: TelemetryPoint[] | null;
+}
+
+export interface GradingPassDetail {
+  id: number;
+  user_id?: number | null;
+  pilot_name: string;
+  aircraft_type?: string | null;
+  facility_type?: string | null;
+  facility_name?: string | null;
+  runway?: string | null;
+  wire?: number | null;
+  theatre?: string | null;
+  flight_rules?: string | null;
+  mission_time?: string | null;
+  pass_number: number;
+  grade: string;
+  score: number;
+  details?: string | null;
+  metrics: GradingPassMetrics;
+  callouts: string[];
+  waveoff_reasons: string[];
+  pass_timestamp?: string | null;
+  duration_seconds: number;
+  image_url?: string | null;
+  grade_icon_url?: string | null;
+  pass_type_label?: string | null;
+  is_valid: boolean;
+  invalidated_circuits: number[];
+  invalidated_at?: string | null;
+  invalidated_by_name?: string | null;
+  invalidation_reason?: string | null;
+  created_at?: string | null;
+  individual_passes: GradingPassChip[];
+  replay_config: LsoReplayConfig | RsoReplayConfig;
+}
+
+export interface GradingPassDetailResponse {
+  success: boolean;
+  board: GradingBoardType;
+  timezone: string;
+  permissions: {
+    can_manage: boolean;
+  };
+  pass: GradingPassDetail;
+}
+
+export interface InvalidatedPassRecord {
+  id: number;
+  pilot_name: string;
+  aircraft_type?: string | null;
+  facility_name?: string | null;
+  runway?: string | null;
+  wire?: number | null;
+  flight_rules?: string | null;
+  grade?: string | null;
+  score?: number | null;
+  pass_timestamp?: string | null;
+  created_at?: string | null;
+  is_valid: boolean;
+  invalidated_circuits: number[];
+  invalidated_at?: string | null;
+  invalidated_by_name?: string | null;
+  invalidation_reason?: string | null;
 }
 

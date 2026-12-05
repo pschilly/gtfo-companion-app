@@ -1,7 +1,9 @@
 import React, { useEffect, useRef, useState } from 'react';
 import {
+  AirplaneLanding,
   AirplaneTakeoff,
   AirplaneTilt,
+  Anchor,
   ArrowSquareOut,
   ArrowsClockwise,
   Binoculars,
@@ -10,6 +12,7 @@ import {
   CaretDown,
   CaretRight,
   Certificate,
+  ChartBar,
   Check,
   Compass,
   Crosshair,
@@ -42,7 +45,7 @@ import {
 } from '@phosphor-icons/react';
 import { STATIC_CONFIG } from '../config/constants';
 import { useApp } from '../context/AppContext';
-import { CampaignSubTab, NavigationTab } from '../types';
+import { CampaignSubTab, NavigationTab, StatisticsSubTab } from '../types';
 import { getCampaignTotalIntelCount } from '../views/campaigns/utils';
 import { LogoutConfirmModal } from './LogoutConfirmModal';
 
@@ -72,6 +75,8 @@ export const Sidebar: React.FC = () => {
     selectedTrainingMapId,
     setSelectedTrainingMapId,
     trainingSortiesList,
+    activeStatisticsSubTab,
+    setActiveStatisticsSubTab,
     activeElectionSummary,
     currentAppVersion,
     setSelectedAnnouncementId,
@@ -198,6 +203,28 @@ export const Sidebar: React.FC = () => {
         activeSidebarCampaign?.totalTrackedAirframes ||
         activeSidebarCampaign?.airframeSquadronGroups.length ||
         undefined,
+    },
+  ];
+
+  const statisticsSubItems: Array<{
+    subTab: StatisticsSubTab;
+    label: string;
+    icon: React.ReactNode;
+  }> = [
+    {
+      subTab: 'overview',
+      label: 'Overview',
+      icon: <ChartBar className="w-3.5 h-3.5" />,
+    },
+    {
+      subTab: 'lso_board',
+      label: 'LSO Board',
+      icon: <Anchor className="w-3.5 h-3.5" />,
+    },
+    {
+      subTab: 'rso_board',
+      label: 'RSO Board',
+      icon: <AirplaneLanding className="w-3.5 h-3.5" />,
     },
   ];
 
@@ -329,6 +356,11 @@ export const Sidebar: React.FC = () => {
             ? `${(settings.trackedQualificationIds || []).length}`
             : undefined,
           badgeColor: 'bg-amber-500/20 text-amber-300 border border-amber-500/40 font-bold',
+        },
+        {
+          id: 'statistics',
+          label: 'Statistical Analysis Centre',
+          icon: <ChartBar className="w-4 h-4" />,
         },
         {
           label: 'Knowledge Base',
@@ -679,6 +711,37 @@ export const Sidebar: React.FC = () => {
                                         })}
                                       </div>
                                     )}
+                                    {item.id === 'statistics' && (
+                                      <div className="ml-3 pl-2.5 border-l border-stone-800/90 space-y-0.5">
+                                        {statisticsSubItems.map((sub) => {
+                                          const isSubActive =
+                                            activeTab === 'statistics' &&
+                                            activeStatisticsSubTab === sub.subTab;
+                                          return (
+                                            <button
+                                              key={sub.subTab}
+                                              type="button"
+                                              onClick={() => {
+                                                setActiveStatisticsSubTab(sub.subTab);
+                                                setActiveTab('statistics');
+                                                setPinnedSection(null);
+                                                setHoveredSection(null);
+                                              }}
+                                              className={`w-full flex items-center justify-between px-2.5 py-1.5 rounded-lg text-xs transition-all ${
+                                                isSubActive
+                                                  ? 'text-sky-300 bg-sky-500/10 font-semibold'
+                                                  : 'text-stone-400 hover:text-stone-200 hover:bg-stone-900/70'
+                                              }`}
+                                            >
+                                              <span className="flex items-center gap-2 truncate">
+                                                {sub.icon}
+                                                <span className="truncate">{sub.label}</span>
+                                              </span>
+                                            </button>
+                                          );
+                                        })}
+                                      </div>
+                                    )}
                                   </div>
                                 );
                               })}
@@ -921,6 +984,40 @@ export const Sidebar: React.FC = () => {
                                     })}
                                   </ul>
                                 )}
+                              {item.id === 'statistics' && activeTab === 'statistics' && (
+                                <ul className="ml-3 pl-3 border-l border-stone-800 space-y-0.5 pt-0.5">
+                                  {statisticsSubItems.map((sub) => {
+                                    const isSubActive = activeStatisticsSubTab === sub.subTab;
+                                    return (
+                                      <li key={sub.subTab}>
+                                        <button
+                                          type="button"
+                                          onClick={() => {
+                                            setActiveStatisticsSubTab(sub.subTab);
+                                            setActiveTab('statistics');
+                                          }}
+                                          className={`w-full flex items-center justify-between px-2.5 py-1.5 rounded-lg text-xs transition-all ${
+                                            isSubActive
+                                              ? 'font-semibold text-sky-300 bg-sky-500/10'
+                                              : 'text-stone-400 hover:text-stone-200 hover:bg-stone-900/70'
+                                          }`}
+                                        >
+                                          <span className="flex items-center gap-2 truncate">
+                                            <span
+                                              className={
+                                                isSubActive ? 'text-sky-400' : 'text-stone-500'
+                                              }
+                                            >
+                                              {sub.icon}
+                                            </span>
+                                            <span className="truncate">{sub.label}</span>
+                                          </span>
+                                        </button>
+                                      </li>
+                                    );
+                                  })}
+                                </ul>
+                              )}
                             </li>
                           );
                         })}

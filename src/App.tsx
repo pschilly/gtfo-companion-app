@@ -28,6 +28,7 @@ import { TaskForceRosterView } from './views/TaskForceRosterView';
 import { ElectionsView } from './views/ElectionsView';
 import { TrainingMapsView } from './views/TrainingMapsView';
 import { TrainingMissionsView } from './views/TrainingMissionsView';
+import { StatisticsCentreView } from './views/StatisticsCentreView';
 
 const MainShell: React.FC = () => {
   const {
@@ -166,6 +167,7 @@ const MainShell: React.FC = () => {
           {activeTab === 'qualifications_zone' && <QualificationsZoneView />}
           {activeTab === 'training_missions' && <TrainingMissionsView />}
           {activeTab === 'training_maps' && <TrainingMapsView />}
+          {activeTab === 'statistics' && <StatisticsCentreView />}
           {activeTab === 'squadrons' && <SquadronsView />}
           {activeTab === 'roster' && <TaskForceRosterView />}
           {activeTab === 'elections' && <ElectionsView />}

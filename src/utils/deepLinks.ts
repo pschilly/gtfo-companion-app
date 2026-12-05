@@ -1,5 +1,5 @@
 import { STATIC_CONFIG } from '../config/constants';
-import { CampaignSubTab } from '../types';
+import { CampaignSubTab, StatisticsSubTab } from '../types';
 import { MissionModalSection } from '../views/campaigns/CampaignMissionModal';
 
 export type CampaignDeepLinkSubTab = Exclude<CampaignSubTab, 'campaigns_grid'>;
@@ -28,7 +28,8 @@ export type ShareLinkTarget =
       lng?: number | null;
     }
   | { type: 'atc'; flightPlanId?: number | string | null }
-  | { type: 'elections'; electionId?: number | null };
+  | { type: 'elections'; electionId?: number | null }
+  | { type: 'statistics'; subTab?: StatisticsSubTab; passId?: number | null };
 
 const CAMPAIGN_SUB_TABS: ReadonlySet<CampaignDeepLinkSubTab> = new Set([
   'overview',
@@ -176,6 +177,16 @@ export function buildDeepLinkPath(target: ShareLinkTarget): string {
       return target.electionId && Number(target.electionId) > 0
         ? `elections/${Number(target.electionId)}`
         : 'elections';
+
+    case 'statistics': {
+      if (target.subTab === 'lso_board' || target.subTab === 'rso_board') {
+        const boardSlug = target.subTab === 'lso_board' ? 'lso' : 'rso';
+        return target.passId && Number(target.passId) > 0
+          ? `training/statistics/${boardSlug}/${Number(target.passId)}`
+          : `training/statistics/${boardSlug}`;
+      }
+      return 'training/statistics';
+    }
   }
 }
 
@@ -382,6 +393,22 @@ export function parseDeepLinkUrl(rawUrl: string): ShareLinkTarget | null {
         trainingMapId,
         ...(hasValidCoords ? { lat, lng } : {}),
       };
+    }
+
+    if (second === 'statistics') {
+      const third = decoded[2]?.toLowerCase();
+      if (third === 'lso' || third === 'rso') {
+        const subTab: StatisticsSubTab = third === 'lso' ? 'lso_board' : 'rso_board';
+        const rawPassId = decoded[3];
+        const passId =
+          rawPassId && /^\d+$/.test(rawPassId) && Number(rawPassId) > 0 ? Number(rawPassId) : null;
+        return {
+          type: 'statistics',
+          subTab,
+          ...(passId ? { passId } : {}),
+        };
+      }
+      return { type: 'statistics', subTab: 'overview' };
     }
   }
 
