@@ -2,6 +2,14 @@
 
 All notable changes to the GTFO Companion App are documented in this file.
 
+## [0.0.27] - 2026-12-05
+- **Installed Windows App & Standard AppData Storage**:
+  - Removed portable runtime mode and moved local app state (`installed_assets.json`, `cached_manifest.json`, `window_preferences.json`), temporary downloads, and `logs/` to `%LOCALAPPDATA%\GTFO_Companion_App` with automatic one-time migration from legacy `gtfo_portable_data` folders.
+  - Scoped Tauri bundling and release CI strictly to the Windows NSIS installer (`*-setup.exe`).
+- **Documentation & Stability**:
+  - Rewrote `README.md` for end users with GTFO membership requirements and clear installation/onboarding steps.
+  - Stabilized startup portal/manifest sync effect dependencies in `AppContext`.
+
 ## [0.0.26] - 2026-12-05
 - **Secure Portal API Authentication & Credential Storage**:
   - Added Discord OAuth-to-Sanctum Bearer token exchange (`/api/v1/companion/auth/discord`), silent token rotation, and session logout revocation.
