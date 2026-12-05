@@ -2,6 +2,17 @@
 
 All notable changes to the GTFO Companion App are documented in this file.
 
+## [0.0.28] - 2026-12-05
+- **Granular Portal-Driven Permissions & Navigation Gating**:
+  - Added centralized Member Portal Shield permission syncing (`CompanionPermissions` and `canViewSection`) across sidebar navigation, view access guards, Home dashboard widgets & election banner, Campaign Map, Statistics LSO/RSO boards, and CORE assets.
+  - Replaced coarse management flags in **Task Force News** (`canViewDrafts`, `canCreate`, `canUpdate`, `canDelete`, `canPublish`) and **GTFO Council Elections** (`can_create`, `can_update`, `can_manage_nominations`, `can_manage_phases`) with per-action Shield enforcement.
+- **Member Record Management Gating & DEV Simulator Controls**:
+  - Strictly gated the **Member Record Management** section in `RosterMemberDetailView` behind Shield `MemberManagement` and filtered capability badges by individual permissions (`Update:User`, `AssignUserSquadron`, `DismissUserSquadron`, `OverrideSquadronQualification`).
+  - Fixed non-council DEV preset fallback and added an **S1 — Member Record Management** toggle group in `DevPermissionsDropdown`.
+- **Polished Discord OAuth2 Callback Page & Automated Tester Release Alerts**:
+  - Redesigned the local OAuth callback browser page (`src-tauri/src/lib.rs`) to match GTFO's tactical aesthetic with clear verified/cancelled states, query parameter scrubbing, and a Close Browser Tab button.
+  - Added an automated Discord webhook release notification step (`scripts/notify-discord-release.js`) to the GitHub Actions release pipeline.
+
 ## [0.0.27] - 2026-12-05
 - **Installed Windows App & Standard AppData Storage**:
   - Removed portable runtime mode and moved local app state (`installed_assets.json`, `cached_manifest.json`, `window_preferences.json`), temporary downloads, and `logs/` to `%LOCALAPPDATA%\GTFO_Companion_App` with automatic one-time migration from legacy `gtfo_portable_data` folders.
