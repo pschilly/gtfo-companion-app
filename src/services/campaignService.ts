@@ -28,7 +28,7 @@ import {
 } from '../types';
 import { stripHtml } from '../utils/formatters';
 import { normalizeCompanionBaseUrl } from './flightPlanService';
-import { isTauriRuntime, sendPortalApiRequest } from './tauriBridge';
+import { isTauriRuntime, notifyPortalUnauthorized, resolveBrowserAuthToken, sendPortalApiRequest } from './tauriBridge';
 
 const DEFAULT_RESOURCE_POOL_DEFS: Array<{
   key: CampaignResourcePool['key'];
@@ -807,11 +807,15 @@ async function fetchPortalEndpoint<T>(endpoint: string, token?: string): Promise
   }
 
   const headers: Record<string, string> = { Accept: 'application/json' };
-  if (token) {
-    headers.Authorization = `Bearer ${token}`;
+  const effectiveToken = resolveBrowserAuthToken(token);
+  if (effectiveToken) {
+    headers.Authorization = `Bearer ${effectiveToken}`;
   }
   const resp = await fetch(endpoint, { headers, cache: 'no-cache' });
   if (!resp.ok) {
+    if (resp.status === 401) {
+      notifyPortalUnauthorized('Portal campaign request returned HTTP 401.');
+    }
     throw new Error(`HTTP ${resp.status}`);
   }
   return (await resp.json()) as T;

@@ -194,11 +194,11 @@ export const DashboardView: React.FC = () => {
                 )}
                 {effectiveTier === 'core' ? (
                   <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded bg-amber-500/20 border border-amber-500/40 text-amber-300 text-[11px] font-bold uppercase tracking-wider shrink-0">
-                    CORE Roster
+                    CORE Member
                   </span>
                 ) : (
                   <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded bg-stone-800 border border-stone-700 text-stone-200 text-[11px] font-bold uppercase tracking-wider shrink-0">
-                    Community Roster
+                    Community Member
                   </span>
                 )}
               </div>

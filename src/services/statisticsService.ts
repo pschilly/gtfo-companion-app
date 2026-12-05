@@ -7,7 +7,7 @@ import {
   StatisticsOverviewResponse,
 } from '../types';
 import { normalizeCompanionBaseUrl } from './flightPlanService';
-import { isTauriRuntime, sendPortalApiRequest } from './tauriBridge';
+import { isTauriRuntime, notifyPortalUnauthorized, resolveBrowserAuthToken, sendPortalApiRequest } from './tauriBridge';
 
 async function fetchPortalGetEndpoint<T>(endpoint: string, token?: string): Promise<T> {
   if (isTauriRuntime()) {
@@ -31,11 +31,15 @@ async function fetchPortalGetEndpoint<T>(endpoint: string, token?: string): Prom
   }
 
   const headers: Record<string, string> = { Accept: 'application/json' };
-  if (token) {
-    headers.Authorization = `Bearer ${token}`;
+  const effectiveToken = resolveBrowserAuthToken(token);
+  if (effectiveToken) {
+    headers.Authorization = `Bearer ${effectiveToken}`;
   }
   const resp = await fetch(endpoint, { headers, cache: 'no-cache' });
   if (!resp.ok) {
+    if (resp.status === 401) {
+      notifyPortalUnauthorized('Portal statistics request returned HTTP 401.');
+    }
     throw new Error(`HTTP ${resp.status}`);
   }
   return (await resp.json()) as T;

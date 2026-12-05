@@ -169,6 +169,155 @@ pub struct DiscordUserSession {
     pub authenticated_at: String,
 }
 
+const PORTAL_KEYRING_SERVICE: &str = "org.globaltaskforceoverlord.companion";
+const PORTAL_KEYRING_ACCOUNT: &str = "portal_sanctum_token";
+
+static PORTAL_TOKEN_CACHE: OnceLock<Mutex<Option<Option<String>>>> = OnceLock::new();
+
+fn portal_token_cache() -> &'static Mutex<Option<Option<String>>> {
+    PORTAL_TOKEN_CACHE.get_or_init(|| Mutex::new(None))
+}
+
+fn keyring_entry() -> Result<keyring::Entry, String> {
+    keyring::Entry::new(PORTAL_KEYRING_SERVICE, PORTAL_KEYRING_ACCOUNT)
+        .map_err(|e| format!("Failed to initialize Windows Credential Manager entry: {}", e))
+}
+
+fn get_stored_portal_token() -> Option<String> {
+    if let Ok(guard) = portal_token_cache().lock() {
+        if let Some(cached) = guard.as_ref() {
+            return cached.clone();
+        }
+    }
+
+    let loaded = match keyring_entry() {
+        Ok(entry) => match entry.get_password() {
+            Ok(secret) => {
+                let trimmed = secret.trim().to_string();
+                if trimmed.is_empty() {
+                    None
+                } else {
+                    Some(trimmed)
+                }
+            }
+            Err(_) => None,
+        },
+        Err(_) => None,
+    };
+
+    if let Ok(mut guard) = portal_token_cache().lock() {
+        *guard = Some(loaded.clone());
+    }
+
+    loaded
+}
+
+fn set_stored_portal_token(token: &str) -> Result<(), String> {
+    let trimmed = token.trim();
+    if trimmed.is_empty() {
+        return Err("Portal token cannot be empty.".to_string());
+    }
+
+    let entry = keyring_entry()?;
+    entry
+        .set_password(trimmed)
+        .map_err(|e| format!("Failed to store portal token in Windows Credential Manager: {}", e))?;
+
+    if let Ok(mut guard) = portal_token_cache().lock() {
+        *guard = Some(Some(trimmed.to_string()));
+    }
+
+    Ok(())
+}
+
+fn clear_stored_portal_token() -> Result<(), String> {
+    if let Ok(entry) = keyring_entry() {
+        match entry.delete_credential() {
+            Ok(_) | Err(keyring::Error::NoEntry) => {}
+            Err(e) => {
+                return Err(format!(
+                    "Failed to remove portal token from Windows Credential Manager: {}",
+                    e
+                ));
+            }
+        }
+    }
+
+    if let Ok(mut guard) = portal_token_cache().lock() {
+        *guard = Some(None);
+    }
+
+    Ok(())
+}
+
+fn resolve_effective_bearer_token_with_store(
+    stored_token: Option<String>,
+    explicit_token: Option<String>,
+) -> Option<String> {
+    if let Some(stored) = stored_token {
+        let trimmed = stored.trim().to_string();
+        if !trimmed.is_empty() {
+            return Some(trimmed);
+        }
+    }
+
+    explicit_token.and_then(|t| {
+        let trimmed = t.trim().to_string();
+        if trimmed.is_empty() {
+            None
+        } else {
+            Some(trimmed)
+        }
+    })
+}
+
+fn resolve_effective_bearer_token(explicit_token: Option<String>) -> Option<String> {
+    resolve_effective_bearer_token_with_store(get_stored_portal_token(), explicit_token)
+}
+
+fn normalize_companion_base_url(raw_url: &str) -> String {
+    let mut trimmed = raw_url.trim().trim_end_matches('/').to_string();
+    if trimmed.to_lowercase().ends_with("/manifest") {
+        let new_len = trimmed.len().saturating_sub("/manifest".len());
+        trimmed.truncate(new_len);
+        trimmed = trimmed.trim_end_matches('/').to_string();
+    }
+
+    if trimmed.is_empty() {
+        return "https://members.globaltaskforceoverlord.org/api/v1/companion".to_string();
+    }
+
+    if trimmed.contains("/api/v1/companion") {
+        trimmed
+    } else {
+        format!("{}/api/v1/companion", trimmed)
+    }
+}
+
+#[derive(Debug, Serialize, Deserialize, Clone)]
+#[serde(rename_all = "camelCase")]
+pub struct PortalAuthExchangeResult {
+    pub has_token: bool,
+    pub expires_at: Option<String>,
+    pub tier: Option<String>,
+    pub role_ids: Vec<String>,
+    pub server_nickname: Option<String>,
+    pub discord_id: Option<String>,
+}
+
+#[derive(Debug, Serialize, Deserialize, Clone)]
+#[serde(rename_all = "camelCase")]
+pub struct PortalTokenRefreshResult {
+    pub has_token: bool,
+    pub expires_at: Option<String>,
+}
+
+#[derive(Debug, Serialize, Deserialize, Clone)]
+#[serde(rename_all = "camelCase")]
+pub struct PortalTokenStatusResult {
+    pub has_token: bool,
+}
+
 #[derive(Debug, Deserialize)]
 struct GitTreeResponse {
     tree: Vec<GitTreeNode>,
@@ -562,10 +711,8 @@ async fn fetch_remote_manifest(
         .get(&manifest_url)
         .header("Accept", "application/json");
 
-    if let Some(token) = access_token {
-        if !token.trim().is_empty() {
-            req = req.bearer_auth(token.trim());
-        }
+    if let Some(token) = resolve_effective_bearer_token(access_token) {
+        req = req.bearer_auth(token);
     }
 
     let resp = req
@@ -574,7 +721,7 @@ async fn fetch_remote_manifest(
         .map_err(|e| format!("Failed to reach manifest URL: {}", e))?;
 
     if !resp.status().is_success() {
-        return Err(format!("Manifest server returned HTTP {}", resp.status()));
+        return Err(format!("Manifest server returned HTTP {}", resp.status().as_u16()));
     }
 
     let manifest_json = resp
@@ -605,10 +752,8 @@ async fn fetch_remote_member_profile(
         .get(&endpoint_url)
         .header("Accept", "application/json");
 
-    if let Some(token) = access_token {
-        if !token.trim().is_empty() {
-            req = req.bearer_auth(token.trim());
-        }
+    if let Some(token) = resolve_effective_bearer_token(access_token) {
+        req = req.bearer_auth(token);
     }
 
     let resp = req
@@ -617,7 +762,7 @@ async fn fetch_remote_member_profile(
         .map_err(|e| format!("Failed to reach member portal endpoint: {}", e))?;
 
     if !resp.status().is_success() {
-        return Err(format!("Member portal returned HTTP {}", resp.status()));
+        return Err(format!("Member portal returned HTTP {}", resp.status().as_u16()));
     }
 
     resp.json::<serde_json::Value>()
@@ -1681,6 +1826,183 @@ async fn start_discord_oauth(
         .await
 }
 
+#[tauri::command]
+async fn exchange_discord_token_for_portal_token(
+    portal_base_url: String,
+    discord_access_token: String,
+    device_name: Option<String>,
+) -> Result<PortalAuthExchangeResult, String> {
+    let base = normalize_companion_base_url(&portal_base_url);
+    let endpoint = format!("{}/auth/discord", base);
+
+    let client = reqwest::Client::builder()
+        .user_agent("GTFO-Companion-App")
+        .timeout(std::time::Duration::from_secs(15))
+        .build()
+        .map_err(|e| e.to_string())?;
+
+    let payload = serde_json::json!({
+        "discord_access_token": discord_access_token.trim(),
+        "device_name": device_name.unwrap_or_else(|| "GTFO Companion Desktop".to_string()),
+    });
+
+    let resp = client
+        .post(&endpoint)
+        .header("Accept", "application/json")
+        .json(&payload)
+        .send()
+        .await
+        .map_err(|e| format!("Failed to reach portal auth endpoint: {}", e))?;
+
+    let status = resp.status();
+    let body_text = resp
+        .text()
+        .await
+        .map_err(|e| format!("Failed to read auth exchange response: {}", e))?;
+
+    if !status.is_success() {
+        let msg = serde_json::from_str::<serde_json::Value>(&body_text)
+            .ok()
+            .and_then(|v| {
+                v.get("error")
+                    .or_else(|| v.get("message"))
+                    .and_then(|m| m.as_str())
+                    .map(|s| s.to_string())
+            })
+            .unwrap_or_else(|| body_text.clone());
+        return Err(format!("HTTP {}: {}", status.as_u16(), msg));
+    }
+
+    let json: serde_json::Value = serde_json::from_str(&body_text)
+        .map_err(|e| format!("Invalid auth exchange JSON: {}", e))?;
+
+    let token = json
+        .get("token")
+        .and_then(|t| t.as_str())
+        .map(|s| s.trim().to_string())
+        .filter(|s| !s.is_empty())
+        .ok_or_else(|| "Portal auth response did not include a token.".to_string())?;
+
+    set_stored_portal_token(&token)?;
+
+    let user_obj = json.get("user");
+    let role_ids = user_obj
+        .and_then(|u| u.get("role_ids"))
+        .and_then(|r| r.as_array())
+        .map(|arr| {
+            arr.iter()
+                .filter_map(|v| v.as_str().map(|s| s.to_string()))
+                .collect::<Vec<String>>()
+        })
+        .unwrap_or_default();
+
+    Ok(PortalAuthExchangeResult {
+        has_token: true,
+        expires_at: json
+            .get("expires_at")
+            .and_then(|v| v.as_str())
+            .map(|s| s.to_string()),
+        tier: user_obj
+            .and_then(|u| u.get("tier"))
+            .and_then(|v| v.as_str())
+            .map(|s| s.to_string()),
+        role_ids,
+        server_nickname: user_obj
+            .and_then(|u| u.get("server_nickname"))
+            .and_then(|v| v.as_str())
+            .map(|s| s.to_string()),
+        discord_id: user_obj
+            .and_then(|u| u.get("discord_id"))
+            .and_then(|v| v.as_str())
+            .map(|s| s.to_string()),
+    })
+}
+
+#[tauri::command]
+async fn refresh_portal_token(portal_base_url: String) -> Result<PortalTokenRefreshResult, String> {
+    let current_token = get_stored_portal_token()
+        .ok_or_else(|| "HTTP 401: No stored portal token available to refresh.".to_string())?;
+
+    let base = normalize_companion_base_url(&portal_base_url);
+    let endpoint = format!("{}/auth/refresh", base);
+
+    let client = reqwest::Client::builder()
+        .user_agent("GTFO-Companion-App")
+        .timeout(std::time::Duration::from_secs(15))
+        .build()
+        .map_err(|e| e.to_string())?;
+
+    let resp = client
+        .post(&endpoint)
+        .header("Accept", "application/json")
+        .bearer_auth(&current_token)
+        .send()
+        .await
+        .map_err(|e| format!("Failed to reach portal refresh endpoint: {}", e))?;
+
+    let status = resp.status();
+    let body_text = resp
+        .text()
+        .await
+        .map_err(|e| format!("Failed to read refresh response: {}", e))?;
+
+    if !status.is_success() {
+        if status == reqwest::StatusCode::UNAUTHORIZED {
+            let _ = clear_stored_portal_token();
+        }
+        return Err(format!("HTTP {}: {}", status.as_u16(), body_text));
+    }
+
+    let json: serde_json::Value = serde_json::from_str(&body_text)
+        .map_err(|e| format!("Invalid refresh JSON: {}", e))?;
+
+    let token = json
+        .get("token")
+        .and_then(|t| t.as_str())
+        .map(|s| s.trim().to_string())
+        .filter(|s| !s.is_empty())
+        .ok_or_else(|| "Portal refresh response did not include a token.".to_string())?;
+
+    set_stored_portal_token(&token)?;
+
+    Ok(PortalTokenRefreshResult {
+        has_token: true,
+        expires_at: json
+            .get("expires_at")
+            .and_then(|v| v.as_str())
+            .map(|s| s.to_string()),
+    })
+}
+
+#[tauri::command]
+async fn logout_portal_session(portal_base_url: String) -> Result<(), String> {
+    if let Some(current_token) = get_stored_portal_token() {
+        let base = normalize_companion_base_url(&portal_base_url);
+        let endpoint = format!("{}/auth/logout", base);
+        if let Ok(client) = reqwest::Client::builder()
+            .user_agent("GTFO-Companion-App")
+            .timeout(std::time::Duration::from_secs(5))
+            .build()
+        {
+            let _ = client
+                .post(&endpoint)
+                .header("Accept", "application/json")
+                .bearer_auth(&current_token)
+                .send()
+                .await;
+        }
+    }
+
+    clear_stored_portal_token()
+}
+
+#[tauri::command]
+fn get_portal_token_status() -> PortalTokenStatusResult {
+    PortalTokenStatusResult {
+        has_token: get_stored_portal_token().is_some(),
+    }
+}
+
 #[derive(Debug, Serialize, Deserialize, Clone)]
 #[serde(rename_all = "camelCase")]
 pub struct RoutePresetManifestInfo {
@@ -2261,15 +2583,13 @@ async fn open_pdf_kneeboard(
             .map_err(|e| e.to_string())?;
 
         let mut req = client.get(&pdf_url);
-        if let Some(token) = access_token {
-            if !token.trim().is_empty() {
-                req = req.bearer_auth(token.trim());
-            }
+        if let Some(token) = resolve_effective_bearer_token(access_token) {
+            req = req.bearer_auth(token);
         }
 
         let resp = req.send().await.map_err(|e| format!("Failed to fetch PDF: {}", e))?;
         if !resp.status().is_success() {
-            return Err(format!("Server returned HTTP {} for PDF download", resp.status()));
+            return Err(format!("Server returned HTTP {} for PDF download", resp.status().as_u16()));
         }
 
         let bytes = resp.bytes().await.map_err(|e| format!("Failed to read PDF bytes: {}", e))?;
@@ -2419,10 +2739,8 @@ async fn fetch_portal_api(
         .get(&endpoint_url)
         .header("Accept", "application/json");
 
-    if let Some(token) = access_token {
-        if !token.trim().is_empty() {
-            req = req.bearer_auth(token.trim());
-        }
+    if let Some(token) = resolve_effective_bearer_token(access_token) {
+        req = req.bearer_auth(token);
     }
 
     let resp = req
@@ -2431,7 +2749,7 @@ async fn fetch_portal_api(
         .map_err(|e| format!("Failed to reach portal endpoint: {}", e))?;
 
     if !resp.status().is_success() {
-        return Err(format!("Portal returned HTTP {}", resp.status()));
+        return Err(format!("Portal returned HTTP {}", resp.status().as_u16()));
     }
 
     resp.json::<serde_json::Value>().await.map_err(|e| format!("Failed to parse JSON response: {}", e))
@@ -2463,10 +2781,8 @@ async fn send_portal_api_request(
         .request(http_method, &endpoint_url)
         .header("Accept", "application/json");
 
-    if let Some(token) = access_token {
-        if !token.trim().is_empty() {
-            req = req.bearer_auth(token.trim());
-        }
+    if let Some(token) = resolve_effective_bearer_token(access_token) {
+        req = req.bearer_auth(token);
     }
 
     if let Some(b) = body {
@@ -2485,15 +2801,28 @@ async fn send_portal_api_request(
         .map_err(|e| format!("Failed to read response body: {}", e))?;
 
     if !status.is_success() {
-        if let Ok(err_json) = serde_json::from_str::<serde_json::Value>(&body_text) {
-            if let Some(msg) = err_json.get("message").and_then(|m| m.as_str()) {
-                return Err(msg.to_string());
-            }
-            if let Some(err) = err_json.get("error").and_then(|m| m.as_str()) {
-                return Err(err.to_string());
-            }
+        let extracted_msg = serde_json::from_str::<serde_json::Value>(&body_text)
+            .ok()
+            .and_then(|err_json| {
+                err_json
+                    .get("message")
+                    .or_else(|| err_json.get("error"))
+                    .and_then(|m| m.as_str())
+                    .map(|s| s.to_string())
+            });
+
+        if status == reqwest::StatusCode::UNAUTHORIZED {
+            return Err(format!(
+                "HTTP 401: {}",
+                extracted_msg.unwrap_or_else(|| body_text.clone())
+            ));
         }
-        return Err(format!("Portal returned HTTP {}: {}", status, body_text));
+
+        if let Some(msg) = extracted_msg {
+            return Err(msg);
+        }
+
+        return Err(format!("Portal returned HTTP {}: {}", status.as_u16(), body_text));
     }
 
     if body_text.trim().is_empty() {
@@ -2517,10 +2846,8 @@ async fn fetch_portal_text(
 
     let mut req = client.get(&endpoint_url);
 
-    if let Some(token) = access_token {
-        if !token.trim().is_empty() {
-            req = req.bearer_auth(token.trim());
-        }
+    if let Some(token) = resolve_effective_bearer_token(access_token) {
+        req = req.bearer_auth(token);
     }
 
     let resp = req
@@ -2529,7 +2856,7 @@ async fn fetch_portal_text(
         .map_err(|e| format!("Failed to fetch portal text: {}", e))?;
 
     if !resp.status().is_success() {
-        return Err(format!("Portal returned HTTP {}", resp.status()));
+        return Err(format!("Portal returned HTTP {}", resp.status().as_u16()));
     }
 
     resp.text().await.map_err(|e| format!("Failed to read response body: {}", e))
@@ -2554,10 +2881,8 @@ async fn fetch_portal_download(
 
     let mut req = client.get(&endpoint_url);
 
-    if let Some(token) = access_token {
-        if !token.trim().is_empty() {
-            req = req.bearer_auth(token.trim());
-        }
+    if let Some(token) = resolve_effective_bearer_token(access_token) {
+        req = req.bearer_auth(token);
     }
 
     let resp = req
@@ -2566,7 +2891,7 @@ async fn fetch_portal_download(
         .map_err(|e| format!("Failed to fetch download from portal: {}", e))?;
 
     if !resp.status().is_success() {
-        return Err(format!("Portal returned HTTP {}", resp.status()));
+        return Err(format!("Portal returned HTTP {}", resp.status().as_u16()));
     }
 
     let filename = resp
@@ -2607,10 +2932,8 @@ async fn fetch_portal_binary(
 
     let mut req = client.get(&endpoint_url);
 
-    if let Some(token) = access_token {
-        if !token.trim().is_empty() {
-            req = req.bearer_auth(token.trim());
-        }
+    if let Some(token) = resolve_effective_bearer_token(access_token) {
+        req = req.bearer_auth(token);
     }
 
     let resp = req
@@ -2619,7 +2942,7 @@ async fn fetch_portal_binary(
         .map_err(|e| format!("Failed to fetch binary data: {}", e))?;
 
     if !resp.status().is_success() {
-        return Err(format!("Portal returned HTTP {}", resp.status()));
+        return Err(format!("Portal returned HTTP {}", resp.status().as_u16()));
     }
 
     let bytes = resp
@@ -3134,6 +3457,10 @@ pub fn run() {
             verify_asset_integrity,
             start_discord_oauth,
             verify_discord_token,
+            exchange_discord_token_for_portal_token,
+            refresh_portal_token,
+            logout_portal_session,
+            get_portal_token_status,
             install_dtc_file,
             install_dtc_cartridge,
             inspect_route_tool_presets,
@@ -3357,5 +3684,51 @@ nicknames =
         assert!(!files.contains(&"gtfo-app-2026-12-04-05.log".to_string()));
 
         let _ = fs::remove_dir_all(&test_dir);
+    }
+
+    #[test]
+    fn test_resolve_effective_bearer_token_with_store_precedence() {
+        assert_eq!(
+            resolve_effective_bearer_token_with_store(
+                Some("  gtfo_stored_token  ".to_string()),
+                Some("discord_fallback_token".to_string())
+            ),
+            Some("gtfo_stored_token".to_string())
+        );
+
+        assert_eq!(
+            resolve_effective_bearer_token_with_store(
+                Some("   ".to_string()),
+                Some("  explicit_token ".to_string())
+            ),
+            Some("explicit_token".to_string())
+        );
+
+        assert_eq!(
+            resolve_effective_bearer_token_with_store(None, Some("   ".to_string())),
+            None
+        );
+
+        assert_eq!(resolve_effective_bearer_token_with_store(None, None), None);
+    }
+
+    #[test]
+    fn test_normalize_companion_base_url() {
+        assert_eq!(
+            normalize_companion_base_url("https://members.globaltaskforceoverlord.org/"),
+            "https://members.globaltaskforceoverlord.org/api/v1/companion"
+        );
+        assert_eq!(
+            normalize_companion_base_url("https://members.globaltaskforceoverlord.org/api/v1/companion/manifest/"),
+            "https://members.globaltaskforceoverlord.org/api/v1/companion"
+        );
+        assert_eq!(
+            normalize_companion_base_url("https://members.globaltaskforceoverlord.org/api/v1/companion/"),
+            "https://members.globaltaskforceoverlord.org/api/v1/companion"
+        );
+        assert_eq!(
+            normalize_companion_base_url("   "),
+            "https://members.globaltaskforceoverlord.org/api/v1/companion"
+        );
     }
 }

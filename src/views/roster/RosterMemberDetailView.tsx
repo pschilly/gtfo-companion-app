@@ -513,7 +513,7 @@ export const RosterMemberDetailView: React.FC<RosterMemberDetailViewProps> = ({
               }`}
             >
               {displayMember.isCore && <Star className="w-3 h-3 text-amber-400" weight="fill" />}
-              <span>{displayMember.tier} Roster</span>
+              <span>{displayMember.tier} Member</span>
             </span>
             {isCouncil && (
               <span className="px-2 py-0.5 rounded-full bg-amber-500/20 border border-amber-500/50 text-amber-300 text-[11px] font-bold uppercase tracking-wider flex items-center gap-1">

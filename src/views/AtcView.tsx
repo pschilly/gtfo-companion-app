@@ -1216,11 +1216,12 @@ export const AtcView: React.FC = () => {
   };
 
   // 6. Download PDF File
-  const handleDownloadPdf = () => {
+  const handleDownloadPdf = async () => {
     if (!selectedDetail) return;
     const baseUrl = settings.memberPortalApiUrl;
     const pdfUrl = selectedDetail.download_urls?.pdf || getFlightPlanPdfUrl(baseUrl, selectedDetail.id);
-    window.open(pdfUrl, '_blank');
+    const fileName = `${selectedDetail.callsign.replace(/[^a-zA-Z0-9_-]/g, '_')}_Kneeboard.pdf`;
+    await openPdfKneeboardViewer(pdfUrl, fileName);
   };
 
   // 7. Export Kneeboard page directly to DCS aircraft folder

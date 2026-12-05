@@ -159,7 +159,7 @@ export const DossierSummaryWidget: React.FC<HomeWidgetProps> = ({ colSpan }) => 
       </div>
 
       <div className="mt-4 pt-3 border-t border-stone-800 flex items-center justify-between text-xs text-stone-400">
-        <span>{memberProfile.rosterTier} Roster Member</span>
+        <span>{memberProfile.rosterTier} Member</span>
         <button
           onClick={() => setActiveTab('dashboard')}
           className="text-amber-400 hover:text-amber-300 font-semibold"

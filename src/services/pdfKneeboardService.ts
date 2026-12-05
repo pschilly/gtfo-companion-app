@@ -4,7 +4,7 @@ import { invoke } from '@tauri-apps/api/core';
 import { STATIC_CONFIG } from '../config/constants';
 import { FlightPlanDetail, FlightPlanSummary } from '../types';
 import { getFlightPlanPdfUrl, installAircraftKneeboardPageCommand } from './flightPlanService';
-import { isTauriRuntime } from './tauriBridge';
+import { isTauriRuntime, isUnauthorizedError, notifyPortalUnauthorized, resolveBrowserAuthToken } from './tauriBridge';
 
 // Configure pdf.js worker URL
 try {
@@ -63,17 +63,25 @@ export async function fetchPdfBytes(pdfUrl: string, token?: string): Promise<Uin
         return base64ToUint8Array(base64Data);
       }
     } catch (err) {
+      if (isUnauthorizedError(err)) {
+        notifyPortalUnauthorized(String(err));
+        throw err;
+      }
       console.warn('Native fetch_portal_binary failed, falling back to browser fetch:', err);
     }
   }
 
   const headers: Record<string, string> = { Accept: 'application/pdf, application/octet-stream, */*' };
-  if (token) {
-    headers['Authorization'] = `Bearer ${token}`;
+  const effectiveToken = resolveBrowserAuthToken(token);
+  if (effectiveToken) {
+    headers['Authorization'] = `Bearer ${effectiveToken}`;
   }
 
   const response = await fetch(pdfUrl, { headers });
   if (!response.ok) {
+    if (response.status === 401) {
+      notifyPortalUnauthorized('PDF download returned HTTP 401.');
+    }
     throw new Error(`Failed to download PDF: HTTP ${response.status} ${response.statusText}`);
   }
 

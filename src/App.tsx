@@ -130,11 +130,12 @@ const MainShell: React.FC = () => {
   }, [goBack, goForward]);
 
   // Require an authenticated Discord session with a verified GTFO role (Community or CORE)
-  // before rendering any part of the application.
+  // and a valid exchanged portal token before rendering any part of the application.
   const baseRoleVerified =
     userSession &&
     userSession.isGuildMember &&
-    userSession.tier !== 'guest';
+    userSession.tier !== 'guest' &&
+    Boolean(userSession.hasPortalToken);
 
   if (!baseRoleVerified) {
     return <LoginGateView />;

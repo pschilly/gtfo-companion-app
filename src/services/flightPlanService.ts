@@ -8,7 +8,7 @@ import {
   FlightPlanSummary,
   MemberFlightPlansResponse,
 } from '../types';
-import { isTauriRuntime, sendPortalApiRequest } from './tauriBridge';
+import { isTauriRuntime, isUnauthorizedError, notifyPortalUnauthorized, resolveBrowserAuthToken, sendPortalApiRequest } from './tauriBridge';
 
 export interface RoutePresetInstallResult {
   filePath: string;
@@ -60,6 +60,10 @@ export async function fetchMemberFlightPlans(
         return res;
       }
     } catch (err) {
+      if (isUnauthorizedError(err)) {
+        notifyPortalUnauthorized(String(err));
+        throw err;
+      }
       console.warn('Native fetch member flight-plans failed, trying web fallback:', err);
     }
   }
@@ -67,9 +71,12 @@ export async function fetchMemberFlightPlans(
   // Web fetch fallback
   try {
     const headers: Record<string, string> = { Accept: 'application/json' };
-    if (token) headers['Authorization'] = `Bearer ${token}`;
+    const effectiveToken = resolveBrowserAuthToken(token);
+    if (effectiveToken) headers['Authorization'] = `Bearer ${effectiveToken}`;
     const resp = await fetch(endpoint, { headers });
-    if (resp.ok) {
+    if (resp.status === 401) {
+      notifyPortalUnauthorized('Member flight plans returned HTTP 401.');
+    } else if (resp.ok) {
       const data = (await resp.json()) as MemberFlightPlansResponse;
       if (data && Array.isArray(data.plans)) {
         return data;
@@ -108,6 +115,10 @@ export async function fetchActiveSortieFlightPlans(
         return res;
       }
     } catch (err) {
+      if (isUnauthorizedError(err)) {
+        notifyPortalUnauthorized(String(err));
+        throw err;
+      }
       console.warn('Native fetch active sortie flight-plans failed, trying web fallback:', err);
     }
   }
@@ -115,9 +126,12 @@ export async function fetchActiveSortieFlightPlans(
   // Web fetch fallback
   try {
     const headers: Record<string, string> = { Accept: 'application/json' };
-    if (token) headers['Authorization'] = `Bearer ${token}`;
+    const effectiveToken = resolveBrowserAuthToken(token);
+    if (effectiveToken) headers['Authorization'] = `Bearer ${effectiveToken}`;
     const resp = await fetch(endpoint, { headers });
-    if (resp.ok) {
+    if (resp.status === 401) {
+      notifyPortalUnauthorized('Active sortie flight plans returned HTTP 401.');
+    } else if (resp.ok) {
       const data = (await resp.json()) as ActiveSortieResponse;
       if (data && Array.isArray(data.plans)) {
         return data;
@@ -265,6 +279,10 @@ export async function fetchFlightPlanDetail(
         return plan as FlightPlanDetail;
       }
     } catch (err) {
+      if (isUnauthorizedError(err)) {
+        notifyPortalUnauthorized(String(err));
+        throw err;
+      }
       console.warn('Native fetch flight-plan detail failed, trying web fallback:', err);
     }
   }
@@ -272,9 +290,12 @@ export async function fetchFlightPlanDetail(
   // Web fetch fallback
   try {
     const headers: Record<string, string> = { Accept: 'application/json' };
-    if (token) headers['Authorization'] = `Bearer ${token}`;
+    const effectiveToken = resolveBrowserAuthToken(token);
+    if (effectiveToken) headers['Authorization'] = `Bearer ${effectiveToken}`;
     const resp = await fetch(endpoint, { headers });
-    if (resp.ok) {
+    if (resp.status === 401) {
+      notifyPortalUnauthorized('Flight plan detail returned HTTP 401.');
+    } else if (resp.ok) {
       const data = await resp.json();
       const plan = data?.plan || data;
       if (plan && plan.identifier) {
@@ -318,6 +339,9 @@ export async function downloadFlightPlanDtc(
         return { success: true, rawText: text };
       }
     } catch (err: any) {
+      if (isUnauthorizedError(err)) {
+        notifyPortalUnauthorized(String(err));
+      }
       return { success: false, error: String(err.message || err) };
     }
   }
@@ -325,8 +349,13 @@ export async function downloadFlightPlanDtc(
   // Browser fetch fallback
   try {
     const headers: Record<string, string> = { Accept: 'application/json' };
-    if (token) headers['Authorization'] = `Bearer ${token}`;
+    const effectiveToken = resolveBrowserAuthToken(token);
+    if (effectiveToken) headers['Authorization'] = `Bearer ${effectiveToken}`;
     const resp = await fetch(endpoint, { headers });
+    if (resp.status === 401) {
+      notifyPortalUnauthorized('Flight plan DTC download returned HTTP 401.');
+      return { success: false, error: 'HTTP 401: Unauthorized' };
+    }
     if (resp.status === 422) {
       const errJson = await resp.json();
       return { success: false, error: errJson.error || 'DTC not compatible with this airframe' };
@@ -372,9 +401,12 @@ export async function downloadFlightPlanDcsRoute(
 
   try {
     const headers: Record<string, string> = {};
-    if (token) headers['Authorization'] = `Bearer ${token}`;
+    const effectiveToken = resolveBrowserAuthToken(token);
+    if (effectiveToken) headers['Authorization'] = `Bearer ${effectiveToken}`;
     const resp = await fetch(endpoint, { headers });
-    if (resp.ok) {
+    if (resp.status === 401) {
+      notifyPortalUnauthorized('Flight plan DCS route returned HTTP 401.');
+    } else if (resp.ok) {
       const text = await resp.text();
       if (text && text.trim().length > 0) {
         return text;
@@ -510,15 +542,39 @@ export async function openPdfExternalViewer(
   token?: string
 ): Promise<string> {
   if (isTauriRuntime()) {
-    return await invoke<string>('open_pdf_kneeboard', {
-      pdfUrl,
-      fileName: fileName || null,
-      accessToken: token || null,
-    });
+    try {
+      return await invoke<string>('open_pdf_kneeboard', {
+        pdfUrl,
+        fileName: fileName || null,
+        accessToken: token || null,
+      });
+    } catch (err) {
+      if (isUnauthorizedError(err)) {
+        notifyPortalUnauthorized(String(err));
+      }
+      throw err;
+    }
   }
 
-  window.open(pdfUrl, '_blank');
-  return pdfUrl;
+  const headers: Record<string, string> = { Accept: 'application/pdf, application/octet-stream, */*' };
+  const effectiveToken = resolveBrowserAuthToken(token);
+  if (effectiveToken) {
+    headers['Authorization'] = `Bearer ${effectiveToken}`;
+  }
+
+  const resp = await fetch(pdfUrl, { headers });
+  if (!resp.ok) {
+    if (resp.status === 401) {
+      notifyPortalUnauthorized('Flight plan PDF returned HTTP 401.');
+    }
+    throw new Error(`Failed to open PDF: HTTP ${resp.status}`);
+  }
+
+  const blob = await resp.blob();
+  const blobUrl = URL.createObjectURL(blob);
+  window.open(blobUrl, '_blank', 'noopener,noreferrer');
+  window.setTimeout(() => URL.revokeObjectURL(blobUrl), 60_000);
+  return blobUrl;
 }
 
 /**
@@ -779,8 +835,13 @@ export async function downloadFlightPlanJf17Airspace(
     } else {
       try {
         const headers: Record<string, string> = { Accept: 'text/plain, application/json, */*' };
-        if (token) headers['Authorization'] = `Bearer ${token}`;
+        const effectiveToken = resolveBrowserAuthToken(token);
+        if (effectiveToken) headers['Authorization'] = `Bearer ${effectiveToken}`;
         const resp = await fetch(ep, { headers });
+        if (resp.status === 401) {
+          notifyPortalUnauthorized('JF-17 airspace download returned HTTP 401.');
+          break;
+        }
         if (resp.ok) {
           const text = await resp.text();
           if (text && text.trim().length > 0) {

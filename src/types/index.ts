@@ -668,6 +668,8 @@ export interface DiscordUserSession {
   roleIds: string[];
   tier: UserTier;
   accessToken?: string;
+  hasPortalToken?: boolean;
+  portalTokenExpiresAt?: string | null;
   serverNickname?: string | null;
   authenticatedAt: string;
 }

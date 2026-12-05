@@ -11,7 +11,7 @@ import {
 } from '../types';
 import { stripHtml } from '../utils/formatters';
 import { normalizeCompanionBaseUrl } from './flightPlanService';
-import { isTauriRuntime, sendPortalApiRequest } from './tauriBridge';
+import { isTauriRuntime, notifyPortalUnauthorized, resolveBrowserAuthToken, sendPortalApiRequest } from './tauriBridge';
 
 function asRecord(value: unknown): Record<string, unknown> {
   return value && typeof value === 'object' ? (value as Record<string, unknown>) : {};
@@ -98,11 +98,15 @@ async function fetchPortalGetEndpoint<T>(endpoint: string, token?: string): Prom
   }
 
   const headers: Record<string, string> = { Accept: 'application/json' };
-  if (token) {
-    headers.Authorization = `Bearer ${token}`;
+  const effectiveToken = resolveBrowserAuthToken(token);
+  if (effectiveToken) {
+    headers.Authorization = `Bearer ${effectiveToken}`;
   }
   const resp = await fetch(endpoint, { headers, cache: 'no-cache' });
   if (!resp.ok) {
+    if (resp.status === 401) {
+      notifyPortalUnauthorized('Portal training request returned HTTP 401.');
+    }
     throw new Error(`HTTP ${resp.status}`);
   }
   return (await resp.json()) as T;

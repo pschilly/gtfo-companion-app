@@ -134,7 +134,7 @@ export const LoginModal: React.FC = () => {
                   }`}
                 >
                   {effectiveTier === 'core'
-                    ? 'CORE ROSTER'
+                    ? 'CORE MEMBER'
                     : effectiveTier === 'community'
                     ? 'COMMUNITY MEMBER'
                     : 'UNVERIFIED'}

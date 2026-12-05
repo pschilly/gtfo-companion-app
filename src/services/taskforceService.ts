@@ -11,7 +11,7 @@ import {
   TaskForceMember,
 } from '../types';
 import { normalizeCompanionBaseUrl } from './flightPlanService';
-import { isTauriRuntime, sendPortalApiRequest } from './tauriBridge';
+import { isTauriRuntime, notifyPortalUnauthorized, resolveBrowserAuthToken, sendPortalApiRequest } from './tauriBridge';
 
 export interface FetchRosterOptions {
   tier?: 'core' | 'community' | 'all';
@@ -120,11 +120,15 @@ export async function fetchSquadrons(
     const headers: Record<string, string> = {
       Accept: 'application/json',
     };
-    if (token) {
-      headers.Authorization = `Bearer ${token}`;
+    const effectiveToken = resolveBrowserAuthToken(token);
+    if (effectiveToken) {
+      headers.Authorization = `Bearer ${effectiveToken}`;
     }
 
     const res = await fetch(url, { headers, cache: 'no-cache' });
+    if (res.status === 401) {
+      notifyPortalUnauthorized('Squadrons request returned HTTP 401.');
+    }
     if (!res.ok) {
       throw new Error(`Failed to fetch squadrons: HTTP ${res.status}`);
     }
@@ -261,11 +265,15 @@ export async function fetchTaskForceRoster(
     const headers: Record<string, string> = {
       Accept: 'application/json',
     };
-    if (token) {
-      headers.Authorization = `Bearer ${token}`;
+    const effectiveToken = resolveBrowserAuthToken(token);
+    if (effectiveToken) {
+      headers.Authorization = `Bearer ${effectiveToken}`;
     }
 
     const res = await fetch(url, { headers, cache: 'no-cache' });
+    if (res.status === 401) {
+      notifyPortalUnauthorized('Roster request returned HTTP 401.');
+    }
     if (!res.ok) {
       throw new Error(`Failed to fetch task force roster: HTTP ${res.status}`);
     }
@@ -363,11 +371,15 @@ export async function fetchQualificationsCatalog(
     const headers: Record<string, string> = {
       Accept: 'application/json',
     };
-    if (token) {
-      headers.Authorization = `Bearer ${token}`;
+    const effectiveToken = resolveBrowserAuthToken(token);
+    if (effectiveToken) {
+      headers.Authorization = `Bearer ${effectiveToken}`;
     }
 
     const res = await fetch(url, { headers, cache: 'no-cache' });
+    if (res.status === 401) {
+      notifyPortalUnauthorized('Qualifications catalog request returned HTTP 401.');
+    }
     if (!res.ok) {
       throw new Error(`Failed to fetch qualifications catalog: HTTP ${res.status}`);
     }
@@ -438,11 +450,15 @@ async function fetchCompanionJson<T>(endpoint: string, token?: string): Promise<
   }
 
   const headers: Record<string, string> = { Accept: 'application/json' };
-  if (token) {
-    headers.Authorization = `Bearer ${token}`;
+  const effectiveToken = resolveBrowserAuthToken(token);
+  if (effectiveToken) {
+    headers.Authorization = `Bearer ${effectiveToken}`;
   }
   const res = await fetch(endpoint, { headers, cache: 'no-cache' });
   if (!res.ok) {
+    if (res.status === 401) {
+      notifyPortalUnauthorized('Portal member detail request returned HTTP 401.');
+    }
     throw new Error(`HTTP ${res.status}`);
   }
   return (await res.json()) as T;

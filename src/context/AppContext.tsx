@@ -20,14 +20,20 @@ import {
 } from '../services/flightPlanService';
 import {
   detectDcsPaths,
+  exchangeDiscordTokenForPortalToken,
   fetchMemberPortalProfile,
   fetchStaticManifest,
+  getPortalTokenStatusCommand,
   inspectAtcRouteToolPresetsCommand,
   installAssetCommand,
   installAtcDtcFileCommand,
   installAtcKneeboardCommand,
+  isUnauthorizedError,
   loadInstalledAssets,
+  logoutPortalSessionCommand,
   mergeAtcRouteToolPresetCommand,
+  onPortalUnauthorized,
+  refreshPortalTokenCommand,
   RoutePresetManifestInfo,
   RoutePresetMergeResult,
   scanExistingInstallations,
@@ -391,6 +397,11 @@ const STORAGE_KEYS = {
   DISMISSED_NOTIFICATIONS: 'gtfo_dismissed_notifications_v1',
   SEEN_ANNOUNCEMENTS: 'gtfo_seen_announcements_v1',
 };
+
+function sanitizeSessionForStorage(session: DiscordUserSession): DiscordUserSession {
+  const { accessToken: _stripped, ...rest } = session;
+  return rest;
+}
 
 const DEFAULT_INSTALLED_ATC: InstalledAtcState = {
   installedDtcIds: {},
@@ -1932,53 +1943,154 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
   useEffect(() => {
     addLog('info', 'SYSTEM', `${STATIC_CONFIG.appTitle} initialized.`);
     refreshDcsEnv();
-
-    syncManifest();
-    syncMemberPortal();
-    syncFlightPlans();
-    syncCalendarEvents();
-    syncAnnouncements();
-    refreshTaskforceData();
-    refreshElectionsSummary();
-    refreshCampaigns();
-    refreshTrainingMaps();
-    refreshTrainingSorties();
     checkForAppUpdateAction();
+
+    const baseUrl = settings.memberPortalApiUrl || STATIC_CONFIG.portalBaseUrl;
+
+    const persistSanitizedSession = (next: DiscordUserSession) => {
+      const sanitized = sanitizeSessionForStorage(next);
+      setUserSession(sanitized);
+      localStorage.setItem(STORAGE_KEYS.SESSION, JSON.stringify(sanitized));
+      return sanitized;
+    };
+
+    const clearInvalidSession = (reason?: string) => {
+      setUserSession(null);
+      localStorage.removeItem(STORAGE_KEYS.SESSION);
+      if (reason) {
+        addLog('warn', 'AUTH', reason);
+      }
+    };
 
     if (window.location.hash.includes('access_token=')) {
       const params = new URLSearchParams(window.location.hash.slice(1));
-      const token = params.get('access_token');
+      const discordToken = params.get('access_token');
       window.history.replaceState({}, document.title, window.location.pathname);
-      if (token) {
-        verifyDiscordAccessToken(token)
-          .then((session) => {
-            setUserSession(session);
-            localStorage.setItem(STORAGE_KEYS.SESSION, JSON.stringify(session));
+      if (discordToken) {
+        verifyDiscordAccessToken(discordToken)
+          .then(async (session) => {
+            if (!session.isGuildMember || session.tier === 'guest') {
+              persistSanitizedSession({ ...session, hasPortalToken: false, portalTokenExpiresAt: null });
+              return;
+            }
+            const exchange = await exchangeDiscordTokenForPortalToken(baseUrl, discordToken);
+            const sanitized = persistSanitizedSession({
+              ...session,
+              tier:
+                exchange.tier === 'core' || exchange.tier === 'community'
+                  ? exchange.tier
+                  : session.tier,
+              roleIds:
+                exchange.roleIds && exchange.roleIds.length > 0
+                  ? exchange.roleIds
+                  : session.roleIds,
+              serverNickname: exchange.serverNickname ?? session.serverNickname,
+              hasPortalToken: true,
+              portalTokenExpiresAt: exchange.expiresAt ?? null,
+            });
             addLog(
               'success',
               'AUTH',
-              `Authenticated as ${session.globalName} — Assigned Tier: ${session.tier.toUpperCase()}`
+              `Authenticated as ${sanitized.globalName} — Assigned Tier: ${sanitized.tier.toUpperCase()}`
             );
           })
           .catch((err) => {
-            addLog('error', 'AUTH', `Discord verification error: ${String(err)}`);
+            clearInvalidSession(`Portal authentication error: ${String(err)}`);
           });
       }
-    } else if (userSession?.accessToken) {
-      verifyDiscordAccessToken(userSession.accessToken)
-        .then((fresh) => {
-          setUserSession(fresh);
-          localStorage.setItem(STORAGE_KEYS.SESSION, JSON.stringify(fresh));
+    } else if (userSession) {
+      const cachedSession = userSession;
+      getPortalTokenStatusCommand()
+        .then(async (status) => {
+          if (status.hasToken) {
+            const sanitized = persistSanitizedSession({
+              ...cachedSession,
+              hasPortalToken: true,
+            });
+
+            const expiresMs = sanitized.portalTokenExpiresAt
+              ? Date.parse(sanitized.portalTokenExpiresAt)
+              : NaN;
+            const sevenDaysMs = 7 * 24 * 60 * 60 * 1000;
+            const shouldRefresh =
+              !Number.isFinite(expiresMs) || expiresMs - Date.now() <= sevenDaysMs;
+
+            if (shouldRefresh) {
+              try {
+                const refreshed = await refreshPortalTokenCommand(baseUrl);
+                persistSanitizedSession({
+                  ...sanitized,
+                  hasPortalToken: true,
+                  portalTokenExpiresAt: refreshed.expiresAt ?? sanitized.portalTokenExpiresAt ?? null,
+                });
+              } catch (refreshErr) {
+                if (isUnauthorizedError(refreshErr)) {
+                  clearInvalidSession('Portal session expired or revoked. Please sign in with Discord.');
+                }
+              }
+            }
+            return;
+          }
+
+          if (cachedSession.accessToken) {
+            try {
+              const fresh = await verifyDiscordAccessToken(cachedSession.accessToken);
+              if (!fresh.isGuildMember || fresh.tier === 'guest') {
+                persistSanitizedSession({ ...fresh, hasPortalToken: false, portalTokenExpiresAt: null });
+                return;
+              }
+              const exchange = await exchangeDiscordTokenForPortalToken(
+                baseUrl,
+                cachedSession.accessToken
+              );
+              persistSanitizedSession({
+                ...fresh,
+                tier:
+                  exchange.tier === 'core' || exchange.tier === 'community'
+                    ? exchange.tier
+                    : fresh.tier,
+                roleIds:
+                  exchange.roleIds && exchange.roleIds.length > 0
+                    ? exchange.roleIds
+                    : fresh.roleIds,
+                serverNickname: exchange.serverNickname ?? fresh.serverNickname,
+                hasPortalToken: true,
+                portalTokenExpiresAt: exchange.expiresAt ?? null,
+              });
+              addLog('success', 'AUTH', 'Upgraded existing session to secure portal token.');
+            } catch {
+              clearInvalidSession('Saved Discord session expired. Please sign in again.');
+            }
+            return;
+          }
+
+          clearInvalidSession();
         })
         .catch(() => {
-          // Keep cached session if offline
+          // If secure store status check fails unexpectedly, keep cached only if already marked
         });
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
   useEffect(() => {
-    if (userSession?.id) {
+    const unsubscribe = onPortalUnauthorized((reason) => {
+      const baseUrl = settings.memberPortalApiUrl || STATIC_CONFIG.portalBaseUrl;
+      void logoutPortalSessionCommand(baseUrl);
+      setUserSession(null);
+      localStorage.removeItem(STORAGE_KEYS.SESSION);
+      addLog('warn', 'AUTH', `${reason} Please sign in with Discord again.`);
+    });
+    return unsubscribe;
+  }, [addLog, settings.memberPortalApiUrl]);
+
+  useEffect(() => {
+    if (
+      userSession?.id &&
+      userSession.isGuildMember &&
+      userSession.tier !== 'guest' &&
+      userSession.hasPortalToken
+    ) {
       const cached = loadCachedHomeLayout(userSession.id);
       setHomeLayout(cached || buildDefaultHomeLayout());
 
@@ -1994,6 +2106,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
 
       syncMemberPortal();
       syncManifest();
+      syncFlightPlans();
       syncCalendarEvents();
       syncAnnouncements();
       refreshTaskforceData();
@@ -2003,7 +2116,14 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       refreshTrainingSorties();
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [userSession?.id, syncMemberPortal, syncManifest]);
+  }, [
+    userSession?.id,
+    userSession?.isGuildMember,
+    userSession?.tier,
+    userSession?.hasPortalToken,
+    syncMemberPortal,
+    syncManifest,
+  ]);
 
   const isPinnedCampaignWidgetEnabled = useMemo(() => {
     return (homeLayout.widgets || []).some((w) => w.id === 'pinned_campaign' && w.enabled);
@@ -2503,7 +2623,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
           'warn',
           'AUTH',
           `Access denied for "${asset.name}": Requires ${
-            asset.requiredTier === 'core' ? 'CORE Roster' : 'Community Member'
+            asset.requiredTier === 'core' ? 'CORE Member' : 'Community Member'
           } Discord role.`
         );
         setLoginModalOpen(true);
@@ -3501,26 +3621,65 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
   const loginWithDiscordOAuth = useCallback(async () => {
     addLog('info', 'AUTH', 'Initiating Discord OAuth2 authentication...');
     const session = await startDiscordOAuthCommand();
-    setUserSession(session);
-    localStorage.setItem(STORAGE_KEYS.SESSION, JSON.stringify(session));
-    const nextProfile = buildFallbackMemberProfile(session, session.tier);
-    setMemberProfile(nextProfile);
-    localStorage.setItem(STORAGE_KEYS.PORTAL_PROFILE, JSON.stringify(nextProfile));
-    addLog(
-      'success',
-      'AUTH',
-      `Authenticated as ${session.globalName} (@${session.username}) — Clearance: ${session.tier.toUpperCase()}`
-    );
-    if (!hasConfirmedDcsPath) {
-      setPathOnboardingOpen(true);
+    const baseUrl = settings.memberPortalApiUrl || STATIC_CONFIG.portalBaseUrl;
+
+    if (session.isGuildMember && session.tier !== 'guest') {
+      if (!session.accessToken) {
+        throw new Error('Discord OAuth did not provide an access token for portal exchange.');
+      }
+
+      const exchange = await exchangeDiscordTokenForPortalToken(baseUrl, session.accessToken);
+      const sanitized = sanitizeSessionForStorage({
+        ...session,
+        tier:
+          exchange.tier === 'core' || exchange.tier === 'community'
+            ? exchange.tier
+            : session.tier,
+        roleIds:
+          exchange.roleIds && exchange.roleIds.length > 0
+            ? exchange.roleIds
+            : session.roleIds,
+        serverNickname: exchange.serverNickname ?? session.serverNickname,
+        hasPortalToken: true,
+        portalTokenExpiresAt: exchange.expiresAt ?? null,
+      });
+
+      setUserSession(sanitized);
+      localStorage.setItem(STORAGE_KEYS.SESSION, JSON.stringify(sanitized));
+      const nextProfile = buildFallbackMemberProfile(sanitized, sanitized.tier);
+      setMemberProfile(nextProfile);
+      localStorage.setItem(STORAGE_KEYS.PORTAL_PROFILE, JSON.stringify(nextProfile));
+      addLog(
+        'success',
+        'AUTH',
+        `Authenticated as ${sanitized.globalName} (@${sanitized.username}) — Clearance: ${sanitized.tier.toUpperCase()}`
+      );
+      if (!hasConfirmedDcsPath) {
+        setPathOnboardingOpen(true);
+      }
+      return;
     }
-  }, [addLog, hasConfirmedDcsPath]);
+
+    const sanitizedGuest = sanitizeSessionForStorage({
+      ...session,
+      hasPortalToken: false,
+      portalTokenExpiresAt: null,
+    });
+    setUserSession(sanitizedGuest);
+    localStorage.setItem(STORAGE_KEYS.SESSION, JSON.stringify(sanitizedGuest));
+    addLog(
+      'warn',
+      'AUTH',
+      `Discord sign-in completed for ${sanitizedGuest.globalName}, but no GTFO Community or CORE role was found.`
+    );
+  }, [addLog, hasConfirmedDcsPath, settings.memberPortalApiUrl]);
 
   useEffect(() => {
     const isVerifiedUser =
       userSession &&
       userSession.isGuildMember &&
-      userSession.tier !== 'guest';
+      userSession.tier !== 'guest' &&
+      userSession.hasPortalToken;
 
     if (isVerifiedUser && !hasConfirmedDcsPath) {
       setPathOnboardingOpen(true);
@@ -3528,10 +3687,12 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
   }, [userSession, hasConfirmedDcsPath]);
 
   const logoutDiscord = useCallback(() => {
+    const baseUrl = settings.memberPortalApiUrl || STATIC_CONFIG.portalBaseUrl;
+    void logoutPortalSessionCommand(baseUrl);
     setUserSession(null);
     localStorage.removeItem(STORAGE_KEYS.SESSION);
-    addLog('info', 'AUTH', 'Signed out of Discord.');
-  }, [addLog]);
+    addLog('info', 'AUTH', 'Signed out of Discord and revoked portal token.');
+  }, [addLog, settings.memberPortalApiUrl]);
 
   return (
     <AppContext.Provider

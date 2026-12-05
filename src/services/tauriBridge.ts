@@ -45,6 +45,266 @@ export function isTauriRuntime(): boolean {
   return typeof window !== 'undefined' && '__TAURI_INTERNALS__' in window;
 }
 
+const BROWSER_PORTAL_TOKEN_KEY = 'gtfo_portal_token_v1';
+
+type UnauthorizedListener = (reason: string) => void;
+const unauthorizedListeners = new Set<UnauthorizedListener>();
+let lastUnauthorizedAt = 0;
+
+export function onPortalUnauthorized(listener: UnauthorizedListener): () => void {
+  unauthorizedListeners.add(listener);
+  return () => {
+    unauthorizedListeners.delete(listener);
+  };
+}
+
+export function notifyPortalUnauthorized(reason = 'Session expired or revoked (HTTP 401).'): void {
+  const now = Date.now();
+  if (now - lastUnauthorizedAt < 2000) {
+    return;
+  }
+  lastUnauthorizedAt = now;
+  unauthorizedListeners.forEach((listener) => {
+    try {
+      listener(reason);
+    } catch {
+      // ignore listener errors
+    }
+  });
+}
+
+export function isUnauthorizedError(err: unknown): boolean {
+  const msg = err instanceof Error ? err.message : String(err || '');
+  return /\bHTTP\s+401\b/i.test(msg) || /\bUnauthenticated\b/i.test(msg);
+}
+
+export function getBrowserPortalToken(): string | null {
+  if (typeof window === 'undefined' || !window.sessionStorage) {
+    return null;
+  }
+  try {
+    const val = window.sessionStorage.getItem(BROWSER_PORTAL_TOKEN_KEY);
+    return val && val.trim() ? val.trim() : null;
+  } catch {
+    return null;
+  }
+}
+
+export function setBrowserPortalToken(token: string): void {
+  if (typeof window === 'undefined' || !window.sessionStorage) {
+    return;
+  }
+  try {
+    const trimmed = token.trim();
+    if (trimmed) {
+      window.sessionStorage.setItem(BROWSER_PORTAL_TOKEN_KEY, trimmed);
+    }
+  } catch {
+    // ignore storage quota errors
+  }
+}
+
+export function clearBrowserPortalToken(): void {
+  if (typeof window === 'undefined' || !window.sessionStorage) {
+    return;
+  }
+  try {
+    window.sessionStorage.removeItem(BROWSER_PORTAL_TOKEN_KEY);
+  } catch {
+    // ignore
+  }
+}
+
+export function resolveBrowserAuthToken(explicitToken?: string | null): string | undefined {
+  const stored = getBrowserPortalToken();
+  if (stored) {
+    return stored;
+  }
+  if (explicitToken && explicitToken.trim()) {
+    return explicitToken.trim();
+  }
+  return undefined;
+}
+
+function normalizePortalAuthBaseUrl(rawUrl?: string): string {
+  const url = (rawUrl || STATIC_CONFIG.portalBaseUrl)
+    .trim()
+    .replace(/\/+$/, '')
+    .replace(/\/manifest$/i, '');
+  if (!url) {
+    return 'https://members.globaltaskforceoverlord.org/api/v1/companion';
+  }
+  if (url.includes('/api/v1/companion')) {
+    return url;
+  }
+  return `${url}/api/v1/companion`;
+}
+
+export interface PortalAuthExchangeResult {
+  hasToken: boolean;
+  expiresAt?: string | null;
+  tier?: UserTier | string | null;
+  roleIds?: string[];
+  serverNickname?: string | null;
+  discordId?: string | null;
+}
+
+export interface PortalTokenRefreshResult {
+  hasToken: boolean;
+  expiresAt?: string | null;
+}
+
+export interface PortalTokenStatusResult {
+  hasToken: boolean;
+}
+
+export async function exchangeDiscordTokenForPortalToken(
+  portalBaseUrl: string,
+  discordAccessToken: string
+): Promise<PortalAuthExchangeResult> {
+  if (isTauriRuntime()) {
+    return await invoke<PortalAuthExchangeResult>('exchange_discord_token_for_portal_token', {
+      portalBaseUrl,
+      discordAccessToken,
+      deviceName: 'GTFO Companion Desktop',
+    });
+  }
+
+  const base = normalizePortalAuthBaseUrl(portalBaseUrl);
+  const resp = await fetch(`${base}/auth/discord`, {
+    method: 'POST',
+    headers: {
+      Accept: 'application/json',
+      'Content-Type': 'application/json',
+    },
+    body: JSON.stringify({
+      discord_access_token: discordAccessToken,
+      device_name: 'GTFO Companion Web Dev',
+    }),
+  });
+
+  const bodyText = await resp.text();
+  if (!resp.ok) {
+    let msg = bodyText;
+    try {
+      const errJson = JSON.parse(bodyText);
+      msg = errJson.error || errJson.message || bodyText;
+    } catch {
+      // ignore
+    }
+    throw new Error(`HTTP ${resp.status}: ${msg}`);
+  }
+
+  const data = JSON.parse(bodyText) as Record<string, unknown>;
+  const token = typeof data.token === 'string' ? data.token.trim() : '';
+  if (!token) {
+    throw new Error('Portal auth response did not include a token.');
+  }
+
+  setBrowserPortalToken(token);
+  const userObj = (data.user || {}) as Record<string, unknown>;
+
+  return {
+    hasToken: true,
+    expiresAt: typeof data.expires_at === 'string' ? data.expires_at : null,
+    tier: typeof userObj.tier === 'string' ? userObj.tier : null,
+    roleIds: Array.isArray(userObj.role_ids) ? userObj.role_ids.map(String) : [],
+    serverNickname: typeof userObj.server_nickname === 'string' ? userObj.server_nickname : null,
+    discordId: typeof userObj.discord_id === 'string' ? userObj.discord_id : null,
+  };
+}
+
+export async function refreshPortalTokenCommand(
+  portalBaseUrl: string
+): Promise<PortalTokenRefreshResult> {
+  if (isTauriRuntime()) {
+    try {
+      return await invoke<PortalTokenRefreshResult>('refresh_portal_token', {
+        portalBaseUrl,
+      });
+    } catch (err) {
+      if (isUnauthorizedError(err)) {
+        notifyPortalUnauthorized(String(err));
+      }
+      throw err;
+    }
+  }
+
+  const currentToken = getBrowserPortalToken();
+  if (!currentToken) {
+    throw new Error('HTTP 401: No stored portal token available to refresh.');
+  }
+
+  const base = normalizePortalAuthBaseUrl(portalBaseUrl);
+  const resp = await fetch(`${base}/auth/refresh`, {
+    method: 'POST',
+    headers: {
+      Accept: 'application/json',
+      Authorization: `Bearer ${currentToken}`,
+    },
+  });
+
+  const bodyText = await resp.text();
+  if (!resp.ok) {
+    if (resp.status === 401) {
+      clearBrowserPortalToken();
+      notifyPortalUnauthorized('Portal session expired (HTTP 401).');
+    }
+    throw new Error(`HTTP ${resp.status}: ${bodyText}`);
+  }
+
+  const data = JSON.parse(bodyText) as Record<string, unknown>;
+  const token = typeof data.token === 'string' ? data.token.trim() : '';
+  if (!token) {
+    throw new Error('Portal refresh response did not include a token.');
+  }
+
+  setBrowserPortalToken(token);
+  return {
+    hasToken: true,
+    expiresAt: typeof data.expires_at === 'string' ? data.expires_at : null,
+  };
+}
+
+export async function logoutPortalSessionCommand(portalBaseUrl: string): Promise<void> {
+  if (isTauriRuntime()) {
+    try {
+      await invoke('logout_portal_session', { portalBaseUrl });
+    } catch {
+      // best-effort logout
+    }
+    return;
+  }
+
+  const currentToken = getBrowserPortalToken();
+  if (currentToken) {
+    try {
+      const base = normalizePortalAuthBaseUrl(portalBaseUrl);
+      await fetch(`${base}/auth/logout`, {
+        method: 'POST',
+        headers: {
+          Accept: 'application/json',
+          Authorization: `Bearer ${currentToken}`,
+        },
+      });
+    } catch {
+      // best-effort logout
+    }
+  }
+
+  clearBrowserPortalToken();
+}
+
+export async function getPortalTokenStatusCommand(): Promise<PortalTokenStatusResult> {
+  if (isTauriRuntime()) {
+    return await invoke<PortalTokenStatusResult>('get_portal_token_status');
+  }
+
+  return {
+    hasToken: Boolean(getBrowserPortalToken()),
+  };
+}
+
 export async function detectDcsPaths(
   customOverride?: string,
   customWorldOverride?: string
@@ -299,7 +559,11 @@ export async function fetchStaticManifest(
         if (rawManifest && (Array.isArray(rawManifest.assets) || Array.isArray(rawManifest.packages))) {
           return normalizeRemoteManifest(rawManifest);
         }
-      } catch {
+      } catch (err) {
+        if (isUnauthorizedError(err)) {
+          notifyPortalUnauthorized(String(err));
+          break;
+        }
         // Fallback to HTTP fetch below if invoke fails
       }
     }
@@ -308,10 +572,15 @@ export async function fetchStaticManifest(
       const headers: Record<string, string> = {
         Accept: 'application/json',
       };
-      if (accessToken) {
-        headers['Authorization'] = `Bearer ${accessToken}`;
+      const effectiveToken = resolveBrowserAuthToken(accessToken);
+      if (effectiveToken) {
+        headers['Authorization'] = `Bearer ${effectiveToken}`;
       }
       const resp = await fetch(url, { cache: 'no-store', headers });
+      if (resp.status === 401) {
+        notifyPortalUnauthorized('Manifest request returned HTTP 401.');
+        break;
+      }
       if (resp.ok) {
         const rawManifest = (await resp.json()) as Record<string, unknown>;
         if (rawManifest && (Array.isArray(rawManifest.assets) || Array.isArray(rawManifest.packages))) {
@@ -358,7 +627,14 @@ export async function fetchMemberPortalProfile(
           fromLiveApi: true,
         };
       }
-    } catch {
+    } catch (err) {
+      if (isUnauthorizedError(err)) {
+        notifyPortalUnauthorized(String(err));
+        return {
+          profile: buildFallbackMemberProfile(session, effectiveTier),
+          fromLiveApi: false,
+        };
+      }
       // Fallback to browser fetch below if invoke fails
     }
   }
@@ -367,8 +643,9 @@ export async function fetchMemberPortalProfile(
     const headers: Record<string, string> = {
       Accept: 'application/json',
     };
-    if (session?.accessToken) {
-      headers['Authorization'] = `Bearer ${session.accessToken}`;
+    const effectiveToken = resolveBrowserAuthToken(session?.accessToken);
+    if (effectiveToken) {
+      headers['Authorization'] = `Bearer ${effectiveToken}`;
     }
 
     const resp = await fetch(endpoint, {
@@ -376,6 +653,14 @@ export async function fetchMemberPortalProfile(
       headers,
       signal: AbortSignal.timeout(6000),
     });
+
+    if (resp.status === 401) {
+      notifyPortalUnauthorized('Member profile request returned HTTP 401.');
+      return {
+        profile: buildFallbackMemberProfile(session, effectiveTier),
+        fromLiveApi: false,
+      };
+    }
 
     if (resp.ok) {
       const rawData = (await resp.json()) as Record<string, unknown>;
@@ -935,19 +1220,27 @@ export async function sendPortalApiRequest<T = any>(
   accessToken?: string
 ): Promise<T> {
   if (isTauriRuntime()) {
-    return await invoke<T>('send_portal_api_request', {
-      endpointUrl,
-      method,
-      body: body || null,
-      accessToken: accessToken || null,
-    });
+    try {
+      return await invoke<T>('send_portal_api_request', {
+        endpointUrl,
+        method,
+        body: body || null,
+        accessToken: accessToken || null,
+      });
+    } catch (err) {
+      if (isUnauthorizedError(err)) {
+        notifyPortalUnauthorized(String(err));
+      }
+      throw err;
+    }
   }
 
   const headers: Record<string, string> = {
     Accept: 'application/json',
   };
-  if (accessToken) {
-    headers['Authorization'] = `Bearer ${accessToken}`;
+  const effectiveToken = resolveBrowserAuthToken(accessToken);
+  if (effectiveToken) {
+    headers['Authorization'] = `Bearer ${effectiveToken}`;
   }
   if (body) {
     headers['Content-Type'] = 'application/json';
@@ -960,11 +1253,18 @@ export async function sendPortalApiRequest<T = any>(
   });
 
   if (!resp.ok) {
+    if (resp.status === 401) {
+      notifyPortalUnauthorized('Portal API returned HTTP 401.');
+    }
     const errorText = await resp.text();
     try {
       const errJson = JSON.parse(errorText);
-      throw new Error(errJson.message || errJson.error || `HTTP ${resp.status}`);
-    } catch {
+      const errMsg = errJson.message || errJson.error || `HTTP ${resp.status}`;
+      throw new Error(resp.status === 401 ? `HTTP 401: ${errMsg}` : errMsg);
+    } catch (parseErr) {
+      if (parseErr instanceof Error && parseErr.message.startsWith('HTTP 401:')) {
+        throw parseErr;
+      }
       throw new Error(`HTTP ${resp.status}: ${errorText}`);
     }
   }
