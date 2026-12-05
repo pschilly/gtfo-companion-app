@@ -268,6 +268,9 @@ interface AppContextValue {
   refreshTaskforceData: () => Promise<void>;
   rosterSquadronFilter: string | null;
   setRosterSquadronFilter: (filter: string | null) => void;
+  selectedRosterMemberId: number | null;
+  setSelectedRosterMemberId: (id: number | null) => void;
+  openRosterMember: (memberId: number) => void;
   navigateToRoster: (squadronFilter?: string | null) => void;
   toggleTrackedQualification: (certId: number) => void;
   toggleQualificationCheckpoint: (checkpointKey: string) => void;
@@ -371,6 +374,7 @@ interface NavigationHistoryEntry {
   selectedTrainingMapId: number | null;
   activeStatisticsSubTab: StatisticsSubTab;
   rosterSquadronFilter: string | null;
+  selectedRosterMemberId: number | null;
   selectedAnnouncementId: number | null;
 }
 
@@ -535,6 +539,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
   const [qualificationsCatalog, setQualificationsCatalog] = useState<QualificationCourse[]>([]);
   const [isLoadingTaskforce, setIsLoadingTaskforce] = useState(false);
   const [rosterSquadronFilter, setRosterSquadronFilter] = useState<string | null>(null);
+  const [selectedRosterMemberId, setSelectedRosterMemberId] = useState<number | null>(null);
 
   // S2 Operations: Campaigns State
   const [campaignsList, setCampaignsList] = useState<CampaignItem[]>([]);
@@ -724,9 +729,15 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
   }, [activeTab]);
 
   const navigateToRoster = useCallback((squadronFilter?: string | null) => {
+    setSelectedRosterMemberId(null);
     if (squadronFilter !== undefined) {
       setRosterSquadronFilter(squadronFilter);
     }
+    setActiveTab('roster');
+  }, []);
+
+  const openRosterMember = useCallback((memberId: number) => {
+    setSelectedRosterMemberId(memberId);
     setActiveTab('roster');
   }, []);
 
@@ -739,6 +750,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         selectedTrainingMapId: null,
         activeStatisticsSubTab: 'overview',
         rosterSquadronFilter: null,
+        selectedRosterMemberId: null,
         selectedAnnouncementId: null,
       },
     ],
@@ -763,6 +775,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       selectedTrainingMapId: activeTab === 'training_maps' ? selectedTrainingMapId : null,
       activeStatisticsSubTab: activeTab === 'statistics' ? activeStatisticsSubTab : 'overview',
       rosterSquadronFilter: activeTab === 'roster' ? rosterSquadronFilter : null,
+      selectedRosterMemberId: activeTab === 'roster' ? selectedRosterMemberId : null,
       selectedAnnouncementId: activeTab === 'news' ? selectedAnnouncementId : null,
     };
 
@@ -777,6 +790,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       prev.selectedTrainingMapId === next.selectedTrainingMapId &&
       prev.activeStatisticsSubTab === next.activeStatisticsSubTab &&
       prev.rosterSquadronFilter === next.rosterSquadronFilter &&
+      prev.selectedRosterMemberId === next.selectedRosterMemberId &&
       prev.selectedAnnouncementId === next.selectedAnnouncementId
     ) {
       return;
@@ -820,6 +834,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     selectedTrainingMapId,
     activeStatisticsSubTab,
     rosterSquadronFilter,
+    selectedRosterMemberId,
     selectedAnnouncementId,
   ]);
 
@@ -840,11 +855,15 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       setActiveStatisticsSubTab(entry.activeStatisticsSubTab);
     } else if (entry.activeTab === 'roster') {
       setRosterSquadronFilter(entry.rosterSquadronFilter);
+      setSelectedRosterMemberId(entry.selectedRosterMemberId);
     } else if (entry.activeTab === 'news') {
       setSelectedAnnouncementId(entry.selectedAnnouncementId);
     }
     if (entry.activeTab !== 'news') {
       setSelectedAnnouncementId(null);
+    }
+    if (entry.activeTab !== 'roster') {
+      setSelectedRosterMemberId(null);
     }
     setActiveTab(entry.activeTab);
   }, []);
@@ -1758,6 +1777,11 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
           ) {
             setSelectedFlightPlanId(target.flightPlanId);
           }
+          break;
+
+        case 'roster':
+          setSelectedRosterMemberId(target.memberId ?? null);
+          setActiveTab('roster');
           break;
 
         case 'elections':
@@ -3638,6 +3662,9 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         refreshTaskforceData,
         rosterSquadronFilter,
         setRosterSquadronFilter,
+        selectedRosterMemberId,
+        setSelectedRosterMemberId,
+        openRosterMember,
         navigateToRoster,
         toggleTrackedQualification,
         toggleQualificationCheckpoint,

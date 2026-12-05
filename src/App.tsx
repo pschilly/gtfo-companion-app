@@ -13,6 +13,7 @@ import { AssetManagerView } from './views/AssetManagerView';
 import { AwardsView } from './views/AwardsView';
 import { ChecklistView } from './views/ChecklistView';
 import { DashboardView } from './views/DashboardView';
+import { FlightLogView } from './views/FlightLogView';
 import { HomeView } from './views/HomeView';
 import { LoginGateView } from './views/LoginGateView';
 import { NewsView } from './views/NewsView';
@@ -161,6 +162,7 @@ const MainShell: React.FC = () => {
           {activeTab === 'news' && <NewsView />}
           {activeTab === 'calendar' && <EventCalendarView />}
           {activeTab === 'dashboard' && <DashboardView />}
+          {activeTab === 'flight_log' && <FlightLogView />}
           {activeTab === 'checklist' && <ChecklistView />}
           {activeTab === 'airframes' && <AirframesView />}
           {activeTab === 'qualifications' && <QualificationsView />}

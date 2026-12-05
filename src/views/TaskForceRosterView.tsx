@@ -1,5 +1,4 @@
 import React, { useMemo, useState } from 'react';
-import { createPortal } from 'react-dom';
 import {
   ArrowRight,
   ArrowsClockwise,
@@ -24,125 +23,11 @@ import {
   X,
 } from '@phosphor-icons/react';
 import { PageHeader } from '../components/PageHeader';
+import { RibbonRack } from '../components/RibbonRack';
 import { useApp } from '../context/AppContext';
-import { TaskForceMember, TaskForceRibbon } from '../types';
-import { formatShortDate, stripHtml } from '../utils/formatters';
-
-/**
- * Splits ribbons into military-standard rows:
- * - Max 3 ribbons per row.
- * - If total is not a multiple of 3, the TOP row holds the remainder (centered).
- * - Matching the GTFO web portal generator User::renderRibbonRackPng().
- */
-function getMilitaryRibbonRows<T>(items: T[], maxColumns = 3): T[][] {
-  if (!items || items.length === 0) return [];
-  const entryCount = items.length;
-  const rowsLayout: number[] = [];
-
-  if (entryCount <= maxColumns) {
-    rowsLayout.push(entryCount);
-  } else {
-    const remainder = entryCount % maxColumns;
-    if (remainder > 0) {
-      rowsLayout.push(remainder);
-    }
-    let remaining = entryCount - (remainder > 0 ? remainder : 0);
-    while (remaining > 0) {
-      rowsLayout.push(maxColumns);
-      remaining -= maxColumns;
-    }
-  }
-
-  const result: T[][] = [];
-  let currentIndex = 0;
-  for (const count of rowsLayout) {
-    result.push(items.slice(currentIndex, currentIndex + count));
-    currentIndex += count;
-  }
-  return result;
-}
-
-interface RibbonRackProps {
-  ribbons: TaskForceRibbon[];
-  rackUrl?: string | null;
-  size?: 'sm' | 'md' | 'lg';
-}
-
-const RibbonRack: React.FC<RibbonRackProps> = ({ ribbons, rackUrl, size = 'sm' }) => {
-  const [imageFailed, setImageFailed] = useState(false);
-  const rows = useMemo(() => getMilitaryRibbonRows(ribbons, 3), [ribbons]);
-
-  if (!ribbons || ribbons.length === 0) return null;
-
-  // If a pre-rendered rack PNG from User::renderRibbonRackPng() is available and hasn't errored
-  if (rackUrl && !imageFailed) {
-    const heightStyle =
-      size === 'lg' ? 'h-14 sm:h-16' : size === 'md' ? 'h-10 sm:h-12' : 'h-8 sm:h-9';
-    return (
-      <div className="flex justify-center items-center py-0.5">
-        <img
-          src={rackUrl}
-          alt="Military Ribbon Rack"
-          className={`${heightStyle} max-w-full object-contain filter drop-shadow`}
-          onError={() => setImageFailed(true)}
-          loading="lazy"
-        />
-      </div>
-    );
-  }
-
-  // Fallback: stacked dynamic CSS ribbon tiles matching military order of precedence
-  // Aspect ratio is 220:56 (~3.93:1) with seamless 0px gap between tiles
-  const tileDims =
-    size === 'lg'
-      ? 'w-24 h-6 text-xs'
-      : size === 'md'
-      ? 'w-18 h-4.5 text-[11px] leading-none'
-      : 'w-14 h-3.5 text-[10px] leading-none';
-
-  return (
-    <div className="flex flex-col items-center justify-center gap-0 py-0.5">
-      {rows.map((row, rIdx) => (
-        <div key={rIdx} className="flex justify-center items-center gap-0">
-          {row.map((ribbon, cIdx) => (
-            <div
-              key={ribbon.id || `${rIdx}-${cIdx}`}
-              title={`${ribbon.name}${ribbon.description ? `: ${stripHtml(ribbon.description)}` : ''}${
-                ribbon.issueCount && ribbon.issueCount > 1 ? ` (${ribbon.issueCount}x)` : ''
-              }`}
-              className={`relative ${tileDims} overflow-hidden border border-stone-800/80 shadow-sm shrink-0 bg-stone-900 group/ribbon cursor-help`}
-            >
-              <img
-                src={ribbon.ribbonUrl}
-                alt={ribbon.name}
-                className="w-full h-full object-fill"
-                loading="lazy"
-                onError={(e) => {
-                  e.currentTarget.style.display = 'none';
-                }}
-              />
-              {ribbon.issueCount && ribbon.issueCount > 1 && (
-                <div className="absolute inset-0 flex items-center justify-center pointer-events-none">
-                  {ribbon.numeralUrl ? (
-                    <img
-                      src={ribbon.numeralUrl}
-                      alt={`${ribbon.issueCount}x`}
-                      className="h-3 max-w-full object-contain filter drop-shadow"
-                    />
-                  ) : (
-                    <span className="font-mono font-black text-amber-300 drop-shadow-[0_1px_2px_rgba(0,0,0,0.95)]">
-                      {ribbon.issueCount}
-                    </span>
-                  )}
-                </div>
-              )}
-            </div>
-          ))}
-        </div>
-      ))}
-    </div>
-  );
-};
+import { TaskForceMember } from '../types';
+import { formatShortDate } from '../utils/formatters';
+import { RosterMemberDetailView } from './roster/RosterMemberDetailView';
 
 interface SquadronLeadershipGroup {
   name: string;
@@ -818,6 +703,8 @@ export const TaskForceRosterView: React.FC = () => {
     setActiveTab,
     rosterSquadronFilter,
     setRosterSquadronFilter,
+    selectedRosterMemberId,
+    setSelectedRosterMemberId,
   } = useApp();
 
   // Sub-view: Hierarchical Leadership (default) vs Full Roster
@@ -832,23 +719,10 @@ export const TaskForceRosterView: React.FC = () => {
   const [searchQuery, setSearchQuery] = useState('');
   const [selectedSquadron, setSelectedSquadron] = useState<string>('all');
   const [selectedAdminPosition, setSelectedAdminPosition] = useState<string>('all');
-  const [selectedMember, setSelectedMember] = useState<TaskForceMember | null>(null);
 
   // Pagination state
   const [currentPage, setCurrentPage] = useState<number>(1);
   const [pageSize, setPageSize] = useState<number>(24);
-
-  // Close inspector on Escape key
-  React.useEffect(() => {
-    if (!selectedMember) return;
-    const handleKeyDown = (e: KeyboardEvent) => {
-      if (e.key === 'Escape') {
-        setSelectedMember(null);
-      }
-    };
-    window.addEventListener('keydown', handleKeyDown);
-    return () => window.removeEventListener('keydown', handleKeyDown);
-  }, [selectedMember]);
 
   // Derive unique squadrons for filter dropdown
   const availableSquadrons = useMemo(() => {
@@ -1134,6 +1008,35 @@ export const TaskForceRosterView: React.FC = () => {
       totalUniqueLeaders: uniqueIds.size,
     };
   }, [taskForceRoster, squadronsList]);
+
+  const handleSelectMember = (member: TaskForceMember) => {
+    setSelectedRosterMemberId(member.id);
+  };
+
+  if (selectedRosterMemberId !== null) {
+    const summaryMember =
+      taskForceRoster.find((m) => m.id === selectedRosterMemberId) || null;
+    return (
+      <RosterMemberDetailView
+        memberId={selectedRosterMemberId}
+        summaryMember={summaryMember}
+        onBack={() => setSelectedRosterMemberId(null)}
+        onFilterBySquadron={(sq) => {
+          setSelectedRosterMemberId(null);
+          setActiveView('roster');
+          setSelectedSquadron(sq);
+          setRosterSquadronFilter(sq);
+          setCurrentPage(1);
+        }}
+        onFilterByAdminPosition={(pos) => {
+          setSelectedRosterMemberId(null);
+          setActiveView('roster');
+          setSelectedAdminPosition(pos);
+          setCurrentPage(1);
+        }}
+      />
+    );
+  }
 
   return (
     <div className="space-y-6 pb-12 w-full max-w-[2400px] mx-auto">
@@ -1579,7 +1482,7 @@ export const TaskForceRosterView: React.FC = () => {
                             <RosterMemberCard
                               key={member.id}
                               member={member}
-                              onSelect={setSelectedMember}
+                              onSelect={handleSelectMember}
                               onSelectAdminPosition={handleFilterByAdmin}
                             />
                           ))}
@@ -1741,7 +1644,7 @@ export const TaskForceRosterView: React.FC = () => {
                     member={member}
                     roleLabel="Senior Director"
                     tier="senior"
-                    onSelect={setSelectedMember}
+                    onSelect={handleSelectMember}
                   />
                 ))}
                 {Array.from({
@@ -1781,7 +1684,7 @@ export const TaskForceRosterView: React.FC = () => {
                     member={member}
                     roleLabel="Director"
                     tier="director"
-                    onSelect={setSelectedMember}
+                    onSelect={handleSelectMember}
                   />
                 ))}
                 {Array.from({
@@ -1893,7 +1796,7 @@ export const TaskForceRosterView: React.FC = () => {
                         members={group.co}
                         accent="emerald"
                         vacantLabel="Vacant"
-                        onSelect={setSelectedMember}
+                        onSelect={handleSelectMember}
                       />
                       <SquadronLeaderBranchRow
                         badge="XO"
@@ -1901,14 +1804,14 @@ export const TaskForceRosterView: React.FC = () => {
                         members={group.xo}
                         accent="sky"
                         vacantLabel="Vacant"
-                        onSelect={setSelectedMember}
+                        onSelect={handleSelectMember}
                       />
                       <SquadronLeaderBranchRow
                         badge="FL"
                         roleTitle="Flight Leader"
                         members={group.flightLeaders}
                         accent="amber"
-                        onSelect={setSelectedMember}
+                        onSelect={handleSelectMember}
                       />
                     </div>
                   </div>
@@ -1918,215 +1821,6 @@ export const TaskForceRosterView: React.FC = () => {
           </section>
         </div>
       )}
-
-      {/* Member Detail Modal */}
-      {selectedMember &&
-        typeof document !== 'undefined' &&
-        createPortal(
-          <div
-            onClick={() => setSelectedMember(null)}
-            className="fixed inset-0 !m-0 w-screen h-screen z-[1400] flex items-center justify-center p-4 bg-black/80 backdrop-blur-sm animate-fadeIn cursor-pointer"
-          >
-          <div
-            onClick={(e) => e.stopPropagation()}
-            className="bg-stone-900 border border-stone-700/80 rounded-2xl max-w-lg w-full overflow-hidden flex flex-col shadow-2xl cursor-default"
-          >
-            <div className="p-6 pb-4 border-b border-stone-800 flex items-start justify-between gap-4 bg-stone-950/60">
-              <div className="flex items-center gap-4">
-                <div className="w-16 h-16 rounded-2xl bg-stone-950 border border-stone-800 flex items-center justify-center p-2 shrink-0">
-                  {selectedMember.insigniaUrl ? (
-                    <img
-                      src={selectedMember.insigniaUrl}
-                      alt={selectedMember.gradeName}
-                      className="max-h-full max-w-full object-contain"
-                    />
-                  ) : (
-                    <User className="w-8 h-8 text-stone-500" />
-                  )}
-                </div>
-
-                <div>
-                  <div className="flex items-center gap-2">
-                    <span className="px-2 py-0.5 rounded bg-stone-900 border border-stone-700 text-amber-400 font-mono text-xs font-bold">
-                      {selectedMember.grade}
-                    </span>
-                    <span
-                      className={`px-2 py-0.5 rounded text-[11px] font-semibold uppercase tracking-wider ${
-                        selectedMember.isCore
-                          ? 'bg-amber-500/20 text-amber-300 border border-amber-500/40'
-                          : 'bg-stone-800 text-stone-400'
-                      }`}
-                    >
-                      {selectedMember.tier}
-                    </span>
-                  </div>
-                  <h2 className="font-display font-bold text-xl text-stone-100 mt-1">
-                    {selectedMember.callsign}
-                  </h2>
-                  <p className="text-xs text-stone-400">
-                    {selectedMember.gradeName} • {selectedMember.name}
-                  </p>
-                </div>
-              </div>
-
-              <button
-                onClick={() => setSelectedMember(null)}
-                className="p-1.5 rounded-lg bg-stone-800 text-stone-400 hover:text-stone-100 transition-colors"
-              >
-                <X className="w-5 h-5" />
-              </button>
-            </div>
-
-            <div className="p-6 space-y-4 text-xs">
-              <div className="grid grid-cols-2 gap-3 p-3 rounded-xl bg-stone-950 border border-stone-800">
-                <div>
-                  <span className="text-stone-500 text-[11px] uppercase tracking-wider font-medium">Assigned Squadron</span>
-                  <p className="text-stone-200 font-semibold mt-0.5">
-                    {selectedMember.squadron || '42nd Holding Squadron'}
-                  </p>
-                </div>
-                <div>
-                  <span className="text-stone-500 text-[11px] uppercase tracking-wider font-medium">Operational Position</span>
-                  <p className="text-stone-200 font-semibold mt-0.5">
-                    {selectedMember.position || 'Aviator'}
-                  </p>
-                </div>
-                <div>
-                  <span className="text-stone-500 text-[11px] uppercase tracking-wider font-medium">Total Earned XP</span>
-                  <p className="text-amber-400 font-mono font-bold mt-0.5">
-                    {selectedMember.xp.toLocaleString()} XP
-                  </p>
-                </div>
-                <div>
-                  <span className="text-stone-500 text-[11px] uppercase tracking-wider font-medium">Flight Identifier</span>
-                  <p className="text-stone-200 font-mono font-bold mt-0.5">
-                    {selectedMember.flightIdentifier || 'None'}
-                  </p>
-                </div>
-              </div>
-
-              {/* Administrative & Specialist Appointments */}
-              {selectedMember.adminPositions && selectedMember.adminPositions.length > 0 && (
-                <div className="space-y-2 p-3 rounded-xl bg-stone-950 border border-stone-800">
-                  <span className="text-stone-400 text-[11px] uppercase font-semibold tracking-wider flex items-center gap-1.5">
-                    <Briefcase className="w-3.5 h-3.5 text-amber-400" />
-                    <span>Administrative &amp; Specialist Appointments</span>
-                  </span>
-                  <div className="flex flex-wrap gap-2 pt-1">
-                    {selectedMember.adminPositions.map((pos, idx) => {
-                      const lower = pos.toLowerCase();
-                      const isDirector = lower.includes('director');
-                      const isSpecialist = lower.includes('specialist');
-                      const isLead = lower.includes('leadership') || lower.includes('command');
-
-                      return (
-                        <div
-                          key={idx}
-                          className={`px-3 py-1.5 rounded-lg border flex items-center gap-2 text-xs font-semibold ${
-                            isDirector
-                              ? 'bg-amber-500/15 border-amber-500/40 text-amber-300'
-                              : isSpecialist
-                              ? 'bg-orange-500/15 border-orange-500/40 text-orange-300'
-                              : isLead
-                              ? 'bg-emerald-500/15 border-emerald-500/40 text-emerald-300'
-                              : 'bg-stone-900 border-stone-800 text-stone-200'
-                          }`}
-                        >
-                          {isDirector && <Crown className="w-4 h-4 text-amber-400 shrink-0" weight="fill" />}
-                          {isSpecialist && <Sparkle className="w-4 h-4 text-orange-400 shrink-0" />}
-                          {isLead && <ShieldStar className="w-4 h-4 text-emerald-400 shrink-0" />}
-                          <span>{pos}</span>
-                        </div>
-                      );
-                    })}
-                  </div>
-                </div>
-              )}
-
-              {/* Official Ribbon Rack & Decorations (if applicable) */}
-              {selectedMember.ribbons && selectedMember.ribbons.length > 0 && (
-                <div className="space-y-3 p-3.5 rounded-xl bg-stone-950 border border-stone-800">
-                  <div className="flex items-center justify-between">
-                    <span className="text-stone-400 text-[11px] uppercase font-semibold tracking-wider flex items-center gap-1.5">
-                      <Medal className="w-3.5 h-3.5 text-amber-400" />
-                      <span>Official Military Ribbon Rack</span>
-                    </span>
-                    <span className="px-2 py-0.5 rounded bg-stone-900 border border-stone-800 text-[11px] tabular-nums text-amber-300 font-semibold">
-                      {selectedMember.ribbons.length} {selectedMember.ribbons.length === 1 ? 'Decoration' : 'Decorations'}
-                    </span>
-                  </div>
-
-                  {/* Standard Military Ribbon Rack Display (3 per row, top row centered remainder) */}
-                  <div className="p-4 rounded-xl bg-stone-900/60 border border-stone-800/80 flex flex-col items-center justify-center shadow-inner">
-                    <RibbonRack
-                      ribbons={selectedMember.ribbons}
-                      rackUrl={selectedMember.ribbonRackUrl}
-                      size="lg"
-                    />
-                  </div>
-
-                  {/* Detailed Citation Breakdown */}
-                  <div className="space-y-1.5 max-h-48 overflow-y-auto pr-1">
-                    {selectedMember.ribbons.map((ribbon, rIdx) => (
-                      <div
-                        key={rIdx}
-                        className="p-2 rounded-lg bg-stone-900/40 border border-stone-800/60 flex items-center justify-between gap-3 text-xs"
-                      >
-                        <div className="flex items-center gap-2.5 min-w-0">
-                          <div className="w-10 h-3 rounded-[2px] overflow-hidden border border-stone-700/60 shrink-0">
-                            <img src={ribbon.ribbonUrl} alt="" className="w-full h-full object-fill" />
-                          </div>
-                          <div className="min-w-0">
-                            <p className="font-semibold text-stone-200 truncate">{ribbon.name}</p>
-                            {ribbon.description && (
-                              <p className="text-[11px] text-stone-400 truncate">{stripHtml(ribbon.description)}</p>
-                            )}
-                          </div>
-                        </div>
-                        {ribbon.issueCount && ribbon.issueCount > 1 && (
-                          <span className="px-1.5 py-0.2 rounded bg-amber-500/10 border border-amber-500/30 text-[11px] tabular-nums text-amber-300 font-semibold shrink-0">
-                            {ribbon.issueCount}x Awarded
-                          </span>
-                        )}
-                      </div>
-                    ))}
-                  </div>
-                </div>
-              )}
-
-              {selectedMember.enlistedAt && (
-                <div className="flex items-center justify-between text-stone-400 px-1">
-                  <span>Task Force Enlistment:</span>
-                  <span className="text-stone-200">{formatShortDate(selectedMember.enlistedAt)}</span>
-                </div>
-              )}
-
-              <div className="pt-2 border-t border-stone-800 flex items-center justify-between text-stone-400 px-1">
-                <span>Earned Certifications:</span>
-                <span className="text-amber-300 font-bold">
-                  {selectedMember.certificatesCount || 0}
-                </span>
-              </div>
-              <div className="flex items-center justify-between text-stone-400 px-1">
-                <span>Decorations &amp; Awards:</span>
-                <span className="text-sky-300 font-bold">
-                  {selectedMember.awardsCount || 0}
-                </span>
-              </div>
-            </div>
-
-            <div className="p-4 bg-stone-950/80 border-t border-stone-800 flex justify-end">
-              <button
-                onClick={() => setSelectedMember(null)}
-                className="px-4 py-2 rounded-xl bg-amber-500 hover:bg-amber-400 text-stone-950 font-display font-bold text-xs shadow transition-colors"
-              >
-                Close Dossier
-              </button>
-            </div>
-          </div>
-        </div>,
-          document.body
-        )}
     </div>
   );
 };

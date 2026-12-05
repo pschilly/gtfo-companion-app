@@ -28,6 +28,7 @@ export type ShareLinkTarget =
       lng?: number | null;
     }
   | { type: 'atc'; flightPlanId?: number | string | null }
+  | { type: 'roster'; memberId?: number | null }
   | { type: 'elections'; electionId?: number | null }
   | { type: 'statistics'; subTab?: StatisticsSubTab; passId?: number | null };
 
@@ -172,6 +173,11 @@ export function buildDeepLinkPath(target: ShareLinkTarget): string {
         String(target.flightPlanId).trim() !== ''
         ? `atc/${encodeURIComponent(String(target.flightPlanId).trim())}`
         : 'atc';
+
+    case 'roster':
+      return target.memberId && Number(target.memberId) > 0
+        ? `roster/${Number(target.memberId)}`
+        : 'roster';
 
     case 'elections':
       return target.electionId && Number(target.electionId) > 0
@@ -419,6 +425,15 @@ export function parseDeepLinkUrl(rawUrl: string): ShareLinkTarget | null {
       return { type: 'atc', flightPlanId };
     }
     return { type: 'atc' };
+  }
+
+  if (root === 'roster') {
+    const rawMemberId = decoded[1];
+    const memberId =
+      rawMemberId && /^\d+$/.test(rawMemberId) && Number(rawMemberId) > 0
+        ? Number(rawMemberId)
+        : null;
+    return memberId ? { type: 'roster', memberId } : { type: 'roster' };
   }
 
   if (root === 'elections') {

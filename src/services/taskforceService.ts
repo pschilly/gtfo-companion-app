@@ -1,11 +1,17 @@
+import { invoke } from '@tauri-apps/api/core';
 import { GTFO_SQUADRONS, normalizePortalCdnUrl } from '../data/portalData';
 import { stripHtml } from '../utils/formatters';
 import {
   QualificationCourse,
+  RosterMemberDetail,
+  RosterMemberDetailResponse,
+  RosterMemberPermissions,
   SquadronCallsignEntry,
   SquadronDetail,
   TaskForceMember,
 } from '../types';
+import { normalizeCompanionBaseUrl } from './flightPlanService';
+import { isTauriRuntime, sendPortalApiRequest } from './tauriBridge';
 
 export interface FetchRosterOptions {
   tier?: 'core' | 'community' | 'all';
@@ -395,5 +401,285 @@ export async function fetchQualificationsCatalog(
   }
 
   return [];
+}
+
+const DEFAULT_ROSTER_PERMISSIONS: RosterMemberPermissions = {
+  can_manage_member: false,
+  can_update_status: false,
+  can_update_group: false,
+  can_change_callsign: false,
+  can_manage_xp: false,
+  can_assign_squadron: false,
+  can_dismiss_squadron: false,
+  can_override_squadron_qualification: false,
+  is_council: false,
+  is_super_admin: false,
+};
+
+async function fetchCompanionJson<T>(endpoint: string, token?: string): Promise<T> {
+  if (isTauriRuntime()) {
+    try {
+      const res = await invoke<T>('fetch_portal_api', {
+        endpointUrl: endpoint,
+        accessToken: token || null,
+      });
+      if (res) {
+        return res;
+      }
+    } catch (err) {
+      console.warn('Native fetch_portal_api failed, trying sendPortalApiRequest:', err);
+    }
+  }
+
+  try {
+    return await sendPortalApiRequest<T>(endpoint, 'GET', undefined, token);
+  } catch (err) {
+    console.warn('sendPortalApiRequest failed, trying direct fetch:', err);
+  }
+
+  const headers: Record<string, string> = { Accept: 'application/json' };
+  if (token) {
+    headers.Authorization = `Bearer ${token}`;
+  }
+  const res = await fetch(endpoint, { headers, cache: 'no-cache' });
+  if (!res.ok) {
+    throw new Error(`HTTP ${res.status}`);
+  }
+  return (await res.json()) as T;
+}
+
+function normalizeRosterMemberDetail(raw: any): RosterMemberDetail {
+  const gp = raw.gradeProgression || raw.grade_progression || null;
+  const normalizedGp = gp
+    ? {
+        currentGrade: String(gp.currentGrade || raw.grade || 'G0'),
+        currentGradeName: String(gp.currentGradeName || raw.gradeName || 'Grade 0'),
+        currentXp: Number(gp.currentXp ?? raw.xp ?? 0),
+        currentGradeXp: Number(gp.currentGradeXp ?? 0),
+        currentInsigniaUrl: gp.currentInsigniaUrl
+          ? normalizePortalCdnUrl(gp.currentInsigniaUrl, '')
+          : null,
+        nextGrade: gp.nextGrade ? String(gp.nextGrade) : null,
+        nextGradeName: gp.nextGradeName ? String(gp.nextGradeName) : null,
+        nextGradeXp: gp.nextGradeXp !== null && gp.nextGradeXp !== undefined ? Number(gp.nextGradeXp) : null,
+        nextInsigniaUrl: gp.nextInsigniaUrl
+          ? normalizePortalCdnUrl(gp.nextInsigniaUrl, '')
+          : null,
+        remainingXp: Number(gp.remainingXp ?? 0),
+        percentage: Number(gp.percentage ?? 100),
+        tierPercentage: Number(gp.tierPercentage ?? 100),
+        isMaxGrade: Boolean(gp.isMaxGrade),
+        perks: Array.isArray(gp.perks) ? gp.perks.map(String) : [],
+        nextPerks: Array.isArray(gp.nextPerks) ? gp.nextPerks.map(String) : [],
+      }
+    : null;
+
+  const adminPositions = Array.isArray(raw.adminPositions ?? raw.admin_positions)
+    ? (raw.adminPositions ?? raw.admin_positions).map(String).filter(Boolean)
+    : [];
+
+  return {
+    id: Number(raw.id || 0),
+    name: String(raw.name || raw.callsign || 'Aviator'),
+    callsign: String(raw.callsign || raw.name || 'Aviator'),
+    slug: raw.slug ? String(raw.slug) : null,
+    discordId: raw.discordId ? String(raw.discordId) : null,
+    hasDcsUcid: Boolean(raw.hasDcsUcid ?? raw.flightStats?.has_ucid ?? false),
+    group: String(raw.group || (raw.isCore ? 'CORE' : 'Community')),
+    tier: String(raw.tier || (raw.isCore ? 'CORE' : 'Community')),
+    isCore: Boolean(raw.isCore),
+    status: String(raw.status || 'active'),
+    statusLabel: String(raw.statusLabel || raw.status || 'Active'),
+    statusColor: String(raw.statusColor || 'gray'),
+    avatar: raw.avatar ? normalizePortalCdnUrl(raw.avatar, '') : null,
+    grade: String(raw.grade || 'G0'),
+    gradeName: String(raw.gradeName || 'Grade 0'),
+    rank: String(raw.rank || raw.gradeName || 'Grade 0'),
+    insigniaUrl: raw.insigniaUrl ? normalizePortalCdnUrl(raw.insigniaUrl, '') : null,
+    squadron: raw.squadron ? String(raw.squadron) : null,
+    squadronId: raw.squadronId ? Number(raw.squadronId) : null,
+    squadronAbbreviation: raw.squadronAbbreviation ? String(raw.squadronAbbreviation) : null,
+    squadronNickname: raw.squadronNickname ? String(raw.squadronNickname) : null,
+    squadronRole: raw.squadronRole ? String(raw.squadronRole) : null,
+    squadronEmblemUrl: raw.squadronEmblemUrl
+      ? normalizePortalCdnUrl(raw.squadronEmblemUrl, '')
+      : null,
+    position: raw.position ? String(raw.position) : 'Aviator',
+    positionCode: raw.positionCode ? String(raw.positionCode) : null,
+    flightIdentifier: raw.flightIdentifier ? String(raw.flightIdentifier) : null,
+    primaryAirframe: raw.primaryAirframe ? String(raw.primaryAirframe) : null,
+    primaryAirframeAbbreviation: raw.primaryAirframeAbbreviation
+      ? String(raw.primaryAirframeAbbreviation)
+      : null,
+    squadrons: Array.isArray(raw.squadrons)
+      ? raw.squadrons.map((sq: any) => ({
+          id: Number(sq.id || 0),
+          name: String(sq.name || ''),
+          abbreviation: sq.abbreviation ? String(sq.abbreviation) : null,
+          nickname: sq.nickname ? String(sq.nickname) : null,
+          role: sq.role ? String(sq.role) : null,
+          emblemUrl: sq.emblemUrl ? normalizePortalCdnUrl(sq.emblemUrl, '') : null,
+          position: String(sq.position || 'Aviator'),
+          positionCode: sq.positionCode ? String(sq.positionCode) : null,
+          flightIdentifier: sq.flightIdentifier ? String(sq.flightIdentifier) : null,
+        }))
+      : [],
+    adminPositions,
+    adminPositionDetails: Array.isArray(raw.adminPositionDetails) ? raw.adminPositionDetails : [],
+    primaryAdminPosition: raw.primaryAdminPosition
+      ? String(raw.primaryAdminPosition)
+      : adminPositions[0] || null,
+    isCouncil: Boolean(raw.isCouncil || raw.isCouncilMember),
+    isCouncilMember: Boolean(raw.isCouncil || raw.isCouncilMember),
+    isLeadership: Boolean(raw.isLeadership || raw.isSquadronLeader),
+    isSquadronLeader: Boolean(raw.isLeadership || raw.isSquadronLeader),
+    isSpecialist: Boolean(raw.isSpecialist),
+    ribbons: Array.isArray(raw.ribbons)
+      ? raw.ribbons.map((r: any) => ({
+          id: Number(r.id || 0),
+          name: String(r.name || 'Award'),
+          description: r.description ? stripHtml(String(r.description)) : null,
+          ribbonUrl: normalizePortalCdnUrl(r.ribbonUrl || r.ribbon_url, ''),
+          medalUrl:
+            r.medalUrl || r.medal_url ? normalizePortalCdnUrl(r.medalUrl || r.medal_url, '') : null,
+          issueCount: Number(r.issueCount || r.issue_count || 1),
+          numeralUrl:
+            r.numeralUrl || r.numeral_url
+              ? normalizePortalCdnUrl(r.numeralUrl || r.numeral_url, '')
+              : null,
+        }))
+      : [],
+    ribbonRackUrl:
+      raw.ribbonRackUrl || raw.ribbon_rack_url
+        ? normalizePortalCdnUrl(String(raw.ribbonRackUrl || raw.ribbon_rack_url), '')
+        : null,
+    xp: Number(raw.xp || 0),
+    gradeProgression: normalizedGp,
+    enlistedAt: raw.enlistedAt ? String(raw.enlistedAt) : null,
+    appliedAt: raw.appliedAt ? String(raw.appliedAt) : null,
+    timeServedMonths: typeof raw.timeServedMonths === 'number' ? raw.timeServedMonths : undefined,
+    timeServedLabel: raw.timeServedLabel ? String(raw.timeServedLabel) : undefined,
+    certificatesCount: Number(raw.certificatesCount || 0),
+    awardsCount: Number(raw.awardsCount || 0),
+    qualifiedAirframes: Array.isArray(raw.qualifiedAirframes)
+      ? raw.qualifiedAirframes.map((af: any) => ({
+          id: Number(af.id || 0),
+          name: String(af.name || ''),
+          abbreviation: String(af.abbreviation || ''),
+          dcsEntity: String(af.dcsEntity || af.dcs_entity || ''),
+          imageUrl: af.imageUrl || af.image_url ? normalizePortalCdnUrl(af.imageUrl || af.image_url, '') : null,
+          isPrimary: Boolean(af.isPrimary ?? af.is_primary),
+          isPilot: Boolean(af.isPilot ?? af.is_pilot),
+          isCrew: Boolean(af.isCrew ?? af.is_crew),
+          isInstructor: Boolean(af.isInstructor ?? af.is_instructor),
+          role: String(af.role || 'pilot'),
+          roleLabel: String(af.roleLabel || af.role_label || 'Pilot'),
+          status: String(af.status || 'qualified'),
+          discordRole: af.discordRole || af.discord_role,
+          squadron: af.squadron ? String(af.squadron) : undefined,
+        }))
+      : [],
+    certificates: Array.isArray(raw.certificates) ? raw.certificates : [],
+    awards: Array.isArray(raw.awards)
+      ? raw.awards.map((aw: any) => ({
+          ...aw,
+          ribbonUrl: aw.ribbonUrl || aw.ribbon_url ? normalizePortalCdnUrl(aw.ribbonUrl || aw.ribbon_url, '') : null,
+          medalUrl: aw.medalUrl || aw.medal_url ? normalizePortalCdnUrl(aw.medalUrl || aw.medal_url, '') : null,
+          numeralUrl:
+            aw.numeralUrl || aw.numeral_url
+              ? normalizePortalCdnUrl(aw.numeralUrl || aw.numeral_url, '')
+              : null,
+        }))
+      : [],
+    serviceRecords: Array.isArray(raw.serviceRecords) ? raw.serviceRecords : [],
+    serviceRecordStats: raw.serviceRecordStats || {
+      totalRsvps: 0,
+      attended: 0,
+      absent: 0,
+      pending: 0,
+      rate: null,
+      rateFormatted: 'N/A',
+      totalEntries: Array.isArray(raw.serviceRecords) ? raw.serviceRecords.length : 0,
+    },
+    flightStats: raw.flightStats || null,
+    dcsAvailable: raw.dcsAvailable !== undefined ? Boolean(raw.dcsAvailable) : true,
+    portalUrl: raw.portalUrl ? String(raw.portalUrl) : null,
+  };
+}
+
+/**
+ * Fetch an elaborated Task Force Roster member dossier, with graceful fallback from summary/member dossier.
+ */
+export async function fetchRosterMemberDetail(
+  portalBaseUrl: string,
+  memberId: number,
+  options?: {
+    viewerDiscordId?: string;
+    fallbackSummary?: TaskForceMember | null;
+    token?: string;
+  }
+): Promise<RosterMemberDetailResponse> {
+  const cleanBase = normalizeCompanionBaseUrl(portalBaseUrl);
+  const query = new URLSearchParams();
+  if (options?.viewerDiscordId) {
+    query.set('discord_id', options.viewerDiscordId);
+  }
+  const qs = query.toString() ? `?${query.toString()}` : '';
+  const endpoint = `${cleanBase}/roster/${memberId}${qs}`;
+
+  try {
+    const res = await fetchCompanionJson<RosterMemberDetailResponse>(endpoint, options?.token);
+    if (res && res.member) {
+      return {
+        success: Boolean(res.success ?? true),
+        member: normalizeRosterMemberDetail(res.member),
+        viewer_permissions: {
+          ...DEFAULT_ROSTER_PERMISSIONS,
+          ...(res.viewer_permissions || {}),
+        },
+        portal_url: res.portal_url ?? res.member.portalUrl ?? null,
+      };
+    }
+  } catch (err) {
+    console.warn('fetchRosterMemberDetail failed, attempting fallback enrichment:', err);
+  }
+
+  const summary = options?.fallbackSummary;
+  let memberDossierRaw: Record<string, any> | null = null;
+  if (summary?.discordId) {
+    try {
+      memberDossierRaw = await fetchCompanionJson<Record<string, any>>(
+        `${cleanBase}/member/${encodeURIComponent(String(summary.discordId))}`,
+        options?.token
+      );
+    } catch {
+      memberDossierRaw = null;
+    }
+  }
+
+  if (summary || memberDossierRaw) {
+    const merged = normalizeRosterMemberDetail({
+      ...(summary || {}),
+      id: summary?.id ?? memberId,
+      name: summary?.name ?? memberDossierRaw?.callsign ?? 'Aviator',
+      callsign: summary?.callsign ?? memberDossierRaw?.callsign ?? 'Aviator',
+      gradeProgression: memberDossierRaw?.gradeProgression ?? null,
+      qualifiedAirframes: memberDossierRaw?.qualifiedAirframes ?? [],
+      certificates: memberDossierRaw?.certificates ?? [],
+      awards: memberDossierRaw?.awards ?? [],
+      serviceRecords: memberDossierRaw?.serviceRecords ?? [],
+      serviceRecordStats: memberDossierRaw?.serviceRecordStats ?? undefined,
+      hasDcsUcid: Boolean(memberDossierRaw?.dcsUcid),
+    });
+
+    return {
+      success: true,
+      member: merged,
+      viewer_permissions: DEFAULT_ROSTER_PERMISSIONS,
+      portal_url: null,
+    };
+  }
+
+  throw new Error('Unable to load member dossier from the Task Force portal.');
 }
 

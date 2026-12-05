@@ -1,5 +1,6 @@
-import React, { useState } from 'react';
+import React, { useCallback, useEffect, useState } from 'react';
 import {
+  AirplaneInFlight,
   AirplaneTilt,
   ArrowCircleUp,
   ArrowRight,
@@ -19,10 +20,12 @@ import {
   Warning,
 } from '@phosphor-icons/react';
 import { PageHeader } from '../components/PageHeader';
+import { PersonalFlightRecordSection } from '../components/PersonalFlightRecordSection';
 import { STATIC_CONFIG } from '../config/constants';
 import { useApp } from '../context/AppContext';
 import { GTFO_GRADE_META } from '../data/portalData';
-import { MemberGradeLevel } from '../types';
+import { fetchStatisticsOverview } from '../services/statisticsService';
+import { MemberGradeLevel, StatisticsOverviewResponse } from '../types';
 
 export const DashboardView: React.FC = () => {
   const {
@@ -48,6 +51,38 @@ export const DashboardView: React.FC = () => {
   } = useApp();
 
   const [isSyncingPortal, setIsSyncingPortal] = useState(false);
+  const [flightStatsOverview, setFlightStatsOverview] =
+    useState<StatisticsOverviewResponse | null>(null);
+  const [isLoadingFlightStats, setIsLoadingFlightStats] = useState(true);
+  const [flightStatsError, setFlightStatsError] = useState<string | null>(null);
+
+  const loadPersonalFlightStats = useCallback(async () => {
+    setIsLoadingFlightStats(true);
+    setFlightStatsError(null);
+    try {
+      const res = await fetchStatisticsOverview(
+        settings.memberPortalApiUrl,
+        { discordId: userSession?.id || memberProfile.discordId },
+        userSession?.accessToken
+      );
+      setFlightStatsOverview(res);
+    } catch (err) {
+      setFlightStatsError(
+        err instanceof Error ? err.message : 'Unable to load personal flight telemetry.'
+      );
+    } finally {
+      setIsLoadingFlightStats(false);
+    }
+  }, [
+    memberProfile.discordId,
+    settings.memberPortalApiUrl,
+    userSession?.accessToken,
+    userSession?.id,
+  ]);
+
+  useEffect(() => {
+    loadPersonalFlightStats();
+  }, [loadPersonalFlightStats]);
 
   const airframes = memberProfile.qualifiedAirframes || [];
   const qualifiedOnlyAirframes = airframes.filter(
@@ -70,7 +105,7 @@ export const DashboardView: React.FC = () => {
   const handlePortalRefresh = async () => {
     setIsSyncingPortal(true);
     try {
-      await Promise.all([syncMemberPortal(), syncManifest()]);
+      await Promise.all([syncMemberPortal(), syncManifest(), loadPersonalFlightStats()]);
     } finally {
       setIsSyncingPortal(false);
     }
@@ -488,8 +523,62 @@ export const DashboardView: React.FC = () => {
         </div>
       </div>
 
+      {/* PERSONAL FLIGHT RECORD (DCSServerBot Telemetry) */}
+      <PersonalFlightRecordSection
+        title="Your Flight Record"
+        subtitle="Personal DCSServerBot flight telemetry & operational sortie attendance across all GTFO servers"
+        personal={flightStatsOverview?.personal ?? null}
+        dcsAvailable={flightStatsOverview?.dcs_available ?? true}
+        isLoading={isLoadingFlightStats && !flightStatsOverview}
+        errorMessage={flightStatsError}
+        variant="compact"
+        headerAction={
+          <button
+            type="button"
+            onClick={() => setActiveTab('flight_log')}
+            className="px-3 py-1.5 rounded-xl bg-stone-950 hover:bg-stone-800 border border-stone-800 hover:border-amber-500/40 text-xs font-semibold text-amber-400 flex items-center gap-1.5 transition-colors cursor-pointer"
+          >
+            <span>Open Flight Log</span>
+            <ArrowRight className="w-3.5 h-3.5" />
+          </button>
+        }
+      />
+
       {/* DOSSIER SUB-PAGES SHOWCASE STRIP */}
-      <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
+      <div className="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-4 gap-4">
+        {/* Flight Log Card */}
+        <div
+          onClick={() => setActiveTab('flight_log')}
+          className="p-5 rounded-2xl bg-stone-900/90 border border-stone-800 hover:border-sky-500/50 cursor-pointer transition-all flex flex-col justify-between space-y-3 group shadow-lg hover:shadow-sky-500/5"
+        >
+          <div className="flex items-start justify-between">
+            <div className="flex items-center gap-3">
+              <div className="w-10 h-10 rounded-xl bg-sky-500/10 border border-sky-500/30 flex items-center justify-center shrink-0 group-hover:scale-105 transition-transform">
+                <AirplaneInFlight className="w-5 h-5 text-sky-400" />
+              </div>
+              <div className="min-w-0">
+                <h3 className="font-display font-bold text-stone-100 text-base group-hover:text-sky-300 transition-colors truncate">
+                  Flight Log
+                </h3>
+                <p className="text-xs text-stone-400 truncate">
+                  Personal Flight Telemetry
+                </p>
+              </div>
+            </div>
+            <span className="px-2 py-0.5 rounded-full bg-stone-950 border border-stone-800 text-sky-300 font-mono text-xs font-bold shrink-0">
+              {(flightStatsOverview?.personal?.flight_hours ?? 0).toLocaleString()}h
+            </span>
+          </div>
+          <div className="flex items-center justify-between text-xs text-stone-400 pt-2.5 border-t border-stone-800/80">
+            <span className="tabular-nums">
+              {(flightStatsOverview?.personal?.takeoffs ?? 0).toLocaleString()} TO /{' '}
+              {(flightStatsOverview?.personal?.landings ?? 0).toLocaleString()} LDG
+            </span>
+            <span className="text-sky-400 group-hover:translate-x-0.5 transition-transform flex items-center gap-1 font-semibold">
+              View Flight Log <ArrowRight className="w-3.5 h-3.5" />
+            </span>
+          </div>
+        </div>
         {/* Airframes Card */}
         <div
           onClick={() => setActiveTab('airframes')}

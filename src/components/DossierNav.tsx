@@ -1,5 +1,6 @@
 import React from 'react';
 import {
+  AirplaneInFlight,
   AirplaneTilt,
   Certificate,
   Check,
@@ -25,6 +26,11 @@ export const DossierNav: React.FC = () => {
       id: 'dashboard',
       label: 'Dossier Overview',
       icon: <SquaresFour className="w-4 h-4" />,
+    },
+    {
+      id: 'flight_log',
+      label: 'Flight Log',
+      icon: <AirplaneInFlight className="w-4 h-4" />,
     },
     {
       id: 'airframes',

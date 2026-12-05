@@ -6,16 +6,15 @@ import {
   Anchor,
   ArrowRight,
   ArrowsClockwise,
-  CalendarCheck,
   Crosshair,
   Fire,
   GasPump,
   Parachute,
   Skull,
-  UserCircle,
   Users,
   Warning,
 } from '@phosphor-icons/react';
+import { PersonalFlightRecordSection } from '../../components/PersonalFlightRecordSection';
 import { useApp } from '../../context/AppContext';
 import { fetchStatisticsOverview } from '../../services/statisticsService';
 import { StatisticsOverviewResponse, StatisticsSubTab } from '../../types';
@@ -144,49 +143,6 @@ export const StatisticsOverviewTab: React.FC<StatisticsOverviewTabProps> = ({
     },
   ];
 
-  const personalCards = [
-    {
-      label: 'Flight Hours',
-      value: (personal?.flight_hours ?? 0).toLocaleString(),
-      icon: <AirplaneInFlight className="w-4 h-4 text-sky-400" weight="duotone" />,
-    },
-    {
-      label: 'Takeoffs',
-      value: (personal?.takeoffs ?? 0).toLocaleString(),
-      icon: <AirplaneTakeoff className="w-4 h-4 text-amber-400" weight="duotone" />,
-    },
-    {
-      label: 'Landings',
-      value: (personal?.landings ?? 0).toLocaleString(),
-      icon: <AirplaneLanding className="w-4 h-4 text-emerald-400" weight="duotone" />,
-    },
-    {
-      label: 'Ejections',
-      value: (personal?.ejections ?? 0).toLocaleString(),
-      icon: <Parachute className="w-4 h-4 text-orange-400" weight="duotone" />,
-    },
-    {
-      label: 'Crashes',
-      value: (personal?.crashes ?? 0).toLocaleString(),
-      icon: <Fire className="w-4 h-4 text-red-400" weight="duotone" />,
-    },
-    {
-      label: 'Kills',
-      value: (personal?.kills ?? 0).toLocaleString(),
-      icon: <Crosshair className="w-4 h-4 text-rose-400" weight="duotone" />,
-    },
-    {
-      label: 'Deaths',
-      value: (personal?.deaths ?? 0).toLocaleString(),
-      icon: <Skull className="w-4 h-4 text-stone-300" weight="duotone" />,
-    },
-    {
-      label: 'Refuelings',
-      value: (personal?.refuelings ?? 0).toLocaleString(),
-      icon: <GasPump className="w-4 h-4 text-cyan-400" weight="duotone" />,
-    },
-  ];
-
   return (
     <div className="space-y-6">
       {/* Server Filter Strip */}
@@ -308,92 +264,12 @@ export const StatisticsOverviewTab: React.FC<StatisticsOverviewTabProps> = ({
       </section>
 
       {/* Personal Flight Record */}
-      <section className="rounded-2xl border border-stone-800 bg-stone-900/75 p-5 space-y-4">
-        <div className="flex flex-wrap items-center justify-between gap-3">
-          <div className="flex items-center gap-2.5">
-            <UserCircle className="w-5 h-5 text-sky-400" weight="duotone" />
-            <div>
-              <h2 className="font-display font-bold text-base text-stone-100">
-                Your Flight Record
-              </h2>
-              <p className="text-xs text-stone-400">
-                Personal DCSServerBot flight telemetry &amp; sortie attendance across selected servers
-              </p>
-            </div>
-          </div>
-
-          {personal && (
-            <div className="flex items-center gap-2 px-3 py-1.5 rounded-xl bg-stone-950 border border-stone-800 text-xs">
-              <CalendarCheck className="w-4 h-4 text-amber-400" weight="duotone" />
-              <span className="text-stone-400">Operational Attendance:</span>
-              <span className="font-mono font-bold text-stone-100">
-                {personal.attendance.attended} / {personal.attendance.total_rsvps}
-              </span>
-              {personal.attendance.rate_formatted && personal.attendance.rate_formatted !== 'N/A' && (
-                <span className="text-emerald-400 font-mono font-semibold">
-                  ({personal.attendance.rate_formatted})
-                </span>
-              )}
-            </div>
-          )}
-        </div>
-
-        {personal && !personal.has_ucid ? (
-          <div className="rounded-xl border border-stone-800 bg-stone-950/70 p-4 text-xs text-stone-400">
-            Your portal account does not have a linked DCS UCID yet. Link your DCS account via the
-            DCS Server Bot to track your personal flight hours, takeoffs, landings, kills, and
-            refuelings here.
-          </div>
-        ) : (
-          <>
-            <div className="grid grid-cols-2 sm:grid-cols-4 lg:grid-cols-8 gap-2.5">
-              {personalCards.map((c) => (
-                <div
-                  key={c.label}
-                  className="rounded-xl border border-stone-800 bg-stone-950/80 p-3 space-y-1"
-                >
-                  <div className="flex items-center justify-between gap-1">
-                    <span className="text-[11px] text-stone-400 truncate">{c.label}</span>
-                    {c.icon}
-                  </div>
-                  <div className="text-lg font-display font-bold text-stone-100 tabular-nums">
-                    {c.value}
-                  </div>
-                </div>
-              ))}
-            </div>
-
-            {personal && (
-              <div className="flex flex-wrap items-center gap-x-4 gap-y-1.5 pt-2 border-t border-stone-800/80 text-xs text-stone-400 font-mono">
-                <span>
-                  Air-to-Air: <strong className="text-stone-200">{personal.kills_planes}</strong>
-                </span>
-                <span>
-                  Helicopters: <strong className="text-stone-200">{personal.kills_helicopters}</strong>
-                </span>
-                <span>
-                  Ground: <strong className="text-stone-200">{personal.kills_ground}</strong>
-                </span>
-                <span>
-                  SAMs: <strong className="text-stone-200">{personal.kills_sams}</strong>
-                </span>
-                <span>
-                  Ships: <strong className="text-stone-200">{personal.kills_ships}</strong>
-                </span>
-                <span>
-                  PvP Kills: <strong className="text-emerald-400">{personal.pvp_kills}</strong>
-                </span>
-                <span>
-                  Teamkills:{' '}
-                  <strong className={personal.teamkills > 0 ? 'text-amber-400' : 'text-stone-200'}>
-                    {personal.teamkills}
-                  </strong>
-                </span>
-              </div>
-            )}
-          </>
-        )}
-      </section>
+      <PersonalFlightRecordSection
+        personal={personal ?? null}
+        dcsAvailable={overview?.dcs_available ?? true}
+        hideDcsWarning
+        variant="compact"
+      />
 
       {/* LSO & RSO Grading Boards Quick Access */}
       <section className="grid grid-cols-1 lg:grid-cols-2 gap-4">

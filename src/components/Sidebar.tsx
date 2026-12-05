@@ -1,5 +1,6 @@
 import React, { useEffect, useRef, useState } from 'react';
 import {
+  AirplaneInFlight,
   AirplaneLanding,
   AirplaneTakeoff,
   AirplaneTilt,
@@ -80,6 +81,7 @@ export const Sidebar: React.FC = () => {
     activeElectionSummary,
     currentAppVersion,
     setSelectedAnnouncementId,
+    setSelectedRosterMemberId,
   } = useApp();
 
   const [showLogoutConfirm, setShowLogoutConfirm] = useState(false);
@@ -170,35 +172,35 @@ export const Sidebar: React.FC = () => {
     {
       subTab: 'overview',
       label: 'Overview',
-      icon: <Rows className="w-3.5 h-3.5" />,
+      icon: <Rows className="w-4 h-4" />,
     },
     {
       subTab: 'map',
       label: 'Campaign Map',
-      icon: <MapTrifold className="w-3.5 h-3.5" />,
+      icon: <MapTrifold className="w-4 h-4" />,
     },
     {
       subTab: 'lore',
       label: 'Campaign Lore',
-      icon: <BookOpen className="w-3.5 h-3.5" />,
+      icon: <BookOpen className="w-4 h-4" />,
       badge: activeSidebarCampaign?.loresCount || undefined,
     },
     {
       subTab: 'missions',
       label: 'Missions',
-      icon: <AirplaneTakeoff className="w-3.5 h-3.5" />,
+      icon: <AirplaneTakeoff className="w-4 h-4" />,
       badge: activeSidebarCampaign?.missions.length || undefined,
     },
     {
       subTab: 'intel',
       label: 'Intel Reports',
-      icon: <Binoculars className="w-3.5 h-3.5" />,
+      icon: <Binoculars className="w-4 h-4" />,
       badge: getCampaignTotalIntelCount(activeSidebarCampaign) || undefined,
     },
     {
       subTab: 'airframes',
       label: 'Airframes',
-      icon: <AirplaneTilt className="w-3.5 h-3.5" />,
+      icon: <AirplaneTilt className="w-4 h-4" />,
       badge:
         activeSidebarCampaign?.totalTrackedAirframes ||
         activeSidebarCampaign?.airframeSquadronGroups.length ||
@@ -214,17 +216,17 @@ export const Sidebar: React.FC = () => {
     {
       subTab: 'overview',
       label: 'Overview',
-      icon: <ChartBar className="w-3.5 h-3.5" />,
+      icon: <ChartBar className="w-4 h-4" />,
     },
     {
       subTab: 'lso_board',
       label: 'LSO Board',
-      icon: <Anchor className="w-3.5 h-3.5" />,
+      icon: <Anchor className="w-4 h-4" />,
     },
     {
       subTab: 'rso_board',
       label: 'RSO Board',
-      icon: <AirplaneLanding className="w-3.5 h-3.5" />,
+      icon: <AirplaneLanding className="w-4 h-4" />,
     },
   ];
 
@@ -247,32 +249,37 @@ export const Sidebar: React.FC = () => {
         {
           id: 'dashboard',
           label: 'Overview',
-          icon: <SquaresFour className="w-4 h-4" />,
+          icon: <SquaresFour className="w-[18px] h-[18px]" />,
           badge: memberProfile?.grade,
           badgeColor: 'bg-amber-500/20 text-amber-300 border border-amber-500/40',
         },
         {
+          id: 'flight_log',
+          label: 'Flight Log',
+          icon: <AirplaneInFlight className="w-[18px] h-[18px]" />,
+        },
+        {
           id: 'airframes',
           label: 'Airframes',
-          icon: <AirplaneTilt className="w-4 h-4" />,
+          icon: <AirplaneTilt className="w-[18px] h-[18px]" />,
           badge: memberProfile.qualifiedAirframes?.length || undefined,
         },
         {
           id: 'qualifications',
           label: 'Certifications',
-          icon: <Certificate className="w-4 h-4" />,
+          icon: <Certificate className="w-[18px] h-[18px]" />,
           badge: memberProfile.certificates?.length || undefined,
         },
         {
           id: 'awards',
           label: 'Awards & Ribbons',
-          icon: <Medal className="w-4 h-4" />,
+          icon: <Medal className="w-[18px] h-[18px]" />,
           badge: memberProfile.awards?.length || undefined,
         },
         {
           id: 'service_record',
           label: 'Service Record',
-          icon: <Scroll className="w-4 h-4" />,
+          icon: <Scroll className="w-[18px] h-[18px]" />,
           badge: memberProfile.serviceRecords?.length || undefined,
         },
       ],
@@ -284,17 +291,17 @@ export const Sidebar: React.FC = () => {
         {
           id: 'squadrons',
           label: 'Squadrons',
-          icon: <AirplaneTilt className="w-4 h-4" />,
+          icon: <AirplaneTilt className="w-[18px] h-[18px]" />,
         },
         {
           id: 'roster',
           label: 'Taskforce Roster',
-          icon: <UserList className="w-4 h-4" />,
+          icon: <UserList className="w-[18px] h-[18px]" />,
         },
         {
           id: 'elections',
           label: 'GTFO Elections',
-          icon: <Scales className="w-4 h-4" />,
+          icon: <Scales className="w-[18px] h-[18px]" />,
           badge:
             activeElectionSummary &&
             (activeElectionSummary.status === 'nominations_open' ||
@@ -317,14 +324,14 @@ export const Sidebar: React.FC = () => {
         {
           id: 'campaigns',
           label: 'Campaigns',
-          icon: <Crosshair className="w-4 h-4" />,
+          icon: <Crosshair className="w-[18px] h-[18px]" />,
           badge: activeCampaignsCount > 0 ? activeCampaignsCount : undefined,
           badgeColor: 'bg-amber-500/20 text-amber-300 border border-amber-500/40',
         },
         {
           id: 'atc',
           label: 'Air Traffic Control',
-          icon: <Compass className="w-4 h-4" />,
+          icon: <Compass className="w-[18px] h-[18px]" />,
           badge: memberFlightPlans?.length || undefined,
           badgeColor: 'bg-amber-500/20 text-amber-300 border border-amber-500/40',
         },
@@ -335,36 +342,36 @@ export const Sidebar: React.FC = () => {
       icon: <GraduationCap className="w-4 h-4" />,
       items: [
         {
+          id: 'statistics',
+          label: 'Statistical Analysis Centre',
+          icon: <ChartBar className="w-[18px] h-[18px]" />,
+        },
+        {
           id: 'training_missions',
           label: 'Training Missions',
-          icon: <AirplaneTakeoff className="w-4 h-4" />,
+          icon: <AirplaneTakeoff className="w-[18px] h-[18px]" />,
           badge: upcomingTrainingSortiesCount > 0 ? upcomingTrainingSortiesCount : undefined,
           badgeColor: 'bg-sky-500/20 text-sky-300 border border-sky-500/40 font-bold',
         },
         {
           id: 'training_maps',
           label: 'Training Maps',
-          icon: <MapTrifold className="w-4 h-4" />,
+          icon: <MapTrifold className="w-[18px] h-[18px]" />,
           badge: trainingMapsList.length > 0 ? trainingMapsList.length : undefined,
           badgeColor: 'bg-sky-500/20 text-sky-300 border border-sky-500/40',
         },
         {
           id: 'qualifications_zone',
           label: 'Qualifications Zone',
-          icon: <GraduationCap className="w-4 h-4" />,
+          icon: <GraduationCap className="w-[18px] h-[18px]" />,
           badge: (settings.trackedQualificationIds || []).length > 0
             ? `${(settings.trackedQualificationIds || []).length}`
             : undefined,
           badgeColor: 'bg-amber-500/20 text-amber-300 border border-amber-500/40 font-bold',
         },
         {
-          id: 'statistics',
-          label: 'Statistical Analysis Centre',
-          icon: <ChartBar className="w-4 h-4" />,
-        },
-        {
           label: 'Knowledge Base',
-          icon: <BookOpen className="w-4 h-4" />,
+          icon: <BookOpen className="w-[18px] h-[18px]" />,
           href: STATIC_CONFIG.kbUrl,
         },
       ],
@@ -376,7 +383,7 @@ export const Sidebar: React.FC = () => {
         {
           id: 'library',
           label: 'Asset Manager',
-          icon: <Package className="w-4 h-4" />,
+          icon: <Package className="w-[18px] h-[18px]" />,
           badge: outdatedAssets.length > 0 ? outdatedAssets.length : totalAssetsCount,
           badgeColor:
             outdatedAssets.length > 0
@@ -394,7 +401,7 @@ export const Sidebar: React.FC = () => {
     <aside
       ref={sidebarRef}
       className={`${
-        isCollapsed ? 'w-[68px]' : 'w-64'
+        isCollapsed ? 'w-[68px]' : 'w-[272px]'
       } bg-stone-950/95 border-r border-stone-800/80 flex flex-col justify-between shrink-0 select-none transition-all duration-200 relative z-50`}
     >
       {/* Top Community Branding Header */}
@@ -559,10 +566,10 @@ export const Sidebar: React.FC = () => {
 
                       {isPopoutOpen && (
                         <div className="absolute left-full top-0 pl-2 z-50">
-                          <div className="w-56 rounded-2xl bg-stone-950/95 backdrop-blur-xl border border-stone-800 shadow-2xl shadow-black p-2 space-y-1 ring-1 ring-white/10">
+                          <div className="w-64 rounded-2xl bg-stone-950/95 backdrop-blur-xl border border-stone-800 shadow-2xl shadow-black p-2 space-y-1 ring-1 ring-white/10">
                             <div className="px-2.5 py-1.5 border-b border-stone-800/80 flex items-center gap-2 text-amber-400">
                               <span className="shrink-0">{section.icon}</span>
-                              <span className="font-display uppercase tracking-wider text-xs font-bold truncate">
+                              <span className="font-display uppercase tracking-wider text-[13px] font-bold truncate">
                                 {section.title}
                               </span>
                             </div>
@@ -580,13 +587,13 @@ export const Sidebar: React.FC = () => {
                                         setPinnedSection(null);
                                         setHoveredSection(null);
                                       }}
-                                      className="w-full flex items-center justify-between px-3 py-2 rounded-xl text-sm transition-all duration-150 text-stone-400 hover:text-stone-200 hover:bg-stone-900/80 group"
+                                      className="w-full flex items-center justify-between px-3 py-2 rounded-xl text-[15px] transition-all duration-150 text-stone-400 hover:text-stone-200 hover:bg-stone-900/80 group"
                                     >
                                       <div className="flex items-center gap-2.5 min-w-0">
                                         <span className="text-stone-400 group-hover:text-amber-400 transition-colors shrink-0">
                                           {item.icon}
                                         </span>
-                                        <span className="font-display text-[13px] group-hover:text-amber-300 transition-colors truncate">
+                                        <span className="font-display text-[15px] group-hover:text-amber-300 transition-colors truncate">
                                           {item.label}
                                         </span>
                                       </div>
@@ -601,11 +608,12 @@ export const Sidebar: React.FC = () => {
                                     <button
                                       type="button"
                                       onClick={() => {
+                                        if (item.id === 'roster') setSelectedRosterMemberId(null);
                                         if (item.id) setActiveTab(item.id);
                                         setPinnedSection(null);
                                         setHoveredSection(null);
                                       }}
-                                      className={`w-full flex items-center justify-between px-3 py-2 rounded-xl text-sm transition-all duration-150 ${
+                                      className={`w-full flex items-center justify-between gap-2 px-3 py-2 rounded-xl text-[15px] transition-all duration-150 ${
                                         isActive
                                           ? 'font-semibold text-amber-400 bg-amber-500/10'
                                           : 'text-stone-400 hover:text-stone-200 hover:bg-stone-900/80'
@@ -619,7 +627,7 @@ export const Sidebar: React.FC = () => {
                                         >
                                           {item.icon}
                                         </span>
-                                        <span className="font-display text-[13px] truncate">
+                                        <span className="font-display text-[15px] truncate">
                                           {item.label}
                                         </span>
                                       </div>
@@ -652,7 +660,7 @@ export const Sidebar: React.FC = () => {
                                                 setPinnedSection(null);
                                                 setHoveredSection(null);
                                               }}
-                                              className={`w-full flex items-center justify-between px-2.5 py-1.5 rounded-lg text-xs transition-all ${
+                                              className={`w-full flex items-center justify-between px-2.5 py-1.5 rounded-lg text-sm transition-all ${
                                                 isSubActive
                                                   ? 'text-amber-300 bg-amber-500/10 font-semibold'
                                                   : 'text-stone-400 hover:text-stone-200 hover:bg-stone-900/70'
@@ -688,14 +696,14 @@ export const Sidebar: React.FC = () => {
                                                 setPinnedSection(null);
                                                 setHoveredSection(null);
                                               }}
-                                              className={`w-full flex items-center justify-between px-2.5 py-1.5 rounded-lg text-xs transition-all ${
+                                              className={`w-full flex items-center justify-between px-2.5 py-1.5 rounded-lg text-sm transition-all ${
                                                 isSubActive
                                                   ? 'text-sky-300 bg-sky-500/10 font-semibold'
                                                   : 'text-stone-400 hover:text-stone-200 hover:bg-stone-900/70'
                                               }`}
                                             >
                                               <span className="flex items-center gap-2 truncate">
-                                                <MapTrifold className="w-3.5 h-3.5 shrink-0" />
+                                                <MapTrifold className="w-4 h-4 shrink-0" />
                                                 <span className="truncate">{tm.name}</span>
                                               </span>
                                               {tm.upcomingSortiesCount > 0 && (
@@ -727,7 +735,7 @@ export const Sidebar: React.FC = () => {
                                                 setPinnedSection(null);
                                                 setHoveredSection(null);
                                               }}
-                                              className={`w-full flex items-center justify-between px-2.5 py-1.5 rounded-lg text-xs transition-all ${
+                                              className={`w-full flex items-center justify-between px-2.5 py-1.5 rounded-lg text-sm transition-all ${
                                                 isSubActive
                                                   ? 'text-sky-300 bg-sky-500/10 font-semibold'
                                                   : 'text-stone-400 hover:text-stone-200 hover:bg-stone-900/70'
@@ -760,33 +768,33 @@ export const Sidebar: React.FC = () => {
               <div className="mb-1 space-y-1">
                 <button
                   onClick={() => setActiveTab('home')}
-                  className={`w-full flex items-center justify-between px-3 py-2 rounded-lg text-sm transition-all duration-150 relative ${
+                  className={`w-full flex items-center justify-between px-3 py-2 rounded-lg text-[15px] transition-all duration-150 relative ${
                     activeTab === 'home'
                       ? 'font-semibold text-amber-400 bg-amber-500/10 shadow-sm'
                       : 'text-stone-400 hover:text-stone-200 hover:bg-stone-900/70'
                   }`}
                 >
-                  <div className="flex items-center gap-2.5">
-                    <span className={activeTab === 'home' ? 'text-amber-400' : 'text-stone-400'}>
-                      <House className="w-4 h-4" />
+                  <div className="flex items-center gap-2.5 min-w-0">
+                    <span className={`shrink-0 ${activeTab === 'home' ? 'text-amber-400' : 'text-stone-400'}`}>
+                      <House className="w-[18px] h-[18px]" />
                     </span>
-                    <span className="font-display text-[13px]">Home</span>
+                    <span className="font-display text-[15px] truncate">Home</span>
                   </div>
                 </button>
 
                 <button
                   onClick={() => setActiveTab('calendar')}
-                  className={`w-full flex items-center justify-between px-3 py-2 rounded-lg text-sm transition-all duration-150 relative ${
+                  className={`w-full flex items-center justify-between px-3 py-2 rounded-lg text-[15px] transition-all duration-150 relative ${
                     activeTab === 'calendar'
                       ? 'font-semibold text-amber-400 bg-amber-500/10 shadow-sm'
                       : 'text-stone-400 hover:text-stone-200 hover:bg-stone-900/70'
                   }`}
                 >
-                  <div className="flex items-center gap-2.5">
-                    <span className={activeTab === 'calendar' ? 'text-amber-400' : 'text-stone-400'}>
-                      <CalendarBlank className="w-4 h-4" />
+                  <div className="flex items-center gap-2.5 min-w-0">
+                    <span className={`shrink-0 ${activeTab === 'calendar' ? 'text-amber-400' : 'text-stone-400'}`}>
+                      <CalendarBlank className="w-[18px] h-[18px]" />
                     </span>
-                    <span className="font-display text-[13px]">Event Calendar</span>
+                    <span className="font-display text-[15px] truncate">Event Calendar</span>
                   </div>
                 </button>
 
@@ -795,17 +803,17 @@ export const Sidebar: React.FC = () => {
                     setSelectedAnnouncementId(null);
                     setActiveTab('news');
                   }}
-                  className={`w-full flex items-center justify-between px-3 py-2 rounded-lg text-sm transition-all duration-150 relative ${
+                  className={`w-full flex items-center justify-between px-3 py-2 rounded-lg text-[15px] transition-all duration-150 relative ${
                     activeTab === 'news'
                       ? 'font-semibold text-amber-400 bg-amber-500/10 shadow-sm'
                       : 'text-stone-400 hover:text-stone-200 hover:bg-stone-900/70'
                   }`}
                 >
-                  <div className="flex items-center gap-2.5">
-                    <span className={activeTab === 'news' ? 'text-amber-400' : 'text-stone-400'}>
-                      <Newspaper className="w-4 h-4" />
+                  <div className="flex items-center gap-2.5 min-w-0">
+                    <span className={`shrink-0 ${activeTab === 'news' ? 'text-amber-400' : 'text-stone-400'}`}>
+                      <Newspaper className="w-[18px] h-[18px]" />
                     </span>
-                    <span className="font-display text-[13px]">Task Force News</span>
+                    <span className="font-display text-[15px] truncate">Task Force News</span>
                   </div>
                 </button>
               </div>
@@ -819,7 +827,7 @@ export const Sidebar: React.FC = () => {
                     <button
                       type="button"
                       onClick={() => toggleSection(section.title, section.items)}
-                      className={`w-full flex items-center justify-between px-2.5 py-1.5 text-xs font-semibold tracking-wide rounded-lg hover:bg-stone-900/60 transition-all group cursor-pointer ${
+                      className={`w-full flex items-center justify-between px-2.5 py-1.5 text-[13px] font-semibold tracking-wide rounded-lg hover:bg-stone-900/60 transition-all group cursor-pointer ${
                         isSectionActive
                           ? 'text-amber-400 bg-amber-500/5'
                           : 'text-stone-400 hover:text-stone-200'
@@ -829,7 +837,7 @@ export const Sidebar: React.FC = () => {
                         <span className="text-amber-400/80 group-hover:text-amber-300 transition-colors shrink-0">
                           {section.icon}
                         </span>
-                        <span className="font-display uppercase tracking-wider text-xs truncate">
+                        <span className="font-display uppercase tracking-wider text-[13px] truncate">
                           {section.title}
                         </span>
                         {!isOpen && isSectionActive && (
@@ -855,17 +863,17 @@ export const Sidebar: React.FC = () => {
                                   href={item.href}
                                   target="_blank"
                                   rel="noreferrer"
-                                  className="w-full flex items-center justify-between px-3 py-2 rounded-lg text-sm transition-all duration-150 text-stone-400 hover:text-stone-200 hover:bg-stone-900/70 group"
+                                  className="w-full flex items-center justify-between gap-2 px-3 py-2 rounded-lg text-[15px] transition-all duration-150 text-stone-400 hover:text-stone-200 hover:bg-stone-900/70 group"
                                 >
-                                  <div className="flex items-center gap-2.5">
-                                    <span className="text-stone-400 group-hover:text-amber-400 transition-colors">
+                                  <div className="flex items-center gap-2.5 min-w-0">
+                                    <span className="text-stone-400 group-hover:text-amber-400 transition-colors shrink-0">
                                       {item.icon}
                                     </span>
-                                    <span className="font-display text-[13px] group-hover:text-amber-300 transition-colors">
+                                    <span className="font-display text-[15px] group-hover:text-amber-300 transition-colors truncate">
                                       {item.label}
                                     </span>
                                   </div>
-                                  <ArrowSquareOut className="w-3.5 h-3.5 text-stone-500 group-hover:text-amber-400 transition-colors" />
+                                  <ArrowSquareOut className="w-3.5 h-3.5 text-stone-500 group-hover:text-amber-400 transition-colors shrink-0" />
                                 </a>
                               </li>
                             );
@@ -874,18 +882,21 @@ export const Sidebar: React.FC = () => {
                           return (
                             <li key={item.id} className="relative space-y-1">
                               <button
-                                onClick={() => item.id && setActiveTab(item.id)}
-                                className={`w-full flex items-center justify-between px-3 py-2 rounded-lg text-sm transition-all duration-150 relative ${
+                                onClick={() => {
+                                  if (item.id === 'roster') setSelectedRosterMemberId(null);
+                                  if (item.id) setActiveTab(item.id);
+                                }}
+                                className={`w-full flex items-center justify-between gap-2 px-3 py-2 rounded-lg text-[15px] transition-all duration-150 relative ${
                                   isActive
                                     ? 'font-semibold text-amber-400 bg-amber-500/10 before:content-[""] before:absolute before:-left-[17px] before:top-1/2 before:-translate-y-1/2 before:h-2 before:w-2 before:rounded-full before:bg-amber-400 before:shadow-[0_0_8px_#fbbf24]'
                                     : 'text-stone-400 hover:text-stone-200 hover:bg-stone-900/70'
                                 }`}
                               >
-                                <div className="flex items-center gap-2.5">
-                                  <span className={isActive ? 'text-amber-400' : 'text-stone-400'}>
+                                <div className="flex items-center gap-2.5 min-w-0">
+                                  <span className={`shrink-0 ${isActive ? 'text-amber-400' : 'text-stone-400'}`}>
                                     {item.icon}
                                   </span>
-                                  <span className="font-display text-[13px]">{item.label}</span>
+                                  <span className="font-display text-[15px] truncate">{item.label}</span>
                                 </div>
                                 {item.badge !== undefined && item.badge !== 0 && (
                                   <span
@@ -913,7 +924,7 @@ export const Sidebar: React.FC = () => {
                                             setActiveCampaignSubTab(sub.subTab);
                                             setActiveTab('campaigns');
                                           }}
-                                          className={`w-full flex items-center justify-between px-2.5 py-1.5 rounded-lg text-xs transition-all ${
+                                          className={`w-full flex items-center justify-between px-2.5 py-1.5 rounded-lg text-sm transition-all ${
                                             isSubActive
                                               ? 'font-semibold text-amber-300 bg-amber-500/10'
                                               : 'text-stone-400 hover:text-stone-200 hover:bg-stone-900/70'
@@ -954,7 +965,7 @@ export const Sidebar: React.FC = () => {
                                               setSelectedTrainingMapId(tm.id);
                                               setActiveTab('training_maps');
                                             }}
-                                            className={`w-full flex items-center justify-between px-2.5 py-1.5 rounded-lg text-xs transition-all ${
+                                            className={`w-full flex items-center justify-between px-2.5 py-1.5 rounded-lg text-sm transition-all ${
                                               isSubActive
                                                 ? 'font-semibold text-sky-300 bg-sky-500/10'
                                                 : 'text-stone-400 hover:text-stone-200 hover:bg-stone-900/70'
@@ -966,7 +977,7 @@ export const Sidebar: React.FC = () => {
                                                   isSubActive ? 'text-sky-400' : 'text-stone-500'
                                                 }
                                               >
-                                                <MapTrifold className="w-3.5 h-3.5" />
+                                                <MapTrifold className="w-4 h-4" />
                                               </span>
                                               <span className="truncate">{tm.name}</span>
                                             </span>
@@ -996,7 +1007,7 @@ export const Sidebar: React.FC = () => {
                                             setActiveStatisticsSubTab(sub.subTab);
                                             setActiveTab('statistics');
                                           }}
-                                          className={`w-full flex items-center justify-between px-2.5 py-1.5 rounded-lg text-xs transition-all ${
+                                          className={`w-full flex items-center justify-between px-2.5 py-1.5 rounded-lg text-sm transition-all ${
                                             isSubActive
                                               ? 'font-semibold text-sky-300 bg-sky-500/10'
                                               : 'text-stone-400 hover:text-stone-200 hover:bg-stone-900/70'
@@ -1112,7 +1123,7 @@ export const Sidebar: React.FC = () => {
                 <Gear className={`w-4 h-4 ${activeTab === 'settings' ? 'text-amber-400 animate-spin-slow' : ''}`} />
               </div>
               <div className="text-left min-w-0">
-                <span className="font-display font-bold text-sm block leading-tight text-stone-200 group-hover:text-amber-300">
+                <span className="font-display font-bold text-[15px] block leading-tight text-stone-200 group-hover:text-amber-300">
                   Settings
                 </span>
               </div>

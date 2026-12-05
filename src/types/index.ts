@@ -16,6 +16,7 @@ export type NavigationTab =
   | 'home'
   | 'news'
   | 'dashboard'
+  | 'flight_log'
   | 'checklist'
   | 'airframes'
   | 'qualifications'
@@ -821,6 +822,81 @@ export interface TaskForceMember {
   enlistedAt?: string | null;
   certificatesCount?: number;
   awardsCount?: number;
+}
+
+export interface RosterMemberPermissions {
+  can_manage_member: boolean;
+  can_update_status: boolean;
+  can_update_group: boolean;
+  can_change_callsign: boolean;
+  can_manage_xp: boolean;
+  can_assign_squadron: boolean;
+  can_dismiss_squadron: boolean;
+  can_override_squadron_qualification: boolean;
+  is_council: boolean;
+  is_super_admin: boolean;
+}
+
+export interface RosterMemberSquadronEntry {
+  id: number;
+  name: string;
+  abbreviation?: string | null;
+  nickname?: string | null;
+  role?: string | null;
+  emblemUrl?: string | null;
+  position: string;
+  positionCode?: string | null;
+  flightIdentifier?: string | null;
+}
+
+export interface RosterMemberGradeProgression {
+  currentGrade: string;
+  currentGradeName: string;
+  currentXp: number;
+  currentGradeXp: number;
+  currentInsigniaUrl?: string | null;
+  nextGrade?: string | null;
+  nextGradeName?: string | null;
+  nextGradeXp?: number | null;
+  nextInsigniaUrl?: string | null;
+  remainingXp: number;
+  percentage: number;
+  tierPercentage: number;
+  isMaxGrade: boolean;
+  perks?: string[];
+  nextPerks?: string[];
+}
+
+export interface RosterMemberDetail extends TaskForceMember {
+  slug?: string | null;
+  hasDcsUcid?: boolean;
+  statusLabel?: string;
+  statusColor?: string;
+  appliedAt?: string | null;
+  timeServedMonths?: number;
+  timeServedLabel?: string;
+  squadronId?: number | null;
+  squadronNickname?: string | null;
+  squadronRole?: string | null;
+  positionCode?: string | null;
+  squadrons?: RosterMemberSquadronEntry[];
+  adminPositionDetails?: AdminPositionDetail[];
+  gradeProgression?: RosterMemberGradeProgression | null;
+  qualifiedAirframes: QualifiedAirframe[];
+  certificates: MemberCertificate[];
+  awards: MemberAward[];
+  serviceRecords: ServiceRecordEntry[];
+  serviceRecordStats: ServiceRecordStats;
+  flightStats?: PersonalFlightStats | null;
+  dcsAvailable?: boolean;
+  portalUrl?: string | null;
+}
+
+export interface RosterMemberDetailResponse {
+  success: boolean;
+  member: RosterMemberDetail;
+  viewer_permissions: RosterMemberPermissions;
+  portal_url?: string | null;
 }
 
 export interface SquadronOperatedAirframe {

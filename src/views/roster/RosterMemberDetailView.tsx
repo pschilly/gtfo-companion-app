@@ -1,0 +1,1699 @@
+import React, { useCallback, useEffect, useMemo, useState } from 'react';
+import {
+  AirplaneInFlight,
+  AirplaneTakeoff,
+  AirplaneTilt,
+  ArrowLeft,
+  ArrowRight,
+  ArrowSquareOut,
+  ArrowsClockwise,
+  Briefcase,
+  Calendar,
+  CalendarCheck,
+  CaretDown,
+  CaretUp,
+  Certificate,
+  CheckCircle,
+  Crosshair,
+  Crown,
+  GraduationCap,
+  IdentificationBadge,
+  MagnifyingGlass,
+  Medal,
+  NotePencil,
+  Scroll,
+  Shield,
+  ShieldCheck,
+  ShieldStar,
+  Sparkle,
+  SquaresFour,
+  Star,
+  TrendDown,
+  TrendUp,
+  User,
+  UserCheck,
+  UserPlus,
+  Users,
+  UsersFour,
+  X,
+  XCircle,
+} from '@phosphor-icons/react';
+import { PageHeader } from '../../components/PageHeader';
+import { PersonalFlightRecordSection } from '../../components/PersonalFlightRecordSection';
+import { RibbonRack } from '../../components/RibbonRack';
+import { ShareLinkButton } from '../../components/ShareLinkButton';
+import { AugmenteeBadge } from '../../components/SortieAarWorkbench';
+import { STATIC_CONFIG } from '../../config/constants';
+import { useApp } from '../../context/AppContext';
+import { GTFO_GRADE_META } from '../../data/portalData';
+import { fetchRosterMemberDetail } from '../../services/taskforceService';
+import {
+  MemberGradeLevel,
+  RosterMemberDetail,
+  RosterMemberPermissions,
+  ServiceRecordEntry,
+  TaskForceMember,
+} from '../../types';
+import { formatShortDate, stripHtml } from '../../utils/formatters';
+
+type MemberDetailSubTab =
+  | 'overview'
+  | 'airframes'
+  | 'certificates'
+  | 'awards'
+  | 'service_record'
+  | 'flight_log';
+
+type ServiceFilterGroup =
+  | 'all'
+  | 'sorties'
+  | 'progression'
+  | 'certifications'
+  | 'squadron'
+  | 'admin';
+
+const DEFAULT_VIEWER_PERMISSIONS: RosterMemberPermissions = {
+  can_manage_member: false,
+  can_update_status: false,
+  can_update_group: false,
+  can_change_callsign: false,
+  can_manage_xp: false,
+  can_assign_squadron: false,
+  can_dismiss_squadron: false,
+  can_override_squadron_qualification: false,
+  is_council: false,
+  is_super_admin: false,
+};
+
+function getServiceRecordVisuals(entry: ServiceRecordEntry): {
+  icon: React.ReactNode;
+  badgeClass: string;
+  iconBoxClass: string;
+  group: ServiceFilterGroup;
+} {
+  const type = (entry.type || 'note').toLowerCase();
+  switch (type) {
+    case 'enlistment':
+      return {
+        icon: <UserCheck weight="duotone" className="w-4 h-4" />,
+        badgeClass: 'bg-emerald-500/15 text-emerald-300 border-emerald-500/30',
+        iconBoxClass: 'bg-emerald-500/15 text-emerald-400 border-emerald-500/30',
+        group: 'squadron',
+      };
+    case 'squadron':
+      return {
+        icon: <UsersFour weight="duotone" className="w-4 h-4" />,
+        badgeClass: 'bg-amber-500/15 text-amber-300 border-amber-500/30',
+        iconBoxClass: 'bg-amber-500/15 text-amber-400 border-amber-500/30',
+        group: 'squadron',
+      };
+    case 'grade':
+      return {
+        icon: <Shield weight="duotone" className="w-4 h-4" />,
+        badgeClass: 'bg-emerald-500/15 text-emerald-300 border-emerald-500/30',
+        iconBoxClass: 'bg-emerald-500/15 text-emerald-400 border-emerald-500/30',
+        group: 'progression',
+      };
+    case 'certificate':
+      return {
+        icon: <Certificate weight="duotone" className="w-4 h-4" />,
+        badgeClass: 'bg-sky-500/15 text-sky-300 border-sky-500/30',
+        iconBoxClass: 'bg-sky-500/15 text-sky-400 border-sky-500/30',
+        group: 'certifications',
+      };
+    case 'xp_award':
+      return {
+        icon: <TrendUp weight="duotone" className="w-4 h-4" />,
+        badgeClass: 'bg-emerald-500/15 text-emerald-300 border-emerald-500/30',
+        iconBoxClass: 'bg-emerald-500/15 text-emerald-400 border-emerald-500/30',
+        group: 'progression',
+      };
+    case 'xp_penalty':
+      return {
+        icon: <TrendDown weight="duotone" className="w-4 h-4" />,
+        badgeClass: 'bg-rose-500/15 text-rose-300 border-rose-500/30',
+        iconBoxClass: 'bg-rose-500/15 text-rose-400 border-rose-500/30',
+        group: 'progression',
+      };
+    case 'callsign_change':
+      return {
+        icon: <IdentificationBadge weight="duotone" className="w-4 h-4" />,
+        badgeClass: 'bg-sky-500/15 text-sky-300 border-sky-500/30',
+        iconBoxClass: 'bg-sky-500/15 text-sky-400 border-sky-500/30',
+        group: 'admin',
+      };
+    case 'operation-sortie':
+      return {
+        icon: <AirplaneTakeoff weight="duotone" className="w-4 h-4" />,
+        badgeClass: 'bg-sky-500/15 text-sky-300 border-sky-500/30',
+        iconBoxClass: 'bg-sky-500/15 text-sky-400 border-sky-500/30',
+        group: 'sorties',
+      };
+    case 'opfor-sortie':
+      return {
+        icon: <Crosshair weight="duotone" className="w-4 h-4" />,
+        badgeClass: 'bg-rose-500/15 text-rose-300 border-rose-500/30',
+        iconBoxClass: 'bg-rose-500/15 text-rose-400 border-rose-500/30',
+        group: 'sorties',
+      };
+    case 'training-sortie':
+      return {
+        icon: <GraduationCap weight="duotone" className="w-4 h-4" />,
+        badgeClass: 'bg-amber-500/15 text-amber-300 border-amber-500/30',
+        iconBoxClass: 'bg-amber-500/15 text-amber-400 border-amber-500/30',
+        group: 'sorties',
+      };
+    case 'augmentee-sortie':
+      return {
+        icon: <UserPlus weight="duotone" className="w-4 h-4" />,
+        badgeClass: 'bg-violet-500/15 text-violet-300 border-violet-500/30',
+        iconBoxClass: 'bg-violet-500/15 text-violet-400 border-violet-500/30',
+        group: 'sorties',
+      };
+    default:
+      return {
+        icon: <NotePencil weight="duotone" className="w-4 h-4" />,
+        badgeClass: 'bg-stone-800 text-stone-300 border-stone-700',
+        iconBoxClass: 'bg-stone-800 text-stone-300 border-stone-700',
+        group: 'admin',
+      };
+  }
+}
+
+export interface RosterMemberDetailViewProps {
+  memberId: number;
+  summaryMember?: TaskForceMember | null;
+  onBack: () => void;
+  onFilterBySquadron: (squadronName: string) => void;
+  onFilterByAdminPosition: (position: string) => void;
+}
+
+export const RosterMemberDetailView: React.FC<RosterMemberDetailViewProps> = ({
+  memberId,
+  summaryMember,
+  onBack,
+  onFilterBySquadron,
+  onFilterByAdminPosition,
+}) => {
+  const {
+    settings,
+    userSession,
+    setActiveTab,
+    devPermissionOverrides,
+  } = useApp();
+
+  const [detail, setDetail] = useState<RosterMemberDetail | null>(null);
+  const [viewerPermissions, setViewerPermissions] =
+    useState<RosterMemberPermissions>(DEFAULT_VIEWER_PERMISSIONS);
+  const [portalUrl, setPortalUrl] = useState<string | null>(null);
+  const [isLoading, setIsLoading] = useState(true);
+  const [isRefreshing, setIsRefreshing] = useState(false);
+  const [errorMessage, setErrorMessage] = useState<string | null>(null);
+
+  const [activeSubTab, setActiveSubTab] = useState<MemberDetailSubTab>('overview');
+  const [certSearch, setCertSearch] = useState('');
+  const [expandedCertIds, setExpandedCertIds] = useState<Record<number, boolean>>({});
+  const [recordFilter, setRecordFilter] = useState<ServiceFilterGroup>('all');
+  const [recordSearch, setRecordSearch] = useState('');
+
+  const loadMemberDetail = useCallback(
+    async (silent = false) => {
+      if (silent) {
+        setIsRefreshing(true);
+      } else {
+        setIsLoading(true);
+      }
+      setErrorMessage(null);
+
+      try {
+        const res = await fetchRosterMemberDetail(
+          settings.memberPortalApiUrl || STATIC_CONFIG.portalBaseUrl,
+          memberId,
+          {
+            viewerDiscordId: userSession?.id,
+            fallbackSummary: summaryMember,
+            token: userSession?.accessToken,
+          }
+        );
+        setDetail(res.member);
+        setViewerPermissions(res.viewer_permissions);
+        setPortalUrl(res.portal_url || res.member.portalUrl || null);
+      } catch (err) {
+        setErrorMessage(
+          err instanceof Error ? err.message : 'Unable to load member dossier.'
+        );
+      } finally {
+        setIsLoading(false);
+        setIsRefreshing(false);
+      }
+    },
+    [
+      memberId,
+      settings.memberPortalApiUrl,
+      summaryMember,
+      userSession?.accessToken,
+      userSession?.id,
+    ]
+  );
+
+  useEffect(() => {
+    setDetail(null);
+    setActiveSubTab('overview');
+    setCertSearch('');
+    setExpandedCertIds({});
+    setRecordFilter('all');
+    setRecordSearch('');
+    loadMemberDetail(false);
+  }, [memberId, loadMemberDetail]);
+
+  useEffect(() => {
+    const handleKeyDown = (e: KeyboardEvent) => {
+      if (e.key !== 'Escape') return;
+      const target = e.target as HTMLElement | null;
+      if (
+        target &&
+        (['INPUT', 'TEXTAREA', 'SELECT'].includes(target.tagName) || target.isContentEditable)
+      ) {
+        return;
+      }
+      onBack();
+    };
+    window.addEventListener('keydown', handleKeyDown);
+    return () => window.removeEventListener('keydown', handleKeyDown);
+  }, [onBack]);
+
+  const effectivePermissions = useMemo<RosterMemberPermissions>(() => {
+    if (!import.meta.env.DEV || !devPermissionOverrides.enabled) {
+      return viewerPermissions;
+    }
+    if (devPermissionOverrides.forceRecordsReadOnly) {
+      return { ...DEFAULT_VIEWER_PERMISSIONS };
+    }
+    const mp = devPermissionOverrides.mapPermissions || {};
+    if (mp.isCouncil || mp.isSuperAdmin) {
+      return {
+        can_manage_member: true,
+        can_update_status: true,
+        can_update_group: true,
+        can_change_callsign: true,
+        can_manage_xp: true,
+        can_assign_squadron: true,
+        can_dismiss_squadron: true,
+        can_override_squadron_qualification: Boolean(mp.isSuperAdmin),
+        is_council: Boolean(mp.isCouncil || mp.isSuperAdmin),
+        is_super_admin: Boolean(mp.isSuperAdmin),
+      };
+    }
+    return viewerPermissions;
+  }, [devPermissionOverrides, viewerPermissions]);
+
+  const displayMember = detail || summaryMember || null;
+
+  const isOwnDossier = Boolean(
+    displayMember?.discordId &&
+      userSession?.id &&
+      String(displayMember.discordId) === String(userSession.id)
+  );
+
+  const gradeKey = (displayMember?.grade as MemberGradeLevel) || 'G0';
+  const gradeMeta = GTFO_GRADE_META[gradeKey] || GTFO_GRADE_META.G0;
+  const gradeProgression = detail?.gradeProgression || null;
+
+  const xpProgressPercent = useMemo(() => {
+    if (!gradeProgression) return 0;
+    if (gradeProgression.isMaxGrade) return 100;
+    if (typeof gradeProgression.tierPercentage === 'number' && gradeProgression.tierPercentage > 0) {
+      return Math.min(100, Math.max(4, gradeProgression.tierPercentage));
+    }
+    if (typeof gradeProgression.percentage === 'number' && gradeProgression.percentage > 0) {
+      return Math.min(100, Math.max(4, gradeProgression.percentage));
+    }
+    return 0;
+  }, [gradeProgression]);
+
+  const airframes = detail?.qualifiedAirframes || [];
+  const qualifiedAirframes = airframes.filter(
+    (af) => (af.status || 'qualified').toLowerCase() !== 'in_training'
+  );
+  const trainingAirframes = airframes.filter(
+    (af) => (af.status || 'qualified').toLowerCase() === 'in_training'
+  );
+  const primaryAirframe =
+    qualifiedAirframes.find((a) => a.isPrimary) ||
+    airframes.find((a) => a.isPrimary) ||
+    qualifiedAirframes[0] ||
+    null;
+  const assignedDisplayAirframe =
+    primaryAirframe?.name || displayMember?.primaryAirframe || '';
+
+  const certificates = detail?.certificates || [];
+  const awards = detail?.awards || [];
+  const serviceRecords = detail?.serviceRecords || [];
+  const serviceStats = detail?.serviceRecordStats;
+
+  const filteredCertificates = useMemo(() => {
+    if (!certSearch.trim()) return certificates;
+    const q = certSearch.toLowerCase();
+    return certificates.filter(
+      (c) =>
+        c.code.toLowerCase().includes(q) ||
+        c.name.toLowerCase().includes(q) ||
+        (c.airframe && c.airframe.toLowerCase().includes(q)) ||
+        (c.description && c.description.toLowerCase().includes(q))
+    );
+  }, [certificates, certSearch]);
+
+  const filteredServiceRecords = useMemo(() => {
+    return serviceRecords.filter((entry) => {
+      if (recordFilter !== 'all') {
+        const { group } = getServiceRecordVisuals(entry);
+        if (group !== recordFilter) return false;
+      }
+      if (!recordSearch.trim()) return true;
+      const q = recordSearch.toLowerCase();
+      return (
+        entry.typeLabel.toLowerCase().includes(q) ||
+        entry.details.toLowerCase().includes(q)
+      );
+    });
+  }, [serviceRecords, recordFilter, recordSearch]);
+
+  if (!displayMember) {
+    return (
+      <div className="space-y-6 pb-12 w-full max-w-[2400px] mx-auto">
+        <PageHeader
+          ariaLabel="Roster Member breadcrumb"
+          breadcrumbs={[
+            { label: 'S1 - Personnel', icon: <UsersFour className="w-3.5 h-3.5" /> },
+            { label: 'Taskforce Roster', onClick: onBack },
+            { label: 'Member Dossier' },
+          ]}
+          title={isLoading ? 'Loading Member Dossier...' : 'Member Not Found'}
+          actions={
+            <button
+              type="button"
+              onClick={onBack}
+              className="h-10 px-3.5 rounded-xl bg-stone-950 hover:bg-stone-800 border border-stone-800 text-stone-200 text-xs font-medium flex items-center gap-1.5 transition-colors cursor-pointer"
+            >
+              <ArrowLeft className="w-3.5 h-3.5 text-amber-400" />
+              <span>Back to Roster</span>
+            </button>
+          }
+        />
+        {errorMessage && (
+          <div className="rounded-xl border border-red-800/70 bg-red-950/30 p-4 text-xs text-red-300">
+            {errorMessage}
+          </div>
+        )}
+      </div>
+    );
+  }
+
+  const isCouncil = Boolean(displayMember.isCouncil || displayMember.isCouncilMember);
+  const isLeadership = Boolean(displayMember.isLeadership || displayMember.isSquadronLeader);
+  const isSpecialist = Boolean(displayMember.isSpecialist);
+  const statusLabel = detail?.statusLabel || displayMember.status || 'Active';
+  const statusColor = detail?.statusColor || 'success';
+
+  const statusBadgeClass =
+    statusColor === 'success'
+      ? 'bg-emerald-500/15 border-emerald-500/40 text-emerald-300'
+      : statusColor === 'warning'
+        ? 'bg-amber-500/15 border-amber-500/40 text-amber-300'
+        : statusColor === 'danger'
+          ? 'bg-rose-500/15 border-rose-500/40 text-rose-300'
+          : 'bg-stone-800 border-stone-700 text-stone-300';
+
+  const subTabs: Array<{
+    id: MemberDetailSubTab;
+    label: string;
+    icon: React.ReactNode;
+    count?: number;
+  }> = [
+    {
+      id: 'overview',
+      label: 'Overview',
+      icon: <SquaresFour className="w-4 h-4" />,
+    },
+    {
+      id: 'airframes',
+      label: 'Airframes',
+      icon: <AirplaneTilt className="w-4 h-4" />,
+      count: airframes.length,
+    },
+    {
+      id: 'certificates',
+      label: 'Certifications',
+      icon: <Certificate className="w-4 h-4" />,
+      count: certificates.length || displayMember.certificatesCount || 0,
+    },
+    {
+      id: 'awards',
+      label: 'Awards & Ribbons',
+      icon: <Medal className="w-4 h-4" />,
+      count: awards.length || displayMember.ribbons?.length || 0,
+    },
+    {
+      id: 'service_record',
+      label: 'Service Record',
+      icon: <Scroll className="w-4 h-4" />,
+      count: serviceRecords.length,
+    },
+    {
+      id: 'flight_log',
+      label: 'Flight Log',
+      icon: <AirplaneInFlight className="w-4 h-4" />,
+    },
+  ];
+
+  const capabilityPills = [
+    {
+      label: 'Status & Tier',
+      enabled: effectivePermissions.can_update_status || effectivePermissions.can_update_group,
+    },
+    {
+      label: 'Callsign',
+      enabled: effectivePermissions.can_change_callsign,
+    },
+    {
+      label: 'XP Adjustment',
+      enabled: effectivePermissions.can_manage_xp,
+    },
+    {
+      label: 'Squadron Assignment',
+      enabled: effectivePermissions.can_assign_squadron || effectivePermissions.can_dismiss_squadron,
+    },
+  ];
+
+  return (
+    <div className="space-y-6 pb-12 w-full max-w-[2400px] mx-auto">
+      <PageHeader
+        ariaLabel="Member Dossier breadcrumb"
+        breadcrumbs={[
+          { label: 'S1 - Personnel', icon: <UsersFour className="w-3.5 h-3.5" /> },
+          { label: 'Taskforce Roster', onClick: onBack },
+          {
+            label: displayMember.callsign,
+            icon: <User className="w-3.5 h-3.5" />,
+            badge: displayMember.grade,
+          },
+        ]}
+        badges={
+          <>
+            <span
+              className={`px-2 py-0.5 rounded-full text-[11px] font-bold uppercase tracking-wider border ${statusBadgeClass}`}
+            >
+              {statusLabel}
+            </span>
+            <span
+              className={`px-2 py-0.5 rounded-full text-[11px] font-bold uppercase tracking-wider border flex items-center gap-1 ${
+                displayMember.isCore
+                  ? 'bg-amber-500/20 border-amber-500/40 text-amber-300'
+                  : 'bg-stone-800 border-stone-700 text-stone-300'
+              }`}
+            >
+              {displayMember.isCore && <Star className="w-3 h-3 text-amber-400" weight="fill" />}
+              <span>{displayMember.tier} Roster</span>
+            </span>
+            {isCouncil && (
+              <span className="px-2 py-0.5 rounded-full bg-amber-500/20 border border-amber-500/50 text-amber-300 text-[11px] font-bold uppercase tracking-wider flex items-center gap-1">
+                <Crown className="w-3 h-3 text-amber-400" weight="fill" />
+                <span>Council Member</span>
+              </span>
+            )}
+            {isLeadership && (
+              <span className="px-2 py-0.5 rounded-full bg-emerald-500/15 border border-emerald-500/40 text-emerald-300 text-[11px] font-bold uppercase tracking-wider flex items-center gap-1">
+                <ShieldStar className="w-3 h-3 text-emerald-400" weight="fill" />
+                <span>Squadron Leadership</span>
+              </span>
+            )}
+            {isSpecialist && (
+              <span className="px-2 py-0.5 rounded-full bg-orange-500/15 border border-orange-500/40 text-orange-300 text-[11px] font-bold uppercase tracking-wider flex items-center gap-1">
+                <Sparkle className="w-3 h-3 text-orange-400" />
+                <span>Specialist</span>
+              </span>
+            )}
+          </>
+        }
+        title={displayMember.callsign}
+        subtitle={`${displayMember.gradeName} • ${displayMember.squadron || '42nd Holding Squadron'} • ${displayMember.position || 'Aviator'}`}
+        actions={
+          <>
+            <button
+              type="button"
+              onClick={onBack}
+              className="h-10 px-3.5 rounded-xl bg-stone-950 hover:bg-stone-800 border border-stone-800 hover:border-amber-500/40 text-stone-200 hover:text-amber-300 text-xs font-medium flex items-center gap-1.5 transition-colors cursor-pointer"
+            >
+              <ArrowLeft className="w-3.5 h-3.5 text-amber-400" />
+              <span>Back to Roster</span>
+            </button>
+
+            <button
+              type="button"
+              onClick={() => loadMemberDetail(true)}
+              disabled={isRefreshing}
+              className="h-10 px-3.5 rounded-xl bg-stone-950 hover:bg-stone-800 border border-stone-800 hover:border-amber-500/40 text-stone-300 hover:text-amber-300 text-xs font-medium flex items-center gap-1.5 transition-colors cursor-pointer disabled:opacity-50"
+            >
+              <ArrowsClockwise
+                className={`w-3.5 h-3.5 text-amber-400 ${isRefreshing ? 'animate-spin' : ''}`}
+              />
+              <span>Refresh</span>
+            </button>
+
+            <ShareLinkButton target={{ type: 'roster', memberId }} size="md" />
+
+            {isOwnDossier && (
+              <button
+                type="button"
+                onClick={() => setActiveTab('dashboard')}
+                className="h-10 px-3.5 rounded-xl bg-amber-500 hover:bg-amber-400 text-stone-950 text-xs font-display font-bold flex items-center gap-1.5 transition-colors cursor-pointer shadow"
+              >
+                <SquaresFour className="w-3.5 h-3.5" />
+                <span>My Dossier</span>
+              </button>
+            )}
+          </>
+        }
+      />
+
+      {errorMessage && (
+        <div className="rounded-xl border border-red-800/70 bg-red-950/30 p-4 text-xs text-red-300">
+          {errorMessage}
+        </div>
+      )}
+
+      {/* Council / S1 Member Record Management Foundation Strip */}
+      {effectivePermissions.can_manage_member && (
+        <div className="rounded-2xl border border-amber-500/35 bg-amber-950/20 px-5 py-4 flex flex-col lg:flex-row lg:items-center justify-between gap-3 shadow-lg">
+          <div className="space-y-1">
+            <div className="flex flex-wrap items-center gap-2">
+              <span className="text-xs font-display font-bold uppercase tracking-wider text-amber-300 flex items-center gap-1.5">
+                <ShieldCheck className="w-4 h-4 text-amber-400" weight="duotone" />
+                <span>Member Record Management</span>
+              </span>
+              <span className="px-2 py-0.5 rounded-full bg-amber-500/20 border border-amber-500/40 text-amber-200 text-[11px] font-bold uppercase tracking-wider">
+                Council / S1 Authority
+              </span>
+            </div>
+            <p className="text-xs text-stone-300">
+              In-app member record editing controls will be enabled here in the next phase.
+            </p>
+          </div>
+
+          <div className="flex flex-wrap items-center gap-2">
+            {capabilityPills.map((cap) => (
+              <span
+                key={cap.label}
+                className={`px-2.5 py-1 rounded-lg border text-[11px] font-semibold flex items-center gap-1.5 ${
+                  cap.enabled
+                    ? 'bg-stone-950/80 border-amber-500/35 text-amber-200'
+                    : 'bg-stone-950/40 border-stone-800 text-stone-500'
+                }`}
+              >
+                <CheckCircle
+                  className={`w-3.5 h-3.5 ${cap.enabled ? 'text-emerald-400' : 'text-stone-600'}`}
+                />
+                <span>{cap.label}</span>
+              </span>
+            ))}
+
+            {portalUrl && (
+              <a
+                href={portalUrl}
+                target="_blank"
+                rel="noreferrer"
+                className="px-3 py-1.5 rounded-xl bg-stone-950 hover:bg-stone-800 border border-amber-500/40 text-amber-300 text-xs font-semibold flex items-center gap-1.5 transition-colors shrink-0"
+              >
+                <span>Open in Web Portal</span>
+                <ArrowSquareOut className="w-3.5 h-3.5" />
+              </a>
+            )}
+          </div>
+        </div>
+      )}
+
+      {/* Persistent 3-Column Hero Card */}
+      <div className="relative rounded-2xl overflow-hidden border border-stone-800 bg-stone-900/90 shadow-2xl">
+        <div className="absolute -top-28 -left-24 w-96 h-96 rounded-full bg-amber-500/10 blur-3xl pointer-events-none" />
+        <div className="absolute -bottom-28 -right-24 w-96 h-96 rounded-full bg-red-500/10 blur-3xl pointer-events-none" />
+
+        <div className="relative z-10 p-6 grid grid-cols-1 lg:grid-cols-12 gap-6 items-stretch">
+          {/* Column 1: Pilot Identity & Appointments */}
+          <div className="lg:col-span-4 flex flex-col justify-between p-5 rounded-xl bg-stone-950/75 border border-stone-800/90 space-y-4">
+            <div className="flex items-center gap-4">
+              {displayMember.avatar ? (
+                <img
+                  src={displayMember.avatar}
+                  alt={displayMember.callsign}
+                  className="w-16 h-16 rounded-xl object-cover border-2 border-amber-500/50 shadow-lg shrink-0"
+                />
+              ) : displayMember.insigniaUrl ? (
+                <div className="w-16 h-16 rounded-xl bg-stone-900 border-2 border-amber-500/40 p-2 flex items-center justify-center shrink-0">
+                  <img
+                    src={displayMember.insigniaUrl}
+                    alt={displayMember.gradeName}
+                    className="max-h-full max-w-full object-contain"
+                  />
+                </div>
+              ) : (
+                <div className="w-16 h-16 rounded-xl bg-stone-900 border-2 border-amber-500/50 flex items-center justify-center font-display font-bold text-xl text-amber-400 shrink-0">
+                  {displayMember.callsign.slice(0, 2).toUpperCase()}
+                </div>
+              )}
+
+              <div className="min-w-0 flex-1 space-y-0.5">
+                <h2 className="font-display text-2xl font-bold bg-gradient-to-r from-amber-200 via-amber-400 to-amber-200 bg-clip-text text-transparent truncate">
+                  {displayMember.callsign}
+                </h2>
+                <div className="text-xs font-semibold text-amber-400 truncate">
+                  {displayMember.primaryAdminPosition || displayMember.position || 'Aviator'}
+                </div>
+                <div className="text-xs text-stone-400 truncate">{displayMember.gradeName}</div>
+              </div>
+            </div>
+
+            {displayMember.adminPositions && displayMember.adminPositions.length > 0 && (
+              <div className="space-y-1.5 pt-2 border-t border-stone-800/70">
+                <div className="text-[11px] uppercase tracking-wider font-semibold text-stone-400 flex items-center gap-1.5">
+                  <Briefcase className="w-3.5 h-3.5 text-amber-400" />
+                  <span>Appointments</span>
+                </div>
+                <div className="flex flex-wrap gap-1.5">
+                  {displayMember.adminPositions.map((pos, idx) => {
+                    const lower = pos.toLowerCase();
+                    const isDir = lower.includes('director');
+                    const isSpec = lower.includes('specialist');
+                    const isLead = lower.includes('leadership') || lower.includes('command');
+
+                    return (
+                      <button
+                        key={idx}
+                        type="button"
+                        onClick={() => onFilterByAdminPosition(pos)}
+                        title={`Filter roster by "${pos}"`}
+                        className={`px-2 py-0.5 rounded-md text-[11px] font-semibold border flex items-center gap-1 transition-all cursor-pointer hover:brightness-125 ${
+                          isDir
+                            ? 'bg-amber-500/15 border-amber-500/40 text-amber-300'
+                            : isSpec
+                              ? 'bg-orange-500/15 border-orange-500/40 text-orange-300'
+                              : isLead
+                                ? 'bg-emerald-500/15 border-emerald-500/40 text-emerald-300'
+                                : 'bg-stone-900 border-stone-800 text-stone-300'
+                        }`}
+                      >
+                        {isDir && <Crown className="w-3 h-3 text-amber-400 shrink-0" weight="fill" />}
+                        {isSpec && <Sparkle className="w-3 h-3 text-orange-400 shrink-0" />}
+                        {isLead && <ShieldStar className="w-3 h-3 text-emerald-400 shrink-0" />}
+                        <span>{pos}</span>
+                      </button>
+                    );
+                  })}
+                </div>
+              </div>
+            )}
+
+            <div className="pt-2.5 border-t border-stone-800/80 flex items-center justify-between text-xs gap-2 flex-wrap">
+              <span className="text-stone-400">
+                Time Served:{' '}
+                <strong className="text-stone-200 tabular-nums">
+                  {detail?.timeServedLabel ||
+                    (displayMember.enlistedAt ? formatShortDate(displayMember.enlistedAt) : 'N/A')}
+                </strong>
+              </span>
+              <span className="text-stone-400 flex items-center gap-1.5">
+                {detail?.hasDcsUcid ? (
+                  <>
+                    <span className="w-1.5 h-1.5 rounded-full bg-emerald-400 shadow-sm shadow-emerald-400/50" />
+                    <span className="text-stone-300">DCS Server Bot Linked</span>
+                  </>
+                ) : displayMember.enlistedAt ? (
+                  <span>Enlisted {formatShortDate(displayMember.enlistedAt)}</span>
+                ) : (
+                  <span>Active Personnel</span>
+                )}
+              </span>
+            </div>
+          </div>
+
+          {/* Column 2: Service Grade & Seniority */}
+          <div className="lg:col-span-4 flex flex-col justify-between p-5 rounded-xl bg-stone-950/75 border border-stone-800/90 space-y-4">
+            <div className="flex items-center justify-between gap-2">
+              <span className="text-xs font-display font-semibold uppercase tracking-wider text-amber-400 flex items-center gap-1.5">
+                <Medal className="w-4 h-4" />
+                <span>Service Grade &amp; Seniority</span>
+              </span>
+              <span className="px-2 py-0.5 rounded bg-stone-900 border border-stone-800 text-[11px] font-mono text-amber-300 font-bold shrink-0">
+                {displayMember.grade}
+              </span>
+            </div>
+
+            <div className="flex items-center gap-4">
+              <div className="w-16 h-16 rounded-xl bg-stone-900 border border-stone-800 p-2 flex items-center justify-center shrink-0 shadow-inner">
+                <img
+                  src={displayMember.insigniaUrl || gradeMeta.iconUrl}
+                  alt={displayMember.gradeName}
+                  className="w-full h-full object-contain"
+                />
+              </div>
+              <div className="space-y-1 min-w-0">
+                <div className="font-display text-xl font-bold text-stone-100 truncate">
+                  {displayMember.gradeName}
+                </div>
+                <div className="text-xs font-mono text-amber-400 tabular-nums">
+                  {(displayMember.xp || 0).toLocaleString()} XP Earned
+                </div>
+              </div>
+            </div>
+
+            <div className="space-y-1.5 pt-2.5 border-t border-stone-800/80">
+              <div className="flex items-center justify-between text-xs tabular-nums">
+                <span className="text-stone-400">
+                  Current: <strong className="text-stone-200 font-mono">{displayMember.grade}</strong>
+                </span>
+                <span className="text-stone-400">
+                  {gradeProgression ? (
+                    gradeProgression.isMaxGrade || !gradeProgression.nextGrade ? (
+                      <strong className="text-amber-400">Maximum Grade Achieved</strong>
+                    ) : (
+                      <>
+                        Next:{' '}
+                        <strong className="text-amber-400 font-mono">
+                          {gradeProgression.nextGrade} (
+                          {(gradeProgression.nextGradeXp ?? 0).toLocaleString()} XP)
+                        </strong>{' '}
+                        <span className="text-stone-300">
+                          &bull; {Math.round(xpProgressPercent)}%
+                        </span>
+                      </>
+                    )
+                  ) : isLoading ? (
+                    <span className="text-stone-500">Syncing progression...</span>
+                  ) : (
+                    <span className="text-stone-500">Progression unavailable</span>
+                  )}
+                </span>
+              </div>
+              <div className="w-full h-2 rounded-full bg-stone-900 overflow-hidden border border-stone-800">
+                <div
+                  className="h-full bg-gradient-to-r from-amber-500 to-amber-300 rounded-full transition-all duration-300"
+                  style={{ width: `${xpProgressPercent}%` }}
+                />
+              </div>
+            </div>
+          </div>
+
+          {/* Column 3: Squadron Assignment */}
+          <div className="lg:col-span-4 flex flex-col justify-between p-5 rounded-xl bg-stone-950/75 border border-stone-800/90 space-y-4">
+            <div className="flex items-center justify-between gap-2">
+              <span className="text-xs font-display font-semibold uppercase tracking-wider text-amber-400 flex items-center gap-1.5">
+                <Users className="w-4 h-4" />
+                <span>Squadron Assignment</span>
+              </span>
+              {displayMember.squadronAbbreviation || displayMember.squadron ? (
+                <span className="px-2 py-0.5 rounded bg-emerald-500/15 border border-emerald-500/40 text-emerald-300 text-[11px] font-mono font-bold uppercase shrink-0">
+                  {displayMember.squadronAbbreviation || displayMember.squadron}
+                </span>
+              ) : (
+                <span className="px-2 py-0.5 rounded bg-stone-800 text-stone-400 text-[11px] font-semibold uppercase shrink-0">
+                  UNASSIGNED
+                </span>
+              )}
+            </div>
+
+            {displayMember.squadron ? (
+              <>
+                <div className="flex items-center gap-4">
+                  <img
+                    src={
+                      displayMember.squadronEmblemUrl ||
+                      'https://cdn.globaltaskforceoverlord.org/GTFO-Logo.png'
+                    }
+                    alt={displayMember.squadron}
+                    onError={(e) => {
+                      const target = e.currentTarget;
+                      if (target.src !== 'https://cdn.globaltaskforceoverlord.org/GTFO-Logo.png') {
+                        target.src = 'https://cdn.globaltaskforceoverlord.org/GTFO-Logo.png';
+                      }
+                    }}
+                    className="w-16 h-16 rounded-xl object-contain bg-stone-900 p-1.5 border border-stone-800 shrink-0"
+                  />
+                  <div className="min-w-0 space-y-1 flex-1">
+                    <div className="font-display text-lg font-bold text-stone-100 truncate">
+                      {displayMember.squadron}
+                    </div>
+                    {detail?.squadronNickname && (
+                      <div className="text-xs text-amber-400 font-semibold truncate">
+                        &quot;{detail.squadronNickname}&quot;
+                      </div>
+                    )}
+                    {assignedDisplayAirframe && (
+                      <div className="text-xs text-stone-400 truncate">
+                        {assignedDisplayAirframe}
+                      </div>
+                    )}
+                  </div>
+                </div>
+
+                <div className="pt-2.5 border-t border-stone-800/80 flex items-center justify-between gap-2 text-xs">
+                  <div className="flex items-center gap-3 min-w-0">
+                    <span className="text-stone-400 truncate">
+                      Billet: <strong className="text-stone-200">{displayMember.position || 'Aviator'}</strong>
+                    </span>
+                    {displayMember.flightIdentifier && (
+                      <span className="text-stone-400 shrink-0">
+                        Flight ID:{' '}
+                        <strong className="text-amber-400 font-mono">
+                          {displayMember.flightIdentifier}
+                        </strong>
+                      </span>
+                    )}
+                  </div>
+
+                  <button
+                    type="button"
+                    onClick={() => onFilterBySquadron(displayMember.squadron!)}
+                    className="px-2.5 py-1 rounded-lg bg-stone-900 hover:bg-stone-800 border border-stone-700 text-stone-300 hover:text-amber-300 text-[11px] font-semibold flex items-center gap-1 transition-colors shrink-0 cursor-pointer"
+                  >
+                    <span>View Squadron Roster</span>
+                    <ArrowRight className="w-3 h-3" />
+                  </button>
+                </div>
+              </>
+            ) : (
+              <>
+                <div className="p-3.5 rounded-xl bg-stone-900/60 border border-stone-800/80 text-xs text-stone-400 space-y-1.5">
+                  <div className="flex items-center gap-2 text-stone-200 font-display font-semibold">
+                    <AirplaneTilt className="w-4 h-4 text-amber-400" />
+                    <span>General Community Aviation Wing</span>
+                  </div>
+                  <p className="leading-relaxed">
+                    Flying without a fixed CORE operational squadron billet.
+                  </p>
+                </div>
+                <div className="pt-2.5 border-t border-stone-800/80 flex items-center justify-between text-xs text-stone-400">
+                  <span>Status: Community Wing</span>
+                  <span className="text-amber-400">Unassigned</span>
+                </div>
+              </>
+            )}
+          </div>
+        </div>
+      </div>
+
+      {/* Sub-Section Tab Bar */}
+      <div className="flex flex-wrap items-center gap-1.5 p-1 rounded-2xl bg-stone-900/90 border border-stone-800 shadow-md">
+        {subTabs.map((t) => {
+          const active = activeSubTab === t.id;
+          return (
+            <button
+              key={t.id}
+              type="button"
+              onClick={() => setActiveSubTab(t.id)}
+              className={`flex items-center gap-2 px-4 py-2 rounded-xl text-xs font-medium transition-all cursor-pointer ${
+                active
+                  ? 'bg-amber-500 text-stone-950 font-bold shadow-md shadow-amber-500/20'
+                  : 'text-stone-400 hover:text-stone-200 hover:bg-stone-800/80'
+              }`}
+            >
+              <span className={active ? 'text-stone-950' : 'text-amber-400'}>{t.icon}</span>
+              <span>{t.label}</span>
+              {t.count !== undefined && (
+                <span
+                  className={`min-w-5 h-5 px-1.5 flex items-center justify-center rounded-full text-[11px] font-bold leading-none tabular-nums ${
+                    active
+                      ? 'bg-stone-950 text-amber-300'
+                      : 'bg-stone-800 text-stone-300 border border-stone-700'
+                  }`}
+                >
+                  {t.count}
+                </span>
+              )}
+            </button>
+          );
+        })}
+      </div>
+
+      {/* Sub-Section Body */}
+      {activeSubTab === 'overview' && (
+        <div className="space-y-6">
+          {/* Personal Flight Record */}
+          <PersonalFlightRecordSection
+            title={`${displayMember.callsign}'s Flight Record`}
+            subtitle="Personal DCSServerBot flight telemetry & operational sortie attendance across GTFO servers"
+            personal={detail?.flightStats ?? null}
+            dcsAvailable={detail?.dcsAvailable ?? true}
+            isLoading={isLoading && !detail}
+            emptyUcidMessage="This member has not linked a DCS UCID via the DCS Server Bot yet."
+            variant="compact"
+            headerAction={
+              <button
+                type="button"
+                onClick={() => setActiveSubTab('flight_log')}
+                className="px-3 py-1.5 rounded-xl bg-stone-950 hover:bg-stone-800 border border-stone-800 hover:border-amber-500/40 text-xs font-semibold text-amber-400 flex items-center gap-1.5 transition-colors cursor-pointer"
+              >
+                <span>Full Flight Log</span>
+                <ArrowRight className="w-3.5 h-3.5" />
+              </button>
+            }
+          />
+
+          {/* Official Ribbon Rack Showcase */}
+          {displayMember.ribbons && displayMember.ribbons.length > 0 && (
+            <div className="rounded-2xl border border-stone-800 bg-stone-900/90 p-5 space-y-4 shadow-xl">
+              <div className="flex flex-wrap items-center justify-between gap-2 pb-3 border-b border-stone-800/80">
+                <div className="flex items-center gap-2 text-xs font-display font-semibold uppercase tracking-wider text-amber-400">
+                  <Medal className="w-4 h-4" />
+                  <span>Official Military Ribbon Rack</span>
+                </div>
+                <button
+                  type="button"
+                  onClick={() => setActiveSubTab('awards')}
+                  className="text-xs font-semibold text-amber-400 hover:text-amber-300 flex items-center gap-1 transition-colors cursor-pointer"
+                >
+                  <span>All Awards ({awards.length || displayMember.ribbons.length})</span>
+                  <ArrowRight className="w-3.5 h-3.5" />
+                </button>
+              </div>
+              <div className="p-4 rounded-xl bg-stone-950/80 border border-stone-800/80 flex items-center justify-center">
+                <RibbonRack
+                  ribbons={displayMember.ribbons}
+                  rackUrl={displayMember.ribbonRackUrl}
+                  size="lg"
+                />
+              </div>
+            </div>
+          )}
+
+          {/* 2-Column Summary Grid: Airframes + Latest Certifications | Recent Service Record */}
+          <div className="grid grid-cols-1 xl:grid-cols-2 gap-6 items-start">
+            <div className="space-y-6">
+              {/* Airframes Summary */}
+              <div className="rounded-2xl border border-stone-800 bg-stone-900/90 p-5 space-y-4 shadow-lg">
+                <div className="flex items-center justify-between gap-2 pb-3 border-b border-stone-800/80">
+                  <div className="flex items-center gap-2 text-xs font-display font-semibold uppercase tracking-wider text-amber-400">
+                    <AirplaneTilt className="w-4 h-4" />
+                    <span>Qualified &amp; Training Airframes</span>
+                  </div>
+                  <button
+                    type="button"
+                    onClick={() => setActiveSubTab('airframes')}
+                    className="text-xs font-semibold text-amber-400 hover:text-amber-300 flex items-center gap-1 cursor-pointer"
+                  >
+                    <span>View All ({airframes.length})</span>
+                    <ArrowRight className="w-3.5 h-3.5" />
+                  </button>
+                </div>
+
+                {isLoading && !detail ? (
+                  <p className="text-xs text-stone-400 py-4 text-center">Loading airframes...</p>
+                ) : airframes.length === 0 ? (
+                  <p className="text-xs text-stone-500 py-4 text-center">
+                    No qualified or in-training airframes recorded yet.
+                  </p>
+                ) : (
+                  <div className="flex flex-wrap gap-2">
+                    {airframes.map((af) => {
+                      const isTraining = (af.status || '').toLowerCase() === 'in_training';
+                      return (
+                        <div
+                          key={`${af.id}-${af.status}`}
+                          className={`px-3 py-1.5 rounded-xl border text-xs flex items-center gap-2 ${
+                            af.isPrimary
+                              ? 'bg-emerald-500/15 border-emerald-500/40 text-emerald-200'
+                              : isTraining
+                                ? 'bg-amber-500/10 border-amber-500/35 text-amber-200'
+                                : 'bg-stone-950 border-stone-800 text-stone-200'
+                          }`}
+                        >
+                          <span className="font-semibold">{af.name}</span>
+                          {af.isPrimary && (
+                            <span className="px-1.5 py-0.2 rounded bg-emerald-500/20 text-emerald-300 text-[10px] font-bold uppercase">
+                              Primary
+                            </span>
+                          )}
+                          {isTraining && (
+                            <span className="px-1.5 py-0.2 rounded bg-amber-500/20 text-amber-300 text-[10px] font-bold uppercase">
+                              Training
+                            </span>
+                          )}
+                          {!isTraining && af.isInstructor && (
+                            <span className="px-1.5 py-0.2 rounded bg-sky-500/20 text-sky-300 text-[10px] font-bold uppercase">
+                              IP
+                            </span>
+                          )}
+                        </div>
+                      );
+                    })}
+                  </div>
+                )}
+              </div>
+
+              {/* Latest Certifications */}
+              <div className="rounded-2xl border border-stone-800 bg-stone-900/90 p-5 space-y-4 shadow-lg">
+                <div className="flex items-center justify-between gap-2 pb-3 border-b border-stone-800/80">
+                  <div className="flex items-center gap-2 text-xs font-display font-semibold uppercase tracking-wider text-amber-400">
+                    <Certificate className="w-4 h-4" />
+                    <span>Latest Certifications</span>
+                  </div>
+                  <button
+                    type="button"
+                    onClick={() => setActiveSubTab('certificates')}
+                    className="text-xs font-semibold text-amber-400 hover:text-amber-300 flex items-center gap-1 cursor-pointer"
+                  >
+                    <span>View All ({certificates.length})</span>
+                    <ArrowRight className="w-3.5 h-3.5" />
+                  </button>
+                </div>
+
+                {isLoading && !detail ? (
+                  <p className="text-xs text-stone-400 py-4 text-center">Loading certifications...</p>
+                ) : certificates.length === 0 ? (
+                  <p className="text-xs text-stone-500 py-4 text-center">
+                    No certifications on file yet.
+                  </p>
+                ) : (
+                  <div className="space-y-2.5">
+                    {certificates.slice(0, 4).map((cert) => (
+                      <div
+                        key={cert.id}
+                        className="p-3 rounded-xl bg-stone-950/80 border border-stone-800/90 flex items-center justify-between gap-3 text-xs"
+                      >
+                        <div className="min-w-0 space-y-0.5">
+                          <div className="flex items-center gap-2">
+                            <span className="px-1.5 py-0.5 rounded bg-emerald-500/15 border border-emerald-500/35 text-emerald-300 font-mono text-[11px] font-bold shrink-0">
+                              {cert.code}
+                            </span>
+                            <span className="font-semibold text-stone-100 truncate">
+                              {cert.name}
+                            </span>
+                          </div>
+                          {cert.airframe && (
+                            <div className="text-[11px] text-stone-400 truncate">
+                              {cert.airframe}
+                            </div>
+                          )}
+                        </div>
+                        <span className="text-[11px] font-mono text-stone-400 shrink-0">
+                          {cert.issuedAt
+                            ? formatShortDate(cert.issuedAt)
+                            : cert.status === 'in_progress'
+                              ? 'In Progress'
+                              : 'Assigned'}
+                        </span>
+                      </div>
+                    ))}
+                  </div>
+                )}
+              </div>
+            </div>
+
+            {/* Right Column: Recent Service Record */}
+            <div className="rounded-2xl border border-stone-800 bg-stone-900/90 p-5 space-y-4 shadow-lg">
+              <div className="flex items-center justify-between gap-2 pb-3 border-b border-stone-800/80">
+                <div className="flex items-center gap-2 text-xs font-display font-semibold uppercase tracking-wider text-amber-400">
+                  <Scroll className="w-4 h-4" />
+                  <span>Recent Service Record</span>
+                </div>
+                <div className="flex items-center gap-3">
+                  {serviceStats && (
+                    <span className="px-2 py-0.5 rounded-full bg-stone-950 border border-stone-800 text-[11px] font-mono text-emerald-300">
+                      Attendance: {serviceStats.rateFormatted}
+                    </span>
+                  )}
+                  <button
+                    type="button"
+                    onClick={() => setActiveSubTab('service_record')}
+                    className="text-xs font-semibold text-amber-400 hover:text-amber-300 flex items-center gap-1 cursor-pointer"
+                  >
+                    <span>View Full Record</span>
+                    <ArrowRight className="w-3.5 h-3.5" />
+                  </button>
+                </div>
+              </div>
+
+              {isLoading && !detail ? (
+                <p className="text-xs text-stone-400 py-4 text-center">Loading service record...</p>
+              ) : serviceRecords.length === 0 ? (
+                <p className="text-xs text-stone-500 py-4 text-center">
+                  No service record entries logged yet.
+                </p>
+              ) : (
+                <div className="space-y-2.5">
+                  {serviceRecords.slice(0, 6).map((entry) => {
+                    const visuals = getServiceRecordVisuals(entry);
+                    return (
+                      <div
+                        key={entry.id}
+                        className="p-3 rounded-xl bg-stone-950/80 border border-stone-800/90 flex items-start gap-3 text-xs"
+                      >
+                        <div
+                          className={`w-8 h-8 rounded-lg border flex items-center justify-center shrink-0 ${visuals.iconBoxClass}`}
+                        >
+                          {visuals.icon}
+                        </div>
+                        <div className="min-w-0 flex-1 space-y-1">
+                          <div className="flex items-center justify-between gap-2">
+                            <div className="flex items-center gap-1.5 flex-wrap">
+                              <span
+                                className={`px-2 py-0.5 rounded border text-[11px] font-semibold ${visuals.badgeClass}`}
+                              >
+                                {entry.typeLabel}
+                              </span>
+                              {entry.isAugmentee && <AugmenteeBadge />}
+                            </div>
+                            {entry.createdAt && (
+                              <span className="text-[11px] text-stone-500 font-mono shrink-0">
+                                {formatShortDate(entry.createdAt)}
+                              </span>
+                            )}
+                          </div>
+                          <p className="text-stone-300 leading-relaxed">{entry.details}</p>
+                        </div>
+                      </div>
+                    );
+                  })}
+                </div>
+              )}
+            </div>
+          </div>
+        </div>
+      )}
+
+      {activeSubTab === 'airframes' && (
+        <div className="space-y-6">
+          <section className="rounded-2xl border border-stone-800 bg-stone-900/90 p-5 space-y-4 shadow-lg">
+            <div className="flex items-center justify-between pb-3 border-b border-stone-800/80">
+              <div className="flex items-center gap-2">
+                <ShieldCheck className="w-5 h-5 text-emerald-400" weight="duotone" />
+                <h3 className="font-display font-bold text-base text-stone-100">
+                  Qualified Airframes ({qualifiedAirframes.length})
+                </h3>
+              </div>
+            </div>
+
+            {qualifiedAirframes.length === 0 ? (
+              <p className="text-xs text-stone-500 py-6 text-center">
+                No qualified airframes on record.
+              </p>
+            ) : (
+              <div className="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-3 gap-4">
+                {qualifiedAirframes.map((af) => (
+                  <div
+                    key={af.id}
+                    className={`rounded-xl border p-4 bg-stone-950/80 space-y-3 ${
+                      af.isPrimary ? 'border-emerald-500/45' : 'border-stone-800'
+                    }`}
+                  >
+                    <div className="flex items-center gap-3">
+                      {af.imageUrl ? (
+                        <img
+                          src={af.imageUrl}
+                          alt={af.name}
+                          className="w-16 h-12 rounded-lg object-cover border border-stone-800 shrink-0"
+                        />
+                      ) : (
+                        <div className="w-16 h-12 rounded-lg bg-stone-900 border border-stone-800 flex items-center justify-center shrink-0">
+                          <AirplaneTilt className="w-6 h-6 text-amber-400" />
+                        </div>
+                      )}
+                      <div className="min-w-0 flex-1">
+                        <div className="flex items-center gap-2">
+                          <h4 className="font-display font-bold text-sm text-stone-100 truncate">
+                            {af.name}
+                          </h4>
+                          {af.abbreviation && (
+                            <span className="px-1.5 py-0.2 rounded bg-stone-900 border border-stone-800 text-[10px] font-mono text-amber-300 shrink-0">
+                              {af.abbreviation}
+                            </span>
+                          )}
+                        </div>
+                        {af.squadron && (
+                          <div className="text-xs text-stone-400 truncate mt-0.5">{af.squadron}</div>
+                        )}
+                      </div>
+                    </div>
+                    <div className="flex flex-wrap gap-1.5 pt-2 border-t border-stone-800/80 text-[11px]">
+                      {af.isPrimary && (
+                        <span className="px-2 py-0.5 rounded bg-emerald-500/20 border border-emerald-500/40 text-emerald-300 font-bold uppercase">
+                          Primary
+                        </span>
+                      )}
+                      {af.isPilot && (
+                        <span className="px-2 py-0.5 rounded bg-sky-500/15 border border-sky-500/35 text-sky-300 font-semibold">
+                          Pilot
+                        </span>
+                      )}
+                      {af.isCrew && (
+                        <span className="px-2 py-0.5 rounded bg-violet-500/15 border border-violet-500/35 text-violet-300 font-semibold">
+                          Crew
+                        </span>
+                      )}
+                      {af.isInstructor && (
+                        <span className="px-2 py-0.5 rounded bg-amber-500/20 border border-amber-500/40 text-amber-300 font-bold">
+                          Instructor
+                        </span>
+                      )}
+                    </div>
+                  </div>
+                ))}
+              </div>
+            )}
+          </section>
+
+          {trainingAirframes.length > 0 && (
+            <section className="rounded-2xl border border-amber-500/30 bg-stone-900/90 p-5 space-y-4 shadow-lg">
+              <div className="flex items-center gap-2 pb-3 border-b border-stone-800/80">
+                <GraduationCap className="w-5 h-5 text-amber-400" weight="duotone" />
+                <h3 className="font-display font-bold text-base text-stone-100">
+                  In-Training Airframes ({trainingAirframes.length})
+                </h3>
+              </div>
+              <div className="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-3 gap-4">
+                {trainingAirframes.map((af) => (
+                  <div
+                    key={`train-${af.id}`}
+                    className="rounded-xl border border-amber-500/30 p-4 bg-stone-950/80 flex items-center gap-3"
+                  >
+                    {af.imageUrl ? (
+                      <img
+                        src={af.imageUrl}
+                        alt={af.name}
+                        className="w-16 h-12 rounded-lg object-cover border border-stone-800 shrink-0"
+                      />
+                    ) : (
+                      <div className="w-16 h-12 rounded-lg bg-stone-900 border border-stone-800 flex items-center justify-center shrink-0">
+                        <GraduationCap className="w-6 h-6 text-amber-400" />
+                      </div>
+                    )}
+                    <div className="min-w-0 flex-1">
+                      <h4 className="font-display font-bold text-sm text-stone-100 truncate">
+                        {af.name}
+                      </h4>
+                      <div className="flex items-center gap-2 mt-1">
+                        <span className="px-2 py-0.5 rounded bg-amber-500/20 border border-amber-500/40 text-amber-300 text-[10px] font-bold uppercase">
+                          In Training
+                        </span>
+                        {af.squadron && (
+                          <span className="text-xs text-stone-400 truncate">{af.squadron}</span>
+                        )}
+                      </div>
+                    </div>
+                  </div>
+                ))}
+              </div>
+            </section>
+          )}
+        </div>
+      )}
+
+      {activeSubTab === 'certificates' && (
+        <div className="rounded-2xl border border-stone-800 bg-stone-900/90 p-5 space-y-4 shadow-lg">
+          <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 pb-3 border-b border-stone-800/80">
+            <div className="flex items-center gap-2">
+              <Certificate className="w-5 h-5 text-amber-400" weight="duotone" />
+              <h3 className="font-display font-bold text-base text-stone-100">
+                Certifications &amp; Credentials ({filteredCertificates.length})
+              </h3>
+            </div>
+            <div className="relative w-full sm:w-72">
+              <MagnifyingGlass className="w-4 h-4 text-stone-500 absolute left-3 top-1/2 -translate-y-1/2" />
+              <input
+                type="text"
+                placeholder="Filter certifications..."
+                value={certSearch}
+                onChange={(e) => setCertSearch(e.target.value)}
+                className="w-full pl-9 pr-8 py-1.5 rounded-xl bg-stone-950 border border-stone-800 text-stone-200 text-xs placeholder:text-stone-500 focus:outline-none focus:border-amber-500/60"
+              />
+              {certSearch && (
+                <button
+                  type="button"
+                  onClick={() => setCertSearch('')}
+                  className="absolute right-2.5 top-1/2 -translate-y-1/2 text-stone-500 hover:text-stone-300"
+                >
+                  <X className="w-3.5 h-3.5" />
+                </button>
+              )}
+            </div>
+          </div>
+
+          {filteredCertificates.length === 0 ? (
+            <p className="text-xs text-stone-500 py-8 text-center">
+              No certifications match your filter.
+            </p>
+          ) : (
+            <div className="space-y-3">
+              {filteredCertificates.map((cert) => {
+                const isExpanded = Boolean(expandedCertIds[cert.id]);
+                return (
+                  <div
+                    key={cert.id}
+                    className="rounded-xl border border-stone-800 bg-stone-950/80 overflow-hidden"
+                  >
+                    <button
+                      type="button"
+                      onClick={() =>
+                        setExpandedCertIds((prev) => ({ ...prev, [cert.id]: !prev[cert.id] }))
+                      }
+                      className="w-full p-4 text-left flex flex-col sm:flex-row sm:items-center justify-between gap-3 hover:bg-stone-900/50 transition-colors cursor-pointer"
+                    >
+                      <div className="min-w-0 space-y-1">
+                        <div className="flex flex-wrap items-center gap-2">
+                          <span className="px-2 py-0.5 rounded bg-emerald-500/15 border border-emerald-500/40 text-emerald-300 font-mono text-xs font-bold">
+                            {cert.code}
+                          </span>
+                          <span className="font-display font-bold text-sm text-stone-100">
+                            {cert.name}
+                          </span>
+                          <span
+                            className={`px-2 py-0.5 rounded-full text-[11px] font-semibold border ${
+                              cert.isIssued
+                                ? 'bg-emerald-500/15 border-emerald-500/35 text-emerald-300'
+                                : 'bg-amber-500/15 border-amber-500/35 text-amber-300'
+                            }`}
+                          >
+                            {cert.isIssued
+                              ? 'Issued'
+                              : cert.status === 'in_progress'
+                                ? 'In Progress'
+                                : 'Assigned'}
+                          </span>
+                        </div>
+                        <div className="flex flex-wrap items-center gap-3 text-xs text-stone-400">
+                          {cert.airframes && cert.airframes.length > 0 && (
+                            <span>{cert.airframes.join(' • ')}</span>
+                          )}
+                          {cert.xpValue > 0 && (
+                            <span className="text-amber-400 font-mono">
+                              +{cert.xpValue.toLocaleString()} XP
+                            </span>
+                          )}
+                          {cert.issuedAt && (
+                            <span className="flex items-center gap-1">
+                              <Calendar className="w-3.5 h-3.5 text-stone-500" />
+                              <span>Issued {formatShortDate(cert.issuedAt)}</span>
+                            </span>
+                          )}
+                          {cert.issuedBy && <span>by {cert.issuedBy}</span>}
+                        </div>
+                      </div>
+                      <span className="text-stone-400 shrink-0">
+                        {isExpanded ? (
+                          <CaretUp className="w-4 h-4" />
+                        ) : (
+                          <CaretDown className="w-4 h-4" />
+                        )}
+                      </span>
+                    </button>
+
+                    {isExpanded && (
+                      <div className="px-4 pb-4 pt-2 border-t border-stone-800/80 space-y-3 text-xs text-stone-300">
+                        {cert.description && (
+                          <p className="leading-relaxed text-stone-300">
+                            {stripHtml(cert.description)}
+                          </p>
+                        )}
+                        {cert.requirements && cert.requirements.length > 0 && (
+                          <div className="space-y-1.5">
+                            <div className="text-[11px] uppercase tracking-wider font-semibold text-stone-400">
+                              Syllabus Requirements
+                            </div>
+                            <div className="grid grid-cols-1 md:grid-cols-2 gap-2">
+                              {cert.requirements.map((req, rIdx) => (
+                                <div
+                                  key={rIdx}
+                                  className="p-2.5 rounded-lg bg-stone-900/70 border border-stone-800"
+                                >
+                                  <div className="font-semibold text-amber-300">{req.skill}</div>
+                                  {req.benchmarks && (
+                                    <div className="text-stone-400 mt-0.5">
+                                      {stripHtml(req.benchmarks)}
+                                    </div>
+                                  )}
+                                </div>
+                              ))}
+                            </div>
+                          </div>
+                        )}
+                      </div>
+                    )}
+                  </div>
+                );
+              })}
+            </div>
+          )}
+        </div>
+      )}
+
+      {activeSubTab === 'awards' && (
+        <div className="space-y-6">
+          {displayMember.ribbons && displayMember.ribbons.length > 0 && (
+            <div className="rounded-2xl border border-stone-800 bg-stone-900/90 p-6 space-y-4 shadow-xl">
+              <div className="flex items-center justify-between pb-3 border-b border-stone-800/80">
+                <div className="flex items-center gap-2 text-xs font-display font-semibold uppercase tracking-wider text-amber-400">
+                  <Medal className="w-4 h-4" />
+                  <span>Official Ribbon Rack</span>
+                </div>
+                <span className="text-xs text-stone-400">Order of Precedence</span>
+              </div>
+              <div className="p-5 rounded-xl bg-stone-950/80 border border-stone-800/80 flex justify-center">
+                <RibbonRack
+                  ribbons={displayMember.ribbons}
+                  rackUrl={displayMember.ribbonRackUrl}
+                  size="lg"
+                />
+              </div>
+            </div>
+          )}
+
+          {awards.length === 0 ? (
+            <div className="rounded-2xl border border-stone-800 bg-stone-900/90 p-8 text-center text-xs text-stone-500">
+              No decorations or awards recorded for this member yet.
+            </div>
+          ) : (
+            <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+              {awards.map((aw) => (
+                <div
+                  key={aw.id}
+                  className="rounded-2xl border border-stone-800 bg-stone-900/90 p-5 space-y-3 shadow-lg"
+                >
+                  <div className="flex items-start justify-between gap-3">
+                    <div className="flex items-center gap-3 min-w-0">
+                      {aw.medalUrl ? (
+                        <img
+                          src={aw.medalUrl}
+                          alt={aw.name}
+                          className="w-12 h-12 object-contain shrink-0"
+                        />
+                      ) : aw.ribbonUrl ? (
+                        <img
+                          src={aw.ribbonUrl}
+                          alt={aw.name}
+                          className="w-16 h-5 object-fill rounded border border-stone-700 shrink-0"
+                        />
+                      ) : (
+                        <div className="w-10 h-10 rounded-xl bg-amber-500/10 border border-amber-500/30 flex items-center justify-center shrink-0">
+                          <Medal className="w-5 h-5 text-amber-400" />
+                        </div>
+                      )}
+                      <div className="min-w-0">
+                        <h4 className="font-display font-bold text-base text-stone-100 truncate">
+                          {aw.name}
+                        </h4>
+                        <div className="flex items-center gap-2 text-xs text-stone-400">
+                          <span className="capitalize">{aw.category}</span>
+                          {aw.xpValue > 0 && (
+                            <span className="text-amber-400 font-mono">
+                              +{aw.xpValue.toLocaleString()} XP
+                            </span>
+                          )}
+                        </div>
+                      </div>
+                    </div>
+                    {aw.issueCount > 1 && (
+                      <span className="px-2 py-0.5 rounded bg-amber-500/15 border border-amber-500/40 text-amber-300 text-xs font-mono font-bold shrink-0">
+                        {aw.issueCount}x
+                      </span>
+                    )}
+                  </div>
+
+                  {aw.description && (
+                    <p className="text-xs text-stone-300 leading-relaxed">{aw.description}</p>
+                  )}
+
+                  {aw.issuances && aw.issuances.length > 0 && (
+                    <div className="pt-2.5 border-t border-stone-800/80 space-y-1.5">
+                      {aw.issuances.map((iss) => (
+                        <div
+                          key={iss.id}
+                          className="p-2.5 rounded-lg bg-stone-950/80 border border-stone-800/80 text-xs space-y-0.5"
+                        >
+                          <div className="flex items-center justify-between text-stone-400">
+                            <span>{iss.issuedBy ? `Issued by ${iss.issuedBy}` : 'Awarded'}</span>
+                            <span className="font-mono">{formatShortDate(iss.issuedAt)}</span>
+                          </div>
+                          {iss.citation && (
+                            <p className="text-stone-300 italic">&quot;{iss.citation}&quot;</p>
+                          )}
+                        </div>
+                      ))}
+                    </div>
+                  )}
+                </div>
+              ))}
+            </div>
+          )}
+        </div>
+      )}
+
+      {activeSubTab === 'service_record' && (
+        <div className="space-y-5">
+          {/* Sortie Attendance KPI Strip */}
+          {serviceStats && (
+            <div className="grid grid-cols-2 sm:grid-cols-5 gap-3">
+              <div className="p-3.5 rounded-xl bg-stone-900/90 border border-stone-800">
+                <div className="text-[11px] uppercase tracking-wider text-stone-400">
+                  Total RSVPs
+                </div>
+                <div className="text-xl font-display font-bold text-stone-100 mt-0.5 tabular-nums">
+                  {serviceStats.totalRsvps}
+                </div>
+              </div>
+              <div className="p-3.5 rounded-xl bg-stone-900/90 border border-stone-800">
+                <div className="text-[11px] uppercase tracking-wider text-stone-400">Attended</div>
+                <div className="text-xl font-display font-bold text-emerald-400 mt-0.5 tabular-nums">
+                  {serviceStats.attended}
+                </div>
+              </div>
+              <div className="p-3.5 rounded-xl bg-stone-900/90 border border-stone-800">
+                <div className="text-[11px] uppercase tracking-wider text-stone-400">Absent</div>
+                <div className="text-xl font-display font-bold text-rose-400 mt-0.5 tabular-nums">
+                  {serviceStats.absent}
+                </div>
+              </div>
+              <div className="p-3.5 rounded-xl bg-stone-900/90 border border-stone-800">
+                <div className="text-[11px] uppercase tracking-wider text-stone-400">Pending</div>
+                <div className="text-xl font-display font-bold text-amber-300 mt-0.5 tabular-nums">
+                  {serviceStats.pending}
+                </div>
+              </div>
+              <div className="p-3.5 rounded-xl bg-stone-900/90 border border-stone-800 col-span-2 sm:col-span-1">
+                <div className="text-[11px] uppercase tracking-wider text-stone-400 flex items-center gap-1">
+                  <CalendarCheck className="w-3.5 h-3.5 text-amber-400" />
+                  <span>Attendance Rate</span>
+                </div>
+                <div className="text-xl font-display font-bold text-sky-300 mt-0.5 tabular-nums">
+                  {serviceStats.rateFormatted}
+                </div>
+              </div>
+            </div>
+          )}
+
+          {/* Filter & Search Bar */}
+          <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-3 p-3 rounded-2xl bg-stone-900/80 border border-stone-800">
+            <div className="flex flex-wrap items-center gap-1.5">
+              {(
+                [
+                  { id: 'all', label: 'All' },
+                  { id: 'sorties', label: 'Sorties' },
+                  { id: 'progression', label: 'Progression' },
+                  { id: 'certifications', label: 'Certifications' },
+                  { id: 'squadron', label: 'Squadron' },
+                  { id: 'admin', label: 'Admin' },
+                ] as const
+              ).map((f) => (
+                <button
+                  key={f.id}
+                  type="button"
+                  onClick={() => setRecordFilter(f.id)}
+                  className={`px-3 py-1.5 rounded-xl text-xs font-semibold transition-colors cursor-pointer ${
+                    recordFilter === f.id
+                      ? 'bg-amber-500 text-stone-950 font-bold'
+                      : 'bg-stone-950 text-stone-400 hover:text-stone-200 border border-stone-800'
+                  }`}
+                >
+                  {f.label}
+                </button>
+              ))}
+            </div>
+
+            <div className="relative w-full lg:w-72">
+              <MagnifyingGlass className="w-4 h-4 text-stone-500 absolute left-3 top-1/2 -translate-y-1/2" />
+              <input
+                type="text"
+                placeholder="Search service record..."
+                value={recordSearch}
+                onChange={(e) => setRecordSearch(e.target.value)}
+                className="w-full pl-9 pr-8 py-1.5 rounded-xl bg-stone-950 border border-stone-800 text-stone-200 text-xs placeholder:text-stone-500 focus:outline-none focus:border-amber-500/60"
+              />
+              {recordSearch && (
+                <button
+                  type="button"
+                  onClick={() => setRecordSearch('')}
+                  className="absolute right-2.5 top-1/2 -translate-y-1/2 text-stone-500 hover:text-stone-300"
+                >
+                  <X className="w-3.5 h-3.5" />
+                </button>
+              )}
+            </div>
+          </div>
+
+          {/* Chronological Timeline */}
+          <div className="rounded-2xl border border-stone-800 bg-stone-900/90 p-5 space-y-3 shadow-lg">
+            {filteredServiceRecords.length === 0 ? (
+              <div className="py-10 text-center text-xs text-stone-500 space-y-2">
+                <XCircle className="w-8 h-8 text-stone-600 mx-auto" />
+                <p>No service record entries match your filter.</p>
+              </div>
+            ) : (
+              filteredServiceRecords.map((entry) => {
+                const visuals = getServiceRecordVisuals(entry);
+                return (
+                  <div
+                    key={entry.id}
+                    className="p-3.5 rounded-xl bg-stone-950/80 border border-stone-800/90 flex items-start gap-3.5 text-xs"
+                  >
+                    <div
+                      className={`w-9 h-9 rounded-xl border flex items-center justify-center shrink-0 ${visuals.iconBoxClass}`}
+                    >
+                      {visuals.icon}
+                    </div>
+                    <div className="min-w-0 flex-1 space-y-1">
+                      <div className="flex items-center justify-between gap-2 flex-wrap">
+                        <div className="flex items-center gap-2 flex-wrap">
+                          <span
+                            className={`px-2 py-0.5 rounded border text-[11px] font-semibold ${visuals.badgeClass}`}
+                          >
+                            {entry.typeLabel}
+                          </span>
+                          {entry.isAugmentee && <AugmenteeBadge />}
+                        </div>
+                        {entry.createdAt && (
+                          <span className="text-[11px] font-mono text-stone-500">
+                            {formatShortDate(entry.createdAt)}
+                          </span>
+                        )}
+                      </div>
+                      <p className="text-stone-200 leading-relaxed">{entry.details}</p>
+                    </div>
+                  </div>
+                );
+              })
+            )}
+          </div>
+        </div>
+      )}
+
+      {activeSubTab === 'flight_log' && (
+        <PersonalFlightRecordSection
+          title={`${displayMember.callsign}'s Flight Log`}
+          subtitle="DCSServerBot flight telemetry, combat record, and operational sortie attendance"
+          personal={detail?.flightStats ?? null}
+          dcsAvailable={detail?.dcsAvailable ?? true}
+          isLoading={isLoading && !detail}
+          emptyUcidMessage="This member has not linked a DCS UCID via the DCS Server Bot yet."
+          variant="expanded"
+        />
+      )}
+    </div>
+  );
+};
