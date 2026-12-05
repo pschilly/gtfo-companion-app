@@ -1,4 +1,4 @@
-name: Build GTFO Companion App Executable
+name: Build GTFO Companion App Installer
 
 on:
   push:
@@ -9,7 +9,7 @@ permissions:
   contents: write
 
 jobs:
-  build-windows-portable:
+  build-windows-installer:
     runs-on: windows-latest
     steps:
       - name: Checkout repository
@@ -56,7 +56,7 @@ jobs:
           VITE_CDN_LOGO_URL=${CDN_LOGO_URL:-https://cdn.globaltaskforceoverlord.org/GTFO-Logo.png}
           EOF
 
-      - name: Build Tauri Windows Executable
+      - name: Build Tauri Windows Installer
         run: npm run tauri:build
         env:
           TAURI_SIGNING_PRIVATE_KEY: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY }}

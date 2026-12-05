@@ -28,6 +28,3 @@ pnpm-debug.log*
 *.sw?
 .DS_Store
 Thumbs.db
-
-# Portable data directory created at runtime
-gtfo_portable_data/

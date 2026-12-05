@@ -332,21 +332,35 @@ struct GitTreeNode {
     size: Option<u64>,
 }
 
-fn get_portable_data_dir() -> PathBuf {
-    if let Ok(exe_path) = std::env::current_exe() {
-        if let Some(exe_dir) = exe_path.parent() {
-            let portable_dir = exe_dir.join("gtfo_portable_data");
-            if fs::create_dir_all(&portable_dir).is_ok() {
-                return portable_dir;
+static LEGACY_DATA_MIGRATED: OnceLock<()> = OnceLock::new();
+
+fn get_app_data_dir() -> PathBuf {
+    let base_dir = std::env::var("LOCALAPPDATA")
+        .or_else(|_| std::env::var("APPDATA"))
+        .map(PathBuf::from)
+        .unwrap_or_else(|_| std::env::temp_dir())
+        .join("GTFO_Companion_App");
+
+    let _ = fs::create_dir_all(&base_dir);
+
+    LEGACY_DATA_MIGRATED.get_or_init(|| {
+        if let Ok(exe_path) = std::env::current_exe() {
+            if let Some(exe_dir) = exe_path.parent() {
+                let legacy_dir = exe_dir.join("gtfo_portable_data");
+                if legacy_dir.is_dir() {
+                    for filename in ["installed_assets.json", "window_preferences.json"] {
+                        let src = legacy_dir.join(filename);
+                        let dst = base_dir.join(filename);
+                        if src.is_file() && !dst.exists() {
+                            let _ = fs::copy(&src, &dst);
+                        }
+                    }
+                }
             }
         }
-    }
-    let fallback = std::env::var("LOCALAPPDATA")
-        .map(PathBuf::from)
-        .unwrap_or_else(|_| PathBuf::from("."))
-        .join("GTFO_Companion_App");
-    let _ = fs::create_dir_all(&fallback);
-    fallback
+    });
+
+    base_dir
 }
 
 const CURRENT_LOG_FILE_NAME: &str = "gtfo-app.log";
@@ -365,38 +379,10 @@ struct ArchivedLogEntry {
     seq: u32,
 }
 
-fn is_dir_writable(dir: &Path) -> bool {
-    if fs::create_dir_all(dir).is_err() {
-        return false;
-    }
-    let probe = dir.join(".gtfo_log_write_probe");
-    match OpenOptions::new().create(true).write(true).truncate(true).open(&probe) {
-        Ok(file) => {
-            drop(file);
-            let _ = fs::remove_file(&probe);
-            true
-        }
-        Err(_) => false,
-    }
-}
-
 fn resolve_writable_logs_dir() -> PathBuf {
-    if let Ok(exe_path) = std::env::current_exe() {
-        if let Some(exe_dir) = exe_path.parent() {
-            let logs_dir = exe_dir.join("logs");
-            if is_dir_writable(&logs_dir) {
-                return logs_dir;
-            }
-        }
-    }
-
-    let fallback = std::env::var("LOCALAPPDATA")
-        .map(PathBuf::from)
-        .unwrap_or_else(|_| PathBuf::from("."))
-        .join("GTFO_Companion_App")
-        .join("logs");
-    let _ = fs::create_dir_all(&fallback);
-    fallback
+    let logs_dir = get_app_data_dir().join("logs");
+    let _ = fs::create_dir_all(&logs_dir);
+    logs_dir
 }
 
 fn parse_archived_log_name(file_name: &str) -> Option<(String, u32)> {
@@ -547,7 +533,7 @@ fn init_app_logger() {
 }
 
 fn get_installed_state_file() -> PathBuf {
-    get_portable_data_dir().join("installed_assets.json")
+    get_app_data_dir().join("installed_assets.json")
 }
 
 fn load_installed_records() -> Vec<InstalledAssetRecord> {
@@ -729,7 +715,7 @@ async fn fetch_remote_manifest(
         .await
         .map_err(|e| format!("Invalid manifest JSON response: {}", e))?;
 
-    let cache_path = get_portable_data_dir().join("cached_manifest.json");
+    let cache_path = get_app_data_dir().join("cached_manifest.json");
     if let Ok(serialized) = serde_json::to_string_pretty(&manifest_json) {
         let _ = fs::write(cache_path, serialized);
     }
@@ -1208,7 +1194,7 @@ async fn install_asset(
         }
 
         let total_size = resp.content_length().unwrap_or(asset.file_size_bytes.max(1));
-        let temp_zip_path = get_portable_data_dir().join(format!("{}.tmp.zip", asset.id));
+        let temp_zip_path = get_app_data_dir().join(format!("{}.tmp.zip", asset.id));
 
         let mut file = File::create(&temp_zip_path)
             .map_err(|e| format!("Failed to create temporary archive: {}", e))?;
@@ -3124,7 +3110,7 @@ impl Default for WindowPreferences {
 }
 
 fn get_window_prefs_file() -> PathBuf {
-    get_portable_data_dir().join("window_preferences.json")
+    get_app_data_dir().join("window_preferences.json")
 }
 
 fn load_window_preferences() -> WindowPreferences {
