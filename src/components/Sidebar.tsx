@@ -1218,13 +1218,6 @@ export const Sidebar: React.FC = () => {
                 {/* Action Buttons: Role Sync & Sign Out */}
                 <div className="flex items-center gap-1 shrink-0">
                   <button
-                    onClick={() => setLoginModalOpen(true)}
-                    title="Membership Clearance & Discord Role Sync"
-                    className="p-1.5 rounded-lg text-stone-400 hover:text-amber-400 hover:bg-stone-800 transition-colors"
-                  >
-                    <ArrowsClockwise className="w-3.5 h-3.5" />
-                  </button>
-                  <button
                     onClick={() => setShowLogoutConfirm(true)}
                     title="Sign out of Discord"
                     className="p-1.5 rounded-lg text-stone-400 hover:text-red-400 hover:bg-red-500/10 transition-colors"
