@@ -2,6 +2,15 @@
 
 All notable changes to the GTFO Companion App are documented in this file.
 
+## [0.0.30] - 2026-12-07
+- **Hero Spotlight Screenshot Submission**:
+  - Added a permission-gated (`Create:HeroImage`) **Submit** button beside the Home Spotlight navigation controls, opening a new `HeroImageSubmitModal` with drag-and-drop image picking, client-side high-res optimization, live 16:9 Spotlight preview, metadata fields, and a **My Submissions** status tracker.
+- **S4 - Logistics Hero Gallery Management**:
+  - Added the Council-only (`Manage:HeroImages`) **Hero Gallery** section under **S4 - Logistics** (`HeroGalleryManageView`) with pending count badge, KPI filters, fullscreen inspection lightbox, and per-action Shield-gated Approve, Reject (with reason presets), Bench/Activate, Edit, and Delete controls.
+  - Added pointer-based drag-and-drop card reordering persisted via batch reorder.
+- **Notification Click Routing Fixes**:
+  - Only genuine App Update notifications now open the update modal; Hero Gallery notifications route to **Home → My Submissions** for members and **S4 - Logistics → Hero Gallery** for permitted Council members.
+
 ## [0.0.29] - 2026-12-07
 - **Optional & Required Application Update Enforcement**:
   - Added release-manifest `updatePolicy` (`minRequiredVersion`, `reason`) in `package.json` / `scripts/generate-updater-json.js` and live Member Portal `/api/v1/companion/version-policy` support in `updaterService.ts`.
