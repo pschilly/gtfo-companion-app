@@ -341,7 +341,7 @@ export const SettingsView: React.FC = () => {
                       </span>
                     </div>
                     <p className="text-xs text-stone-400 leading-normal">
-                      Shows only primary operational flight personnel (CORE) by default. Reduces visual noise and focuses on active task force aviators.
+                      Shows only primary operational flight personnel (CORE Members) by default. Reduces visual noise and focuses on active task force aviators.
                     </p>
                   </div>
                 </label>
@@ -365,7 +365,7 @@ export const SettingsView: React.FC = () => {
                       Full Task Force Roster
                     </span>
                     <p className="text-xs text-stone-400 leading-normal">
-                      Shows all members of the organization by default, including both verified CORE and community roster members.
+                      Shows all members of the organization by default, including both CORE Members and Community Members.
                     </p>
                   </div>
                 </label>
@@ -1319,16 +1319,29 @@ export const SettingsView: React.FC = () => {
                 <div>
                   <div className="flex items-center gap-2">
                     <h2 className="font-display text-lg font-bold text-stone-100">
-                      {appUpdate?.available ? 'Update Available' : 'Application Up to Date'}
+                      {appUpdate?.available
+                        ? appUpdate.required
+                          ? 'Required Update Pending'
+                          : 'Update Available'
+                        : 'Application Up to Date'}
                     </h2>
+                    {appUpdate?.required && (
+                      <span className="px-2 py-0.5 rounded-full bg-red-500/20 text-red-300 font-mono text-[11px] font-bold uppercase tracking-wider border border-red-500/40">
+                        Required
+                      </span>
+                    )}
                     <span
                       className={`px-2 py-0.5 rounded-full font-mono text-[11px] font-bold uppercase tracking-wider border ${
                         appUpdate?.available
-                          ? 'bg-amber-500/20 text-amber-300 border-amber-500/40'
+                          ? appUpdate.required
+                            ? 'bg-red-500/20 text-red-300 border-red-500/40'
+                            : 'bg-amber-500/20 text-amber-300 border-amber-500/40'
                           : 'bg-emerald-500/20 text-emerald-400 border-emerald-500/40'
                       }`}
                     >
-                      {appUpdate?.available ? `v${appUpdate.version}` : `v${currentAppVersion}`}
+                      {appUpdate?.available
+                        ? `v${appUpdate.version || appUpdate.minRequiredVersion}`
+                        : `v${currentAppVersion}`}
                     </span>
                   </div>
                   <p className="text-xs text-stone-400 mt-0.5">

@@ -85,7 +85,7 @@ export const LoginGateView: React.FC = () => {
                   </strong>
                   , but your Discord account does not currently hold a verified{' '}
                   <strong className="text-amber-300">Community Member</strong> or{' '}
-                  <strong className="text-amber-400">CORE Roster</strong> role in the Global Task
+                  <strong className="text-amber-400">CORE Member</strong> role in the Global Task
                   Force Overlord Discord server.
                 </p>
               </div>

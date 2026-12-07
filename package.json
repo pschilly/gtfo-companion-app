@@ -1,8 +1,12 @@
 {
   "name": "gtfo-companion-app",
   "private": true,
-  "version": "0.0.28",
+  "version": "0.0.29",
   "description": "GTFO Companion App",
+  "updatePolicy": {
+    "minRequiredVersion": null,
+    "reason": ""
+  },
   "type": "module",
   "scripts": {
     "dev": "vite",

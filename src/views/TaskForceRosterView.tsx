@@ -556,7 +556,7 @@ const RosterMemberCard: React.FC<RosterMemberCardProps> = ({
           }`}
         >
           {member.isCore && <Star className="w-3 h-3 text-amber-400" weight="fill" />}
-          <span>{member.tier}</span>
+          <span>{member.tier} Member</span>
         </span>
       </div>
 
@@ -1137,7 +1137,7 @@ export const TaskForceRosterView: React.FC = () => {
       <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
         <div className="p-4 rounded-xl bg-stone-900/90 border border-stone-800 flex items-center justify-between shadow-md">
           <div>
-            <p className="text-[11px] font-semibold tracking-wider uppercase text-stone-400">CORE Roster</p>
+            <p className="text-[11px] font-semibold tracking-wider uppercase text-stone-400">CORE Members</p>
             <p className="text-2xl font-bold font-display tabular-nums text-amber-400 mt-0.5">
               {coreCount}
             </p>
@@ -1152,12 +1152,12 @@ export const TaskForceRosterView: React.FC = () => {
 
         <div className="p-4 rounded-xl bg-stone-900/90 border border-stone-800 flex items-center justify-between shadow-md">
           <div>
-            <p className="text-[11px] font-semibold tracking-wider uppercase text-stone-400">Community Roster</p>
+            <p className="text-[11px] font-semibold tracking-wider uppercase text-stone-400">Community Members</p>
             <p className="text-2xl font-bold font-display tabular-nums text-sky-400 mt-0.5">
               {communityCount}
             </p>
             <p className="text-xs text-stone-500 mt-0.5">
-              Community flight members
+              Verified Community Members
             </p>
           </div>
           <div className="w-10 h-10 rounded-xl bg-sky-500/10 border border-sky-500/30 flex items-center justify-center shrink-0">
@@ -1194,7 +1194,7 @@ export const TaskForceRosterView: React.FC = () => {
             }`}
           >
             <Star className="w-3.5 h-3.5" weight={!showAllMembers ? 'fill' : 'regular'} />
-            <span>CORE</span>
+            <span>CORE Members</span>
             <span
               className={`px-1.5 py-0.2 rounded text-[11px] tabular-nums ${
                 !showAllMembers ? 'bg-stone-950/20 text-stone-950 font-bold' : 'bg-stone-800 text-stone-400'
@@ -1294,7 +1294,7 @@ export const TaskForceRosterView: React.FC = () => {
           <h3 className="font-display font-semibold text-stone-300">No Members Match Selected Filter</h3>
           <p className="text-xs text-stone-500">
             {!showAllMembers
-              ? 'Try clicking "All Members" above to include community pilots.'
+              ? 'Try clicking "All Members" above to include Community Members.'
               : 'Try clearing your search query or squadron filter.'}
           </p>
         </div>

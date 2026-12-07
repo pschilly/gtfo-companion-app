@@ -85,8 +85,8 @@ export const DEV_PERMISSION_PRESETS: DevPermissionPreset[] = [
   },
   {
     id: 'community_pilot',
-    label: 'Community Pilot',
-    description: 'Community tier with Flight Planner and personal Tactical Markings.',
+    label: 'Community Member',
+    description: 'Community Member with Flight Planner and personal Tactical Markings.',
     tierOverride: 'community',
     mapPermissions: {
       canViewMap: true,
@@ -125,8 +125,8 @@ export const DEV_PERMISSION_PRESETS: DevPermissionPreset[] = [
   },
   {
     id: 'core_pilot',
-    label: 'CORE Pilot',
-    description: 'CORE tier with Flight Planner plus personal and Sortie markings.',
+    label: 'CORE Member',
+    description: 'CORE Member with Flight Planner plus personal and Sortie markings.',
     tierOverride: 'core',
     mapPermissions: {
       canViewMap: true,
@@ -166,7 +166,7 @@ export const DEV_PERMISSION_PRESETS: DevPermissionPreset[] = [
   {
     id: 's3_instructor',
     label: 'S3 Instructor / Staff',
-    description: 'CORE tier with S3 training sortie creation, editing, deletion, and AAR completion.',
+    description: 'CORE Member with S3 training sortie creation, editing, deletion, and AAR completion.',
     tierOverride: 'core',
     mapPermissions: {
       canViewMap: true,
@@ -527,11 +527,11 @@ export function applyDevOverridesToCalendarEvent(
       next.can_rsvp_atc = false;
       next.can_rsvp_gci = false;
       next.rsvp_ineligibility_reason =
-        'CORE Membership Group is required to RSVP for Campaign Sorties.';
+        'CORE Member role is required to RSVP for Campaign Sorties.';
     } else if (event.type === 'training' && !simBasic) {
       next.can_rsvp_training = false;
       next.rsvp_ineligibility_reason =
-        'Basic Membership Group (Community or CORE) is required to RSVP for Training Sorties.';
+        'Community Member or CORE Member role is required to RSVP for Training Sorties.';
     }
   }
 

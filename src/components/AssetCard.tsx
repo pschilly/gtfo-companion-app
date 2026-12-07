@@ -109,11 +109,11 @@ export const AssetCard: React.FC<AssetCardProps> = ({ asset }) => {
           <div className="flex-1 flex justify-end">
             {isCoreRequired ? (
               <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md bg-amber-950/90 border border-amber-500/50 text-amber-300 font-bold text-[11px] uppercase shadow-sm whitespace-nowrap">
-                CORE TIER
+                CORE MEMBER
               </span>
             ) : (
               <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md bg-stone-950/90 border border-stone-700 text-stone-300 font-medium text-[11px] uppercase shadow-sm whitespace-nowrap">
-                COMMUNITY
+                COMMUNITY MEMBER
               </span>
             )}
           </div>
@@ -196,7 +196,7 @@ export const AssetCard: React.FC<AssetCardProps> = ({ asset }) => {
                 <Lock className="w-3.5 h-3.5" />
                 <span>
                   {asset.requiredTier === 'core'
-                    ? 'Requires CORE Role'
+                    ? 'Requires CORE Member Role'
                     : 'Sign In to Deploy'}
                 </span>
               </button>

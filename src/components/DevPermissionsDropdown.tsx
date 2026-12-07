@@ -38,6 +38,9 @@ export const DevPermissionsDropdown: React.FC = () => {
     effectiveTier,
     memberProfile,
     permissions,
+    currentAppVersion,
+    devUpdatePreview,
+    setDevUpdatePreview,
     devPermissionOverrides,
     setDevPermissionOverrides,
     resetDevPermissionOverrides,
@@ -154,6 +157,31 @@ export const DevPermissionsDropdown: React.FC = () => {
     });
   };
 
+  const triggerUpdatePreview = (required: boolean) => {
+    const sampleBody = [
+      '### Highlights',
+      '- **Mandatory Update Policy Enforcement**: Supports blocking outdated builds until updated.',
+      '- **Isolated API Rate Limiting**: Prevents false `429` lockouts during heavy dashboard syncs.',
+      '- **Granular Portal Permissions**: Refined S1 Member Record & AAR gates.',
+    ].join('\n');
+
+    setDevUpdatePreview({
+      available: true,
+      required,
+      version: '0.0.99',
+      minRequiredVersion: required ? '0.0.99' : null,
+      requiredReason: required
+        ? 'Security & API compatibility update required to continue using the GTFO Companion App.'
+        : null,
+      manualDownloadUrl: 'https://github.com/pschilly/gtfo-companion-app/releases/latest',
+      currentVersion: currentAppVersion,
+      date: new Date().toISOString(),
+      body: sampleBody,
+      rawUpdate: {} as any,
+    });
+    setIsOpen(false);
+  };
+
   return (
     <div ref={containerRef} className="relative">
       <button
@@ -243,6 +271,41 @@ export const DevPermissionsDropdown: React.FC = () => {
                     </button>
                   );
                 })}
+              </div>
+            </div>
+
+            {/* App Update UI Preview */}
+            <div className="space-y-2 pt-2 border-t border-stone-800/80">
+              <div className="flex items-center justify-between text-[11px]">
+                <span className="font-bold uppercase tracking-wider text-stone-400">
+                  App Update UI Preview
+                </span>
+                {devUpdatePreview && (
+                  <button
+                    type="button"
+                    onClick={() => setDevUpdatePreview(null)}
+                    className="text-violet-300 hover:text-violet-200 font-semibold cursor-pointer"
+                  >
+                    Clear Preview
+                  </button>
+                )}
+              </div>
+
+              <div className="grid grid-cols-2 gap-1.5">
+                <button
+                  type="button"
+                  onClick={() => triggerUpdatePreview(false)}
+                  className="px-2.5 py-1.5 rounded-xl border border-amber-500/40 bg-amber-500/10 hover:bg-amber-500/20 text-amber-200 text-xs font-semibold transition-all cursor-pointer"
+                >
+                  Optional Modal
+                </button>
+                <button
+                  type="button"
+                  onClick={() => triggerUpdatePreview(true)}
+                  className="px-2.5 py-1.5 rounded-xl border border-red-500/40 bg-red-500/15 hover:bg-red-500/25 text-red-200 text-xs font-semibold transition-all cursor-pointer"
+                >
+                  Required Gate
+                </button>
               </div>
             </div>
 

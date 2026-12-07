@@ -7,18 +7,27 @@ import {
   Check,
   CheckCircle,
   DownloadSimple,
+  SignOut,
   Sparkle,
   WarningCircle,
   X,
 } from '@phosphor-icons/react';
+import { STATIC_CONFIG } from '../config/constants';
 import { useApp } from '../context/AppContext';
-import { downloadAndInstallUpdate, relaunchApp } from '../services/updaterService';
+import { openExternalUrl } from '../services/tauriBridge';
+import { downloadAndInstallUpdate, quitApp, relaunchApp } from '../services/updaterService';
 import { formatBytes, formatShortDate } from '../utils/formatters';
 import { MarkdownViewer } from './MarkdownViewer';
 
-export const AppUpdateModal: React.FC = () => {
+export interface AppUpdateModalProps {
+  blocking?: boolean;
+}
+
+export const AppUpdateModal: React.FC<AppUpdateModalProps> = ({ blocking = false }) => {
   const {
     appUpdate,
+    devUpdatePreview,
+    setDevUpdatePreview,
     isCheckingAppUpdate,
     checkForAppUpdateAction,
     isUpdateModalOpen,
@@ -35,13 +44,35 @@ export const AppUpdateModal: React.FC = () => {
   const [isReadyToRelaunch, setIsReadyToRelaunch] = useState(false);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
 
-  if (!isUpdateModalOpen || typeof document === 'undefined') {
+  const isDevPreview = Boolean(import.meta.env.DEV && devUpdatePreview);
+  const isRequiredUpdate = Boolean(blocking || (appUpdate?.available && appUpdate.required));
+
+  if ((!isUpdateModalOpen && !isRequiredUpdate) || typeof document === 'undefined') {
     return null;
   }
 
   const isReadyUpdate = Boolean(appUpdate?.available && appUpdate.rawUpdate);
+  const targetVersionLabel = appUpdate?.version || appUpdate?.minRequiredVersion || 'Latest';
+  const manualReleaseUrl =
+    appUpdate?.manualDownloadUrl || 'https://github.com/pschilly/gtfo-companion-app/releases/latest';
 
   const handleStartUpdate = async () => {
+    if (isDevPreview) {
+      setIsDownloading(true);
+      setErrorMsg(null);
+      setDownloadPercent(0);
+      const fakeTotal = 42_600_000;
+      setTotalBytes(fakeTotal);
+      for (const pct of [15, 38, 62, 85, 100]) {
+        await new Promise((resolve) => window.setTimeout(resolve, 260));
+        setDownloadPercent(pct);
+        setDownloadedBytes(Math.round((fakeTotal * pct) / 100));
+      }
+      setIsDownloading(false);
+      setIsReadyToRelaunch(true);
+      return;
+    }
+
     if (!appUpdate?.rawUpdate) return;
     setIsDownloading(true);
     setErrorMsg(null);
@@ -67,7 +98,22 @@ export const AppUpdateModal: React.FC = () => {
     }
   };
 
+  const handleExitPreview = () => {
+    setIsDownloading(false);
+    setDownloadPercent(0);
+    setDownloadedBytes(0);
+    setTotalBytes(0);
+    setIsReadyToRelaunch(false);
+    setErrorMsg(null);
+    setDevUpdatePreview(null);
+    setIsUpdateModalOpen(false);
+  };
+
   const handleRelaunch = async () => {
+    if (isDevPreview) {
+      handleExitPreview();
+      return;
+    }
     try {
       await relaunchApp();
     } catch (err) {
@@ -76,9 +122,214 @@ export const AppUpdateModal: React.FC = () => {
   };
 
   const handleOpenUpdatesSettings = () => {
+    if (isRequiredUpdate) return;
     setIsUpdateModalOpen(false);
     openSettingsSubTab('updates');
   };
+
+  if (isRequiredUpdate) {
+    return createPortal(
+      <div className="fixed inset-0 !m-0 w-screen h-screen z-[2000] bg-stone-950 bg-topo flex items-center justify-center p-4 sm:p-6 overflow-y-auto select-none">
+        <div className="fixed -top-40 left-1/2 -translate-x-1/2 w-[640px] h-[320px] bg-red-500/10 blur-[120px] pointer-events-none rounded-full" />
+
+        <div className="relative z-10 w-full max-w-xl rounded-2xl bg-stone-900/95 backdrop-blur-md border border-red-500/40 shadow-2xl overflow-hidden text-stone-200">
+          <div className="h-1 w-full bg-gradient-to-r from-red-600 via-amber-500 to-red-600" />
+
+          {/* Branding + Required Update Header */}
+          <div className="p-6 pb-4 border-b border-stone-800/90 bg-gradient-to-b from-stone-950/60 to-transparent flex items-center justify-between gap-4">
+            <div className="flex items-center gap-3.5 min-w-0">
+              <div className="w-12 h-12 rounded-xl bg-stone-950 border border-stone-800 p-1.5 flex items-center justify-center shrink-0">
+                <img
+                  src={STATIC_CONFIG.logoUrl}
+                  alt={STATIC_CONFIG.fullName}
+                  className="w-full h-full object-contain"
+                />
+              </div>
+              <div className="min-w-0">
+                <div className="flex flex-wrap items-center gap-2">
+                  <h2 className="font-display font-bold text-lg sm:text-xl text-stone-100">
+                    Required Update
+                  </h2>
+                  <span className="px-2 py-0.5 rounded-full bg-red-500/20 text-red-300 font-mono text-[11px] font-bold border border-red-500/40">
+                    v{targetVersionLabel}
+                  </span>
+                </div>
+                <p className="text-xs text-stone-400 mt-0.5">
+                  Installed: <span className="font-mono text-stone-300">v{appUpdate?.currentVersion || currentAppVersion}</span>
+                  {' '}•{' '}
+                  Required:{' '}
+                  <span className="font-mono text-amber-300">
+                    v{appUpdate?.minRequiredVersion || targetVersionLabel}
+                  </span>
+                  {appUpdate?.date ? ` • ${formatShortDate(appUpdate.date) || appUpdate.date}` : ''}
+                </p>
+              </div>
+            </div>
+
+            <div className="w-10 h-10 rounded-xl bg-red-500/15 border border-red-500/40 flex items-center justify-center shrink-0">
+              <WarningCircle className="w-5 h-5 text-red-400" weight="duotone" />
+            </div>
+          </div>
+
+          <div className="p-6 space-y-4">
+            {/* Policy Notice */}
+            <div className="p-4 rounded-xl bg-red-950/30 border border-red-500/35 space-y-1.5">
+              <div className="text-xs font-display font-bold uppercase tracking-wider text-red-300">
+                Update Required to Continue
+              </div>
+              <p className="text-xs text-stone-200 leading-relaxed">
+                {appUpdate?.requiredReason ||
+                  'A mandatory GTFO Companion App update is required before continuing. Please install the update below to proceed.'}
+              </p>
+            </div>
+
+            {/* Release Notes */}
+            {appUpdate?.body && (
+              <div className="p-3.5 rounded-xl bg-stone-950/75 border border-stone-800/80 max-h-56 overflow-y-auto space-y-2 text-xs text-stone-300">
+                <div className="text-[11px] uppercase font-bold text-stone-500 pb-1.5 border-b border-stone-800">
+                  Release Notes
+                </div>
+                <MarkdownViewer content={appUpdate.body} compact />
+              </div>
+            )}
+
+            {/* Progress Bar */}
+            {isDownloading && (
+              <div className="p-4 rounded-xl bg-stone-950 border border-stone-800 space-y-2">
+                <div className="flex items-center justify-between text-xs">
+                  <span className="text-stone-300 font-semibold flex items-center gap-2">
+                    <ArrowsClockwise className="w-3.5 h-3.5 text-amber-400 animate-spin" />
+                    Downloading required update...
+                  </span>
+                  <span className="text-amber-400 font-mono font-bold">{downloadPercent}%</span>
+                </div>
+                <div className="w-full h-2 rounded-full bg-stone-800 overflow-hidden">
+                  <div
+                    className="h-full bg-gradient-to-r from-amber-500 to-amber-300 transition-all duration-300 rounded-full"
+                    style={{ width: `${downloadPercent}%` }}
+                  />
+                </div>
+                {totalBytes > 0 && (
+                  <div className="text-xs font-mono text-stone-500 text-right">
+                    {formatBytes(downloadedBytes)} / {formatBytes(totalBytes)}
+                  </div>
+                )}
+              </div>
+            )}
+
+            {/* Error Banner */}
+            {errorMsg && (
+              <div className="p-3 rounded-xl bg-red-950/50 border border-red-500/40 flex items-start gap-2 text-xs text-red-200">
+                <WarningCircle className="w-4 h-4 text-red-400 shrink-0 mt-0.5" />
+                <span>{errorMsg}</span>
+              </div>
+            )}
+
+            {/* Ready to Relaunch */}
+            {isReadyToRelaunch && (
+              <div className="p-3.5 rounded-xl bg-emerald-500/10 border border-emerald-500/35 flex items-center gap-2 text-xs text-emerald-300">
+                <Check className="w-4 h-4 text-emerald-400 shrink-0" />
+                <span>
+                  Update installed successfully! Click below to relaunch <strong>v{targetVersionLabel}</strong>.
+                </span>
+              </div>
+            )}
+
+            {/* Primary & Fallback Actions */}
+            <div className="pt-2 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+              <div className="flex flex-wrap items-center gap-2">
+                {!isDownloading && !isReadyToRelaunch && (
+                  <>
+                    <button
+                      type="button"
+                      onClick={() => openExternalUrl(manualReleaseUrl)}
+                      className="px-3 py-2 rounded-xl bg-stone-950 hover:bg-stone-800 border border-stone-700 text-stone-300 hover:text-amber-300 text-xs font-medium flex items-center gap-1.5 transition-colors cursor-pointer"
+                    >
+                      <span>Download Installer</span>
+                      <ArrowSquareOut className="w-3.5 h-3.5" />
+                    </button>
+
+                    <button
+                      type="button"
+                      onClick={() => {
+                        void quitApp();
+                      }}
+                      className="px-3 py-2 rounded-xl bg-stone-950 hover:bg-red-950/50 border border-stone-800 hover:border-red-500/40 text-stone-400 hover:text-red-300 text-xs font-medium flex items-center gap-1.5 transition-colors cursor-pointer"
+                    >
+                      <SignOut className="w-3.5 h-3.5" />
+                      <span>Quit App</span>
+                    </button>
+
+                    {isDevPreview && (
+                      <button
+                        type="button"
+                        onClick={handleExitPreview}
+                        className="px-3 py-2 rounded-xl bg-violet-500/20 hover:bg-violet-500/30 border border-violet-500/50 text-violet-200 text-xs font-semibold transition-colors cursor-pointer"
+                      >
+                        DEV: Exit Preview
+                      </button>
+                    )}
+                  </>
+                )}
+              </div>
+
+              <div className="flex items-center justify-end gap-2">
+                {isReadyToRelaunch ? (
+                  <button
+                    type="button"
+                    onClick={handleRelaunch}
+                    className="px-5 py-2.5 rounded-xl bg-emerald-500 hover:bg-emerald-400 text-stone-950 font-bold text-xs flex items-center gap-2 transition-all shadow-lg shadow-emerald-500/20 animate-pulse cursor-pointer"
+                  >
+                    <ArrowCircleUp className="w-4 h-4" />
+                    <span>Relaunch Now</span>
+                  </button>
+                ) : isReadyUpdate ? (
+                  <button
+                    type="button"
+                    onClick={handleStartUpdate}
+                    disabled={isDownloading}
+                    className="px-5 py-2.5 rounded-xl bg-amber-500 hover:bg-amber-400 disabled:bg-stone-800 disabled:text-stone-400 text-stone-950 font-bold text-xs flex items-center gap-2 transition-all shadow-lg shadow-amber-500/20 cursor-pointer"
+                  >
+                    {isDownloading ? (
+                      <>
+                        <ArrowsClockwise className="w-3.5 h-3.5 animate-spin" />
+                        <span>Installing...</span>
+                      </>
+                    ) : (
+                      <>
+                        <DownloadSimple className="w-3.5 h-3.5" />
+                        <span>Install &amp; Update Now</span>
+                      </>
+                    )}
+                  </button>
+                ) : (
+                  <button
+                    type="button"
+                    onClick={() => {
+                      void checkForAppUpdateAction();
+                    }}
+                    disabled={isCheckingAppUpdate}
+                    className="px-5 py-2.5 rounded-xl bg-amber-500 hover:bg-amber-400 disabled:bg-stone-800 text-stone-950 font-bold text-xs flex items-center gap-2 transition-all shadow-lg shadow-amber-500/20 cursor-pointer"
+                  >
+                    <ArrowsClockwise
+                      className={`w-3.5 h-3.5 ${isCheckingAppUpdate ? 'animate-spin' : ''}`}
+                    />
+                    <span>{isCheckingAppUpdate ? 'Checking...' : 'Retry Update Check'}</span>
+                  </button>
+                )}
+              </div>
+            </div>
+          </div>
+
+          <div className="px-6 py-3 bg-stone-950 border-t border-stone-800/80 flex items-center justify-between text-[11px] font-mono text-stone-500">
+            <span>GTFO COMPANION APP</span>
+            <span>SIGNED VIA MINISIGN</span>
+          </div>
+        </div>
+      </div>,
+      document.body
+    );
+  }
 
   return createPortal(
     <div
@@ -187,19 +438,32 @@ export const AppUpdateModal: React.FC = () => {
 
             {/* Footer Actions */}
             <div className="flex flex-wrap items-center justify-between gap-3 pt-3 border-t border-stone-800">
-              <span className="text-xs text-stone-500">
-                Cryptographically signed with Minisign
-              </span>
+              <div className="flex items-center gap-2">
+                <span className="text-xs text-stone-500">
+                  Cryptographically signed with Minisign
+                </span>
+                {isDevPreview && (
+                  <span className="px-1.5 py-0.5 rounded bg-violet-500/20 border border-violet-500/50 text-[11px] font-mono text-violet-200">
+                    DEV PREVIEW
+                  </span>
+                )}
+              </div>
 
               <div className="flex items-center gap-2">
                 {!isReadyToRelaunch ? (
                   <>
                     <button
-                      onClick={() => setIsUpdateModalOpen(false)}
+                      onClick={() => {
+                        if (isDevPreview) {
+                          handleExitPreview();
+                        } else {
+                          setIsUpdateModalOpen(false);
+                        }
+                      }}
                       disabled={isDownloading}
                       className="px-3.5 py-2 rounded-xl bg-stone-800 hover:bg-stone-700 disabled:opacity-50 text-stone-300 text-xs font-medium transition-colors"
                     >
-                      Later
+                      {isDevPreview ? 'Exit Preview' : 'Later'}
                     </button>
 
                     <button

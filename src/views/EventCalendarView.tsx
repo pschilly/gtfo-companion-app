@@ -845,7 +845,7 @@ export const EventCalendarView: React.FC = () => {
         value: 'game_master',
         label: 'Game Master (GM)',
         short_label: 'GM',
-        lockHint: 'Requires CORE + GM role',
+        lockHint: 'Requires CORE Member + GM role',
         totalSlots: selectedEvent.game_master_slots ?? 0,
         occupiedSlots: selectedEvent.game_master_count ?? 0,
         available: Boolean(selectedEvent.has_available_game_master_slots),
@@ -858,7 +858,7 @@ export const EventCalendarView: React.FC = () => {
         value: 'jtac',
         label: 'JTAC',
         short_label: 'JTAC',
-        lockHint: 'Requires CORE + SUP-JTAC',
+        lockHint: 'Requires CORE Member + SUP-JTAC',
         totalSlots: selectedEvent.jtac_slots ?? 0,
         occupiedSlots: selectedEvent.jtac_count ?? 0,
         available: Boolean(selectedEvent.has_available_jtac_slots),
@@ -871,7 +871,7 @@ export const EventCalendarView: React.FC = () => {
         value: 'atc',
         label: 'Air Traffic Control (ATC)',
         short_label: 'ATC',
-        lockHint: 'Requires CORE + SUP-ATC / SUP-GCI',
+        lockHint: 'Requires CORE Member + SUP-ATC / SUP-GCI',
         totalSlots: selectedEvent.atc_slots ?? 0,
         occupiedSlots: selectedEvent.atc_count ?? 0,
         available: Boolean(selectedEvent.has_available_atc_slots),
@@ -884,7 +884,7 @@ export const EventCalendarView: React.FC = () => {
         value: 'gci',
         label: 'Ground-Controlled Interceptor (GCI)',
         short_label: 'GCI',
-        lockHint: 'Requires CORE + SUP-ATC / SUP-GCI',
+        lockHint: 'Requires CORE Member + SUP-ATC / SUP-GCI',
         totalSlots: selectedEvent.gci_slots ?? 0,
         occupiedSlots: selectedEvent.gci_count ?? 0,
         available: Boolean(selectedEvent.has_available_gci_slots),
@@ -2251,10 +2251,10 @@ export const EventCalendarView: React.FC = () => {
                           {selectedEvent.rsvp_ineligibility_reason ||
                             (selectedEvent.type === 'campaign'
                               ? !isCoreMember
-                                ? 'CORE Membership Group is required to RSVP for Campaign Sorties.'
+                                ? 'CORE Member role is required to RSVP for Campaign Sorties.'
                                 : 'You require a Qualified aircraft (Pilot or Crew) or an eligible Support qualification (SUP-ATC, SUP-JTAC, SUP-GCI, or Game Master) with an open slot on this sortie.'
                               : !hasBasicMembership
-                              ? 'Basic Membership Group (Community or CORE) is required to RSVP for Training Sorties.'
+                              ? 'Community Member or CORE Member role is required to RSVP for Training Sorties.'
                               : 'No aircraft are available in the taskforce catalog for Training Sorties.')}
                         </span>
                       </div>

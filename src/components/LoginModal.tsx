@@ -151,7 +151,7 @@ export const LoginModal: React.FC = () => {
                 >
                   <ShieldCheck className="w-4 h-4 shrink-0" />
                   <div>
-                    <div className="font-bold">Community Role</div>
+                    <div className="font-bold">Community Member Role</div>
                     <div className="text-[11px] font-semibold">{hasCommunityRole ? 'VERIFIED' : 'NOT PRESENT'}</div>
                   </div>
                 </div>
@@ -165,7 +165,7 @@ export const LoginModal: React.FC = () => {
                 >
                   <Sparkle className="w-4 h-4 shrink-0" />
                   <div>
-                    <div className="font-bold">CORE Roster Role</div>
+                    <div className="font-bold">CORE Member Role</div>
                     <div className="text-[11px] font-semibold">{hasCoreRole ? 'VERIFIED' : 'NOT PRESENT'}</div>
                   </div>
                 </div>
@@ -181,7 +181,7 @@ export const LoginModal: React.FC = () => {
                 <p className="text-xs text-stone-400 leading-relaxed">
                   Sign in with your Discord account to verify your membership in{' '}
                   <strong className="text-stone-200">Global Task Force Overlord</strong>. Your
-                  assigned server roles automatically unlock Community and CORE Roster packages.
+                  assigned server roles automatically unlock Community Member and CORE Member packages.
                 </p>
               </div>
 

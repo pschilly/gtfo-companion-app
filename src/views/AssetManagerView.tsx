@@ -558,7 +558,7 @@ export const AssetManagerView: React.FC<AssetManagerViewProps> = ({
                   }`}
                 >
                   <Sparkle className="w-3 h-3" />
-                  Required for CORE
+                  Required for CORE Members
                 </button>
                 <button
                   onClick={() => setReqFilter('optional')}

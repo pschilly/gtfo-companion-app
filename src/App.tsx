@@ -58,6 +58,7 @@ const MainShell: React.FC = () => {
     activeCampaignSubTab,
     trainingMapsList,
     userSession,
+    appUpdate,
     goBack,
     goForward,
   } = useApp();
@@ -152,6 +153,11 @@ const MainShell: React.FC = () => {
       window.removeEventListener('keydown', handleKeyDown);
     };
   }, [goBack, goForward]);
+
+  // Block both login gate and main app when a mandatory update is required
+  if (appUpdate?.available && appUpdate.required) {
+    return <AppUpdateModal blocking />;
+  }
 
   // Require an authenticated Discord session with a verified GTFO role (Community or CORE)
   // and a valid exchanged portal token before rendering any part of the application.

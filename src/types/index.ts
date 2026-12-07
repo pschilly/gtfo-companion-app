@@ -6,8 +6,8 @@ export type RequiredTier = 'community' | 'core';
 
 /**
  * Defines whether an asset is mandatory or optional:
- * - 'required_all': Mandatory for all GTFO members (Community & CORE)
- * - 'required_core': Mandatory for CORE Roster members
+ * - 'required_all': Mandatory for all GTFO members (Community Members & CORE Members)
+ * - 'required_core': Mandatory for CORE Members
  * - 'optional': Optional modification or livery package
  */
 export type RequirementLevel = 'required_all' | 'required_core' | 'optional';

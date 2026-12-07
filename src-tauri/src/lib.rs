@@ -682,16 +682,46 @@ fn detect_dcs_paths(
     })
 }
 
+fn is_local_dev_portal_url(endpoint_url: &str) -> bool {
+    let trimmed = endpoint_url.trim();
+    let without_scheme = trimmed
+        .strip_prefix("https://")
+        .or_else(|| trimmed.strip_prefix("http://"))
+        .unwrap_or(trimmed);
+    let authority = without_scheme.split('/').next().unwrap_or("");
+    let host = authority
+        .split(':')
+        .next()
+        .unwrap_or("")
+        .to_ascii_lowercase();
+
+    host == "localhost" || host == "127.0.0.1" || host.ends_with(".test")
+}
+
+fn build_portal_http_client(endpoint_url: &str, timeout_secs: u64) -> Result<reqwest::Client, String> {
+    let builder = reqwest::Client::builder()
+        .user_agent("GTFO-Companion-App")
+        .timeout(std::time::Duration::from_secs(timeout_secs));
+
+    #[cfg(debug_assertions)]
+    let builder = if is_local_dev_portal_url(endpoint_url) {
+        builder.danger_accept_invalid_certs(true)
+    } else {
+        builder
+    };
+
+    #[cfg(not(debug_assertions))]
+    let _ = endpoint_url;
+
+    builder.build().map_err(|e| e.to_string())
+}
+
 #[tauri::command]
 async fn fetch_remote_manifest(
     manifest_url: String,
     access_token: Option<String>,
 ) -> Result<serde_json::Value, String> {
-    let client = reqwest::Client::builder()
-        .user_agent("GTFO-Companion-App")
-        .timeout(std::time::Duration::from_secs(10))
-        .build()
-        .map_err(|e| e.to_string())?;
+    let client = build_portal_http_client(&manifest_url, 10)?;
 
     let mut req = client
         .get(&manifest_url)
@@ -728,11 +758,7 @@ async fn fetch_remote_member_profile(
     endpoint_url: String,
     access_token: Option<String>,
 ) -> Result<serde_json::Value, String> {
-    let client = reqwest::Client::builder()
-        .user_agent("GTFO-Companion-App")
-        .timeout(std::time::Duration::from_secs(10))
-        .build()
-        .map_err(|e| e.to_string())?;
+    let client = build_portal_http_client(&endpoint_url, 10)?;
 
     let mut req = client
         .get(&endpoint_url)
@@ -2346,11 +2372,7 @@ async fn exchange_discord_token_for_portal_token(
     let base = normalize_companion_base_url(&portal_base_url);
     let endpoint = format!("{}/auth/discord", base);
 
-    let client = reqwest::Client::builder()
-        .user_agent("GTFO-Companion-App")
-        .timeout(std::time::Duration::from_secs(15))
-        .build()
-        .map_err(|e| e.to_string())?;
+    let client = build_portal_http_client(&endpoint, 15)?;
 
     let payload = serde_json::json!({
         "discord_access_token": discord_access_token.trim(),
@@ -2437,11 +2459,7 @@ async fn refresh_portal_token(portal_base_url: String) -> Result<PortalTokenRefr
     let base = normalize_companion_base_url(&portal_base_url);
     let endpoint = format!("{}/auth/refresh", base);
 
-    let client = reqwest::Client::builder()
-        .user_agent("GTFO-Companion-App")
-        .timeout(std::time::Duration::from_secs(15))
-        .build()
-        .map_err(|e| e.to_string())?;
+    let client = build_portal_http_client(&endpoint, 15)?;
 
     let resp = client
         .post(&endpoint)
@@ -2490,11 +2508,7 @@ async fn logout_portal_session(portal_base_url: String) -> Result<(), String> {
     if let Some(current_token) = get_stored_portal_token() {
         let base = normalize_companion_base_url(&portal_base_url);
         let endpoint = format!("{}/auth/logout", base);
-        if let Ok(client) = reqwest::Client::builder()
-            .user_agent("GTFO-Companion-App")
-            .timeout(std::time::Duration::from_secs(5))
-            .build()
-        {
+        if let Ok(client) = build_portal_http_client(&endpoint, 5) {
             let _ = client
                 .post(&endpoint)
                 .header("Accept", "application/json")
@@ -3240,11 +3254,7 @@ async fn fetch_portal_api(
     endpoint_url: String,
     access_token: Option<String>,
 ) -> Result<serde_json::Value, String> {
-    let client = reqwest::Client::builder()
-        .user_agent("GTFO-Companion-App")
-        .timeout(std::time::Duration::from_secs(15))
-        .build()
-        .map_err(|e| e.to_string())?;
+    let client = build_portal_http_client(&endpoint_url, 15)?;
 
     let mut req = client
         .get(&endpoint_url)
@@ -3273,11 +3283,7 @@ async fn send_portal_api_request(
     body: Option<serde_json::Value>,
     access_token: Option<String>,
 ) -> Result<serde_json::Value, String> {
-    let client = reqwest::Client::builder()
-        .user_agent("GTFO-Companion-App")
-        .timeout(std::time::Duration::from_secs(20))
-        .build()
-        .map_err(|e| e.to_string())?;
+    let client = build_portal_http_client(&endpoint_url, 20)?;
 
     let method_str = method.unwrap_or_else(|| "GET".to_string()).to_uppercase();
     let http_method = match method_str.as_str() {
@@ -3349,11 +3355,7 @@ async fn fetch_portal_text(
     endpoint_url: String,
     access_token: Option<String>,
 ) -> Result<String, String> {
-    let client = reqwest::Client::builder()
-        .user_agent("GTFO-Companion-App")
-        .timeout(std::time::Duration::from_secs(15))
-        .build()
-        .map_err(|e| e.to_string())?;
+    let client = build_portal_http_client(&endpoint_url, 15)?;
 
     let mut req = client.get(&endpoint_url);
 
@@ -3384,11 +3386,7 @@ async fn fetch_portal_download(
     endpoint_url: String,
     access_token: Option<String>,
 ) -> Result<PortalDownloadResponse, String> {
-    let client = reqwest::Client::builder()
-        .user_agent("GTFO-Companion-App")
-        .timeout(std::time::Duration::from_secs(20))
-        .build()
-        .map_err(|e| e.to_string())?;
+    let client = build_portal_http_client(&endpoint_url, 20)?;
 
     let mut req = client.get(&endpoint_url);
 
@@ -3435,11 +3433,7 @@ async fn fetch_portal_binary(
     endpoint_url: String,
     access_token: Option<String>,
 ) -> Result<String, String> {
-    let client = reqwest::Client::builder()
-        .user_agent("GTFO-Companion-App")
-        .timeout(std::time::Duration::from_secs(30))
-        .build()
-        .map_err(|e| e.to_string())?;
+    let client = build_portal_http_client(&endpoint_url, 30)?;
 
     let mut req = client.get(&endpoint_url);
 

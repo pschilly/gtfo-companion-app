@@ -1,16 +1,57 @@
 import { check, Update } from '@tauri-apps/plugin-updater';
-import { relaunch } from '@tauri-apps/plugin-process';
+import { exit, relaunch } from '@tauri-apps/plugin-process';
 import { getVersion } from '@tauri-apps/api/app';
-import { isTauriRuntime } from './tauriBridge';
+import { isTauriRuntime, sendPortalApiRequest } from './tauriBridge';
+import { normalizeCompanionBaseUrl } from './flightPlanService';
 import { STATIC_CONFIG } from '../config/constants';
 
 export interface AppUpdateInfo {
   available: boolean;
+  required?: boolean;
+  minRequiredVersion?: string | null;
+  requiredReason?: string | null;
+  manualDownloadUrl?: string | null;
   version?: string;
   currentVersion?: string;
   body?: string;
   date?: string;
   rawUpdate?: Update | null;
+}
+
+export interface PortalVersionPolicy {
+  min_required_version: string | null;
+  required_reason: string | null;
+  release_url: string | null;
+}
+
+const DEFAULT_RELEASE_URL = 'https://github.com/pschilly/gtfo-companion-app/releases/latest';
+
+/**
+ * Compares two semver strings (stripping leading "v" and prerelease/build tags).
+ * Returns 1 if a > b, -1 if a < b, 0 if equal.
+ */
+export function compareSemver(a: string, b: string): number {
+  const parse = (raw: string): number[] =>
+    String(raw || '')
+      .trim()
+      .replace(/^v/i, '')
+      .split(/[-+]/)[0]
+      .split('.')
+      .map((part) => {
+        const n = parseInt(part, 10);
+        return Number.isNaN(n) ? 0 : n;
+      });
+
+  const pa = parse(a);
+  const pb = parse(b);
+  const len = Math.max(pa.length, pb.length, 3);
+  for (let i = 0; i < len; i += 1) {
+    const da = pa[i] ?? 0;
+    const db = pb[i] ?? 0;
+    if (da > db) return 1;
+    if (da < db) return -1;
+  }
+  return 0;
 }
 
 export type UpdateDownloadProgressCallback = (
@@ -35,9 +76,45 @@ export async function getRuntimeAppVersion(): Promise<string> {
 }
 
 /**
- * Checks GitHub Releases endpoint for an available application update.
+ * Fetches optional live version enforcement policy from the Member Portal.
+ * Fails silently with null so offline or legacy portals never block startup.
  */
-export async function checkForAppUpdate(): Promise<AppUpdateInfo> {
+export async function fetchPortalVersionPolicy(
+  portalBaseUrl?: string
+): Promise<PortalVersionPolicy | null> {
+  const base = normalizeCompanionBaseUrl(portalBaseUrl || STATIC_CONFIG.portalBaseUrl);
+  if (!base) return null;
+
+  try {
+    const res = await sendPortalApiRequest<Record<string, unknown>>(
+      `${base}/version-policy`,
+      'GET'
+    );
+    if (!res || typeof res !== 'object') return null;
+
+    const minRaw =
+      typeof res.min_required_version === 'string'
+        ? res.min_required_version.trim().replace(/^v/i, '')
+        : '';
+    const reasonRaw =
+      typeof res.required_reason === 'string' ? res.required_reason.trim() : '';
+    const releaseRaw =
+      typeof res.release_url === 'string' ? res.release_url.trim() : '';
+
+    return {
+      min_required_version: minRaw || null,
+      required_reason: reasonRaw || null,
+      release_url: releaseRaw || null,
+    };
+  } catch {
+    return null;
+  }
+}
+
+/**
+ * Checks GitHub Releases endpoint and Portal version policy for an available / required update.
+ */
+export async function checkForAppUpdate(portalBaseUrl?: string): Promise<AppUpdateInfo> {
   let runtimeVersion: string = STATIC_CONFIG.appVersion;
   if (isTauriRuntime()) {
     try {
@@ -50,33 +127,106 @@ export async function checkForAppUpdate(): Promise<AppUpdateInfo> {
   if (!isTauriRuntime()) {
     return {
       available: false,
+      required: false,
       currentVersion: runtimeVersion,
     };
   }
 
-  try {
-    const update = await check();
-    if (!update) {
-      return {
-        available: false,
-        currentVersion: runtimeVersion,
-      };
-    }
+  const [updateResult, portalPolicy] = await Promise.all([
+    check().catch((err) => {
+      console.warn('Tauri update check notice:', err);
+      return null;
+    }),
+    fetchPortalVersionPolicy(portalBaseUrl),
+  ]);
 
+  const update = updateResult;
+  const currentVersion = update?.currentVersion || runtimeVersion;
+  const rawJson = (update?.rawJson || {}) as Record<string, any>;
+
+  const manifestMinRaw =
+    typeof rawJson.min_required_version === 'string'
+      ? rawJson.min_required_version.trim().replace(/^v/i, '')
+      : '';
+  const manifestMinRequired = manifestMinRaw || null;
+  const manifestRequiredFlag = rawJson.required === true;
+  const manifestReason =
+    typeof rawJson.required_reason === 'string' && rawJson.required_reason.trim()
+      ? rawJson.required_reason.trim()
+      : null;
+  const manifestInstallerUrl =
+    typeof rawJson.platforms?.['windows-x86_64']?.url === 'string' &&
+    rawJson.platforms['windows-x86_64'].url.trim()
+      ? rawJson.platforms['windows-x86_64'].url.trim()
+      : null;
+
+  const portalMinRequired = portalPolicy?.min_required_version || null;
+  const portalReason = portalPolicy?.required_reason || null;
+
+  let effectiveMinRequiredVersion: string | null = manifestMinRequired;
+  let portalIsStricterOrEqual = false;
+  if (portalMinRequired) {
+    if (!effectiveMinRequiredVersion) {
+      effectiveMinRequiredVersion = portalMinRequired;
+      portalIsStricterOrEqual = true;
+    } else {
+      const cmp = compareSemver(portalMinRequired, effectiveMinRequiredVersion);
+      if (cmp >= 0) {
+        effectiveMinRequiredVersion = portalMinRequired;
+        portalIsStricterOrEqual = true;
+      }
+    }
+  }
+
+  const effectiveReason = portalIsStricterOrEqual
+    ? portalReason || manifestReason
+    : manifestReason || portalReason;
+
+  const isBelowMinRequired = Boolean(
+    effectiveMinRequiredVersion && compareSemver(currentVersion, effectiveMinRequiredVersion) < 0
+  );
+  const isUpdateMarkedRequired = Boolean(
+    update && manifestRequiredFlag && compareSemver(currentVersion, update.version) < 0
+  );
+  const isRequired = isBelowMinRequired || isUpdateMarkedRequired;
+  const manualDownloadUrl =
+    manifestInstallerUrl || portalPolicy?.release_url || DEFAULT_RELEASE_URL;
+
+  if (update) {
     return {
       available: true,
+      required: isRequired,
+      minRequiredVersion: effectiveMinRequiredVersion,
+      requiredReason: effectiveReason,
+      manualDownloadUrl,
       version: update.version,
-      currentVersion: update.currentVersion || runtimeVersion,
+      currentVersion,
       body: update.body || undefined,
       date: update.date || undefined,
       rawUpdate: update,
     };
-  } catch (err) {
-    console.warn('Tauri update check notice:', err);
+  }
+
+  if (isRequired) {
     return {
-      available: false,
+      available: true,
+      required: true,
+      minRequiredVersion: effectiveMinRequiredVersion,
+      requiredReason: effectiveReason,
+      manualDownloadUrl,
+      version: effectiveMinRequiredVersion || undefined,
+      currentVersion,
+      rawUpdate: null,
     };
   }
+
+  return {
+    available: false,
+    required: false,
+    minRequiredVersion: effectiveMinRequiredVersion,
+    manualDownloadUrl,
+    currentVersion,
+  };
 }
 
 /**
@@ -115,5 +265,16 @@ export async function relaunchApp(): Promise<void> {
     await relaunch();
   } else {
     window.location.reload();
+  }
+}
+
+/**
+ * Exits the application cleanly.
+ */
+export async function quitApp(): Promise<void> {
+  if (isTauriRuntime()) {
+    await exit(0);
+  } else {
+    window.close();
   }
 }

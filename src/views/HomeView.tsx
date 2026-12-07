@@ -604,7 +604,7 @@ export const HomeView: React.FC = () => {
                 </div>
                 <p className="text-xs text-stone-300 mt-1 leading-relaxed">
                   {activeElectionSummary.status === 'nominations_open'
-                    ? 'Nominations are open! CORE Grade 5+ members may self-nominate, and members may submit candidate vouches.'
+                    ? 'Nominations are open! CORE Members (Grade 5+) may self-nominate, and members may submit candidate vouches.'
                     : activeElectionSummary.status === 'voting_open'
                     ? `Polls are open! Every member in good standing receives 1 secret ballot to pick up to ${activeElectionSummary.open_seats} candidates.`
                     : `Voting has concluded for the ${activeElectionSummary.term_year} GTFO Council term. View official results and elected Directors.`}

@@ -938,10 +938,18 @@ export const TopBar: React.FC<TopBarProps> = ({ searchQuery, onSearchChange }) =
         {appUpdate?.available && (
           <button
             onClick={() => setIsUpdateModalOpen(true)}
-            className="flex items-center gap-2 px-3 py-1.5 rounded-xl bg-amber-500 hover:bg-amber-400 text-stone-950 text-xs font-bold transition-all shadow-md shadow-amber-500/20"
+            className={`flex items-center gap-2 px-3 py-1.5 rounded-xl text-xs font-bold transition-all shadow-md ${
+              appUpdate.required
+                ? 'bg-red-500 hover:bg-red-400 text-white shadow-red-500/25'
+                : 'bg-amber-500 hover:bg-amber-400 text-stone-950 shadow-amber-500/20'
+            }`}
           >
-            <Sparkle className="w-3.5 h-3.5 text-stone-950" />
-            <span>APP v{appUpdate.version} READY</span>
+            <Sparkle className={`w-3.5 h-3.5 ${appUpdate.required ? 'text-white' : 'text-stone-950'}`} />
+            <span>
+              {appUpdate.required
+                ? `REQUIRED UPDATE v${appUpdate.version || appUpdate.minRequiredVersion || ''}`
+                : `APP v${appUpdate.version} READY`}
+            </span>
           </button>
         )}
 

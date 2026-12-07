@@ -1567,7 +1567,7 @@ export const TrainingMissionsView: React.FC = () => {
                         <ShieldWarning className="w-4 h-4 text-amber-400 shrink-0" />
                         <span>
                           {selectedSortie.rsvp_ineligibility_reason ||
-                            'Community or CORE membership is required to RSVP for Training Missions.'}
+                            'Community Member or CORE Member role is required to RSVP for Training Missions.'}
                         </span>
                       </div>
                     ) : (

@@ -1357,7 +1357,7 @@ export const ElectionsView: React.FC = () => {
               <span>
                 <strong className="text-stone-200">Self-Nominate:</strong> Grade{' '}
                 {activeElection.rules.nomination_min_grade}+
-                {activeElection.rules.nomination_require_core ? ' & CORE' : ''}
+                {activeElection.rules.nomination_require_core ? ' & CORE Member' : ''}
               </span>
               <span>
                 <strong className="text-stone-200">Vouches Needed:</strong>{' '}
@@ -1368,7 +1368,7 @@ export const ElectionsView: React.FC = () => {
                     parts.push(`Grade ${activeElection.rules.vouch_min_grade}+`);
                   }
                   if (activeElection.rules.vouch_require_core) {
-                    parts.push('CORE');
+                    parts.push('CORE Member');
                   }
                   return parts.length > 0 ? parts.join(' & ') : 'Any member';
                 })()}
@@ -1397,7 +1397,7 @@ export const ElectionsView: React.FC = () => {
                   {activeElection.viewer.my_nomination_id
                     ? `Your nomination has been submitted. Gather ${activeElection.rules.min_vouches_required} vouches (max ${activeElection.rules.max_same_squadron_vouches} from your own squadron) for Council qualification.`
                     : activeElection.viewer.can_nominate
-                    ? `You meet all eligibility requirements (Grade ${activeElection.viewer.grade_number}, CORE, Good Standing) to run for the ${activeElection.term_year} Council.`
+                    ? `You meet all eligibility requirements (Grade ${activeElection.viewer.grade_number}, CORE Member, Good Standing) to run for the ${activeElection.term_year} Council.`
                     : activeElection.viewer.nomination_ineligibility_reason}
                 </p>
               </div>
@@ -1944,7 +1944,7 @@ export const ElectionsView: React.FC = () => {
                     className="w-full px-2.5 py-1.5 rounded-lg bg-stone-900 border border-stone-800 text-stone-100"
                   >
                     <option value="all_members">
-                      All Members in Good Standing (CORE & Community)
+                      All Members in Good Standing (CORE Members & Community Members)
                     </option>
                     <option value="core_only">CORE Members Only</option>
                   </select>
@@ -1959,7 +1959,7 @@ export const ElectionsView: React.FC = () => {
                         setCallForm((f) => ({ ...f, nomination_require_core: e.target.checked }))
                       }
                     />
-                    CORE to Nominate
+                    CORE Member to Nominate
                   </label>
                   <label className="flex items-center gap-2 text-stone-300">
                     <input
@@ -1969,7 +1969,7 @@ export const ElectionsView: React.FC = () => {
                         setCallForm((f) => ({ ...f, vouch_require_core: e.target.checked }))
                       }
                     />
-                    CORE to Vouch
+                    CORE Member to Vouch
                   </label>
                   <label className="flex items-center gap-2 text-stone-300">
                     <input

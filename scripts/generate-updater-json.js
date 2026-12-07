@@ -7,6 +7,26 @@ const nsisDir = path.join(projectRoot, 'src-tauri', 'target', 'release', 'bundle
 const pkgPath = path.join(projectRoot, 'package.json');
 const outputPath = path.join(projectRoot, 'src-tauri', 'target', 'release', 'latest.json');
 
+function compareSemver(a, b) {
+  const clean = (v) =>
+    String(v || '')
+      .trim()
+      .replace(/^v/i, '')
+      .split(/[-+]/)[0]
+      .split('.')
+      .map((n) => parseInt(n, 10) || 0);
+  const pa = clean(a);
+  const pb = clean(b);
+  const len = Math.max(pa.length, pb.length, 3);
+  for (let i = 0; i < len; i++) {
+    const da = pa[i] || 0;
+    const db = pb[i] || 0;
+    if (da > db) return 1;
+    if (da < db) return -1;
+  }
+  return 0;
+}
+
 try {
   if (!fs.existsSync(nsisDir)) {
     console.log('[updater-json] No nsis bundle directory found, skipping.');
@@ -27,10 +47,25 @@ try {
   const gitHubReleaseFile = rawInstallerFile.replace(/\s+/g, '.');
 
   let version = '0.0.6';
+  let pkgUpdatePolicy = {};
   if (fs.existsSync(pkgPath)) {
     const pkg = JSON.parse(fs.readFileSync(pkgPath, 'utf8'));
     version = pkg.version || version;
+    if (pkg.updatePolicy && typeof pkg.updatePolicy === 'object') {
+      pkgUpdatePolicy = pkg.updatePolicy;
+    }
   }
+
+  const envRequiredFlag = String(process.env.REQUIRED_UPDATE || '').trim().toLowerCase() === 'true';
+  const rawMinRequired = envRequiredFlag
+    ? version
+    : String(process.env.MIN_REQUIRED_VERSION || pkgUpdatePolicy.minRequiredVersion || '').trim();
+  const minRequiredVersion = rawMinRequired ? rawMinRequired.replace(/^v/i, '') : null;
+  const isRequired = Boolean(
+    envRequiredFlag || (minRequiredVersion && compareSemver(version, minRequiredVersion) === 0)
+  );
+  const rawReason = String(process.env.REQUIRED_UPDATE_REASON || pkgUpdatePolicy.reason || '').trim();
+  const requiredReason = rawReason || null;
 
   const tag = process.env.GITHUB_REF_NAME || `v${version}`;
 
@@ -79,6 +114,9 @@ try {
 
   const manifest = {
     version: version,
+    required: isRequired,
+    min_required_version: minRequiredVersion,
+    required_reason: requiredReason,
     notes: notes,
     pub_date: new Date().toISOString(),
     platforms: {

@@ -113,7 +113,11 @@ import {
   saveCachedHomeLayout,
   saveRemoteHomeLayout,
 } from '../services/homeLayoutService';
-import { checkForAppUpdate, getRuntimeAppVersion, AppUpdateInfo } from '../services/updaterService';
+import {
+  checkForAppUpdate,
+  getRuntimeAppVersion,
+  AppUpdateInfo,
+} from '../services/updaterService';
 import {
   dispatchDesktopToast,
   setWindowPreferencesCommand,
@@ -269,6 +273,8 @@ interface AppContextValue {
   checklistSummary: ChecklistSummary;
   currentAppVersion: string;
   appUpdate: AppUpdateInfo | null;
+  devUpdatePreview: AppUpdateInfo | null;
+  setDevUpdatePreview: (preview: AppUpdateInfo | null) => void;
   isCheckingAppUpdate: boolean;
   checkForAppUpdateAction: () => Promise<AppUpdateInfo>;
   // S1 & S3 Task Force extensions
@@ -935,7 +941,14 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         parsed = {};
       }
     }
-    return { ...DEFAULT_SETTINGS, ...readLegacyMapPreferences(parsed), ...parsed };
+    return {
+      ...DEFAULT_SETTINGS,
+      ...readLegacyMapPreferences(parsed),
+      ...parsed,
+      ...(import.meta.env.DEV && import.meta.env.VITE_PORTAL_BASE_URL
+        ? { memberPortalApiUrl: STATIC_CONFIG.portalBaseUrl }
+        : {}),
+    };
   });
 
   const [hasConfirmedDcsPath, setHasConfirmedDcsPath] = useState<boolean>(() => {
@@ -1293,6 +1306,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
 
   const syncMemberPortal = useCallback(async () => {
     const tierForFallback = baseDiscordTier === 'guest' ? 'core' : baseDiscordTier;
+    const baseUrl = settings.memberPortalApiUrl || STATIC_CONFIG.portalBaseUrl;
 
     addLog('info', 'PORTAL', 'Syncing Member Dossier from GTFO Member Portal...');
 
@@ -1300,7 +1314,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       const profileRes = await fetchMemberPortalProfile(
         userSession,
         tierForFallback,
-        STATIC_CONFIG.portalBaseUrl
+        baseUrl
       );
 
       setIsPortalLive(profileRes.fromLiveApi);
@@ -1340,7 +1354,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     } catch (err) {
       addLog('warn', 'PORTAL', `Portal sync notice: ${String(err)}`);
     }
-  }, [addLog, baseDiscordTier, reconcileRemoteHomeLayout, userSession]);
+  }, [addLog, baseDiscordTier, reconcileRemoteHomeLayout, settings.memberPortalApiUrl, userSession]);
 
   const overrideMemberProfile = useCallback(
     (patch: MemberProfileOverridePatch) => {
@@ -1418,11 +1432,12 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       setManifest(EMPTY_MANIFEST);
       return;
     }
+    const baseUrl = settings.memberPortalApiUrl || STATIC_CONFIG.portalBaseUrl;
     setIsSyncingManifest(true);
     addLog('info', 'MANIFEST', 'Syncing asset manifest from GTFO Member Portal...');
     try {
       const remote = await fetchStaticManifest(
-        STATIC_CONFIG.portalBaseUrl,
+        baseUrl,
         userSession?.accessToken
       );
       setManifest(remote);
@@ -1438,7 +1453,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     } finally {
       setIsSyncingManifest(false);
     }
-  }, [addLog, userSession?.accessToken]);
+  }, [addLog, settings.memberPortalApiUrl, userSession?.accessToken]);
 
   const persistInstalledMap = useCallback((nextMap: Record<string, InstalledAssetRecord>) => {
     localStorage.setItem(STORAGE_KEYS.INSTALLED, JSON.stringify(Object.values(nextMap)));
@@ -1471,10 +1486,30 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
 
   const [currentAppVersion, setCurrentAppVersion] = useState<string>(STATIC_CONFIG.appVersion);
   const [appUpdate, setAppUpdate] = useState<AppUpdateInfo | null>(null);
+  const [devUpdatePreview, setDevUpdatePreviewState] = useState<AppUpdateInfo | null>(null);
   const [isCheckingAppUpdate, setIsCheckingAppUpdate] = useState(false);
-  const [isUpdateModalOpen, setIsUpdateModalOpen] = useState(false);
+  const [isUpdateModalOpen, setIsUpdateModalOpenState] = useState(false);
   const isCheckingAppUpdateRef = useRef(false);
-  const appUpdateRef = useRef<AppUpdateInfo | null>(null);
+  const effectiveAppUpdate = useMemo(
+    () => (import.meta.env.DEV && devUpdatePreview ? devUpdatePreview : appUpdate),
+    [appUpdate, devUpdatePreview]
+  );
+  const appUpdateRef = useRef<AppUpdateInfo | null>(effectiveAppUpdate);
+  appUpdateRef.current = effectiveAppUpdate;
+
+  const setDevUpdatePreview = useCallback((preview: AppUpdateInfo | null) => {
+    if (!import.meta.env.DEV) return;
+    setDevUpdatePreviewState(preview);
+    setIsUpdateModalOpenState(Boolean(preview));
+  }, []);
+
+  const setIsUpdateModalOpen = useCallback((open: boolean) => {
+    if (!open && appUpdateRef.current?.available && appUpdateRef.current?.required) {
+      setIsUpdateModalOpenState(true);
+      return;
+    }
+    setIsUpdateModalOpenState(open);
+  }, []);
   const lastAppUpdateCheckRef = useRef<number>(Date.now());
   const lastBackgroundSyncRef = useRef<number>(Date.now());
   const lastFocusSyncRef = useRef<number>(Date.now());
@@ -1746,19 +1781,34 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     lastAppUpdateCheckRef.current = Date.now();
     setIsCheckingAppUpdate(true);
     try {
-      const info = await checkForAppUpdate();
+      const portalBaseUrl = settings.memberPortalApiUrl || STATIC_CONFIG.portalBaseUrl;
+      const info = await checkForAppUpdate(portalBaseUrl);
       appUpdateRef.current = info;
       setAppUpdate(info);
       if (info.currentVersion) {
         setCurrentAppVersion(info.currentVersion);
       }
       if (info.available) {
-        addLog('info', 'SYSTEM', `Companion App update v${info.version} available!`);
+        const versionLabel = info.version || info.minRequiredVersion || 'latest';
+        if (info.required) {
+          addLog(
+            'warn',
+            'SYSTEM',
+            `Required Companion App update v${versionLabel} must be installed to continue.`
+          );
+          setIsUpdateModalOpenState(true);
+        } else {
+          addLog('info', 'SYSTEM', `Companion App update v${versionLabel} available!`);
+        }
         addNotification({
-          title: `App Update Available: v${info.version}`,
-          message: `A new version of GTFO Companion App is available. Click to review release notes and install.`,
+          title: info.required
+            ? `Required App Update: v${versionLabel}`
+            : `App Update Available: v${versionLabel}`,
+          message:
+            info.requiredReason ||
+            `A new version of GTFO Companion App is available. Click to review release notes and install.`,
           category: 'app',
-          fingerprint: `app_update:v${info.version}`,
+          fingerprint: `app_update:v${versionLabel}`,
         });
       }
       return info;
@@ -1766,7 +1816,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       isCheckingAppUpdateRef.current = false;
       setIsCheckingAppUpdate(false);
     }
-  }, [addLog, addNotification, currentAppVersion]);
+  }, [addLog, addNotification, currentAppVersion, settings.memberPortalApiUrl]);
 
   // Listen for Tray "Check for Updates..." trigger
   useEffect(() => {
@@ -1774,7 +1824,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     if (isTauriRuntime()) {
       listen('trigger-check-updates', () => {
         checkForAppUpdateAction().then(() => {
-          setIsUpdateModalOpen(true);
+          setIsUpdateModalOpenState(true);
         });
       }).then((fn) => {
         unlisten = fn;
@@ -3857,7 +3907,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     addLog(
       'warn',
       'AUTH',
-      `Discord sign-in completed for ${sanitizedGuest.globalName}, but no GTFO Community or CORE role was found.`
+      `Discord sign-in completed for ${sanitizedGuest.globalName}, but no GTFO Community Member or CORE Member role was found.`
     );
   }, [addLog, hasConfirmedDcsPath, settings.memberPortalApiUrl]);
 
@@ -3993,7 +4043,9 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         installRequiredLiveries,
         checklistSummary,
         currentAppVersion,
-        appUpdate,
+        appUpdate: effectiveAppUpdate,
+        devUpdatePreview,
+        setDevUpdatePreview,
         isCheckingAppUpdate,
         checkForAppUpdateAction,
         isUpdateModalOpen,

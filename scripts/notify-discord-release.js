@@ -7,12 +7,15 @@ const latestJsonPath = path.join(projectRoot, 'src-tauri', 'target', 'release', 
 const pkgPath = path.join(projectRoot, 'package.json');
 const changelogPath = path.join(projectRoot, 'CHANGELOG.md');
 
-function readPackageVersion() {
+function readPackageMeta() {
   if (!fs.existsSync(pkgPath)) {
-    return '0.0.0';
+    return { version: '0.0.0', updatePolicy: {} };
   }
   const pkg = JSON.parse(fs.readFileSync(pkgPath, 'utf8'));
-  return String(pkg.version || '0.0.0').trim();
+  return {
+    version: String(pkg.version || '0.0.0').trim(),
+    updatePolicy: pkg.updatePolicy && typeof pkg.updatePolicy === 'object' ? pkg.updatePolicy : {},
+  };
 }
 
 function readChangelogNotes(version) {
@@ -52,11 +55,22 @@ async function main() {
     return;
   }
 
-  const pkgVersion = readPackageVersion();
+  const pkgMeta = readPackageMeta();
+  const pkgVersion = pkgMeta.version;
   let version = pkgVersion;
   let notes = '';
   let pubDate = new Date().toISOString();
   let installerUrl = '';
+  let isRequired =
+    String(process.env.REQUIRED_UPDATE || '').trim().toLowerCase() === 'true' ||
+    Boolean(
+      pkgMeta.updatePolicy?.minRequiredVersion &&
+        String(pkgMeta.updatePolicy.minRequiredVersion).trim().replace(/^v/i, '') ===
+          version.replace(/^v/i, '')
+    );
+  let requiredReason = String(
+    process.env.REQUIRED_UPDATE_REASON || pkgMeta.updatePolicy?.reason || ''
+  ).trim();
 
   if (fs.existsSync(latestJsonPath)) {
     try {
@@ -66,6 +80,19 @@ async function main() {
         if (latestVersion) version = latestVersion;
         if (latest.notes) notes = String(latest.notes).trim();
         if (latest.pub_date) pubDate = String(latest.pub_date).trim();
+        if (typeof latest.required === 'boolean') {
+          isRequired = isRequired || latest.required;
+        }
+        if (
+          latest.min_required_version &&
+          String(latest.min_required_version).trim().replace(/^v/i, '') ===
+            version.replace(/^v/i, '')
+        ) {
+          isRequired = true;
+        }
+        if (!requiredReason && latest.required_reason) {
+          requiredReason = String(latest.required_reason).trim();
+        }
         const winUrl = latest?.platforms?.['windows-x86_64']?.url;
         if (winUrl) installerUrl = String(winUrl).trim();
       }
@@ -86,14 +113,23 @@ async function main() {
   const roleId = (process.env.DISCORD_TESTERS_ROLE_ID || '').trim().replace(/\D/g, '');
   const releaseUrl = `https://github.com/${repo}/releases/tag/${tag}`;
 
-  const fields = [
-    {
-      name: 'How to Update',
+  const fields = [];
+  if (isRequired) {
+    fields.push({
+      name: 'Required Update',
       value:
-        'Already installed? Open the GTFO Companion App to update automatically, or click **Settings → Check for Updates**.',
+        requiredReason ||
+        'This release is required to continue using the GTFO Companion App.',
       inline: false,
-    },
-  ];
+    });
+  }
+
+  fields.push({
+    name: 'How to Update',
+    value:
+      'Already installed? Open the GTFO Companion App to update automatically, or click **Settings → Check for Updates**.',
+    inline: false,
+  });
 
   if (installerUrl) {
     fields.push({
@@ -114,7 +150,9 @@ async function main() {
     avatar_url: logoUrl,
     ...(roleId
       ? {
-          content: `<@&${roleId}> New **GTFO Companion App v${version}** build is live and ready for testing!`,
+          content: isRequired
+            ? `<@&${roleId}> **REQUIRED UPDATE:** **GTFO Companion App v${version}** is live and required to continue using the app!`
+            : `<@&${roleId}> New **GTFO Companion App v${version}** build is live and ready for testing!`,
           allowed_mentions: { roles: [roleId] },
         }
       : {
@@ -126,9 +164,11 @@ async function main() {
           name: 'GLOBAL TASK FORCE OVERLORD',
           icon_url: logoUrl,
         },
-        title: `GTFO Companion App v${version} Ready for Install`,
+        title: isRequired
+          ? `REQUIRED UPDATE: GTFO Companion App v${version}`
+          : `GTFO Companion App v${version} Ready for Install`,
         url: releaseUrl,
-        color: 0xf59e0b,
+        color: isRequired ? 0xef4444 : 0xf59e0b,
         thumbnail: {
           url: logoUrl,
         },

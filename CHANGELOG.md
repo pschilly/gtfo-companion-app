@@ -2,6 +2,14 @@
 
 All notable changes to the GTFO Companion App are documented in this file.
 
+## [0.0.29] - 2026-12-07
+- **Optional & Required Application Update Enforcement**:
+  - Added release-manifest `updatePolicy` (`minRequiredVersion`, `reason`) in `package.json` / `scripts/generate-updater-json.js` and live Member Portal `/api/v1/companion/version-policy` support in `updaterService.ts`.
+  - Added a full-screen, non-dismissible **Required Update** blocking gate in `AppUpdateModal` (mounted above both `LoginGateView` and `MainShell` in `App.tsx`) with one-click install & relaunch, manual installer download fallback, and **Quit App** control, plus crimson **REQUIRED UPDATE** formatting in `scripts/notify-discord-release.js`.
+  - Added a DEV-only **App Update UI Preview** switcher (**Optional Modal** / **Required Gate**) in `DevPermissionsDropdown` and debug-only `.test` TLS support in `src-tauri/src/lib.rs` for local Herd development.
+- **UI & Terminology Refinements**:
+  - Standardized member tier wording (`CORE Member` / `Community Member`) across assets, roster, elections, calendar, login gate, and settings views.
+
 ## [0.0.28] - 2026-12-05
 - **Granular Portal-Driven Permissions & Navigation Gating**:
   - Added centralized Member Portal Shield permission syncing (`CompanionPermissions` and `canViewSection`) across sidebar navigation, view access guards, Home dashboard widgets & election banner, Campaign Map, Statistics LSO/RSO boards, and CORE assets.

@@ -147,12 +147,12 @@ export const AssetDetailsModal: React.FC = () => {
 
                 {isCore ? (
                   <span className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded bg-amber-950/90 border border-amber-500/50 text-amber-300 font-bold text-xs uppercase">
-                    CORE ROSTER TIER
+                    CORE MEMBER
                   </span>
                 ) : (
                   <span className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded bg-stone-950/90 border border-stone-700 text-stone-300 font-semibold text-xs uppercase">
                     <ShieldCheck className="w-3.5 h-3.5 text-amber-400" />
-                    COMMUNITY TIER
+                    COMMUNITY MEMBER
                   </span>
                 )}
               </div>

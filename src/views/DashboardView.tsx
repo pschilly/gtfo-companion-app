@@ -464,7 +464,7 @@ export const DashboardView: React.FC = () => {
                     <span>General Community Aviation Wing</span>
                   </div>
                   <p className="leading-relaxed">
-                    Flying as a General Community Member without a fixed CORE squadron billet.
+                    Flying as a Community Member without a fixed CORE squadron billet.
                   </p>
                 </div>
                 <div className="pt-2.5 border-t border-stone-800/80 flex items-center justify-between text-xs text-stone-400">
