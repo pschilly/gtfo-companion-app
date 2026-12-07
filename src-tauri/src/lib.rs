@@ -2269,7 +2269,7 @@ async fn start_discord_oauth(
         )
     })?;
 
-    open::that(&auth_url).map_err(|e| format!("Failed to open browser: {}", e))?;
+    open_in_default_app(&auth_url).map_err(|e| format!("Failed to open browser: {}", e))?;
 
     let (mut stream, _) = tokio::time::timeout(
         std::time::Duration::from_secs(120),
@@ -2939,12 +2939,146 @@ fn install_atc_kneeboard(
     Ok(target_file.to_string_lossy().to_string())
 }
 
+#[cfg(target_os = "windows")]
+fn shell_execute_error_description(code: isize) -> &'static str {
+    match code {
+        0 => "Out of memory or system resources",
+        2 => "File not found or associated application executable is missing",
+        3 => "Path not found",
+        5 => "Access denied",
+        8 => "Out of memory",
+        26 => "Sharing violation",
+        27 => "File association is incomplete or invalid",
+        28 | 29 | 30 => "DDE transaction failed",
+        31 => "No default application is associated with this file type",
+        32 => "Required DLL not found",
+        _ => "Windows ShellExecuteW error",
+    }
+}
+
+#[cfg(target_os = "windows")]
+fn run_shell_execute_w(target: &str, verb: Option<&str>) -> Result<(), isize> {
+    use std::ffi::OsStr;
+    use std::os::windows::ffi::OsStrExt;
+
+    #[link(name = "ole32")]
+    extern "system" {
+        fn CoInitializeEx(pv_reserved: *mut std::ffi::c_void, dw_co_init: u32) -> i32;
+        fn CoUninitialize();
+    }
+
+    #[link(name = "shell32")]
+    extern "system" {
+        fn ShellExecuteW(
+            hwnd: *mut std::ffi::c_void,
+            lp_operation: *const u16,
+            lp_file: *const u16,
+            lp_parameters: *const u16,
+            lp_directory: *const u16,
+            n_show_cmd: i32,
+        ) -> isize;
+    }
+
+    const COINIT_APARTMENTTHREADED: u32 = 0x2;
+    const COINIT_DISABLE_OLE1DDE: u32 = 0x4;
+    const SW_SHOWNORMAL: i32 = 1;
+
+    let target_wide: Vec<u16> = OsStr::new(target)
+        .encode_wide()
+        .chain(std::iter::once(0))
+        .collect();
+    let verb_wide: Option<Vec<u16>> = verb.map(|v| {
+        OsStr::new(v)
+            .encode_wide()
+            .chain(std::iter::once(0))
+            .collect()
+    });
+
+    // Run on a dedicated OS thread with a clean STA COM apartment as recommended
+    // by Microsoft's ShellExecuteW documentation, avoiding powershell.exe completely.
+    std::thread::spawn(move || unsafe {
+        let hr = CoInitializeEx(
+            std::ptr::null_mut(),
+            COINIT_APARTMENTTHREADED | COINIT_DISABLE_OLE1DDE,
+        );
+        let verb_ptr = verb_wide
+            .as_ref()
+            .map(|v| v.as_ptr())
+            .unwrap_or(std::ptr::null());
+        let res = ShellExecuteW(
+            std::ptr::null_mut(),
+            verb_ptr,
+            target_wide.as_ptr(),
+            std::ptr::null(),
+            std::ptr::null(),
+            SW_SHOWNORMAL,
+        );
+        if hr >= 0 {
+            CoUninitialize();
+        }
+        if res > 32 {
+            Ok(())
+        } else {
+            Err(res)
+        }
+    })
+    .join()
+    .unwrap_or(Err(-1))
+}
+
+#[cfg(target_os = "windows")]
+fn open_in_default_app(target: &str) -> Result<(), String> {
+    // 1. Try default verb (NULL) first, then explicit "open" verb.
+    if run_shell_execute_w(target, None).is_ok() {
+        return Ok(());
+    }
+    let err_code = match run_shell_execute_w(target, Some("open")) {
+        Ok(()) => return Ok(()),
+        Err(code) => code,
+    };
+
+    // 2. If this is an existing local file and Windows reports no/broken file association
+    //    (e.g., no default PDF viewer or a previously uninstalled viewer), fall back to
+    //    the native Windows "Open with..." picker.
+    let is_local_file = !target.starts_with("http://")
+        && !target.starts_with("https://")
+        && Path::new(target).is_file();
+
+    if is_local_file && matches!(err_code, 2 | 3 | 27 | 31) {
+        if run_shell_execute_w(target, Some("openas")).is_ok() {
+            return Ok(());
+        }
+        use std::os::windows::process::CommandExt;
+        const CREATE_NO_WINDOW: u32 = 0x08000000;
+        if std::process::Command::new("rundll32.exe")
+            .raw_arg(format!("shell32.dll,OpenAs_RunDLL {}", target))
+            .creation_flags(CREATE_NO_WINDOW)
+            .spawn()
+            .is_ok()
+        {
+            return Ok(());
+        }
+    }
+
+    Err(format!(
+        "Windows ShellExecuteW failed (code {}: {}) for '{}'",
+        err_code,
+        shell_execute_error_description(err_code),
+        target
+    ))
+}
+
+#[cfg(not(target_os = "windows"))]
+fn open_in_default_app(target: &str) -> Result<(), String> {
+    open::that(target).map_err(|e| e.to_string())
+}
+
 #[tauri::command]
 fn open_external_url(url: String) -> Result<(), String> {
     if !url.starts_with("http://") && !url.starts_with("https://") {
         return Err("Only http/https URLs are permitted.".to_string());
     }
-    open::that(&url).map_err(|e| format!("Failed to open browser for {}: {}", url, e))
+    open_in_default_app(&url).map_err(|e| format!("Failed to open browser for {}: {}", url, e))
 }
 
 pub fn normalize_dcs_theatre_file_name(theatre: &str) -> String {
@@ -3088,7 +3222,19 @@ async fn open_pdf_kneeboard(
     file_name: Option<String>,
     access_token: Option<String>,
 ) -> Result<String, String> {
-    let target_name = file_name.unwrap_or_else(|| "flight_plan.pdf".to_string());
+    let raw_name = file_name.unwrap_or_else(|| "flight_plan.pdf".to_string());
+    let sanitized_name: String = raw_name
+        .chars()
+        .map(|c| match c {
+            '<' | '>' | ':' | '"' | '/' | '\\' | '|' | '?' | '*' => '_',
+            _ => c,
+        })
+        .collect();
+    let target_name = if sanitized_name.trim().is_empty() {
+        "flight_plan.pdf".to_string()
+    } else {
+        sanitized_name
+    };
     let clean_name = if target_name.to_lowercase().ends_with(".pdf") {
         target_name
     } else {
@@ -3098,7 +3244,7 @@ async fn open_pdf_kneeboard(
     let temp_dir = std::env::temp_dir().join("gtfo_companion").join("kneeboards");
     fs::create_dir_all(&temp_dir)
         .map_err(|e| format!("Failed to create temp directory for PDF: {}", e))?;
-    let target_path = temp_dir.join(&clean_name);
+    let mut target_path = temp_dir.join(&clean_name);
 
     if pdf_url.starts_with("http://") || pdf_url.starts_with("https://") {
         let client = reqwest::Client::builder()
@@ -3118,19 +3264,35 @@ async fn open_pdf_kneeboard(
         }
 
         let bytes = resp.bytes().await.map_err(|e| format!("Failed to read PDF bytes: {}", e))?;
-        fs::write(&target_path, &bytes).map_err(|e| format!("Failed to save PDF to temp file: {}", e))?;
+        if let Err(first_err) = fs::write(&target_path, &bytes) {
+            // If the previous PDF is locked open by an external viewer (e.g. Adobe Acrobat),
+            // write to a uniquely named copy instead of failing.
+            let stem = Path::new(&clean_name)
+                .file_stem()
+                .and_then(|s| s.to_str())
+                .unwrap_or("flight_plan");
+            let ts = std::time::SystemTime::now()
+                .duration_since(std::time::UNIX_EPOCH)
+                .map(|d| d.as_millis())
+                .unwrap_or(0);
+            let fallback_path = temp_dir.join(format!("{}_{}.pdf", stem, ts));
+            fs::write(&fallback_path, &bytes).map_err(|_| {
+                format!("Failed to save PDF to temp file: {}", first_err)
+            })?;
+            target_path = fallback_path;
+        }
     } else {
         let local_path = PathBuf::from(&pdf_url);
         if local_path.exists() {
             let path_str = local_path.to_string_lossy().to_string();
-            open::that(&path_str).map_err(|e| format!("Failed to open PDF viewer: {}", e))?;
+            open_in_default_app(&path_str).map_err(|e| format!("Failed to open PDF viewer: {}", e))?;
             return Ok(path_str);
         }
         return Err(format!("Invalid PDF URL or file path: {}", pdf_url));
     }
 
     let path_str = target_path.to_string_lossy().to_string();
-    open::that(&path_str).map_err(|e| format!("Failed to open PDF in default viewer: {}", e))?;
+    open_in_default_app(&path_str).map_err(|e| format!("Failed to open PDF in default viewer: {}", e))?;
     Ok(path_str)
 }
 
@@ -3461,7 +3623,7 @@ async fn fetch_portal_binary(
 
 #[tauri::command]
 fn open_local_path(path: String) -> Result<(), String> {
-    open::that(&path).map_err(|e| format!("Failed to open path: {}", e))
+    open_in_default_app(&path).map_err(|e| format!("Failed to open path: {}", e))
 }
 
 #[derive(Debug, Serialize, Deserialize, Clone, Default)]
