@@ -2,6 +2,17 @@
 
 All notable changes to the GTFO Companion App are documented in this file.
 
+## [0.0.33] - 2026-12-07
+- **S1 Member Record Management & Enlistment Applicants**:
+  - Added full in-app **Member Record Management** controls (`MemberManagementControls`) on `RosterMemberDetailView` for updating roster groups, assigning/dismissing squadrons, changing callsigns, adjusting XP, issuing awards & certificates, and managing service record entries.
+  - Added a **Pending Applicants** tab (`RosterApplicantsTab`) in the Task Force Roster with search, inspection modal, and approve/deny enlistment processing.
+- **Server-Synced Notifications & Deep-Link Routing**:
+  - Added Member Portal database notification syncing (`fetchServerNotifications`, mark read/all read, delete/clear) on startup and when opening the Notification Center dropdown.
+  - Added notification click routing for enlistment applications (opening **Roster → Applicants** to the applicant) and external URLs (such as submitted GitHub bug reports).
+- **Bug Reporter & Hero Image Quality Improvements**:
+  - Added a **Submit Another** flow, submission notification, and stabilized log loading in `BugReportModal`.
+  - Raised Hero Spotlight image optimization from `1920×1080` (~1.25 MB) to `2560×1440` QHD (~3.5 MB) with higher WebP quality and lossless pass-through for untouched 16:9 WEBP/JPEG uploads.
+
 ## [0.0.32] - 2026-12-07
 - **In-App Bug Reporter (GitHub Issues)**:
   - Added a **Report a Bug** modal (`BugReportModal`) accessible from the Top Bar and Settings → Application Logs, submitting issues directly to the GitHub repository via the Member Portal API.
