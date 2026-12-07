@@ -946,6 +946,7 @@ export function buildDefaultCompanionPermissions(
       statistics_rso: true,
       assets: true,
       core_assets: isCore,
+      hero_images: isCouncil,
     },
     crud: {
       announcements: {
@@ -1010,6 +1011,13 @@ export function buildDefaultCompanionPermissions(
         can_dismiss_squadron: false,
         can_override_squadron_qualification: false,
       },
+      hero_images: {
+        can_submit: effectiveTier === 'community' || effectiveTier === 'core',
+        can_manage: isCouncil,
+        can_approve: isCouncil,
+        can_update: isCouncil,
+        can_delete: isCouncil,
+      },
     },
   };
 }
@@ -1067,6 +1075,7 @@ export function normalizeCompanionPermissions(
       campaign_map: mergeBoolGroup(defaults.crud.campaign_map, rawCrud.campaign_map),
       statistics: mergeBoolGroup(defaults.crud.statistics, rawCrud.statistics),
       roster: mergeBoolGroup(defaults.crud.roster, rawCrud.roster),
+      hero_images: mergeBoolGroup(defaults.crud.hero_images, rawCrud.hero_images),
     },
   };
 }

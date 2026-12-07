@@ -1,0 +1,1587 @@
+import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { createPortal } from 'react-dom';
+import {
+  ArrowsClockwise,
+  ArrowsOut,
+  Camera,
+  CameraPlus,
+  Check,
+  CheckCircle,
+  Clock,
+  DotsSixVertical,
+  Eye,
+  EyeSlash,
+  Funnel,
+  Images,
+  MagnifyingGlass,
+  PencilSimple,
+  ShieldCheck,
+  Trash,
+  Warehouse,
+  WarningCircle,
+  X,
+  XCircle,
+} from '@phosphor-icons/react';
+import { HeroImageSubmitModal } from '../components/HeroImageSubmitModal';
+import { PageHeader } from '../components/PageHeader';
+import { STATIC_CONFIG } from '../config/constants';
+import { useApp } from '../context/AppContext';
+import {
+  approveHeroImage,
+  deleteHeroImage,
+  fetchManagedHeroImages,
+  HeroImagesCounts,
+  HeroImageStatus,
+  ManagedHeroImageItem,
+  rejectHeroImage,
+  reorderHeroImages,
+  updateHeroImage,
+} from '../services/heroService';
+import { formatShortDate } from '../utils/formatters';
+
+type HeroStatusFilter = 'all' | 'pending' | 'approved' | 'benched' | 'rejected';
+
+const QUICK_REJECTION_REASONS = [
+  'HUD, FPS counter, or overlay clutter visible',
+  'Resolution or framing does not fit the widescreen hero banner',
+  'OPSEC / unreleased campaign or OPFOR asset visible',
+  'Duplicate or near-identical screenshot already in rotation',
+];
+
+const EMPTY_COUNTS: HeroImagesCounts = {
+  all: 0,
+  pending: 0,
+  approved: 0,
+  active: 0,
+  benched: 0,
+  rejected: 0,
+};
+
+export const HeroGalleryManageView: React.FC = () => {
+  const {
+    userSession,
+    settings,
+    permissions,
+    addNotification,
+    refreshPendingHeroImagesCount,
+  } = useApp();
+
+  const baseUrl = settings.memberPortalApiUrl || STATIC_CONFIG.portalBaseUrl;
+  const heroPerms = permissions.crud.hero_images;
+  const canSubmit = Boolean(heroPerms?.can_submit);
+  const canApprove = Boolean(heroPerms?.can_approve);
+  const canUpdate = Boolean(heroPerms?.can_update);
+  const canDelete = Boolean(heroPerms?.can_delete);
+
+  const [images, setImages] = useState<ManagedHeroImageItem[]>([]);
+  const [counts, setCounts] = useState<HeroImagesCounts>(EMPTY_COUNTS);
+  const [theatres, setTheatres] = useState<string[]>([]);
+  const [isLoading, setIsLoading] = useState(true);
+  const [errorMsg, setErrorMsg] = useState<string | null>(null);
+
+  const [statusFilter, setStatusFilter] = useState<HeroStatusFilter>('all');
+  const [searchQuery, setSearchQuery] = useState('');
+  const [mutatingId, setMutatingId] = useState<number | null>(null);
+
+  // Modals
+  const [isUploadModalOpen, setIsUploadModalOpen] = useState(false);
+  const [inspectedImage, setInspectedImage] = useState<ManagedHeroImageItem | null>(null);
+
+  const [editingImage, setEditingImage] = useState<ManagedHeroImageItem | null>(null);
+  const [editTitle, setEditTitle] = useState('');
+  const [editCredit, setEditCredit] = useState('');
+  const [editTheatre, setEditTheatre] = useState('');
+  const [editCaption, setEditCaption] = useState('');
+  const [editSortOrder, setEditSortOrder] = useState<number>(0);
+  const [editIsActive, setEditIsActive] = useState<boolean>(true);
+  const [editStatus, setEditStatus] = useState<HeroImageStatus>('pending');
+  const [editError, setEditError] = useState<string | null>(null);
+
+  const [rejectingImage, setRejectingImage] = useState<ManagedHeroImageItem | null>(null);
+  const [rejectionReason, setRejectionReason] = useState('');
+  const [rejectError, setRejectError] = useState<string | null>(null);
+
+  const [deletingImage, setDeletingImage] = useState<ManagedHeroImageItem | null>(null);
+
+  // Drag-and-drop reordering state & refs
+  const canReorder = canUpdate && !searchQuery.trim() && mutatingId === null;
+  const [draggedImageId, setDraggedImageId] = useState<number | null>(null);
+  const [dragOverImageId, setDragOverImageId] = useState<number | null>(null);
+  const [dragPointer, setDragPointer] = useState<{ x: number; y: number } | null>(null);
+  const [isSavingOrder, setIsSavingOrder] = useState(false);
+  const [orderSavedAt, setOrderSavedAt] = useState<number | null>(null);
+
+  const dragStartRef = useRef<{
+    imageId: number;
+    startX: number;
+    startY: number;
+    active: boolean;
+  } | null>(null);
+  const dragOverImageIdRef = useRef<number | null>(null);
+  const suppressNextClickRef = useRef(false);
+  const handleDropImageRef = useRef<(fromId: number, targetId: number) => void>(() => {});
+  const imagesRef = useRef<ManagedHeroImageItem[]>(images);
+  imagesRef.current = images;
+
+  const loadGallery = useCallback(async () => {
+    setIsLoading(true);
+    setErrorMsg(null);
+    try {
+      const res = await fetchManagedHeroImages(baseUrl, {}, userSession?.accessToken);
+      setImages(Array.isArray(res.images) ? res.images : []);
+      setCounts(res.counts || EMPTY_COUNTS);
+      setTheatres(Array.isArray(res.theatres) ? res.theatres : []);
+    } catch (err) {
+      setErrorMsg(err instanceof Error ? err.message : 'Unable to load Hero Gallery records.');
+    } finally {
+      setIsLoading(false);
+    }
+  }, [baseUrl, userSession?.accessToken]);
+
+  useEffect(() => {
+    void loadGallery();
+  }, [loadGallery]);
+
+  useEffect(() => {
+    const handleKeyDown = (e: KeyboardEvent) => {
+      if (e.key !== 'Escape') return;
+      if (deletingImage && mutatingId === null) {
+        setDeletingImage(null);
+      } else if (rejectingImage && mutatingId === null) {
+        setRejectingImage(null);
+      } else if (editingImage && mutatingId === null) {
+        setEditingImage(null);
+      } else if (inspectedImage) {
+        setInspectedImage(null);
+      }
+    };
+    window.addEventListener('keydown', handleKeyDown);
+    return () => window.removeEventListener('keydown', handleKeyDown);
+  }, [deletingImage, editingImage, inspectedImage, mutatingId, rejectingImage]);
+
+  useEffect(() => {
+    if (!orderSavedAt) return;
+    const timer = setTimeout(() => {
+      setOrderSavedAt(null);
+    }, 2500);
+    return () => clearTimeout(timer);
+  }, [orderSavedAt]);
+
+  const handleDropImage = useCallback(
+    async (fromId: number, targetId: number) => {
+      dragOverImageIdRef.current = null;
+      setDraggedImageId(null);
+      setDragOverImageId(null);
+      setDragPointer(null);
+
+      if (!fromId || fromId === targetId || !canUpdate) {
+        return;
+      }
+
+      const previousImages = imagesRef.current;
+      const draggedItem = previousImages.find((item) => item.id === fromId);
+      const targetItem = previousImages.find((item) => item.id === targetId);
+      if (!draggedItem || !targetItem || draggedItem.status !== targetItem.status) {
+        return;
+      }
+
+      const targetStatus = draggedItem.status;
+      const groupItems = previousImages.filter((item) => item.status === targetStatus);
+      const fromGroupIdx = groupItems.findIndex((item) => item.id === fromId);
+      const toGroupIdx = groupItems.findIndex((item) => item.id === targetId);
+      if (fromGroupIdx === -1 || toGroupIdx === -1 || fromGroupIdx === toGroupIdx) {
+        return;
+      }
+
+      const reorderedGroup = [...groupItems];
+      const [moved] = reorderedGroup.splice(fromGroupIdx, 1);
+      reorderedGroup.splice(toGroupIdx, 0, moved);
+
+      const updatedGroup = reorderedGroup.map((item, idx) => ({
+        ...item,
+        sort_order: idx + 1,
+      }));
+      const reorderedQueue = [...updatedGroup];
+      const nextImages = previousImages.map((item) =>
+        item.status === targetStatus ? (reorderedQueue.shift() ?? item) : item
+      );
+
+      setImages(nextImages);
+      setIsSavingOrder(true);
+      setErrorMsg(null);
+
+      try {
+        await reorderHeroImages(
+          baseUrl,
+          updatedGroup.map((item) => item.id),
+          userSession?.accessToken
+        );
+        setOrderSavedAt(Date.now());
+      } catch (err) {
+        setImages(previousImages);
+        setErrorMsg(err instanceof Error ? err.message : 'Failed to save new gallery order.');
+      } finally {
+        setIsSavingOrder(false);
+      }
+    },
+    [baseUrl, canUpdate, userSession?.accessToken]
+  );
+
+  handleDropImageRef.current = handleDropImage;
+
+  useEffect(() => {
+    const clearDragState = () => {
+      dragStartRef.current = null;
+      dragOverImageIdRef.current = null;
+      setDraggedImageId(null);
+      setDragOverImageId(null);
+      setDragPointer(null);
+    };
+
+    if (!canReorder) {
+      clearDragState();
+      return;
+    }
+
+    const resolveImageIdAtPoint = (clientX: number, clientY: number): number | null => {
+      const target = document.elementFromPoint(clientX, clientY);
+      const card = target?.closest('[data-hero-card-id]') as HTMLElement | null;
+      const rawId = card?.getAttribute('data-hero-card-id');
+      if (!rawId) return null;
+      const parsed = Number(rawId);
+      return Number.isFinite(parsed) && parsed > 0 ? parsed : null;
+    };
+
+    const handlePointerMove = (e: PointerEvent) => {
+      const state = dragStartRef.current;
+      if (!state) return;
+
+      if (!state.active) {
+        if (Math.hypot(e.clientX - state.startX, e.clientY - state.startY) < 6) {
+          return;
+        }
+        state.active = true;
+        setDraggedImageId(state.imageId);
+        window.getSelection()?.removeAllRanges();
+      }
+
+      setDragPointer({ x: e.clientX, y: e.clientY });
+
+      const mainEl = document.querySelector('main');
+      if (mainEl) {
+        const rect = mainEl.getBoundingClientRect();
+        const edgeThreshold = 72;
+        if (e.clientY < rect.top + edgeThreshold) {
+          mainEl.scrollTop -= 12;
+        } else if (e.clientY > rect.bottom - edgeThreshold) {
+          mainEl.scrollTop += 12;
+        }
+      }
+
+      const hoveredId = resolveImageIdAtPoint(e.clientX, e.clientY);
+      let nextOverId: number | null = null;
+      if (hoveredId && hoveredId !== state.imageId) {
+        const draggedItem = imagesRef.current.find((item) => item.id === state.imageId);
+        const hoveredItem = imagesRef.current.find((item) => item.id === hoveredId);
+        if (draggedItem && hoveredItem && draggedItem.status === hoveredItem.status) {
+          nextOverId = hoveredId;
+        }
+      }
+
+      if (dragOverImageIdRef.current !== nextOverId) {
+        dragOverImageIdRef.current = nextOverId;
+        setDragOverImageId(nextOverId);
+      }
+    };
+
+    const handlePointerUp = (e: PointerEvent) => {
+      const state = dragStartRef.current;
+      if (!state) return;
+
+      if (state.active) {
+        suppressNextClickRef.current = true;
+        setTimeout(() => {
+          suppressNextClickRef.current = false;
+        }, 0);
+
+        const pointTargetId = resolveImageIdAtPoint(e.clientX, e.clientY);
+        let targetId: number | null = null;
+        if (pointTargetId && pointTargetId !== state.imageId) {
+          const draggedItem = imagesRef.current.find((item) => item.id === state.imageId);
+          const pointItem = imagesRef.current.find((item) => item.id === pointTargetId);
+          if (draggedItem && pointItem && draggedItem.status === pointItem.status) {
+            targetId = pointTargetId;
+          }
+        }
+        if (targetId === null) {
+          targetId = dragOverImageIdRef.current;
+        }
+
+        if (targetId && targetId !== state.imageId) {
+          dragStartRef.current = null;
+          void handleDropImageRef.current(state.imageId, targetId);
+          return;
+        }
+        clearDragState();
+        return;
+      }
+
+      dragStartRef.current = null;
+    };
+
+    const handleKeyDown = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') {
+        clearDragState();
+      }
+    };
+
+    window.addEventListener('pointermove', handlePointerMove);
+    window.addEventListener('pointerup', handlePointerUp);
+    window.addEventListener('pointercancel', clearDragState);
+    window.addEventListener('blur', clearDragState);
+    window.addEventListener('keydown', handleKeyDown);
+
+    return () => {
+      window.removeEventListener('pointermove', handlePointerMove);
+      window.removeEventListener('pointerup', handlePointerUp);
+      window.removeEventListener('pointercancel', clearDragState);
+      window.removeEventListener('blur', clearDragState);
+      window.removeEventListener('keydown', handleKeyDown);
+    };
+  }, [canReorder]);
+
+  const handleCardPointerDown = (
+    e: React.PointerEvent<HTMLDivElement>,
+    imageId: number
+  ) => {
+    if (!canReorder || e.button !== 0) return;
+
+    const target = e.target as HTMLElement | null;
+    if (target?.closest('[data-hero-drag-handle]')) {
+      e.preventDefault();
+      window.getSelection()?.removeAllRanges();
+      dragStartRef.current = {
+        imageId,
+        startX: e.clientX,
+        startY: e.clientY,
+        active: true,
+      };
+      setDraggedImageId(imageId);
+      setDragPointer({ x: e.clientX, y: e.clientY });
+      return;
+    }
+
+    if (target?.closest('button, a, input, select, textarea')) {
+      return;
+    }
+
+    dragStartRef.current = {
+      imageId,
+      startX: e.clientX,
+      startY: e.clientY,
+      active: false,
+    };
+  };
+
+  const filteredImages = useMemo(() => {
+    const q = searchQuery.trim().toLowerCase();
+    return images.filter((img) => {
+      if (statusFilter === 'pending' && img.status !== 'pending') return false;
+      if (statusFilter === 'approved' && !(img.status === 'approved' && img.is_active)) {
+        return false;
+      }
+      if (statusFilter === 'benched' && !(img.status === 'approved' && !img.is_active)) {
+        return false;
+      }
+      if (statusFilter === 'rejected' && img.status !== 'rejected') return false;
+
+      if (q) {
+        const haystack = [
+          img.title,
+          img.credit,
+          img.callsign_credit,
+          img.theatre,
+          img.caption,
+          img.submitted_by_name,
+        ]
+          .filter(Boolean)
+          .join(' ')
+          .toLowerCase();
+        if (!haystack.includes(q)) return false;
+      }
+      return true;
+    });
+  }, [images, searchQuery, statusFilter]);
+
+  const openEditModal = (img: ManagedHeroImageItem) => {
+    setEditingImage(img);
+    setEditTitle(img.title || '');
+    setEditCredit(img.callsign_credit || '');
+    setEditTheatre(img.theatre || '');
+    setEditCaption(img.caption || '');
+    setEditSortOrder(Number(img.sort_order || 0));
+    setEditIsActive(Boolean(img.is_active));
+    setEditStatus(
+      img.status === 'approved' || img.status === 'rejected' ? img.status : 'pending'
+    );
+    setEditError(null);
+  };
+
+  const openRejectModal = (img: ManagedHeroImageItem) => {
+    setRejectingImage(img);
+    setRejectionReason(img.rejection_reason || '');
+    setRejectError(null);
+  };
+
+  const handleApprove = async (img: ManagedHeroImageItem) => {
+    if (!canApprove || mutatingId !== null) return;
+    setMutatingId(img.id);
+    try {
+      const res = await approveHeroImage(baseUrl, img.id, userSession?.accessToken);
+      if (inspectedImage?.id === img.id) {
+        setInspectedImage(res.image);
+      }
+      await loadGallery();
+      await refreshPendingHeroImagesCount();
+      addNotification({
+        title: 'Screenshot Approved',
+        message: `"${res.image.title}" is now approved and live on the Home banner.`,
+        category: 'app',
+        actionTab: 'hero_images',
+      });
+    } catch (err) {
+      setErrorMsg(err instanceof Error ? err.message : 'Failed to approve screenshot.');
+    } finally {
+      setMutatingId(null);
+    }
+  };
+
+  const handleConfirmReject = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!rejectingImage || !canApprove || mutatingId !== null) return;
+    if (!rejectionReason.trim()) {
+      setRejectError('Please provide a reason for rejecting this submission.');
+      return;
+    }
+
+    setRejectError(null);
+    setMutatingId(rejectingImage.id);
+    try {
+      const res = await rejectHeroImage(
+        baseUrl,
+        rejectingImage.id,
+        rejectionReason.trim(),
+        userSession?.accessToken
+      );
+      if (inspectedImage?.id === rejectingImage.id) {
+        setInspectedImage(res.image);
+      }
+      setRejectingImage(null);
+      await loadGallery();
+      await refreshPendingHeroImagesCount();
+      addNotification({
+        title: 'Screenshot Rejected',
+        message: `"${res.image.title}" was marked as rejected.`,
+        category: 'app',
+        actionTab: 'hero_images',
+      });
+    } catch (err) {
+      setRejectError(err instanceof Error ? err.message : 'Failed to reject screenshot.');
+    } finally {
+      setMutatingId(null);
+    }
+  };
+
+  const handleToggleActive = async (img: ManagedHeroImageItem) => {
+    if (!canUpdate || mutatingId !== null) return;
+    setMutatingId(img.id);
+    try {
+      const res = await updateHeroImage(
+        baseUrl,
+        img.id,
+        { is_active: !img.is_active },
+        userSession?.accessToken
+      );
+      if (inspectedImage?.id === img.id) {
+        setInspectedImage(res.image);
+      }
+      await loadGallery();
+      addNotification({
+        title: res.image.is_active ? 'Screenshot Activated' : 'Screenshot Benched',
+        message: res.image.is_active
+          ? `"${res.image.title}" returned to the live Home rotation.`
+          : `"${res.image.title}" has been temporarily benched from Home rotation.`,
+        category: 'app',
+        actionTab: 'hero_images',
+      });
+    } catch (err) {
+      setErrorMsg(err instanceof Error ? err.message : 'Failed to update rotation status.');
+    } finally {
+      setMutatingId(null);
+    }
+  };
+
+  const handleSaveEdit = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!editingImage || !canUpdate || mutatingId !== null) return;
+    if (!editTitle.trim()) {
+      setEditError('Title is required.');
+      return;
+    }
+
+    setEditError(null);
+    setMutatingId(editingImage.id);
+    try {
+      const payload: Parameters<typeof updateHeroImage>[2] = {
+        title: editTitle.trim(),
+        callsign_credit: editCredit.trim() || null,
+        theatre: editTheatre.trim() || null,
+        caption: editCaption.trim() || null,
+        sort_order: Number.isFinite(editSortOrder) ? Math.max(0, Math.round(editSortOrder)) : 0,
+        is_active: editIsActive,
+      };
+      if (canApprove) {
+        payload.status = editStatus;
+      }
+
+      const res = await updateHeroImage(
+        baseUrl,
+        editingImage.id,
+        payload,
+        userSession?.accessToken
+      );
+      if (inspectedImage?.id === editingImage.id) {
+        setInspectedImage(res.image);
+      }
+      setEditingImage(null);
+      await loadGallery();
+      await refreshPendingHeroImagesCount();
+      addNotification({
+        title: 'Hero Image Updated',
+        message: `Saved changes to "${res.image.title}".`,
+        category: 'app',
+        actionTab: 'hero_images',
+      });
+    } catch (err) {
+      setEditError(err instanceof Error ? err.message : 'Failed to save changes.');
+    } finally {
+      setMutatingId(null);
+    }
+  };
+
+  const handleConfirmDelete = async () => {
+    if (!deletingImage || !canDelete || mutatingId !== null) return;
+    setMutatingId(deletingImage.id);
+    const targetTitle = deletingImage.title;
+    const targetId = deletingImage.id;
+    try {
+      await deleteHeroImage(baseUrl, targetId, userSession?.accessToken);
+      if (inspectedImage?.id === targetId) {
+        setInspectedImage(null);
+      }
+      setDeletingImage(null);
+      await loadGallery();
+      await refreshPendingHeroImagesCount();
+      addNotification({
+        title: 'Screenshot Deleted',
+        message: `"${targetTitle}" has been removed from the Hero Gallery.`,
+        category: 'app',
+        actionTab: 'hero_images',
+      });
+    } catch (err) {
+      setErrorMsg(err instanceof Error ? err.message : 'Failed to delete screenshot.');
+      setDeletingImage(null);
+    } finally {
+      setMutatingId(null);
+    }
+  };
+
+  const toggleKpiFilter = (next: HeroStatusFilter) => {
+    setStatusFilter((prev) => (prev === next ? 'all' : next));
+  };
+
+  const filterPills: Array<{ id: HeroStatusFilter; label: string; count: number }> = [
+    { id: 'all', label: 'All Submissions', count: counts.all },
+    { id: 'pending', label: 'Pending Review', count: counts.pending },
+    { id: 'approved', label: 'Live in Rotation', count: counts.active },
+    { id: 'benched', label: 'Benched', count: counts.benched },
+    { id: 'rejected', label: 'Rejected', count: counts.rejected },
+  ];
+
+  return (
+    <div className="space-y-6 pb-10 w-full max-w-[2400px] mx-auto">
+      <PageHeader
+        ariaLabel="Hero Gallery Management breadcrumb"
+        breadcrumbs={[
+          { label: 'S4 - Logistics', icon: <Warehouse className="w-3.5 h-3.5" /> },
+          { label: 'Hero Gallery', icon: <Images className="w-3.5 h-3.5" /> },
+        ]}
+        title="Hero Gallery Management"
+        subtitle="Vet community screenshot submissions, curate the Home spotlight rotation, edit pilot credits, and manage display order."
+        actions={
+          <div className="flex flex-wrap items-center gap-2">
+            <button
+              type="button"
+              onClick={() => {
+                void loadGallery();
+                void refreshPendingHeroImagesCount();
+              }}
+              disabled={isLoading}
+              className="px-3.5 py-2 rounded-xl bg-stone-950 hover:bg-stone-800 border border-stone-800 text-xs font-semibold text-stone-200 flex items-center gap-2 transition-colors cursor-pointer disabled:opacity-50"
+            >
+              <ArrowsClockwise className={`w-4 h-4 ${isLoading ? 'animate-spin' : ''}`} />
+              <span>Refresh</span>
+            </button>
+
+            {canSubmit && (
+              <button
+                type="button"
+                onClick={() => setIsUploadModalOpen(true)}
+                className="px-4 py-2 rounded-xl bg-amber-500 hover:bg-amber-400 text-stone-950 text-xs font-bold flex items-center gap-2 shadow-md shadow-amber-500/20 transition-all cursor-pointer"
+              >
+                <CameraPlus className="w-4 h-4" />
+                <span>Upload Screenshot</span>
+              </button>
+            )}
+          </div>
+        }
+      />
+
+      {/* KPI Summary Cards */}
+      <div className="grid grid-cols-2 lg:grid-cols-4 gap-4">
+        <button
+          type="button"
+          onClick={() => toggleKpiFilter('pending')}
+          className={`text-left p-4 rounded-2xl border transition-all cursor-pointer ${
+            statusFilter === 'pending'
+              ? 'bg-amber-500/15 border-amber-400/60 shadow-lg shadow-amber-500/10'
+              : 'bg-stone-900/90 border-stone-800 hover:border-amber-500/40'
+          }`}
+        >
+          <div className="flex items-center justify-between gap-2">
+            <span className="text-xs font-semibold uppercase tracking-wider text-stone-400">
+              Pending Vetting
+            </span>
+            <Clock className="w-4 h-4 text-amber-400" />
+          </div>
+          <div className="mt-2 font-display text-2xl font-bold text-amber-300 tabular-nums">
+            {counts.pending}
+          </div>
+          <div className="text-[11px] text-stone-400 mt-0.5">Awaiting Council review</div>
+        </button>
+
+        <button
+          type="button"
+          onClick={() => toggleKpiFilter('approved')}
+          className={`text-left p-4 rounded-2xl border transition-all cursor-pointer ${
+            statusFilter === 'approved'
+              ? 'bg-emerald-500/15 border-emerald-400/60 shadow-lg shadow-emerald-500/10'
+              : 'bg-stone-900/90 border-stone-800 hover:border-emerald-500/40'
+          }`}
+        >
+          <div className="flex items-center justify-between gap-2">
+            <span className="text-xs font-semibold uppercase tracking-wider text-stone-400">
+              Approved &amp; Live
+            </span>
+            <CheckCircle className="w-4 h-4 text-emerald-400" />
+          </div>
+          <div className="mt-2 font-display text-2xl font-bold text-emerald-300 tabular-nums">
+            {counts.active}
+          </div>
+          <div className="text-[11px] text-stone-400 mt-0.5">Active in Home spotlight</div>
+        </button>
+
+        <button
+          type="button"
+          onClick={() => toggleKpiFilter('benched')}
+          className={`text-left p-4 rounded-2xl border transition-all cursor-pointer ${
+            statusFilter === 'benched'
+              ? 'bg-stone-800/90 border-stone-500/60 shadow-lg'
+              : 'bg-stone-900/90 border-stone-800 hover:border-stone-600'
+          }`}
+        >
+          <div className="flex items-center justify-between gap-2">
+            <span className="text-xs font-semibold uppercase tracking-wider text-stone-400">
+              Benched
+            </span>
+            <EyeSlash className="w-4 h-4 text-stone-400" />
+          </div>
+          <div className="mt-2 font-display text-2xl font-bold text-stone-200 tabular-nums">
+            {counts.benched}
+          </div>
+          <div className="text-[11px] text-stone-400 mt-0.5">Approved but paused</div>
+        </button>
+
+        <button
+          type="button"
+          onClick={() => toggleKpiFilter('rejected')}
+          className={`text-left p-4 rounded-2xl border transition-all cursor-pointer ${
+            statusFilter === 'rejected'
+              ? 'bg-rose-500/15 border-rose-400/60 shadow-lg shadow-rose-500/10'
+              : 'bg-stone-900/90 border-stone-800 hover:border-rose-500/40'
+          }`}
+        >
+          <div className="flex items-center justify-between gap-2">
+            <span className="text-xs font-semibold uppercase tracking-wider text-stone-400">
+              Rejected
+            </span>
+            <XCircle className="w-4 h-4 text-rose-400" />
+          </div>
+          <div className="mt-2 font-display text-2xl font-bold text-rose-300 tabular-nums">
+            {counts.rejected}
+          </div>
+          <div className="text-[11px] text-stone-400 mt-0.5">Declined with feedback</div>
+        </button>
+      </div>
+
+      {/* Filter Toolbar */}
+      <div className="p-3.5 rounded-2xl border border-stone-800 bg-stone-900/90 flex flex-col lg:flex-row lg:items-center justify-between gap-3">
+        <div className="flex items-center gap-1.5 flex-wrap">
+          <span className="inline-flex items-center gap-1 text-xs text-stone-400 mr-1">
+            <Funnel className="w-3.5 h-3.5 text-amber-400" />
+            <span>Filter:</span>
+          </span>
+          {filterPills.map((pill) => {
+            const active = statusFilter === pill.id;
+            return (
+              <button
+                key={pill.id}
+                type="button"
+                onClick={() => setStatusFilter(pill.id)}
+                className={`px-3 py-1.5 rounded-xl text-xs font-semibold flex items-center gap-1.5 transition-colors cursor-pointer ${
+                  active
+                    ? 'bg-amber-500 text-stone-950 font-bold'
+                    : 'bg-stone-950 hover:bg-stone-800 text-stone-300 border border-stone-800'
+                }`}
+              >
+                <span>{pill.label}</span>
+                <span
+                  className={`px-1.5 py-0.2 rounded-full text-[10px] font-mono tabular-nums ${
+                    active ? 'bg-stone-950/20 text-stone-950' : 'bg-stone-900 text-stone-400'
+                  }`}
+                >
+                  {pill.count}
+                </span>
+              </button>
+            );
+          })}
+        </div>
+
+        <div className="flex flex-wrap items-center gap-2.5">
+          {canUpdate && (
+            <div className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-xl bg-stone-950/80 border border-stone-800 text-[11px] text-stone-400">
+              {isSavingOrder ? (
+                <>
+                  <ArrowsClockwise className="w-3.5 h-3.5 text-amber-400 animate-spin" />
+                  <span className="text-amber-300 font-medium">Saving order...</span>
+                </>
+              ) : orderSavedAt ? (
+                <>
+                  <Check className="w-3.5 h-3.5 text-emerald-400" weight="bold" />
+                  <span className="text-emerald-300 font-medium">Order saved</span>
+                </>
+              ) : searchQuery.trim() ? (
+                <>
+                  <DotsSixVertical className="w-3.5 h-3.5 text-stone-500" />
+                  <span>Clear search to drag-and-drop reorder</span>
+                </>
+              ) : (
+                <>
+                  <DotsSixVertical className="w-3.5 h-3.5 text-amber-400" />
+                  <span>Drag cards to reorder</span>
+                </>
+              )}
+            </div>
+          )}
+
+          <div className="relative w-full lg:w-72">
+            <MagnifyingGlass className="w-4 h-4 text-stone-400 absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none" />
+            <input
+              type="text"
+              value={searchQuery}
+              onChange={(e) => setSearchQuery(e.target.value)}
+              placeholder="Search title, pilot, theatre..."
+              className="w-full pl-9 pr-8 py-1.5 rounded-xl bg-stone-950 border border-stone-800 text-xs text-stone-100 placeholder:text-stone-500 focus:outline-none focus:border-amber-500/60"
+            />
+            {searchQuery && (
+              <button
+                type="button"
+                onClick={() => setSearchQuery('')}
+                className="absolute right-2.5 top-1/2 -translate-y-1/2 text-stone-400 hover:text-stone-200 cursor-pointer"
+                aria-label="Clear search"
+              >
+                <X className="w-3.5 h-3.5" />
+              </button>
+            )}
+          </div>
+        </div>
+      </div>
+
+      {errorMsg && (
+        <div className="p-4 rounded-2xl bg-rose-950/45 border border-rose-500/40 text-xs text-rose-200 flex items-center justify-between gap-3">
+          <div className="flex items-center gap-2">
+            <WarningCircle className="w-4 h-4 text-rose-400 shrink-0" />
+            <span>{errorMsg}</span>
+          </div>
+          <button
+            type="button"
+            onClick={() => setErrorMsg(null)}
+            className="text-rose-300 hover:text-white cursor-pointer"
+          >
+            <X className="w-4 h-4" />
+          </button>
+        </div>
+      )}
+
+      {/* Gallery Grid */}
+      {isLoading && images.length === 0 ? (
+        <div className="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-3 gap-5">
+          {[1, 2, 3].map((idx) => (
+            <div
+              key={idx}
+              className="rounded-3xl border border-stone-800 bg-stone-900/70 overflow-hidden animate-pulse"
+            >
+              <div className="aspect-video bg-stone-800/70" />
+              <div className="p-4 space-y-2.5">
+                <div className="h-4 w-2/3 rounded bg-stone-800" />
+                <div className="h-3 w-1/2 rounded bg-stone-800/80" />
+              </div>
+            </div>
+          ))}
+        </div>
+      ) : filteredImages.length === 0 ? (
+        <div className="p-12 rounded-3xl border border-dashed border-stone-800 bg-stone-900/60 text-center space-y-3">
+          <Images className="w-10 h-10 text-stone-600 mx-auto" />
+          <div className="space-y-1">
+            <h3 className="font-display font-bold text-base text-stone-200">
+              No matching hero screenshots
+            </h3>
+            <p className="text-xs text-stone-400 max-w-md mx-auto">
+              {images.length === 0
+                ? 'No screenshots have been submitted to the Hero Gallery yet.'
+                : 'Try clearing your search or selecting a different status filter.'}
+            </p>
+          </div>
+          {statusFilter !== 'all' || searchQuery ? (
+            <button
+              type="button"
+              onClick={() => {
+                setStatusFilter('all');
+                setSearchQuery('');
+              }}
+              className="px-4 py-2 rounded-xl bg-stone-800 hover:bg-stone-700 border border-stone-700 text-xs font-semibold text-stone-200 cursor-pointer"
+            >
+              Clear Filters
+            </button>
+          ) : null}
+        </div>
+      ) : (
+        <div className="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-3 gap-5">
+          {filteredImages.map((img) => {
+            const isBusy = mutatingId === img.id;
+            const statusBadge =
+              img.status === 'approved' ? (
+                img.is_active ? (
+                  <span className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full text-[11px] font-bold bg-emerald-500/20 text-emerald-300 border border-emerald-500/40 backdrop-blur-md">
+                    <CheckCircle className="w-3 h-3" />
+                    Live in Rotation
+                  </span>
+                ) : (
+                  <span className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full text-[11px] font-bold bg-stone-800/90 text-stone-300 border border-stone-600/60 backdrop-blur-md">
+                    <EyeSlash className="w-3 h-3" />
+                    Benched
+                  </span>
+                )
+              ) : img.status === 'rejected' ? (
+                <span className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full text-[11px] font-bold bg-rose-500/20 text-rose-300 border border-rose-500/40 backdrop-blur-md">
+                  <XCircle className="w-3 h-3" />
+                  Rejected
+                </span>
+              ) : (
+                <span className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full text-[11px] font-bold bg-amber-500/25 text-amber-200 border border-amber-400/50 backdrop-blur-md">
+                  <Clock className="w-3 h-3" />
+                  Pending Review
+                </span>
+              );
+
+            const isDragged = draggedImageId === img.id;
+            const isDropTarget =
+              draggedImageId !== null && dragOverImageId === img.id && draggedImageId !== img.id;
+
+            return (
+              <div
+                key={img.id}
+                data-hero-card-id={img.id}
+                onDragStart={(e) => e.preventDefault()}
+                onPointerDown={(e) => handleCardPointerDown(e, img.id)}
+                className={`rounded-3xl border bg-stone-900/90 overflow-hidden shadow-xl flex flex-col justify-between transition-all ${
+                  canReorder ? 'select-none' : ''
+                } ${
+                  isDropTarget
+                    ? 'border-amber-400 ring-2 ring-amber-400/60 scale-[1.01]'
+                    : isDragged
+                    ? 'opacity-45 scale-[0.98] border-dashed border-amber-500/60'
+                    : img.status === 'pending'
+                    ? 'border-amber-500/40 ring-1 ring-amber-500/15'
+                    : 'border-stone-800'
+                }`}
+              >
+                <div>
+                  {/* 16:9 Thumbnail */}
+                  <div
+                    onClick={() => {
+                      if (suppressNextClickRef.current) return;
+                      setInspectedImage(img);
+                    }}
+                    className={`relative aspect-video bg-stone-950 overflow-hidden group ${
+                      draggedImageId === img.id ? 'cursor-grabbing' : 'cursor-zoom-in'
+                    }`}
+                  >
+                    <img
+                      src={img.image_url}
+                      alt={img.title}
+                      draggable={false}
+                      className="w-full h-full object-cover object-center group-hover:scale-[1.02] transition-transform duration-300 select-none"
+                    />
+                    <div className="absolute inset-x-0 top-0 h-16 bg-gradient-to-b from-stone-950/75 to-transparent pointer-events-none" />
+                    <div className="absolute inset-x-0 bottom-0 h-14 bg-gradient-to-t from-stone-950/75 to-transparent pointer-events-none" />
+
+                    <div className="absolute top-3 left-3 flex flex-wrap items-center gap-1.5">
+                      {statusBadge}
+                      {canReorder ? (
+                        <span
+                          data-hero-drag-handle="true"
+                          title="Drag to reorder"
+                          className="inline-flex items-center gap-0.5 px-2 py-0.5 rounded-full bg-stone-950/85 hover:bg-stone-900 border border-stone-700/90 hover:border-amber-500/50 text-[11px] font-mono text-stone-200 backdrop-blur-md cursor-grab active:cursor-grabbing"
+                        >
+                          <DotsSixVertical className="w-3.5 h-3.5 text-amber-400" />
+                          <span>#{img.sort_order}</span>
+                        </span>
+                      ) : (
+                        <span className="px-2 py-0.5 rounded-full bg-stone-950/80 border border-stone-800 text-[11px] font-mono text-stone-300 backdrop-blur-md">
+                          #{img.sort_order}
+                        </span>
+                      )}
+                    </div>
+
+                    <button
+                      type="button"
+                      onClick={(e) => {
+                        e.stopPropagation();
+                        setInspectedImage(img);
+                      }}
+                      className="absolute top-3 right-3 w-7 h-7 rounded-full bg-stone-950/80 hover:bg-stone-900 border border-stone-800 text-stone-300 hover:text-amber-300 flex items-center justify-center backdrop-blur-md transition-colors cursor-pointer"
+                      title="Inspect full image"
+                      aria-label="Inspect full image"
+                    >
+                      <ArrowsOut className="w-3.5 h-3.5" />
+                    </button>
+
+                    {img.theatre && (
+                      <span className="absolute bottom-2.5 left-3 px-2.5 py-0.5 rounded-full bg-stone-950/80 border border-stone-800 text-[11px] font-medium text-stone-200 backdrop-blur-md">
+                        {img.theatre}
+                      </span>
+                    )}
+                  </div>
+
+                  {/* Metadata */}
+                  <div className="p-4 space-y-2.5">
+                    <div>
+                      <h3 className="font-display font-bold text-base text-stone-100 leading-snug">
+                        {img.title}
+                      </h3>
+                      <div className="flex flex-wrap items-center gap-x-2 gap-y-0.5 text-xs text-stone-400 mt-1">
+                        <span>
+                          Credit: <strong className="text-amber-300">{img.credit}</strong>
+                        </span>
+                        {img.submitted_by_name && (
+                          <>
+                            <span className="text-stone-600">&bull;</span>
+                            <span>By {img.submitted_by_name}</span>
+                          </>
+                        )}
+                        {img.created_at && (
+                          <>
+                            <span className="text-stone-600">&bull;</span>
+                            <span>{formatShortDate(img.created_at)}</span>
+                          </>
+                        )}
+                      </div>
+                    </div>
+
+                    {img.caption && (
+                      <p className="text-xs text-stone-300 leading-relaxed line-clamp-2">
+                        {img.caption}
+                      </p>
+                    )}
+
+                    {img.status === 'approved' && img.approved_by_name && (
+                      <div className="text-[11px] text-emerald-300/90 flex items-center gap-1.5">
+                        <CheckCircle className="w-3.5 h-3.5 shrink-0" />
+                        <span>
+                          Approved by {img.approved_by_name}
+                          {img.approved_at ? ` on ${formatShortDate(img.approved_at)}` : ''}
+                        </span>
+                      </div>
+                    )}
+
+                    {img.status === 'rejected' && img.rejection_reason && (
+                      <div className="p-2.5 rounded-xl bg-rose-950/40 border border-rose-500/30 text-xs text-rose-200">
+                        <span className="font-semibold text-rose-300">Reason: </span>
+                        {img.rejection_reason}
+                      </div>
+                    )}
+                  </div>
+                </div>
+
+                {/* Permission-gated Card Actions */}
+                {(canApprove || canUpdate || canDelete) && (
+                  <div className="px-4 py-3 border-t border-stone-800/80 bg-stone-950/55 flex flex-wrap items-center justify-between gap-2">
+                    <div className="flex flex-wrap items-center gap-1.5">
+                      {canApprove && img.status !== 'approved' && (
+                        <button
+                          type="button"
+                          onClick={() => void handleApprove(img)}
+                          disabled={isBusy}
+                          className="px-2.5 py-1.5 rounded-xl bg-emerald-500/15 hover:bg-emerald-500/25 border border-emerald-500/40 text-emerald-300 text-xs font-semibold flex items-center gap-1 transition-colors cursor-pointer disabled:opacity-50"
+                        >
+                          <CheckCircle className="w-3.5 h-3.5" />
+                          <span>Approve</span>
+                        </button>
+                      )}
+
+                      {canApprove && img.status !== 'rejected' && (
+                        <button
+                          type="button"
+                          onClick={() => openRejectModal(img)}
+                          disabled={isBusy}
+                          className="px-2.5 py-1.5 rounded-xl bg-rose-500/10 hover:bg-rose-500/20 border border-rose-500/35 text-rose-300 text-xs font-semibold flex items-center gap-1 transition-colors cursor-pointer disabled:opacity-50"
+                        >
+                          <XCircle className="w-3.5 h-3.5" />
+                          <span>Reject</span>
+                        </button>
+                      )}
+
+                      {canUpdate && img.status === 'approved' && (
+                        <button
+                          type="button"
+                          onClick={() => void handleToggleActive(img)}
+                          disabled={isBusy}
+                          className="px-2.5 py-1.5 rounded-xl bg-stone-900 hover:bg-stone-800 border border-stone-700 text-stone-200 text-xs font-semibold flex items-center gap-1 transition-colors cursor-pointer disabled:opacity-50"
+                        >
+                          {img.is_active ? (
+                            <>
+                              <EyeSlash className="w-3.5 h-3.5 text-stone-400" />
+                              <span>Bench</span>
+                            </>
+                          ) : (
+                            <>
+                              <Eye className="w-3.5 h-3.5 text-emerald-400" />
+                              <span>Activate</span>
+                            </>
+                          )}
+                        </button>
+                      )}
+                    </div>
+
+                    <div className="flex items-center gap-1.5 ml-auto">
+                      {canUpdate && (
+                        <button
+                          type="button"
+                          onClick={() => openEditModal(img)}
+                          disabled={isBusy}
+                          className="p-1.5 rounded-xl bg-stone-900 hover:bg-stone-800 border border-stone-800 hover:border-amber-500/40 text-stone-300 hover:text-amber-300 transition-colors cursor-pointer disabled:opacity-50"
+                          title="Edit details & sort order"
+                          aria-label={`Edit ${img.title}`}
+                        >
+                          <PencilSimple className="w-4 h-4" />
+                        </button>
+                      )}
+
+                      {canDelete && (
+                        <button
+                          type="button"
+                          onClick={() => setDeletingImage(img)}
+                          disabled={isBusy}
+                          className="p-1.5 rounded-xl bg-stone-900 hover:bg-rose-950/50 border border-stone-800 hover:border-rose-500/40 text-stone-400 hover:text-rose-300 transition-colors cursor-pointer disabled:opacity-50"
+                          title="Delete screenshot"
+                          aria-label={`Delete ${img.title}`}
+                        >
+                          <Trash className="w-4 h-4" />
+                        </button>
+                      )}
+                    </div>
+                  </div>
+                )}
+              </div>
+            );
+          })}
+        </div>
+      )}
+
+      {/* Upload Modal */}
+      <HeroImageSubmitModal
+        isOpen={isUploadModalOpen}
+        onClose={() => setIsUploadModalOpen(false)}
+        allowAutoApprove={canApprove}
+        defaultAutoApprove={canApprove}
+        onSubmitted={() => {
+          void loadGallery();
+          void refreshPendingHeroImagesCount();
+        }}
+      />
+
+      {/* Fullscreen Lightbox Inspection Modal */}
+      {inspectedImage &&
+        typeof document !== 'undefined' &&
+        createPortal(
+          <div
+            onClick={() => setInspectedImage(null)}
+            className="fixed inset-0 !m-0 w-screen h-screen z-[1450] bg-stone-950/92 backdrop-blur-md flex flex-col items-center justify-center p-4 sm:p-8 gap-4"
+            role="dialog"
+            aria-modal="true"
+            aria-label={inspectedImage.title || 'Hero screenshot inspection'}
+          >
+            <div
+              onClick={(e) => e.stopPropagation()}
+              className="w-full max-w-6xl flex flex-wrap items-center justify-between gap-3 shrink-0"
+            >
+              <div className="flex flex-wrap items-center gap-2">
+                <span className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full bg-stone-900/90 border border-stone-800 text-amber-400 text-[11px] uppercase font-bold tracking-wider">
+                  <Camera className="w-3.5 h-3.5" />
+                  S4 Gallery Inspection
+                </span>
+                {inspectedImage.theatre && (
+                  <span className="px-2.5 py-1 rounded-full bg-stone-900/90 border border-stone-800 text-stone-300 text-xs">
+                    {inspectedImage.theatre}
+                  </span>
+                )}
+              </div>
+
+              <div className="flex items-center gap-2">
+                {canApprove && inspectedImage.status !== 'approved' && (
+                  <button
+                    type="button"
+                    onClick={() => void handleApprove(inspectedImage)}
+                    disabled={mutatingId === inspectedImage.id}
+                    className="px-3.5 py-1.5 rounded-xl bg-emerald-500 hover:bg-emerald-400 text-stone-950 text-xs font-bold flex items-center gap-1.5 cursor-pointer disabled:opacity-50"
+                  >
+                    <CheckCircle className="w-4 h-4" />
+                    <span>Approve</span>
+                  </button>
+                )}
+                {canApprove && inspectedImage.status !== 'rejected' && (
+                  <button
+                    type="button"
+                    onClick={() => openRejectModal(inspectedImage)}
+                    disabled={mutatingId === inspectedImage.id}
+                    className="px-3.5 py-1.5 rounded-xl bg-rose-500/20 hover:bg-rose-500/30 border border-rose-500/50 text-rose-200 text-xs font-bold flex items-center gap-1.5 cursor-pointer disabled:opacity-50"
+                  >
+                    <XCircle className="w-4 h-4" />
+                    <span>Reject</span>
+                  </button>
+                )}
+                <button
+                  type="button"
+                  onClick={() => setInspectedImage(null)}
+                  className="w-9 h-9 rounded-full bg-stone-900/90 hover:bg-stone-800 text-stone-300 hover:text-stone-100 border border-stone-800 flex items-center justify-center cursor-pointer"
+                  aria-label="Close inspection lightbox"
+                >
+                  <X className="w-4 h-4" />
+                </button>
+              </div>
+            </div>
+
+            <div
+              onClick={(e) => e.stopPropagation()}
+              className="relative flex items-center justify-center max-w-6xl w-full min-h-0"
+            >
+              <img
+                src={inspectedImage.image_url}
+                alt={inspectedImage.title}
+                className="max-w-full max-h-[74vh] w-auto h-auto object-contain rounded-2xl border border-stone-800 shadow-2xl"
+              />
+            </div>
+
+            <div
+              onClick={(e) => e.stopPropagation()}
+              className="w-full max-w-4xl bg-stone-900/90 border border-stone-800 rounded-2xl px-4 py-3 flex flex-col sm:flex-row sm:items-center justify-between gap-2 shrink-0"
+            >
+              <div className="space-y-0.5 min-w-0">
+                <div className="text-sm font-semibold text-stone-100">{inspectedImage.title}</div>
+                {inspectedImage.caption && (
+                  <p className="text-xs text-stone-300">{inspectedImage.caption}</p>
+                )}
+              </div>
+              <div className="text-xs text-stone-400 shrink-0">
+                Credit: <strong className="text-amber-300">{inspectedImage.credit}</strong>
+              </div>
+            </div>
+          </div>,
+          document.body
+        )}
+
+      {/* Edit Metadata Modal */}
+      {editingImage &&
+        typeof document !== 'undefined' &&
+        createPortal(
+          <div
+            onClick={() => {
+              if (mutatingId === null) setEditingImage(null);
+            }}
+            className="fixed inset-0 !m-0 w-screen h-screen z-[1470] bg-stone-950/85 backdrop-blur-md flex items-center justify-center p-4"
+            role="dialog"
+            aria-modal="true"
+            aria-label="Edit Hero Image Details"
+          >
+            <div
+              onClick={(e) => e.stopPropagation()}
+              className="w-full max-w-xl rounded-3xl border border-stone-800 bg-stone-900/95 shadow-2xl overflow-hidden"
+            >
+              <div className="px-6 py-4 border-b border-stone-800 bg-stone-950/70 flex items-center justify-between gap-3">
+                <div className="flex items-center gap-2.5">
+                  <PencilSimple className="w-5 h-5 text-amber-400" />
+                  <h2 className="font-display font-bold text-base text-stone-100">
+                    Edit Hero Screenshot
+                  </h2>
+                </div>
+                <button
+                  type="button"
+                  onClick={() => {
+                    if (mutatingId === null) setEditingImage(null);
+                  }}
+                  className="w-8 h-8 rounded-xl bg-stone-900 hover:bg-stone-800 border border-stone-800 text-stone-400 hover:text-stone-100 flex items-center justify-center cursor-pointer"
+                >
+                  <X className="w-4 h-4" />
+                </button>
+              </div>
+
+              <form onSubmit={handleSaveEdit} className="p-6 space-y-4">
+                {editError && (
+                  <div className="p-3 rounded-xl bg-rose-950/45 border border-rose-500/40 text-xs text-rose-200">
+                    {editError}
+                  </div>
+                )}
+
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+                  <div className="space-y-1.5 sm:col-span-2">
+                    <label className="block text-xs font-semibold uppercase tracking-wider text-stone-300">
+                      Title <span className="text-amber-400">*</span>
+                    </label>
+                    <input
+                      type="text"
+                      value={editTitle}
+                      onChange={(e) => setEditTitle(e.target.value)}
+                      maxLength={120}
+                      required
+                      className="w-full px-3.5 py-2 rounded-xl bg-stone-950 border border-stone-800 text-sm text-stone-100 focus:outline-none focus:border-amber-500/60"
+                    />
+                  </div>
+
+                  <div className="space-y-1.5">
+                    <label className="block text-xs font-semibold uppercase tracking-wider text-stone-300">
+                      Credit (Callsign)
+                    </label>
+                    <input
+                      type="text"
+                      value={editCredit}
+                      onChange={(e) => setEditCredit(e.target.value)}
+                      maxLength={80}
+                      placeholder={editingImage.submitted_by_name || 'Pilot Callsign'}
+                      className="w-full px-3.5 py-2 rounded-xl bg-stone-950 border border-stone-800 text-sm text-stone-100 focus:outline-none focus:border-amber-500/60"
+                    />
+                  </div>
+
+                  <div className="space-y-1.5">
+                    <label className="block text-xs font-semibold uppercase tracking-wider text-stone-300">
+                      Theatre / Map
+                    </label>
+                    <input
+                      type="text"
+                      list="gtfo-hero-edit-theatres"
+                      value={editTheatre}
+                      onChange={(e) => setEditTheatre(e.target.value)}
+                      maxLength={80}
+                      className="w-full px-3.5 py-2 rounded-xl bg-stone-950 border border-stone-800 text-sm text-stone-100 focus:outline-none focus:border-amber-500/60"
+                    />
+                    <datalist id="gtfo-hero-edit-theatres">
+                      {theatres.map((t) => (
+                        <option key={t} value={t} />
+                      ))}
+                    </datalist>
+                  </div>
+
+                  <div className="space-y-1.5">
+                    <label className="block text-xs font-semibold uppercase tracking-wider text-stone-300">
+                      Sort Order
+                    </label>
+                    <input
+                      type="number"
+                      min={0}
+                      max={9999}
+                      value={editSortOrder}
+                      onChange={(e) => setEditSortOrder(Number(e.target.value || 0))}
+                      className="w-full px-3.5 py-2 rounded-xl bg-stone-950 border border-stone-800 text-sm text-stone-100 font-mono focus:outline-none focus:border-amber-500/60"
+                    />
+                  </div>
+
+                  {canApprove && (
+                    <div className="space-y-1.5">
+                      <label className="block text-xs font-semibold uppercase tracking-wider text-stone-300">
+                        Approval Status
+                      </label>
+                      <select
+                        value={editStatus}
+                        onChange={(e) => setEditStatus(e.target.value as HeroImageStatus)}
+                        className="w-full px-3.5 py-2 rounded-xl bg-stone-950 border border-stone-800 text-sm text-stone-100 focus:outline-none focus:border-amber-500/60"
+                      >
+                        <option value="pending">Pending Vetting</option>
+                        <option value="approved">Approved</option>
+                        <option value="rejected">Rejected</option>
+                      </select>
+                    </div>
+                  )}
+
+                  <div className="space-y-1.5 sm:col-span-2">
+                    <label className="block text-xs font-semibold uppercase tracking-wider text-stone-300">
+                      Caption / Story
+                    </label>
+                    <textarea
+                      value={editCaption}
+                      onChange={(e) => setEditCaption(e.target.value)}
+                      maxLength={1000}
+                      rows={3}
+                      className="w-full px-3.5 py-2 rounded-xl bg-stone-950 border border-stone-800 text-sm text-stone-100 focus:outline-none focus:border-amber-500/60 resize-none"
+                    />
+                  </div>
+
+                  <label className="sm:col-span-2 flex items-center gap-2.5 p-3 rounded-xl bg-stone-950 border border-stone-800 cursor-pointer">
+                    <input
+                      type="checkbox"
+                      checked={editIsActive}
+                      onChange={(e) => setEditIsActive(e.target.checked)}
+                      className="rounded border-stone-700 bg-stone-900 text-amber-500"
+                    />
+                    <div>
+                      <div className="text-xs font-semibold text-stone-200">
+                        Active in Home Rotation
+                      </div>
+                      <div className="text-[11px] text-stone-400">
+                        Uncheck to temporarily bench without deleting.
+                      </div>
+                    </div>
+                  </label>
+                </div>
+
+                <div className="pt-2 border-t border-stone-800 flex items-center justify-end gap-2">
+                  <button
+                    type="button"
+                    onClick={() => setEditingImage(null)}
+                    disabled={mutatingId !== null}
+                    className="px-4 py-2 rounded-xl bg-stone-950 hover:bg-stone-800 border border-stone-800 text-xs font-semibold text-stone-300 cursor-pointer"
+                  >
+                    Cancel
+                  </button>
+                  <button
+                    type="submit"
+                    disabled={mutatingId !== null}
+                    className="px-5 py-2 rounded-xl bg-amber-500 hover:bg-amber-400 text-stone-950 text-xs font-bold cursor-pointer disabled:opacity-50"
+                  >
+                    {mutatingId !== null ? 'Saving...' : 'Save Changes'}
+                  </button>
+                </div>
+              </form>
+            </div>
+          </div>,
+          document.body
+        )}
+
+      {/* Reject Reason Modal */}
+      {rejectingImage &&
+        typeof document !== 'undefined' &&
+        createPortal(
+          <div
+            onClick={() => {
+              if (mutatingId === null) setRejectingImage(null);
+            }}
+            className="fixed inset-0 !m-0 w-screen h-screen z-[1475] bg-stone-950/85 backdrop-blur-md flex items-center justify-center p-4"
+            role="dialog"
+            aria-modal="true"
+            aria-label="Reject Hero Image Submission"
+          >
+            <div
+              onClick={(e) => e.stopPropagation()}
+              className="w-full max-w-lg rounded-3xl border border-stone-800 bg-stone-900/95 shadow-2xl overflow-hidden"
+            >
+              <div className="px-6 py-4 border-b border-stone-800 bg-stone-950/70 flex items-center justify-between gap-3">
+                <div className="flex items-center gap-2.5">
+                  <XCircle className="w-5 h-5 text-rose-400" />
+                  <h2 className="font-display font-bold text-base text-stone-100">
+                    Reject Submission
+                  </h2>
+                </div>
+                <button
+                  type="button"
+                  onClick={() => {
+                    if (mutatingId === null) setRejectingImage(null);
+                  }}
+                  className="w-8 h-8 rounded-xl bg-stone-900 hover:bg-stone-800 border border-stone-800 text-stone-400 hover:text-stone-100 flex items-center justify-center cursor-pointer"
+                >
+                  <X className="w-4 h-4" />
+                </button>
+              </div>
+
+              <form onSubmit={handleConfirmReject} className="p-6 space-y-4">
+                <p className="text-xs text-stone-300">
+                  Provide feedback for{' '}
+                  <strong className="text-stone-100">{rejectingImage.title}</strong>. This note
+                  will be visible to the submitting pilot.
+                </p>
+
+                {rejectError && (
+                  <div className="p-3 rounded-xl bg-rose-950/45 border border-rose-500/40 text-xs text-rose-200">
+                    {rejectError}
+                  </div>
+                )}
+
+                <div className="flex flex-wrap gap-1.5">
+                  {QUICK_REJECTION_REASONS.map((preset) => (
+                    <button
+                      key={preset}
+                      type="button"
+                      onClick={() => setRejectionReason(preset)}
+                      className="px-2.5 py-1 rounded-lg bg-stone-950 hover:bg-stone-800 border border-stone-800 text-[11px] text-stone-300 hover:text-amber-300 transition-colors cursor-pointer text-left"
+                    >
+                      {preset}
+                    </button>
+                  ))}
+                </div>
+
+                <textarea
+                  value={rejectionReason}
+                  onChange={(e) => setRejectionReason(e.target.value)}
+                  maxLength={1000}
+                  rows={3}
+                  required
+                  placeholder="Enter rejection reason..."
+                  className="w-full px-3.5 py-2 rounded-xl bg-stone-950 border border-stone-800 text-sm text-stone-100 placeholder:text-stone-500 focus:outline-none focus:border-rose-500/60 resize-none"
+                />
+
+                <div className="pt-2 border-t border-stone-800 flex items-center justify-end gap-2">
+                  <button
+                    type="button"
+                    onClick={() => setRejectingImage(null)}
+                    disabled={mutatingId !== null}
+                    className="px-4 py-2 rounded-xl bg-stone-950 hover:bg-stone-800 border border-stone-800 text-xs font-semibold text-stone-300 cursor-pointer"
+                  >
+                    Cancel
+                  </button>
+                  <button
+                    type="submit"
+                    disabled={mutatingId !== null || !rejectionReason.trim()}
+                    className="px-5 py-2 rounded-xl bg-rose-600 hover:bg-rose-500 text-white text-xs font-bold cursor-pointer disabled:opacity-50"
+                  >
+                    {mutatingId !== null ? 'Rejecting...' : 'Confirm Rejection'}
+                  </button>
+                </div>
+              </form>
+            </div>
+          </div>,
+          document.body
+        )}
+
+      {/* Delete Confirm Modal */}
+      {deletingImage &&
+        typeof document !== 'undefined' &&
+        createPortal(
+          <div
+            onClick={() => {
+              if (mutatingId === null) setDeletingImage(null);
+            }}
+            className="fixed inset-0 !m-0 w-screen h-screen z-[1475] bg-stone-950/85 backdrop-blur-md flex items-center justify-center p-4"
+            role="dialog"
+            aria-modal="true"
+            aria-label="Delete Hero Image"
+          >
+            <div
+              onClick={(e) => e.stopPropagation()}
+              className="w-full max-w-md rounded-3xl border border-rose-500/30 bg-stone-900/95 shadow-2xl p-6 space-y-4"
+            >
+              <div className="flex items-start gap-3">
+                <div className="w-10 h-10 rounded-xl bg-rose-500/15 border border-rose-500/35 text-rose-400 flex items-center justify-center shrink-0">
+                  <Trash className="w-5 h-5" />
+                </div>
+                <div className="space-y-1">
+                  <h3 className="font-display font-bold text-base text-stone-100">
+                    Delete Hero Screenshot?
+                  </h3>
+                  <p className="text-xs text-stone-400 leading-relaxed">
+                    Permanently delete{' '}
+                    <strong className="text-stone-200">{deletingImage.title}</strong>? This
+                    removes the image from storage and cannot be undone.
+                  </p>
+                </div>
+              </div>
+
+              <div className="flex items-center justify-end gap-2 pt-2">
+                <button
+                  type="button"
+                  onClick={() => setDeletingImage(null)}
+                  disabled={mutatingId !== null}
+                  className="px-4 py-2 rounded-xl bg-stone-950 hover:bg-stone-800 border border-stone-800 text-xs font-semibold text-stone-300 cursor-pointer"
+                >
+                  Cancel
+                </button>
+                <button
+                  type="button"
+                  onClick={() => void handleConfirmDelete()}
+                  disabled={mutatingId !== null}
+                  className="px-4 py-2 rounded-xl bg-rose-600 hover:bg-rose-500 text-white text-xs font-bold cursor-pointer disabled:opacity-50"
+                >
+                  {mutatingId !== null ? 'Deleting...' : 'Delete Permanently'}
+                </button>
+              </div>
+            </div>
+          </div>,
+          document.body
+        )}
+
+      {/* Floating Drag Preview Chip */}
+      {draggedImageId !== null &&
+        dragPointer &&
+        typeof document !== 'undefined' &&
+        (() => {
+          const draggedItem = images.find((item) => item.id === draggedImageId);
+          if (!draggedItem) return null;
+          const targetItem =
+            dragOverImageId !== null
+              ? images.find((item) => item.id === dragOverImageId)
+              : null;
+          return createPortal(
+            <div
+              className="pointer-events-none fixed z-[1480] flex items-center gap-2.5 px-3 py-2 rounded-2xl bg-stone-950/95 border border-amber-400/75 shadow-2xl shadow-black/70 backdrop-blur-md text-xs text-stone-100 max-w-xs"
+              style={{
+                left: dragPointer.x + 14,
+                top: dragPointer.y + 14,
+              }}
+            >
+              <img
+                src={draggedItem.image_url}
+                alt={draggedItem.title}
+                className="w-12 h-7 object-cover rounded-md border border-stone-800 shrink-0"
+              />
+              <div className="min-w-0">
+                <div className="font-semibold text-amber-300 truncate">{draggedItem.title}</div>
+                {targetItem && targetItem.id !== draggedItem.id && (
+                  <div className="text-[11px] text-stone-400 truncate">
+                    &rarr; Move to #{targetItem.sort_order}
+                  </div>
+                )}
+              </div>
+            </div>,
+            document.body
+          );
+        })()}
+    </div>
+  );
+};

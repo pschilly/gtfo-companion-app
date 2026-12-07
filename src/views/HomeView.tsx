@@ -1,4 +1,4 @@
-import React, { useEffect, useMemo, useRef, useState } from 'react';
+import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import {
   ArrowCounterClockwise,
@@ -6,6 +6,7 @@ import {
   ArrowsClockwise,
   ArrowsOut,
   Camera,
+  CameraPlus,
   CaretLeft,
   CaretRight,
   Check,
@@ -19,6 +20,7 @@ import {
   SquaresFour,
   X,
 } from '@phosphor-icons/react';
+import { HeroImageSubmitModal } from '../components/HeroImageSubmitModal';
 import { STATIC_CONFIG } from '../config/constants';
 import { useApp } from '../context/AppContext';
 import { GTFO_GRADE_META } from '../data/portalData';
@@ -58,6 +60,11 @@ export const HomeView: React.FC = () => {
     checklistSummary,
     activeElectionSummary,
     userSession,
+    settings,
+    permissions,
+    refreshPendingHeroImagesCount,
+    openMyHeroSubmissionsRequested,
+    setOpenMyHeroSubmissionsRequested,
     homeLayout,
     updateHomeLayout,
     resetHomeLayout,
@@ -68,6 +75,14 @@ export const HomeView: React.FC = () => {
   const [heroImages, setHeroImages] = useState<HeroImageItem[]>([]);
   const [activeSlide, setActiveSlide] = useState(0);
   const [isSpotlightLightboxOpen, setIsSpotlightLightboxOpen] = useState(false);
+  const [isSubmitHeroModalOpen, setIsSubmitHeroModalOpen] = useState(false);
+  const [heroModalInitialTab, setHeroModalInitialTab] = useState<'submit' | 'mine'>('submit');
+
+  const canSubmitHero = Boolean(permissions.crud.hero_images?.can_submit);
+  const canApproveHero = Boolean(
+    permissions.crud.hero_images?.can_manage && permissions.crud.hero_images?.can_approve
+  );
+  const portalBaseUrl = settings.memberPortalApiUrl || STATIC_CONFIG.portalBaseUrl;
 
   // Home customization state
   const [isCustomizing, setIsCustomizing] = useState(false);
@@ -85,9 +100,21 @@ export const HomeView: React.FC = () => {
     () => {}
   );
 
+  const reloadHeroImages = useCallback(async () => {
+    try {
+      const imgs = await fetchHeroImages(portalBaseUrl, userSession?.accessToken);
+      if (imgs.length > 0) {
+        setHeroImages(imgs);
+        setActiveSlide((prev) => (prev >= imgs.length ? 0 : prev));
+      }
+    } catch {
+      // ignore transient network errors
+    }
+  }, [portalBaseUrl, userSession?.accessToken]);
+
   useEffect(() => {
     let isMounted = true;
-    fetchHeroImages(STATIC_CONFIG.portalBaseUrl, userSession?.accessToken)
+    fetchHeroImages(portalBaseUrl, userSession?.accessToken)
       .then((imgs) => {
         if (isMounted && imgs.length > 0) {
           setHeroImages(imgs);
@@ -98,7 +125,16 @@ export const HomeView: React.FC = () => {
     return () => {
       isMounted = false;
     };
-  }, [userSession?.accessToken]);
+  }, [portalBaseUrl, userSession?.accessToken]);
+
+  useEffect(() => {
+    if (!openMyHeroSubmissionsRequested) return;
+    if (canSubmitHero) {
+      setHeroModalInitialTab('mine');
+      setIsSubmitHeroModalOpen(true);
+    }
+    setOpenMyHeroSubmissionsRequested(false);
+  }, [canSubmitHero, openMyHeroSubmissionsRequested, setOpenMyHeroSubmissionsRequested]);
 
   // Auto-advance hero slides every 20 seconds if multiple (paused while lightbox is open)
   useEffect(() => {
@@ -418,32 +454,36 @@ export const HomeView: React.FC = () => {
           </div> */}
         </div>
 
-        {/* Bottom Section: Discreet, tasteful Hero Photo Credit Bar (if hero image present) */}
-        {currentHero && (
+        {/* Bottom Section: Discreet, tasteful Hero Photo Credit Bar & Navigation/Submission Controls */}
+        {(currentHero || canSubmitHero) && (
           <div className="relative z-10 p-4 sm:p-6 pt-0 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
-            <div className="flex flex-wrap items-center gap-2 bg-stone-950/80 backdrop-blur-md px-3.5 py-1.5 rounded-full border border-stone-800/80 shadow-lg text-xs">
-              <span className="inline-flex items-center gap-1 text-amber-400 text-[11px] uppercase font-bold tracking-wider">
-                <Camera className="w-3.5 h-3.5" />
-                Spotlight
-              </span>
-              {currentHero.caption && (
-                <>
-                  <span className="text-stone-600 hidden md:inline">•</span>
-                  <span className="text-stone-400 hidden md:inline text-xs max-w-xs truncate">
-                    {currentHero.caption}
-                  </span>
-                </>
-              )}
-              <span className="text-stone-600">•</span>
-              <span className="text-stone-400 text-xs">
-                Shot by{' '}
-                <strong className="text-amber-300 font-semibold">{currentHero.credit}</strong>
-              </span>
-            </div>
+            {currentHero ? (
+              <div className="flex flex-wrap items-center gap-2 bg-stone-950/80 backdrop-blur-md px-3.5 py-1.5 rounded-full border border-stone-800/80 shadow-lg text-xs">
+                <span className="inline-flex items-center gap-1 text-amber-400 text-[11px] uppercase font-bold tracking-wider">
+                  <Camera className="w-3.5 h-3.5" />
+                  Spotlight
+                </span>
+                {currentHero.caption && (
+                  <>
+                    <span className="text-stone-600 hidden md:inline">•</span>
+                    <span className="text-stone-400 hidden md:inline text-xs max-w-xs truncate">
+                      {currentHero.caption}
+                    </span>
+                  </>
+                )}
+                <span className="text-stone-600">•</span>
+                <span className="text-stone-400 text-xs">
+                  Shot by{' '}
+                  <strong className="text-amber-300 font-semibold">{currentHero.credit}</strong>
+                </span>
+              </div>
+            ) : (
+              <div />
+            )}
 
-            {/* Slide Navigation Dots, Arrows & Fullscreen Expand */}
+            {/* Slide Navigation Dots, Arrows, Fullscreen Expand & Submit Trigger */}
             <div className="flex items-center gap-2 shrink-0 self-end sm:self-auto">
-              {heroImages.length > 1 && (
+              {currentHero && heroImages.length > 1 && (
                 <>
                   <div className="flex items-center gap-1 bg-stone-950/80 backdrop-blur-md px-2.5 py-1.5 rounded-full border border-stone-800/80 shadow-lg">
                     {heroImages.map((_, idx) => (
@@ -493,18 +533,37 @@ export const HomeView: React.FC = () => {
                 </>
               )}
 
-              <button
-                type="button"
-                onClick={(e) => {
-                  e.stopPropagation();
-                  setIsSpotlightLightboxOpen(true);
-                }}
-                className="w-7 h-7 rounded-full bg-stone-950/80 hover:bg-stone-900 text-stone-300 hover:text-amber-300 border border-stone-800/80 flex items-center justify-center transition backdrop-blur-md shadow-lg"
-                title="View Full Image"
-                aria-label="View full spotlight image"
-              >
-                <ArrowsOut className="w-3.5 h-3.5" />
-              </button>
+              {currentHero && (
+                <button
+                  type="button"
+                  onClick={(e) => {
+                    e.stopPropagation();
+                    setIsSpotlightLightboxOpen(true);
+                  }}
+                  className="w-7 h-7 rounded-full bg-stone-950/80 hover:bg-stone-900 text-stone-300 hover:text-amber-300 border border-stone-800/80 flex items-center justify-center transition backdrop-blur-md shadow-lg"
+                  title="View Full Image"
+                  aria-label="View full spotlight image"
+                >
+                  <ArrowsOut className="w-3.5 h-3.5" />
+                </button>
+              )}
+
+              {canSubmitHero && (
+                <button
+                  type="button"
+                  onClick={(e) => {
+                    e.stopPropagation();
+                    setHeroModalInitialTab('submit');
+                    setIsSubmitHeroModalOpen(true);
+                  }}
+                  className="h-7 px-3 rounded-full bg-stone-950/85 hover:bg-stone-900 text-stone-200 hover:text-amber-300 border border-stone-800/90 hover:border-amber-500/45 flex items-center gap-1.5 text-[11px] font-semibold transition backdrop-blur-md shadow-lg cursor-pointer"
+                  title="Submit a screenshot for the Hero Spotlight"
+                  aria-label="Submit a Hero Spotlight screenshot"
+                >
+                  <CameraPlus className="w-3.5 h-3.5 text-amber-400" />
+                  <span>Submit</span>
+                </button>
+              )}
             </div>
           </div>
         )}
@@ -1030,6 +1089,25 @@ export const HomeView: React.FC = () => {
           </div>,
           document.body
         )}
+
+      <HeroImageSubmitModal
+        isOpen={isSubmitHeroModalOpen}
+        onClose={() => setIsSubmitHeroModalOpen(false)}
+        initialTab={heroModalInitialTab}
+        allowAutoApprove={canApproveHero}
+        defaultAutoApprove={false}
+        onSubmitted={(img) => {
+          if (img.status === 'approved') {
+            void reloadHeroImages();
+          }
+          if (canViewSection('hero_images')) {
+            void refreshPendingHeroImagesCount();
+          }
+        }}
+        onOpenManagement={
+          canViewSection('hero_images') ? () => setActiveTab('hero_images') : undefined
+        }
+      />
     </div>
   );
 };

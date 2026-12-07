@@ -43,6 +43,9 @@ export const NotificationCenterDropdown: React.FC<NotificationCenterDropdownProp
     appUpdate,
     checkForAppUpdateAction,
     setIsUpdateModalOpen,
+    canViewSection,
+    permissions,
+    setOpenMyHeroSubmissionsRequested,
   } = useApp();
 
   const [isOpen, setIsOpen] = useState(false);
@@ -141,12 +144,37 @@ export const NotificationCenterDropdown: React.FC<NotificationCenterDropdownProp
   const handleNotificationClick = (item: AppNotification) => {
     markNotificationAsRead(item.id);
 
-    if (item.category === 'app') {
+    const isAppUpdateNotification =
+      item.category === 'app' &&
+      !item.actionTab &&
+      (item.fingerprint?.startsWith('app_update:') ||
+        /\bapp update\b/i.test(item.title));
+
+    if (isAppUpdateNotification) {
       setIsUpdateModalOpen(true);
       setIsOpen(false);
       if (!appUpdate?.available || !appUpdate.rawUpdate) {
         checkForAppUpdateAction().catch(() => {});
       }
+      return;
+    }
+
+    const wantsMyHeroSubmissions = Boolean(item.metadata?.openHeroSubmissions);
+    const isHeroGalleryNotification =
+      item.actionTab === 'hero_images' ||
+      wantsMyHeroSubmissions ||
+      (!item.actionTab && /^(screenshot|hero (image|screenshot))/i.test(item.title));
+
+    if (isHeroGalleryNotification) {
+      if (!wantsMyHeroSubmissions && canViewSection('hero_images')) {
+        setActiveTab('hero_images');
+      } else {
+        setActiveTab('home');
+        if (permissions.crud.hero_images?.can_submit) {
+          setOpenMyHeroSubmissionsRequested(true);
+        }
+      }
+      setIsOpen(false);
       return;
     }
 

@@ -99,6 +99,7 @@ import { fetchCalendarEvents } from '../services/calendarService';
 import { fetchAnnouncements } from '../services/announcementService';
 import { fetchCampaigns } from '../services/campaignService';
 import { fetchElections } from '../services/electionService';
+import { fetchManagedHeroImages } from '../services/heroService';
 import { fetchTrainingMaps, fetchTrainingSorties } from '../services/trainingService';
 import {
   fetchQualificationsCatalog,
@@ -211,6 +212,8 @@ interface AppContextValue {
   markAnnouncementSeen: (announcement: AnnouncementItem) => void;
   activeElectionSummary: ElectionSummary | null;
   refreshElectionsSummary: () => Promise<void>;
+  pendingHeroImagesCount: number;
+  refreshPendingHeroImagesCount: () => Promise<void>;
   fetchFiledPlans: (options?: FetchFiledFlightPlansOptions) => Promise<FlightPlanSummary[]>;
   loadFlightPlanDetail: (idOrIdentifier: string | number) => Promise<FlightPlanDetail>;
   saveRouteToDcs: (theatre: string, luaContent: string) => Promise<RoutePresetInstallResult>;
@@ -249,6 +252,8 @@ interface AppContextValue {
   setSelectedAnnouncementId: (id: number | null) => void;
   openNewsComposerRequested: boolean;
   setOpenNewsComposerRequested: (open: boolean) => void;
+  openMyHeroSubmissionsRequested: boolean;
+  setOpenMyHeroSubmissionsRequested: (open: boolean) => void;
   highlightedCertId: number | null;
   setHighlightedCertId: (id: number | null) => void;
   hasConfirmedDcsPath: boolean;
@@ -530,6 +535,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
   const [selectedCalendarEventUid, setSelectedCalendarEventUid] = useState<string | null>(null);
   const [selectedAnnouncementId, setSelectedAnnouncementId] = useState<number | null>(null);
   const [openNewsComposerRequested, setOpenNewsComposerRequested] = useState(false);
+  const [openMyHeroSubmissionsRequested, setOpenMyHeroSubmissionsRequested] = useState(false);
   const [highlightedCertId, setHighlightedCertId] = useState<number | null>(null);
   const [logs, setLogs] = useState<TelemetryLogEntry[]>([]);
   const [isPortalLive, setIsPortalLive] = useState(false);
@@ -554,6 +560,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
   const [isLoadingFlightPlans, setIsLoadingFlightPlans] = useState(false);
   const [upcomingCalendarEvents, setUpcomingCalendarEvents] = useState<CalendarEventItem[]>([]);
   const [activeElectionSummary, setActiveElectionSummary] = useState<ElectionSummary | null>(null);
+  const [pendingHeroImagesCount, setPendingHeroImagesCount] = useState(0);
 
   // S1 & S3 Task Force State
   const [squadronsList, setSquadronsList] = useState<SquadronDetail[]>([]);
@@ -1078,6 +1085,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         campaign_map: { ...base.crud.campaign_map },
         statistics: { ...base.crud.statistics },
         roster: { ...base.crud.roster },
+        hero_images: { ...base.crud.hero_images },
       },
     };
 
@@ -1085,6 +1093,9 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       const isOverrideCore = devPermissionOverrides.tierOverride === 'core';
       next.is_core = isOverrideCore;
       next.views.core_assets = isOverrideCore;
+      if (devPermissionOverrides.tierOverride === 'guest') {
+        next.crud.hero_images.can_submit = false;
+      }
     }
 
     const mp = devPermissionOverrides.mapPermissions || {};
@@ -1130,6 +1141,14 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         can_dismiss_squadron: false,
         can_override_squadron_qualification: false,
       };
+      next.views.hero_images = false;
+      next.crud.hero_images = {
+        ...next.crud.hero_images,
+        can_manage: false,
+        can_approve: false,
+        can_update: false,
+        can_delete: false,
+      };
     } else if (mp.isCouncil === true || mp.isSuperAdmin === true) {
       next.crud.roster = {
         can_manage_member: true,
@@ -1137,6 +1156,14 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         can_assign_squadron: true,
         can_dismiss_squadron: true,
         can_override_squadron_qualification: true,
+      };
+      next.views.hero_images = true;
+      next.crud.hero_images = {
+        can_submit: true,
+        can_manage: true,
+        can_approve: true,
+        can_update: true,
+        can_delete: true,
       };
     }
 
@@ -1175,6 +1202,14 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         can_assign_squadron: false,
         can_dismiss_squadron: false,
         can_override_squadron_qualification: false,
+      };
+      next.views.hero_images = false;
+      next.crud.hero_images = {
+        can_submit: false,
+        can_manage: false,
+        can_approve: false,
+        can_update: false,
+        can_delete: false,
       };
     }
 
@@ -2327,6 +2362,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         syncAnnouncements();
         refreshTaskforceData();
         refreshElectionsSummary();
+        refreshPendingHeroImagesCount();
         refreshCampaigns();
         refreshTrainingMaps();
         refreshTrainingSorties();
@@ -3708,6 +3744,32 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     }
   }, [memberProfile.discordId, settings.memberPortalApiUrl, userSession?.accessToken, userSession?.id]);
 
+  const refreshPendingHeroImagesCount = useCallback(async () => {
+    if (!latestPermissionsRef.current.views?.hero_images || !userSession?.hasPortalToken) {
+      setPendingHeroImagesCount(0);
+      return;
+    }
+    const baseUrl = settings.memberPortalApiUrl || STATIC_CONFIG.portalBaseUrl;
+    try {
+      const res = await fetchManagedHeroImages(
+        baseUrl,
+        { status: 'pending' },
+        userSession?.accessToken
+      );
+      if (res?.success && res.counts) {
+        setPendingHeroImagesCount(Number(res.counts.pending || 0));
+      }
+    } catch {
+      // Non-blocking background sync
+    }
+  }, [settings.memberPortalApiUrl, userSession?.accessToken, userSession?.hasPortalToken]);
+
+  useEffect(() => {
+    if (!permissions.views?.hero_images || !userSession?.hasPortalToken) {
+      setPendingHeroImagesCount(0);
+    }
+  }, [permissions.views?.hero_images, userSession?.hasPortalToken]);
+
   const toggleTrackedQualification = useCallback((certId: number) => {
     setSettings((prev) => {
       const currentTracked = prev.trackedQualificationIds || [];
@@ -3986,6 +4048,8 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         markAnnouncementSeen,
         activeElectionSummary,
         refreshElectionsSummary,
+        pendingHeroImagesCount,
+        refreshPendingHeroImagesCount,
         fetchFiledPlans,
         loadFlightPlanDetail,
         saveRouteToDcs,
@@ -4006,6 +4070,8 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         setSelectedAnnouncementId,
         openNewsComposerRequested,
         setOpenNewsComposerRequested,
+        openMyHeroSubmissionsRequested,
+        setOpenMyHeroSubmissionsRequested,
         highlightedCertId,
         setHighlightedCertId,
         settings,

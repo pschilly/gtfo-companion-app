@@ -32,6 +32,7 @@ import { ElectionsView } from './views/ElectionsView';
 import { TrainingMapsView } from './views/TrainingMapsView';
 import { TrainingMissionsView } from './views/TrainingMissionsView';
 import { StatisticsCentreView } from './views/StatisticsCentreView';
+import { HeroGalleryManageView } from './views/HeroGalleryManageView';
 
 const TAB_SECTION_MAP: Partial<Record<NavigationTab, CompanionSectionKey>> = {
   news: 'news',
@@ -48,6 +49,7 @@ const TAB_SECTION_MAP: Partial<Record<NavigationTab, CompanionSectionKey>> = {
   library: 'assets',
   liveries: 'assets',
   mods: 'assets',
+  hero_images: 'hero_images',
 };
 
 const MainShell: React.FC = () => {
@@ -234,6 +236,7 @@ const MainShell: React.FC = () => {
               {(activeTab === 'library' || activeTab === 'liveries' || activeTab === 'mods') && (
                 <AssetManagerView searchQuery={searchQuery} />
               )}
+              {activeTab === 'hero_images' && <HeroGalleryManageView />}
               {activeTab === 'settings' && <SettingsView />}
             </>
           )}

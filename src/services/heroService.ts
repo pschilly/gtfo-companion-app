@@ -1,4 +1,5 @@
 import { invoke } from '@tauri-apps/api/core';
+import { HeroImagesPermissions } from '../types';
 import { normalizeCompanionBaseUrl } from './flightPlanService';
 import { isTauriRuntime, sendPortalApiRequest } from './tauriBridge';
 
@@ -15,6 +16,81 @@ export interface HeroImageItem {
 export interface HeroImagesResponse {
   success: boolean;
   images: HeroImageItem[];
+}
+
+export type HeroImageStatus = 'pending' | 'approved' | 'rejected';
+
+export interface ManagedHeroImageItem {
+  id: number;
+  title: string;
+  callsign_credit: string | null;
+  credit: string;
+  caption: string | null;
+  theatre: string | null;
+  image_url: string;
+  status: HeroImageStatus | string;
+  is_active: boolean;
+  sort_order: number;
+  rejection_reason: string | null;
+  approved_at: string | null;
+  approved_by_name: string | null;
+  submitted_by_name: string | null;
+  submitted_by_id: number | null;
+  created_at: string | null;
+  updated_at: string | null;
+}
+
+export interface HeroImagesCounts {
+  all: number;
+  pending: number;
+  approved: number;
+  active: number;
+  benched: number;
+  rejected: number;
+}
+
+export interface ManagedHeroImagesResponse {
+  success: boolean;
+  images: ManagedHeroImageItem[];
+  counts: HeroImagesCounts;
+  theatres: string[];
+  permissions?: HeroImagesPermissions;
+}
+
+export interface MyHeroImagesResponse {
+  success: boolean;
+  images: ManagedHeroImageItem[];
+  permissions?: HeroImagesPermissions;
+}
+
+export interface HeroImageSubmitPayload {
+  title: string;
+  callsign_credit?: string | null;
+  theatre?: string | null;
+  caption?: string | null;
+  image_data_url: string;
+  filename?: string | null;
+  auto_approve?: boolean;
+  is_active?: boolean;
+  sort_order?: number;
+}
+
+export interface HeroImageUpdatePayload {
+  title?: string;
+  callsign_credit?: string | null;
+  theatre?: string | null;
+  caption?: string | null;
+  is_active?: boolean;
+  sort_order?: number;
+  status?: HeroImageStatus;
+  rejection_reason?: string | null;
+}
+
+export interface HeroImageMutationResponse {
+  success: boolean;
+  message?: string;
+  image: ManagedHeroImageItem;
+  permissions?: HeroImagesPermissions;
 }
 
 export async function fetchHeroImages(
@@ -50,4 +126,127 @@ export async function fetchHeroImages(
     console.warn('Fallback fetch hero images failed:', err);
     return [];
   }
+}
+
+export async function submitHeroImage(
+  baseUrl: string,
+  payload: HeroImageSubmitPayload,
+  token?: string
+): Promise<HeroImageMutationResponse> {
+  const cleanBase = normalizeCompanionBaseUrl(baseUrl);
+  return await sendPortalApiRequest<HeroImageMutationResponse>(
+    `${cleanBase}/hero-images`,
+    'POST',
+    payload,
+    token
+  );
+}
+
+export async function fetchMyHeroImages(
+  baseUrl: string,
+  token?: string
+): Promise<MyHeroImagesResponse> {
+  const cleanBase = normalizeCompanionBaseUrl(baseUrl);
+  return await sendPortalApiRequest<MyHeroImagesResponse>(
+    `${cleanBase}/hero-images/mine`,
+    'GET',
+    undefined,
+    token
+  );
+}
+
+export async function fetchManagedHeroImages(
+  baseUrl: string,
+  options: { status?: string; search?: string } = {},
+  token?: string
+): Promise<ManagedHeroImagesResponse> {
+  const cleanBase = normalizeCompanionBaseUrl(baseUrl);
+  const params = new URLSearchParams();
+  if (options.status && options.status !== 'all') {
+    params.set('status', options.status);
+  }
+  if (options.search && options.search.trim()) {
+    params.set('search', options.search.trim());
+  }
+  const qs = params.toString();
+  const endpoint = `${cleanBase}/hero-images/manage${qs ? `?${qs}` : ''}`;
+
+  return await sendPortalApiRequest<ManagedHeroImagesResponse>(
+    endpoint,
+    'GET',
+    undefined,
+    token
+  );
+}
+
+export async function updateHeroImage(
+  baseUrl: string,
+  id: number,
+  payload: HeroImageUpdatePayload,
+  token?: string
+): Promise<HeroImageMutationResponse> {
+  const cleanBase = normalizeCompanionBaseUrl(baseUrl);
+  return await sendPortalApiRequest<HeroImageMutationResponse>(
+    `${cleanBase}/hero-images/${id}`,
+    'PATCH',
+    payload,
+    token
+  );
+}
+
+export async function approveHeroImage(
+  baseUrl: string,
+  id: number,
+  token?: string
+): Promise<HeroImageMutationResponse> {
+  const cleanBase = normalizeCompanionBaseUrl(baseUrl);
+  return await sendPortalApiRequest<HeroImageMutationResponse>(
+    `${cleanBase}/hero-images/${id}/approve`,
+    'POST',
+    undefined,
+    token
+  );
+}
+
+export async function rejectHeroImage(
+  baseUrl: string,
+  id: number,
+  rejectionReason: string,
+  token?: string
+): Promise<HeroImageMutationResponse> {
+  const cleanBase = normalizeCompanionBaseUrl(baseUrl);
+  return await sendPortalApiRequest<HeroImageMutationResponse>(
+    `${cleanBase}/hero-images/${id}/reject`,
+    'POST',
+    { rejection_reason: rejectionReason },
+    token
+  );
+}
+
+export async function deleteHeroImage(
+  baseUrl: string,
+  id: number,
+  token?: string
+): Promise<{ success: boolean; deleted_id: number }> {
+  const cleanBase = normalizeCompanionBaseUrl(baseUrl);
+  return await sendPortalApiRequest<{ success: boolean; deleted_id: number }>(
+    `${cleanBase}/hero-images/${id}`,
+    'DELETE',
+    undefined,
+    token
+  );
+}
+
+export async function reorderHeroImages(
+  baseUrl: string,
+  orderedIds: number[],
+  token?: string
+): Promise<{ success: boolean; ordered_ids: number[] }> {
+  const cleanBase = normalizeCompanionBaseUrl(baseUrl);
+  return await sendPortalApiRequest<{ success: boolean; ordered_ids: number[] }>(
+    `${cleanBase}/hero-images/reorder`,
+    'POST',
+    { ordered_ids: orderedIds },
+    token
+  );
 }

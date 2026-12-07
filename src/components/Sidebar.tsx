@@ -22,6 +22,7 @@ import {
   GraduationCap,
   HardDrive,
   House,
+  Images,
   ListChecks,
   Lock,
   MapTrifold,
@@ -83,6 +84,7 @@ export const Sidebar: React.FC = () => {
     currentAppVersion,
     setSelectedAnnouncementId,
     setSelectedRosterMemberId,
+    pendingHeroImagesCount,
   } = useApp();
 
   const [showLogoutConfirm, setShowLogoutConfirm] = useState(false);
@@ -418,6 +420,14 @@ export const Sidebar: React.FC = () => {
               ? 'bg-amber-500 text-stone-950 font-bold animate-pulse'
               : 'bg-stone-800 text-stone-300',
         },
+        {
+          id: 'hero_images',
+          sectionKey: 'hero_images',
+          label: 'Hero Gallery',
+          icon: <Images className="w-[18px] h-[18px]" />,
+          badge: pendingHeroImagesCount > 0 ? pendingHeroImagesCount : undefined,
+          badgeColor: 'bg-amber-500/20 text-amber-300 border border-amber-500/40 font-bold',
+        },
       ],
     },
   ];
@@ -569,7 +579,9 @@ export const Sidebar: React.FC = () => {
                   const isPopoutOpen =
                     hoveredSection === section.title || pinnedSection === section.title;
                   const hasOutdatedInSection = section.items.some(
-                    (item) => item.id === 'library' && outdatedAssets.length > 0
+                    (item) =>
+                      (item.id === 'library' && outdatedAssets.length > 0) ||
+                      (item.id === 'hero_images' && pendingHeroImagesCount > 0)
                   );
 
                   return (

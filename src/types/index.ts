@@ -35,7 +35,8 @@ export type NavigationTab =
   | 'qualifications_zone'
   | 'training_missions'
   | 'training_maps'
-  | 'statistics';
+  | 'statistics'
+  | 'hero_images';
 
 export type StatisticsSubTab = 'overview' | 'lso_board' | 'rso_board';
 
@@ -245,9 +246,18 @@ export type CompanionSectionKey =
   | 'statistics_lso'
   | 'statistics_rso'
   | 'assets'
-  | 'core_assets';
+  | 'core_assets'
+  | 'hero_images';
 
 export type CompanionViewPermissions = Record<CompanionSectionKey, boolean>;
+
+export interface HeroImagesPermissions {
+  can_submit: boolean;
+  can_manage: boolean;
+  can_approve: boolean;
+  can_update: boolean;
+  can_delete: boolean;
+}
 
 export interface CompanionPermissions {
   roles: string[];
@@ -312,6 +322,7 @@ export interface CompanionPermissions {
       can_dismiss_squadron: boolean;
       can_override_squadron_qualification: boolean;
     };
+    hero_images: HeroImagesPermissions;
   };
 }
 
