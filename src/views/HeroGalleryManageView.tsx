@@ -8,6 +8,7 @@ import {
   Check,
   CheckCircle,
   Clock,
+  Crop,
   DotsSixVertical,
   Eye,
   EyeSlash,
@@ -15,13 +16,14 @@ import {
   Images,
   MagnifyingGlass,
   PencilSimple,
-  ShieldCheck,
   Trash,
+  UploadSimple,
   Warehouse,
   WarningCircle,
   X,
   XCircle,
 } from '@phosphor-icons/react';
+import { HeroImageCropper } from '../components/HeroImageCropper';
 import { HeroImageSubmitModal } from '../components/HeroImageSubmitModal';
 import { PageHeader } from '../components/PageHeader';
 import { STATIC_CONFIG } from '../config/constants';
@@ -38,6 +40,17 @@ import {
   updateHeroImage,
 } from '../services/heroService';
 import { formatShortDate } from '../utils/formatters';
+import {
+  buildOptimizedFilename,
+  DEFAULT_HERO_CROP_TRANSFORM,
+  formatFileSize,
+  HERO_FILE_ACCEPT,
+  HeroCropTransform,
+  LoadedHeroSourceImage,
+  loadHeroSourceFromFile,
+  loadRemoteHeroSource,
+  renderCroppedOptimizedHeroImage,
+} from '../utils/heroImageProcessing';
 
 type HeroStatusFilter = 'all' | 'pending' | 'approved' | 'benched' | 'rejected';
 
@@ -103,6 +116,16 @@ export const HeroGalleryManageView: React.FC = () => {
 
   const [deletingImage, setDeletingImage] = useState<ManagedHeroImageItem | null>(null);
 
+  // Crop & Optimize existing image modal state
+  const [croppingImage, setCroppingImage] = useState<ManagedHeroImageItem | null>(null);
+  const [cropSource, setCropSource] = useState<LoadedHeroSourceImage | null>(null);
+  const [cropTransform, setCropTransform] = useState<HeroCropTransform>({
+    ...DEFAULT_HERO_CROP_TRANSFORM,
+  });
+  const [isLoadingCropSource, setIsLoadingCropSource] = useState(false);
+  const [cropError, setCropError] = useState<string | null>(null);
+  const cropFileInputRef = useRef<HTMLInputElement | null>(null);
+
   // Drag-and-drop reordering state & refs
   const canReorder = canUpdate && !searchQuery.trim() && mutatingId === null;
   const [draggedImageId, setDraggedImageId] = useState<number | null>(null);
@@ -149,6 +172,8 @@ export const HeroGalleryManageView: React.FC = () => {
         setDeletingImage(null);
       } else if (rejectingImage && mutatingId === null) {
         setRejectingImage(null);
+      } else if (croppingImage && mutatingId === null) {
+        setCroppingImage(null);
       } else if (editingImage && mutatingId === null) {
         setEditingImage(null);
       } else if (inspectedImage) {
@@ -157,7 +182,7 @@ export const HeroGalleryManageView: React.FC = () => {
     };
     window.addEventListener('keydown', handleKeyDown);
     return () => window.removeEventListener('keydown', handleKeyDown);
-  }, [deletingImage, editingImage, inspectedImage, mutatingId, rejectingImage]);
+  }, [croppingImage, deletingImage, editingImage, inspectedImage, mutatingId, rejectingImage]);
 
   useEffect(() => {
     if (!orderSavedAt) return;
@@ -431,6 +456,93 @@ export const HeroGalleryManageView: React.FC = () => {
     setRejectingImage(img);
     setRejectionReason(img.rejection_reason || '');
     setRejectError(null);
+  };
+
+  const openCropModal = async (img: ManagedHeroImageItem) => {
+    if (!canUpdate) return;
+    setCroppingImage(img);
+    setCropSource(null);
+    setCropError(null);
+    setIsLoadingCropSource(true);
+    try {
+      const loaded = await loadRemoteHeroSource(
+        img.image_url,
+        `${img.title || 'hero-image'}.webp`,
+        userSession?.accessToken
+      );
+      setCropSource(loaded);
+      setCropTransform({ ...DEFAULT_HERO_CROP_TRANSFORM });
+    } catch (err) {
+      setCropError(
+        err instanceof Error ? err.message : 'Unable to load this screenshot for cropping.'
+      );
+    } finally {
+      setIsLoadingCropSource(false);
+    }
+  };
+
+  const handleCropReplacementFile = async (file: File | null | undefined) => {
+    if (!file) return;
+    setCropError(null);
+    setIsLoadingCropSource(true);
+    try {
+      const loaded = await loadHeroSourceFromFile(file);
+      setCropSource(loaded);
+      setCropTransform({ ...DEFAULT_HERO_CROP_TRANSFORM });
+    } catch (err) {
+      setCropError(err instanceof Error ? err.message : 'Unable to load replacement image.');
+    } finally {
+      setIsLoadingCropSource(false);
+    }
+  };
+
+  const handleSaveCrop = async () => {
+    if (!croppingImage || !cropSource || !canUpdate || mutatingId !== null) return;
+    setCropError(null);
+    setMutatingId(croppingImage.id);
+    try {
+      const prepared = await renderCroppedOptimizedHeroImage(
+        cropSource.src,
+        cropTransform,
+        cropSource.originalSizeBytes
+      );
+      const filename = buildOptimizedFilename(
+        cropSource.filename || croppingImage.title || 'hero-screenshot',
+        prepared.format
+      );
+
+      const res = await updateHeroImage(
+        baseUrl,
+        croppingImage.id,
+        {
+          image_data_url: prepared.dataUrl,
+          filename,
+        },
+        userSession?.accessToken
+      );
+
+      if (inspectedImage?.id === croppingImage.id) {
+        setInspectedImage(res.image);
+      }
+      if (editingImage?.id === croppingImage.id) {
+        setEditingImage(res.image);
+      }
+      setCroppingImage(null);
+      setCropSource(null);
+      await loadGallery();
+      addNotification({
+        title: 'Hero Image Cropped & Optimized',
+        message: `Saved ${prepared.width}×${prepared.height} (${formatFileSize(prepared.sizeBytes)} ${prepared.format.toUpperCase()}) for "${res.image.title}".`,
+        category: 'app',
+        actionTab: 'hero_images',
+      });
+    } catch (err) {
+      setCropError(
+        err instanceof Error ? err.message : 'Failed to save cropped hero screenshot.'
+      );
+    } finally {
+      setMutatingId(null);
+    }
   };
 
   const handleApprove = async (img: ManagedHeroImageItem) => {
@@ -1088,6 +1200,19 @@ export const HeroGalleryManageView: React.FC = () => {
                       {canUpdate && (
                         <button
                           type="button"
+                          onClick={() => void openCropModal(img)}
+                          disabled={isBusy}
+                          className="p-1.5 rounded-xl bg-stone-900 hover:bg-stone-800 border border-stone-800 hover:border-amber-500/40 text-stone-300 hover:text-amber-300 transition-colors cursor-pointer disabled:opacity-50"
+                          title="Crop & optimize image (16:9)"
+                          aria-label={`Crop ${img.title}`}
+                        >
+                          <Crop className="w-4 h-4" />
+                        </button>
+                      )}
+
+                      {canUpdate && (
+                        <button
+                          type="button"
                           onClick={() => openEditModal(img)}
                           disabled={isBusy}
                           className="p-1.5 rounded-xl bg-stone-900 hover:bg-stone-800 border border-stone-800 hover:border-amber-500/40 text-stone-300 hover:text-amber-300 transition-colors cursor-pointer disabled:opacity-50"
@@ -1159,6 +1284,17 @@ export const HeroGalleryManageView: React.FC = () => {
               </div>
 
               <div className="flex items-center gap-2">
+                {canUpdate && (
+                  <button
+                    type="button"
+                    onClick={() => void openCropModal(inspectedImage)}
+                    disabled={mutatingId === inspectedImage.id}
+                    className="px-3.5 py-1.5 rounded-xl bg-stone-900 hover:bg-stone-800 border border-stone-700 hover:border-amber-500/45 text-amber-300 text-xs font-bold flex items-center gap-1.5 cursor-pointer disabled:opacity-50"
+                  >
+                    <Crop className="w-4 h-4" />
+                    <span>Crop / Reframe</span>
+                  </button>
+                )}
                 {canApprove && inspectedImage.status !== 'approved' && (
                   <button
                     type="button"
@@ -1262,6 +1398,34 @@ export const HeroGalleryManageView: React.FC = () => {
                     {editError}
                   </div>
                 )}
+
+                {/* Thumbnail + Quick Crop Trigger */}
+                <div className="flex items-center gap-3.5 p-2.5 rounded-2xl border border-stone-800 bg-stone-950/70">
+                  <div className="w-28 aspect-video rounded-xl overflow-hidden border border-stone-800 bg-stone-900 shrink-0">
+                    <img
+                      src={editingImage.image_url}
+                      alt={editingImage.title}
+                      className="w-full h-full object-cover"
+                    />
+                  </div>
+                  <div className="flex-1 min-w-0 space-y-1">
+                    <div className="text-xs font-semibold text-stone-200">
+                      16:9 Hero Framing &amp; Optimization
+                    </div>
+                    <p className="text-[11px] text-stone-400">
+                      Adjust the crop box or replace the image file (JPG, PNG, WEBP only).
+                    </p>
+                  </div>
+                  <button
+                    type="button"
+                    onClick={() => void openCropModal(editingImage)}
+                    disabled={mutatingId !== null}
+                    className="px-3 py-1.5 rounded-xl bg-amber-500/15 hover:bg-amber-500/25 border border-amber-500/40 text-amber-300 text-xs font-semibold flex items-center gap-1.5 shrink-0 transition-colors cursor-pointer disabled:opacity-50"
+                  >
+                    <Crop className="w-3.5 h-3.5" />
+                    <span>Crop Image</span>
+                  </button>
+                </div>
 
                 <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
                   <div className="space-y-1.5 sm:col-span-2">
@@ -1485,6 +1649,155 @@ export const HeroGalleryManageView: React.FC = () => {
                   </button>
                 </div>
               </form>
+            </div>
+          </div>,
+          document.body
+        )}
+
+      {/* Crop & Optimize Existing Image Modal */}
+      {croppingImage &&
+        typeof document !== 'undefined' &&
+        createPortal(
+          <div
+            onClick={() => {
+              if (mutatingId === null) setCroppingImage(null);
+            }}
+            className="fixed inset-0 !m-0 w-screen h-screen z-[1478] bg-stone-950/88 backdrop-blur-md flex items-center justify-center p-4 sm:p-6 overflow-y-auto"
+            role="dialog"
+            aria-modal="true"
+            aria-label="Crop and Optimize Hero Screenshot"
+          >
+            <div
+              onClick={(e) => e.stopPropagation()}
+              className="w-full max-w-3xl rounded-3xl border border-stone-800 bg-stone-900/95 shadow-2xl overflow-hidden flex flex-col max-h-[92vh]"
+            >
+              <div className="px-6 py-4 border-b border-stone-800 bg-stone-950/70 flex flex-wrap items-center justify-between gap-3 shrink-0">
+                <div className="flex items-center gap-3 min-w-0">
+                  <div className="w-9 h-9 rounded-xl bg-amber-500/15 border border-amber-500/35 text-amber-400 flex items-center justify-center shrink-0">
+                    <Crop className="w-5 h-5" />
+                  </div>
+                  <div className="min-w-0">
+                    <h2 className="font-display font-bold text-base text-stone-100 truncate">
+                      Crop &amp; Optimize: {croppingImage.title}
+                    </h2>
+                    <p className="text-xs text-stone-400 truncate">
+                      Frame within the 16:9 reference box. Saved as an optimized Full HD WEBP to R2.
+                    </p>
+                  </div>
+                </div>
+
+                <div className="flex items-center gap-2 shrink-0">
+                  <input
+                    ref={cropFileInputRef}
+                    type="file"
+                    accept={HERO_FILE_ACCEPT}
+                    onChange={(e) => {
+                      const file = e.target.files?.[0];
+                      e.target.value = '';
+                      void handleCropReplacementFile(file);
+                    }}
+                    className="hidden"
+                  />
+                  <button
+                    type="button"
+                    onClick={() => cropFileInputRef.current?.click()}
+                    disabled={mutatingId !== null || isLoadingCropSource}
+                    className="px-3 py-1.5 rounded-xl bg-stone-900 hover:bg-stone-800 border border-stone-700 text-xs font-semibold text-stone-200 hover:text-amber-300 flex items-center gap-1.5 transition-colors cursor-pointer disabled:opacity-50"
+                    title="Replace with a local JPG, PNG, or WEBP file"
+                  >
+                    <UploadSimple className="w-3.5 h-3.5" />
+                    <span>Replace Image</span>
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      if (mutatingId === null) setCroppingImage(null);
+                    }}
+                    className="w-8 h-8 rounded-xl bg-stone-900 hover:bg-stone-800 border border-stone-800 text-stone-400 hover:text-stone-100 flex items-center justify-center cursor-pointer"
+                    aria-label="Close crop dialog"
+                  >
+                    <X className="w-4 h-4" />
+                  </button>
+                </div>
+              </div>
+
+              <div className="flex-1 overflow-y-auto p-6 space-y-4">
+                {cropError && (
+                  <div className="p-3 rounded-xl bg-rose-950/45 border border-rose-500/40 text-xs text-rose-200 flex items-start gap-2">
+                    <WarningCircle className="w-4 h-4 text-rose-400 shrink-0 mt-0.5" />
+                    <span>{cropError}</span>
+                  </div>
+                )}
+
+                {isLoadingCropSource ? (
+                  <div className="py-16 text-center space-y-2.5">
+                    <ArrowsClockwise className="w-8 h-8 text-amber-400 animate-spin mx-auto" />
+                    <p className="text-xs font-medium text-stone-300">
+                      Loading screenshot for 16:9 cropping...
+                    </p>
+                  </div>
+                ) : cropSource ? (
+                  <HeroImageCropper
+                    src={cropSource.src}
+                    naturalWidth={cropSource.naturalWidth}
+                    naturalHeight={cropSource.naturalHeight}
+                    transform={cropTransform}
+                    onChange={setCropTransform}
+                    stageHeightClass="h-[340px] sm:h-[390px]"
+                    disabled={mutatingId !== null}
+                  />
+                ) : (
+                  <div className="py-10 px-6 rounded-2xl border border-dashed border-stone-800 bg-stone-950/40 text-center space-y-3">
+                    <p className="text-xs text-stone-400 max-w-md mx-auto">
+                      Could not load the remote image directly. You can still upload a replacement
+                      JPG, PNG, or WEBP screenshot from your computer and crop it here.
+                    </p>
+                    <button
+                      type="button"
+                      onClick={() => cropFileInputRef.current?.click()}
+                      className="px-4 py-2 rounded-xl bg-amber-500 hover:bg-amber-400 text-stone-950 text-xs font-bold inline-flex items-center gap-1.5 cursor-pointer"
+                    >
+                      <UploadSimple className="w-3.5 h-3.5" />
+                      <span>Choose Replacement Image</span>
+                    </button>
+                  </div>
+                )}
+              </div>
+
+              <div className="px-6 py-4 border-t border-stone-800 bg-stone-950/60 flex flex-wrap items-center justify-between gap-3 shrink-0">
+                <span className="text-[11px] text-stone-400">
+                  Images only (JPG, PNG, WEBP) &bull; Optimized to max 1920&times;1080 WEBP before
+                  saving to R2.
+                </span>
+                <div className="flex items-center gap-2 ml-auto">
+                  <button
+                    type="button"
+                    onClick={() => setCroppingImage(null)}
+                    disabled={mutatingId !== null}
+                    className="px-4 py-2 rounded-xl bg-stone-950 hover:bg-stone-800 border border-stone-800 text-xs font-semibold text-stone-300 cursor-pointer disabled:opacity-50"
+                  >
+                    Cancel
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => void handleSaveCrop()}
+                    disabled={mutatingId !== null || isLoadingCropSource || !cropSource}
+                    className="px-5 py-2 rounded-xl bg-amber-500 hover:bg-amber-400 text-stone-950 text-xs font-bold inline-flex items-center gap-1.5 shadow-md shadow-amber-500/20 cursor-pointer disabled:opacity-50 disabled:cursor-not-allowed"
+                  >
+                    {mutatingId === croppingImage.id ? (
+                      <>
+                        <ArrowsClockwise className="w-3.5 h-3.5 animate-spin" />
+                        <span>Optimizing &amp; Saving...</span>
+                      </>
+                    ) : (
+                      <>
+                        <Check className="w-3.5 h-3.5" weight="bold" />
+                        <span>Save Cropped Image</span>
+                      </>
+                    )}
+                  </button>
+                </div>
+              </div>
             </div>
           </div>,
           document.body

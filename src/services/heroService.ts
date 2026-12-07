@@ -84,6 +84,8 @@ export interface HeroImageUpdatePayload {
   sort_order?: number;
   status?: HeroImageStatus;
   rejection_reason?: string | null;
+  image_data_url?: string;
+  filename?: string | null;
 }
 
 export interface HeroImageMutationResponse {

@@ -4,8 +4,10 @@ import {
   ArrowsClockwise,
   Camera,
   CameraPlus,
+  Check,
   CheckCircle,
   Clock,
+  Crop,
   Image as ImageIcon,
   Images,
   Sparkle,
@@ -23,6 +25,18 @@ import {
   submitHeroImage,
 } from '../services/heroService';
 import { formatShortDate } from '../utils/formatters';
+import {
+  buildOptimizedFilename,
+  DEFAULT_HERO_CROP_TRANSFORM,
+  formatFileSize,
+  HERO_FILE_ACCEPT,
+  HeroCropTransform,
+  LoadedHeroSourceImage,
+  loadHeroSourceFromFile,
+  PreparedHeroImage,
+  renderCroppedOptimizedHeroImage,
+} from '../utils/heroImageProcessing';
+import { HeroImageCropper } from './HeroImageCropper';
 
 export interface HeroImageSubmitModalProps {
   isOpen: boolean;
@@ -48,117 +62,6 @@ const STANDARD_DCS_THEATRES = [
   'Germany',
 ];
 
-const MAX_RAW_BYTES = 15 * 1024 * 1024;
-const OPTIMIZE_THRESHOLD_BYTES = 4 * 1024 * 1024;
-const MAX_DIMENSION_PX = 3840;
-
-function formatFileSize(bytes: number): string {
-  if (bytes < 1024) return `${bytes} B`;
-  if (bytes < 1024 * 1024) return `${(bytes / 1024).toFixed(1)} KB`;
-  return `${(bytes / (1024 * 1024)).toFixed(2)} MB`;
-}
-
-function readFileAsDataUrl(file: File): Promise<string> {
-  return new Promise((resolve, reject) => {
-    const reader = new FileReader();
-    reader.onload = () => resolve(String(reader.result || ''));
-    reader.onerror = () => reject(new Error(`Failed to read ${file.name}.`));
-    reader.readAsDataURL(file);
-  });
-}
-
-function loadImageElement(src: string): Promise<HTMLImageElement> {
-  return new Promise((resolve, reject) => {
-    const img = new Image();
-    img.onload = () => resolve(img);
-    img.onerror = () => reject(new Error('Unable to decode selected image file.'));
-    img.src = src;
-  });
-}
-
-async function prepareHeroScreenshot(file: File): Promise<{
-  dataUrl: string;
-  width: number;
-  height: number;
-  sizeBytes: number;
-  optimized: boolean;
-}> {
-  if (file.size > MAX_RAW_BYTES) {
-    throw new Error('Screenshot must be 15 MB or smaller.');
-  }
-
-  const allowedTypes = ['image/png', 'image/jpeg', 'image/jpg', 'image/webp'];
-  if (file.type && !allowedTypes.includes(file.type.toLowerCase())) {
-    throw new Error('Please choose a PNG, JPEG, or WEBP screenshot.');
-  }
-
-  const rawDataUrl = await readFileAsDataUrl(file);
-  const img = await loadImageElement(rawDataUrl);
-  const naturalWidth = img.naturalWidth || img.width;
-  const naturalHeight = img.naturalHeight || img.height;
-
-  const needsResize = naturalWidth > MAX_DIMENSION_PX || naturalHeight > MAX_DIMENSION_PX;
-  const needsOptimize = file.size > OPTIMIZE_THRESHOLD_BYTES || needsResize;
-
-  if (!needsOptimize) {
-    return {
-      dataUrl: rawDataUrl,
-      width: naturalWidth,
-      height: naturalHeight,
-      sizeBytes: file.size,
-      optimized: false,
-    };
-  }
-
-  const scale = Math.min(1, MAX_DIMENSION_PX / Math.max(naturalWidth, naturalHeight));
-  const targetWidth = Math.max(1, Math.round(naturalWidth * scale));
-  const targetHeight = Math.max(1, Math.round(naturalHeight * scale));
-
-  const canvas = document.createElement('canvas');
-  canvas.width = targetWidth;
-  canvas.height = targetHeight;
-  const ctx = canvas.getContext('2d');
-  if (!ctx) {
-    return {
-      dataUrl: rawDataUrl,
-      width: naturalWidth,
-      height: naturalHeight,
-      sizeBytes: file.size,
-      optimized: false,
-    };
-  }
-
-  ctx.imageSmoothingEnabled = true;
-  ctx.imageSmoothingQuality = 'high';
-  ctx.drawImage(img, 0, 0, targetWidth, targetHeight);
-
-  let encoded = canvas.toDataURL('image/webp', 0.9);
-  if (!encoded.startsWith('data:image/webp')) {
-    encoded = canvas.toDataURL('image/jpeg', 0.9);
-  }
-
-  const base64Part = encoded.split(',')[1] || '';
-  const estimatedBytes = Math.floor((base64Part.length * 3) / 4);
-
-  if (estimatedBytes >= file.size && !needsResize) {
-    return {
-      dataUrl: rawDataUrl,
-      width: naturalWidth,
-      height: naturalHeight,
-      sizeBytes: file.size,
-      optimized: false,
-    };
-  }
-
-  return {
-    dataUrl: encoded,
-    width: targetWidth,
-    height: targetHeight,
-    sizeBytes: estimatedBytes,
-    optimized: true,
-  };
-}
-
 export const HeroImageSubmitModal: React.FC<HeroImageSubmitModalProps> = ({
   isOpen,
   onClose,
@@ -178,14 +81,15 @@ export const HeroImageSubmitModal: React.FC<HeroImageSubmitModalProps> = ({
   const [caption, setCaption] = useState('');
   const [autoApprove, setAutoApprove] = useState(defaultAutoApprove);
 
-  const [selectedFile, setSelectedFile] = useState<{
-    filename: string;
-    dataUrl: string;
-    width: number;
-    height: number;
-    sizeBytes: number;
-    optimized: boolean;
-  } | null>(null);
+  const [sourceImage, setSourceImage] = useState<LoadedHeroSourceImage | null>(null);
+  const [cropTransform, setCropTransform] = useState<HeroCropTransform>({
+    ...DEFAULT_HERO_CROP_TRANSFORM,
+  });
+  const [isCropping, setIsCropping] = useState(false);
+
+  const [selectedFile, setSelectedFile] = useState<
+    (PreparedHeroImage & { filename: string }) | null
+  >(null);
 
   const [isDragging, setIsDragging] = useState(false);
   const [isPreparingImage, setIsPreparingImage] = useState(false);
@@ -205,6 +109,9 @@ export const HeroImageSubmitModal: React.FC<HeroImageSubmitModalProps> = ({
     setTheatre('');
     setCaption('');
     setAutoApprove(allowAutoApprove ? defaultAutoApprove : false);
+    setSourceImage(null);
+    setCropTransform({ ...DEFAULT_HERO_CROP_TRANSFORM });
+    setIsCropping(false);
     setSelectedFile(null);
     setErrorMsg(null);
     setSubmittedImage(null);
@@ -247,11 +154,12 @@ export const HeroImageSubmitModal: React.FC<HeroImageSubmitModalProps> = ({
     setErrorMsg(null);
     setIsPreparingImage(true);
     try {
-      const prepared = await prepareHeroScreenshot(file);
-      setSelectedFile({
-        filename: file.name,
-        ...prepared,
-      });
+      const loaded = await loadHeroSourceFromFile(file);
+      setSourceImage(loaded);
+      setCropTransform({ ...DEFAULT_HERO_CROP_TRANSFORM });
+      setSelectedFile(null);
+      setIsCropping(true);
+
       if (!title.trim()) {
         const cleanBase = file.name
           .replace(/\.[^/.]+$/, '')
@@ -269,6 +177,35 @@ export const HeroImageSubmitModal: React.FC<HeroImageSubmitModalProps> = ({
     }
   };
 
+  const handleApplyCrop = async () => {
+    if (!sourceImage || isPreparingImage) return;
+    setErrorMsg(null);
+    setIsPreparingImage(true);
+    try {
+      const prepared = await renderCroppedOptimizedHeroImage(
+        sourceImage.src,
+        cropTransform,
+        sourceImage.originalSizeBytes
+      );
+      setSelectedFile({
+        ...prepared,
+        filename: buildOptimizedFilename(sourceImage.filename, prepared.format),
+      });
+      setIsCropping(false);
+    } catch (err) {
+      setErrorMsg(err instanceof Error ? err.message : 'Unable to apply crop and optimize image.');
+    } finally {
+      setIsPreparingImage(false);
+    }
+  };
+
+  const handleClearImage = () => {
+    setSourceImage(null);
+    setSelectedFile(null);
+    setIsCropping(false);
+    setErrorMsg(null);
+  };
+
   const handleDrop = (e: React.DragEvent<HTMLDivElement>) => {
     e.preventDefault();
     e.stopPropagation();
@@ -281,8 +218,8 @@ export const HeroImageSubmitModal: React.FC<HeroImageSubmitModalProps> = ({
     e.preventDefault();
     if (isSubmitting || isPreparingImage) return;
 
-    if (!selectedFile) {
-      setErrorMsg('Please select a DCS screenshot to submit.');
+    if (!sourceImage && !selectedFile) {
+      setErrorMsg('Please select a JPG, PNG, or WEBP screenshot to submit.');
       return;
     }
     if (!title.trim()) {
@@ -294,6 +231,24 @@ export const HeroImageSubmitModal: React.FC<HeroImageSubmitModalProps> = ({
     setIsSubmitting(true);
 
     try {
+      let fileToUpload = selectedFile;
+      if (!fileToUpload || isCropping) {
+        if (!sourceImage) {
+          throw new Error('Please select a valid screenshot before submitting.');
+        }
+        const prepared = await renderCroppedOptimizedHeroImage(
+          sourceImage.src,
+          cropTransform,
+          sourceImage.originalSizeBytes
+        );
+        fileToUpload = {
+          ...prepared,
+          filename: buildOptimizedFilename(sourceImage.filename, prepared.format),
+        };
+        setSelectedFile(fileToUpload);
+        setIsCropping(false);
+      }
+
       const res = await submitHeroImage(
         baseUrl,
         {
@@ -301,8 +256,8 @@ export const HeroImageSubmitModal: React.FC<HeroImageSubmitModalProps> = ({
           callsign_credit: callsignCredit.trim() || null,
           theatre: theatre.trim() || null,
           caption: caption.trim() || null,
-          image_data_url: selectedFile.dataUrl,
-          filename: selectedFile.filename,
+          image_data_url: fileToUpload.dataUrl,
+          filename: fileToUpload.filename,
           auto_approve: allowAutoApprove ? autoApprove : false,
         },
         userSession?.accessToken
@@ -625,21 +580,21 @@ export const HeroImageSubmitModal: React.FC<HeroImageSubmitModalProps> = ({
                 </div>
               )}
 
-              {/* Dropzone / Live 16:9 Preview */}
+              {/* Dropzone / Interactive 16:9 Cropper / Live Preview */}
               <div className="space-y-2">
                 <div className="flex items-center justify-between gap-2">
                   <label className="text-xs font-semibold uppercase tracking-wider text-stone-300">
                     DCS Screenshot <span className="text-amber-400">*</span>
                   </label>
                   <span className="text-[11px] text-stone-500">
-                    16:9 widescreen recommended &bull; PNG, JPG, WEBP up to 15 MB
+                    16:9 crop &bull; JPG, PNG, WEBP only (images only, up to 15 MB)
                   </span>
                 </div>
 
                 <input
                   ref={fileInputRef}
                   type="file"
-                  accept="image/png,image/jpeg,image/webp"
+                  accept={HERO_FILE_ACCEPT}
                   onChange={(e) => {
                     const file = e.target.files?.[0];
                     e.target.value = '';
@@ -648,7 +603,7 @@ export const HeroImageSubmitModal: React.FC<HeroImageSubmitModalProps> = ({
                   className="hidden"
                 />
 
-                {!selectedFile ? (
+                {!sourceImage && !selectedFile ? (
                   <div
                     onClick={() => fileInputRef.current?.click()}
                     onDragOver={(e) => {
@@ -667,7 +622,7 @@ export const HeroImageSubmitModal: React.FC<HeroImageSubmitModalProps> = ({
                       <div className="space-y-2">
                         <ArrowsClockwise className="w-8 h-8 text-amber-400 animate-spin mx-auto" />
                         <p className="text-xs font-medium text-stone-300">
-                          Preparing high-resolution preview...
+                          Validating &amp; loading screenshot...
                         </p>
                       </div>
                     ) : (
@@ -680,13 +635,89 @@ export const HeroImageSubmitModal: React.FC<HeroImageSubmitModalProps> = ({
                             Drop your DCS screenshot here, or click to browse
                           </p>
                           <p className="text-xs text-stone-400">
-                            Tip: Clean cockpit, formation, or combat shots without HUD clutter look best on the Home banner.
+                            JPG, PNG, or WEBP images only. You can crop to the 16:9 banner frame before uploading; images are automatically optimized to Full HD WEBP.
                           </p>
                         </div>
                       </div>
                     )}
                   </div>
-                ) : (
+                ) : isCropping && sourceImage ? (
+                  <div className="rounded-2xl border border-amber-500/35 bg-stone-950/70 p-3.5 space-y-3 shadow-xl">
+                    <div className="flex flex-wrap items-center justify-between gap-2">
+                      <div className="flex items-center gap-2 min-w-0">
+                        <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-amber-500/15 border border-amber-500/35 text-[11px] font-bold text-amber-300">
+                          <Crop className="w-3.5 h-3.5" />
+                          Frame 16:9 Hero Crop
+                        </span>
+                        <span className="text-[11px] text-stone-400 truncate font-mono">
+                          {sourceImage.filename} ({sourceImage.naturalWidth}&times;
+                          {sourceImage.naturalHeight})
+                        </span>
+                      </div>
+
+                      <div className="flex items-center gap-1.5 shrink-0">
+                        <button
+                          type="button"
+                          onClick={() => fileInputRef.current?.click()}
+                          disabled={isSubmitting || isPreparingImage}
+                          className="px-2.5 py-1 rounded-lg bg-stone-900 hover:bg-stone-800 border border-stone-700 text-[11px] font-semibold text-stone-200 hover:text-amber-300 transition-colors cursor-pointer disabled:opacity-50"
+                        >
+                          Replace
+                        </button>
+                        <button
+                          type="button"
+                          onClick={handleClearImage}
+                          disabled={isSubmitting || isPreparingImage}
+                          className="p-1.5 rounded-lg bg-stone-900 hover:bg-rose-950/80 border border-stone-700 hover:border-rose-500/50 text-stone-300 hover:text-rose-200 transition-colors cursor-pointer disabled:opacity-50"
+                          title="Remove screenshot"
+                          aria-label="Remove screenshot"
+                        >
+                          <Trash className="w-3.5 h-3.5" />
+                        </button>
+                      </div>
+                    </div>
+
+                    <HeroImageCropper
+                      src={sourceImage.src}
+                      naturalWidth={sourceImage.naturalWidth}
+                      naturalHeight={sourceImage.naturalHeight}
+                      transform={cropTransform}
+                      onChange={setCropTransform}
+                      disabled={isSubmitting || isPreparingImage}
+                    />
+
+                    <div className="flex flex-wrap items-center justify-end gap-2 pt-1">
+                      {selectedFile && (
+                        <button
+                          type="button"
+                          onClick={() => setIsCropping(false)}
+                          disabled={isPreparingImage}
+                          className="px-3 py-1.5 rounded-xl bg-stone-900 hover:bg-stone-800 border border-stone-700 text-xs font-semibold text-stone-300 transition-colors cursor-pointer"
+                        >
+                          Cancel Re-crop
+                        </button>
+                      )}
+                      <button
+                        type="button"
+                        onClick={() => void handleApplyCrop()}
+                        disabled={isPreparingImage || isSubmitting}
+                        className="px-3.5 py-1.5 rounded-xl bg-amber-500 hover:bg-amber-400 text-stone-950 text-xs font-bold inline-flex items-center gap-1.5 transition-colors cursor-pointer disabled:opacity-50"
+                      >
+                        {isPreparingImage ? (
+                          <>
+                            <ArrowsClockwise className="w-3.5 h-3.5 animate-spin" />
+                            <span>Optimizing...</span>
+                          </>
+                        ) : (
+                          <>
+                            <Check className="w-3.5 h-3.5" weight="bold" />
+                            <span>Apply Crop &amp; Preview</span>
+                          </>
+                        )}
+                      </button>
+                    </div>
+                  </div>
+                ) : selectedFile ? (
                   <div className="rounded-2xl overflow-hidden border border-stone-800 bg-stone-950 shadow-xl">
                     {/* Live Hero Banner Preview */}
                     <div className="relative aspect-video bg-stone-950">
@@ -699,6 +730,17 @@ export const HeroImageSubmitModal: React.FC<HeroImageSubmitModalProps> = ({
                       <div className="absolute inset-x-0 bottom-0 h-20 bg-gradient-to-t from-stone-950/85 via-stone-950/35 to-transparent pointer-events-none" />
 
                       <div className="absolute top-3 right-3 flex items-center gap-1.5">
+                        {sourceImage && (
+                          <button
+                            type="button"
+                            onClick={() => setIsCropping(true)}
+                            disabled={isSubmitting}
+                            className="px-2.5 py-1 rounded-lg bg-amber-500/90 hover:bg-amber-400 text-stone-950 text-[11px] font-bold inline-flex items-center gap-1 backdrop-blur-md transition-colors cursor-pointer"
+                          >
+                            <Crop className="w-3.5 h-3.5" />
+                            <span>Re-crop</span>
+                          </button>
+                        )}
                         <button
                           type="button"
                           onClick={() => fileInputRef.current?.click()}
@@ -709,7 +751,7 @@ export const HeroImageSubmitModal: React.FC<HeroImageSubmitModalProps> = ({
                         </button>
                         <button
                           type="button"
-                          onClick={() => setSelectedFile(null)}
+                          onClick={handleClearImage}
                           disabled={isSubmitting}
                           className="p-1.5 rounded-lg bg-stone-950/85 hover:bg-rose-950/80 border border-stone-700 hover:border-rose-500/50 text-stone-300 hover:text-rose-200 backdrop-blur-md transition-colors cursor-pointer"
                           title="Remove screenshot"
@@ -746,12 +788,15 @@ export const HeroImageSubmitModal: React.FC<HeroImageSubmitModalProps> = ({
                       <span className="truncate font-mono">{selectedFile.filename}</span>
                       <span className="tabular-nums shrink-0">
                         {selectedFile.width}&times;{selectedFile.height} &bull;{' '}
-                        {formatFileSize(selectedFile.sizeBytes)}
-                        {selectedFile.optimized ? ' (Optimized)' : ''}
+                        {formatFileSize(selectedFile.sizeBytes)} {selectedFile.format.toUpperCase()}
+                        {selectedFile.originalSizeBytes &&
+                        selectedFile.originalSizeBytes > selectedFile.sizeBytes
+                          ? ` (Optimized from ${formatFileSize(selectedFile.originalSizeBytes)})`
+                          : ' (Optimized)'}
                       </span>
                     </div>
                   </div>
-                )}
+                ) : null}
               </div>
 
               {/* Metadata Inputs */}
@@ -874,7 +919,12 @@ export const HeroImageSubmitModal: React.FC<HeroImageSubmitModalProps> = ({
                   </button>
                   <button
                     type="submit"
-                    disabled={isSubmitting || isPreparingImage || !selectedFile || !title.trim()}
+                    disabled={
+                      isSubmitting ||
+                      isPreparingImage ||
+                      (!sourceImage && !selectedFile) ||
+                      !title.trim()
+                    }
                     className="px-5 py-2 rounded-xl bg-amber-500 hover:bg-amber-400 text-stone-950 text-xs font-bold flex items-center gap-2 shadow-md shadow-amber-500/20 transition-all cursor-pointer disabled:opacity-50 disabled:cursor-not-allowed"
                   >
                     {isSubmitting ? (
