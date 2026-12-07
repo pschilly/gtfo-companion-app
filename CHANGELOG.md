@@ -2,6 +2,13 @@
 
 All notable changes to the GTFO Companion App are documented in this file.
 
+## [0.0.31] - 2026-12-07
+- **Hero Spotlight 16:9 Cropper & Image Optimizer**:
+  - Added an interactive 16:9 `HeroImageCropper` with pan/zoom framing, client-side high-resolution image optimization (`heroImageProcessing.ts`), and strict image-only file validation across both `HeroImageSubmitModal` and `HeroGalleryManageView`.
+- **Windows PDF Viewer & External Link Opening Fix**:
+  - Replaced `open::that` (`powershell.exe` / `Invoke-Item`) on Windows with native Win32 `ShellExecuteW` (with STA COM initialization, automatic Windows "Open with..." fallback when `.pdf` has no default association, and detailed Win32 error reporting) for opening flight plan PDFs, local files, and URLs.
+  - Added filename sanitization and locked-file fallback naming when writing temporary flight plan PDFs.
+
 ## [0.0.30] - 2026-12-07
 - **Hero Spotlight Screenshot Submission**:
   - Added a permission-gated (`Create:HeroImage`) **Submit** button beside the Home Spotlight navigation controls, opening a new `HeroImageSubmitModal` with drag-and-drop image picking, client-side high-res optimization, live 16:9 Spotlight preview, metadata fields, and a **My Submissions** status tracker.
