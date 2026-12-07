@@ -2,6 +2,14 @@
 
 All notable changes to the GTFO Companion App are documented in this file.
 
+## [0.0.32] - 2026-12-07
+- **In-App Bug Reporter (GitHub Issues)**:
+  - Added a **Report a Bug** modal (`BugReportModal`) accessible from the Top Bar and Settings → Application Logs, submitting issues directly to the GitHub repository via the Member Portal API.
+  - Automatically attaches the current session's `gtfo-app.log` (with preview, reload, toggle, and automatic token redaction) alongside user comments, optional steps to reproduce, and diagnostic metadata.
+  - Added optional screenshot attachments (up to 5 PNG/JPG/WEBP images) supporting browse, drag-and-drop, and `Ctrl+V` clipboard paste.
+- **Manual Asset Downloader & Installer**:
+  - Added a **Manual Download** workflow (`ManualDownloadModal`) on asset cards and asset details modals allowing users to download and optionally extract liveries/mods to a custom folder (remembering the last chosen directory) with live download progress and quick folder opening.
+
 ## [0.0.31] - 2026-12-07
 - **Hero Spotlight 16:9 Cropper & Image Optimizer**:
   - Added an interactive 16:9 `HeroImageCropper` with pan/zoom framing, client-side high-resolution image optimization (`heroImageProcessing.ts`), and strict image-only file validation across both `HeroImageSubmitModal` and `HeroGalleryManageView`.
