@@ -6,6 +6,7 @@ import {
   Certificate,
   CheckCircle,
   DownloadSimple,
+  FloppyDisk,
   FolderOpen,
   GitBranch,
   Hash,
@@ -26,6 +27,7 @@ export const AssetDetailsModal: React.FC = () => {
   const {
     selectedAsset,
     setSelectedAsset,
+    setManualDownloadAsset,
     installedAssets,
     activeDownloads,
     canAccessAsset,
@@ -358,7 +360,18 @@ export const AssetDetailsModal: React.FC = () => {
                 Close
               </button>
 
-              <div className="flex items-center gap-2.5">
+              <div className="flex flex-wrap items-center gap-2.5">
+                {hasAccess && !isExternalTool && (
+                  <button
+                    onClick={() => setManualDownloadAsset(selectedAsset)}
+                    title="Choose a folder to download this package manually"
+                    className="px-4 py-2.5 rounded-xl bg-stone-900 hover:bg-stone-800 border border-stone-700 hover:border-amber-500/40 text-stone-200 hover:text-amber-300 font-semibold text-xs flex items-center gap-1.5 transition-colors cursor-pointer"
+                  >
+                    <FloppyDisk className="w-4 h-4" />
+                    Manual Download
+                  </button>
+                )}
+
                 {!hasAccess ? (
                   <button
                     onClick={() => {

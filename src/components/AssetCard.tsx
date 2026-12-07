@@ -5,6 +5,7 @@ import {
   CheckCircle,
   CircleNotch,
   DownloadSimple,
+  FloppyDisk,
   FolderOpen,
   Info,
   Lock,
@@ -31,6 +32,7 @@ export const AssetCard: React.FC<AssetCardProps> = ({ asset }) => {
     installAsset,
     uninstallAsset,
     setSelectedAsset,
+    setManualDownloadAsset,
     setLoginModalOpen,
   } = useApp();
 
@@ -267,6 +269,17 @@ export const AssetCard: React.FC<AssetCardProps> = ({ asset }) => {
               >
                 <DownloadSimple className="w-3.5 h-3.5" />
                 <span>Deploy to DCS</span>
+              </button>
+            )}
+
+            {hasAccess && !isExternalTool && (
+              <button
+                onClick={() => setManualDownloadAsset(asset)}
+                title="Manual download to a custom folder"
+                aria-label="Manual download"
+                className="p-2 rounded-xl bg-stone-950 hover:bg-stone-800 border border-stone-800 hover:border-amber-500/40 text-stone-400 hover:text-amber-300 transition-colors cursor-pointer"
+              >
+                <FloppyDisk className="w-4 h-4" />
               </button>
             )}
 

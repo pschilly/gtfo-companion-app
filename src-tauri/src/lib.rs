@@ -145,6 +145,16 @@ pub struct DownloadProgressEvent {
 
 #[derive(Debug, Serialize, Deserialize, Clone)]
 #[serde(rename_all = "camelCase")]
+pub struct ManualDownloadResult {
+    pub output_path: String,
+    pub open_folder_path: String,
+    pub file_count: usize,
+    pub total_bytes: u64,
+    pub saved_as_archive: bool,
+}
+
+#[derive(Debug, Serialize, Deserialize, Clone)]
+#[serde(rename_all = "camelCase")]
 pub struct IntegrityResult {
     pub valid: bool,
     pub missing_files: Vec<String>,
@@ -1442,6 +1452,762 @@ async fn install_asset(
     save_installed_records(&existing)?;
 
     Ok(record)
+}
+
+fn sanitize_manual_filename(raw: &str) -> String {
+    let mut out = String::with_capacity(raw.len());
+    for ch in raw.chars() {
+        if matches!(ch, '<' | '>' | ':' | '"' | '/' | '\\' | '|' | '?' | '*') || ch.is_control() {
+            out.push('_');
+        } else {
+            out.push(ch);
+        }
+    }
+    let trimmed = out.trim().trim_matches('.');
+    if trimmed.is_empty() {
+        "gtfo-asset".to_string()
+    } else {
+        trimmed.to_string()
+    }
+}
+
+fn derive_archive_filename(asset: &AssetItem) -> String {
+    let url_path = asset
+        .download_url
+        .split('?')
+        .next()
+        .unwrap_or("")
+        .split('#')
+        .next()
+        .unwrap_or("");
+    let url_ext = url_path
+        .rsplit('/')
+        .next()
+        .and_then(|seg| {
+            let lower = seg.to_lowercase();
+            if lower.ends_with(".zip") {
+                Some(".zip")
+            } else if lower.ends_with(".7z") {
+                Some(".7z")
+            } else if lower.ends_with(".rar") {
+                Some(".rar")
+            } else {
+                None
+            }
+        })
+        .unwrap_or(".zip");
+
+    let base = if !asset.install_folder_name.trim().is_empty() {
+        sanitize_manual_filename(&asset.install_folder_name)
+    } else {
+        sanitize_manual_filename(&asset.name)
+    };
+
+    if base.to_lowercase().ends_with(url_ext) {
+        base
+    } else {
+        format!("{}{}", base, url_ext)
+    }
+}
+
+#[tauri::command]
+fn get_default_download_dir() -> String {
+    #[cfg(target_os = "windows")]
+    {
+        let user_profile =
+            std::env::var("USERPROFILE").unwrap_or_else(|_| "C:\\Users\\Default".into());
+        return PathBuf::from(user_profile)
+            .join("Downloads")
+            .to_string_lossy()
+            .to_string();
+    }
+    #[cfg(not(target_os = "windows"))]
+    {
+        let home = std::env::var("HOME").unwrap_or_else(|_| "/tmp".into());
+        PathBuf::from(home)
+            .join("Downloads")
+            .to_string_lossy()
+            .to_string()
+    }
+}
+
+#[cfg(target_os = "windows")]
+fn pick_folder_windows(
+    initial_path: Option<String>,
+    title: Option<String>,
+) -> Result<Option<String>, String> {
+    use std::ffi::{c_void, OsStr};
+    use std::os::windows::ffi::OsStrExt;
+
+    #[repr(C)]
+    struct Guid {
+        data1: u32,
+        data2: u16,
+        data3: u16,
+        data4: [u8; 8],
+    }
+
+    #[link(name = "ole32")]
+    extern "system" {
+        fn CoInitializeEx(pv_reserved: *mut c_void, dw_co_init: u32) -> i32;
+        fn CoUninitialize();
+        fn CoCreateInstance(
+            rclsid: *const Guid,
+            p_unk_outer: *mut c_void,
+            dw_cls_context: u32,
+            riid: *const Guid,
+            ppv: *mut *mut c_void,
+        ) -> i32;
+        fn CoTaskMemFree(pv: *mut c_void);
+    }
+
+    #[link(name = "shell32")]
+    extern "system" {
+        fn SHCreateItemFromParsingName(
+            psz_path: *const u16,
+            pbc: *mut c_void,
+            riid: *const Guid,
+            ppv: *mut *mut c_void,
+        ) -> i32;
+    }
+
+    const COINIT_APARTMENTTHREADED: u32 = 0x2;
+    const COINIT_DISABLE_OLE1DDE: u32 = 0x4;
+    const CLSCTX_INPROC_SERVER: u32 = 0x1;
+    const FOS_PICKFOLDERS: u32 = 0x0000_0020;
+    const FOS_FORCEFILESYSTEM: u32 = 0x0000_0040;
+    const FOS_PATHMUSTEXIST: u32 = 0x0000_0800;
+    const SIGDN_FILESYSPATH: u32 = 0x8005_8000;
+    const HRESULT_CANCELLED: i32 = 0x8007_04C7u32 as i32;
+
+    const CLSID_FILE_OPEN_DIALOG: Guid = Guid {
+        data1: 0xDC1C_5A9C,
+        data2: 0xE88A,
+        data3: 0x4DDE,
+        data4: [0xA5, 0xA1, 0x60, 0xF8, 0x2A, 0x20, 0xAE, 0xF7],
+    };
+    const IID_IFILE_OPEN_DIALOG: Guid = Guid {
+        data1: 0xD57C_7288,
+        data2: 0xD4AD,
+        data3: 0x4768,
+        data4: [0xBE, 0x02, 0x9D, 0x96, 0x95, 0x32, 0xD9, 0x60],
+    };
+    const IID_ISHELL_ITEM: Guid = Guid {
+        data1: 0x4382_6D1E,
+        data2: 0xE718,
+        data3: 0x42EE,
+        data4: [0xBC, 0x55, 0xA1, 0xE2, 0x61, 0xC3, 0x7B, 0xFE],
+    };
+
+    std::thread::spawn(move || unsafe {
+        let co_hr = CoInitializeEx(
+            std::ptr::null_mut(),
+            COINIT_APARTMENTTHREADED | COINIT_DISABLE_OLE1DDE,
+        );
+        let should_uninit = co_hr >= 0;
+
+        let mut dialog_ptr: *mut c_void = std::ptr::null_mut();
+        let hr = CoCreateInstance(
+            &CLSID_FILE_OPEN_DIALOG,
+            std::ptr::null_mut(),
+            CLSCTX_INPROC_SERVER,
+            &IID_IFILE_OPEN_DIALOG,
+            &mut dialog_ptr,
+        );
+        if hr < 0 || dialog_ptr.is_null() {
+            if should_uninit {
+                CoUninitialize();
+            }
+            return Err(format!("Failed to initialize Windows folder picker (0x{:08X}).", hr as u32));
+        }
+
+        let vtable = *(dialog_ptr as *const *const *const c_void);
+        let release_fn: unsafe extern "system" fn(*mut c_void) -> u32 =
+            std::mem::transmute(*vtable.add(2));
+        let show_fn: unsafe extern "system" fn(*mut c_void, *mut c_void) -> i32 =
+            std::mem::transmute(*vtable.add(3));
+        let set_options_fn: unsafe extern "system" fn(*mut c_void, u32) -> i32 =
+            std::mem::transmute(*vtable.add(9));
+        let get_options_fn: unsafe extern "system" fn(*mut c_void, *mut u32) -> i32 =
+            std::mem::transmute(*vtable.add(10));
+        let set_folder_fn: unsafe extern "system" fn(*mut c_void, *mut c_void) -> i32 =
+            std::mem::transmute(*vtable.add(12));
+        let set_title_fn: unsafe extern "system" fn(*mut c_void, *const u16) -> i32 =
+            std::mem::transmute(*vtable.add(17));
+        let get_result_fn: unsafe extern "system" fn(*mut c_void, *mut *mut c_void) -> i32 =
+            std::mem::transmute(*vtable.add(20));
+
+        let mut opts: u32 = 0;
+        if get_options_fn(dialog_ptr, &mut opts) >= 0 {
+            let _ = set_options_fn(
+                dialog_ptr,
+                opts | FOS_PICKFOLDERS | FOS_FORCEFILESYSTEM | FOS_PATHMUSTEXIST,
+            );
+        }
+
+        if let Some(t) = title {
+            if !t.trim().is_empty() {
+                let wide: Vec<u16> = OsStr::new(t.trim())
+                    .encode_wide()
+                    .chain(std::iter::once(0))
+                    .collect();
+                let _ = set_title_fn(dialog_ptr, wide.as_ptr());
+            }
+        }
+
+        if let Some(init_dir) = initial_path {
+            let trimmed = init_dir.trim();
+            if !trimmed.is_empty() && Path::new(trimmed).exists() {
+                let wide: Vec<u16> = OsStr::new(trimmed)
+                    .encode_wide()
+                    .chain(std::iter::once(0))
+                    .collect();
+                let mut item_ptr: *mut c_void = std::ptr::null_mut();
+                if SHCreateItemFromParsingName(
+                    wide.as_ptr(),
+                    std::ptr::null_mut(),
+                    &IID_ISHELL_ITEM,
+                    &mut item_ptr,
+                ) >= 0
+                    && !item_ptr.is_null()
+                {
+                    let _ = set_folder_fn(dialog_ptr, item_ptr);
+                    let item_vt = *(item_ptr as *const *const *const c_void);
+                    let item_release: unsafe extern "system" fn(*mut c_void) -> u32 =
+                        std::mem::transmute(*item_vt.add(2));
+                    item_release(item_ptr);
+                }
+            }
+        }
+
+        let show_hr = show_fn(dialog_ptr, std::ptr::null_mut());
+        let result = if show_hr == HRESULT_CANCELLED {
+            Ok(None)
+        } else if show_hr < 0 {
+            Err(format!("Folder picker failed (0x{:08X}).", show_hr as u32))
+        } else {
+            let mut result_item: *mut c_void = std::ptr::null_mut();
+            let res_hr = get_result_fn(dialog_ptr, &mut result_item);
+            if res_hr < 0 || result_item.is_null() {
+                Err(format!("Failed to read selected folder (0x{:08X}).", res_hr as u32))
+            } else {
+                let item_vt = *(result_item as *const *const *const c_void);
+                let item_release: unsafe extern "system" fn(*mut c_void) -> u32 =
+                    std::mem::transmute(*item_vt.add(2));
+                let get_display_name: unsafe extern "system" fn(
+                    *mut c_void,
+                    u32,
+                    *mut *mut u16,
+                ) -> i32 = std::mem::transmute(*item_vt.add(5));
+
+                let mut name_ptr: *mut u16 = std::ptr::null_mut();
+                let name_hr = get_display_name(result_item, SIGDN_FILESYSPATH, &mut name_ptr);
+                item_release(result_item);
+
+                if name_hr >= 0 && !name_ptr.is_null() {
+                    let mut len = 0usize;
+                    while *name_ptr.add(len) != 0 {
+                        len += 1;
+                    }
+                    let slice = std::slice::from_raw_parts(name_ptr, len);
+                    let path_string = String::from_utf16_lossy(slice);
+                    CoTaskMemFree(name_ptr as *mut c_void);
+                    Ok(Some(path_string))
+                } else {
+                    Err("Selected item does not have a filesystem path.".to_string())
+                }
+            }
+        };
+
+        release_fn(dialog_ptr);
+        if should_uninit {
+            CoUninitialize();
+        }
+        result
+    })
+    .join()
+    .map_err(|_| "Folder picker thread panicked.".to_string())?
+}
+
+#[tauri::command]
+async fn pick_folder(
+    initial_path: Option<String>,
+    title: Option<String>,
+) -> Result<Option<String>, String> {
+    #[cfg(target_os = "windows")]
+    {
+        tokio::task::spawn_blocking(move || pick_folder_windows(initial_path, title))
+            .await
+            .map_err(|e| format!("Folder picker task failed: {}", e))?
+    }
+    #[cfg(not(target_os = "windows"))]
+    {
+        let _ = (initial_path, title);
+        Err("Native folder picker is currently only supported on Windows.".to_string())
+    }
+}
+
+#[tauri::command]
+async fn manual_download_asset(
+    app: AppHandle,
+    asset: AssetItem,
+    destination_dir: String,
+    extract_archive: bool,
+    verify_hash: bool,
+) -> Result<ManualDownloadResult, String> {
+    let trimmed_dest = destination_dir.trim();
+    if trimmed_dest.is_empty() {
+        return Err("Please choose a destination folder.".to_string());
+    }
+
+    let dest_root = PathBuf::from(trimmed_dest);
+    fs::create_dir_all(&dest_root)
+        .map_err(|e| format!("Failed to create destination folder {:?}: {}", dest_root, e))?;
+
+    let emit_progress = |stage: &str, bytes_downloaded: u64, total_bytes: u64, percent: u8, message: String| {
+        let _ = app.emit(
+            "asset-manual-download-progress",
+            DownloadProgressEvent {
+                asset_id: asset.id.clone(),
+                stage: stage.to_string(),
+                bytes_downloaded,
+                total_bytes,
+                percent,
+                message,
+            },
+        );
+    };
+
+    if let Some(repo) = &asset.github_repo {
+        let branch = asset
+            .github_branch
+            .clone()
+            .unwrap_or_else(|| "main".to_string());
+        let prefixes = asset.github_path_prefixes.clone().unwrap_or_default();
+
+        emit_progress(
+            "connecting",
+            0,
+            asset.file_size_bytes,
+            2,
+            format!("Querying GitHub tree for {} ({})...", repo, branch),
+        );
+
+        let client = reqwest::Client::builder()
+            .user_agent("GTFO-Companion-App")
+            .build()
+            .map_err(|e| e.to_string())?;
+
+        let tree_url = format!(
+            "https://api.github.com/repos/{}/git/trees/{}?recursive=1",
+            repo, branch
+        );
+        let tree_resp = client
+            .get(&tree_url)
+            .send()
+            .await
+            .map_err(|e| format!("Failed to query GitHub tree {}: {}", tree_url, e))?;
+
+        if !tree_resp.status().is_success() {
+            return Err(format!(
+                "GitHub API returned HTTP {} for {}",
+                tree_resp.status(),
+                tree_url
+            ));
+        }
+
+        let tree_data: GitTreeResponse = tree_resp
+            .json()
+            .await
+            .map_err(|e| format!("Failed to parse GitHub tree JSON: {}", e))?;
+
+        let matching_blobs: Vec<GitTreeNode> = tree_data
+            .tree
+            .into_iter()
+            .filter(|node| {
+                node.node_type == "blob"
+                    && (prefixes.is_empty()
+                        || prefixes.iter().any(|pref| node.path.starts_with(pref)))
+            })
+            .collect();
+
+        if matching_blobs.is_empty() {
+            return Err(format!("No matching files found in GitHub repository {}", repo));
+        }
+
+        let total_files = matching_blobs.len();
+        let mut bytes_processed: u64 = 0;
+        let total_bytes: u64 = matching_blobs
+            .iter()
+            .map(|b| b.size.unwrap_or(0))
+            .sum::<u64>()
+            .max(1);
+
+        if extract_archive {
+            for (idx, blob) in matching_blobs.iter().enumerate() {
+                let rel_windows = blob.path.replace('/', "\\");
+                let local_file_path = dest_root.join(&rel_windows);
+                let file_size = blob.size.unwrap_or(0);
+                let pct = (((idx + 1) as f64 / total_files as f64) * 95.0).min(95.0) as u8;
+                let short_name = blob.path.split('/').last().unwrap_or(&blob.path);
+
+                emit_progress(
+                    "downloading",
+                    bytes_processed,
+                    total_bytes,
+                    pct.max(5),
+                    format!(
+                        "[{}/{}] Downloading {} ({:.1} MB)...",
+                        idx + 1,
+                        total_files,
+                        short_name,
+                        file_size as f64 / 1_048_576.0
+                    ),
+                );
+
+                if let Some(parent) = local_file_path.parent() {
+                    fs::create_dir_all(parent).map_err(|e| e.to_string())?;
+                }
+
+                let encoded_path = blob
+                    .path
+                    .split('/')
+                    .map(|seg| urlencoding::encode(seg).into_owned())
+                    .collect::<Vec<_>>()
+                    .join("/");
+
+                let raw_url = format!(
+                    "https://raw.githubusercontent.com/{}/{}/{}",
+                    repo, branch, encoded_path
+                );
+
+                let file_resp = client
+                    .get(&raw_url)
+                    .send()
+                    .await
+                    .map_err(|e| format!("Failed downloading {}: {}", short_name, e))?;
+
+                if !file_resp.status().is_success() {
+                    return Err(format!("HTTP {} downloading {}", file_resp.status(), raw_url));
+                }
+
+                let mut out_file = File::create(&local_file_path)
+                    .map_err(|e| format!("Failed to create {:?}: {}", local_file_path, e))?;
+
+                let mut stream = file_resp.bytes_stream();
+                while let Some(chunk_res) = stream.next().await {
+                    let chunk = chunk_res.map_err(|e| e.to_string())?;
+                    out_file.write_all(&chunk).map_err(|e| e.to_string())?;
+                    bytes_processed += chunk.len() as u64;
+                }
+                out_file.flush().map_err(|e| e.to_string())?;
+            }
+
+            let out_str = dest_root.to_string_lossy().to_string();
+            emit_progress(
+                "completed",
+                bytes_processed,
+                total_bytes,
+                100,
+                format!("Downloaded {} file(s) to {}", total_files, out_str),
+            );
+
+            return Ok(ManualDownloadResult {
+                output_path: out_str.clone(),
+                open_folder_path: out_str,
+                file_count: total_files,
+                total_bytes: bytes_processed,
+                saved_as_archive: false,
+            });
+        } else {
+            let zip_name = format!("{}.zip", sanitize_manual_filename(&asset.name));
+            let zip_path = dest_root.join(&zip_name);
+            let zip_file = File::create(&zip_path)
+                .map_err(|e| format!("Failed to create ZIP archive {:?}: {}", zip_path, e))?;
+            let mut zip_writer = zip::ZipWriter::new(zip_file);
+            let zip_options = zip::write::SimpleFileOptions::default()
+                .compression_method(zip::CompressionMethod::Deflated);
+
+            for (idx, blob) in matching_blobs.iter().enumerate() {
+                let file_size = blob.size.unwrap_or(0);
+                let pct = (((idx + 1) as f64 / total_files as f64) * 95.0).min(95.0) as u8;
+                let short_name = blob.path.split('/').last().unwrap_or(&blob.path);
+
+                emit_progress(
+                    "downloading",
+                    bytes_processed,
+                    total_bytes,
+                    pct.max(5),
+                    format!(
+                        "[{}/{}] Packaging {} ({:.1} MB)...",
+                        idx + 1,
+                        total_files,
+                        short_name,
+                        file_size as f64 / 1_048_576.0
+                    ),
+                );
+
+                let encoded_path = blob
+                    .path
+                    .split('/')
+                    .map(|seg| urlencoding::encode(seg).into_owned())
+                    .collect::<Vec<_>>()
+                    .join("/");
+
+                let raw_url = format!(
+                    "https://raw.githubusercontent.com/{}/{}/{}",
+                    repo, branch, encoded_path
+                );
+
+                let file_resp = client
+                    .get(&raw_url)
+                    .send()
+                    .await
+                    .map_err(|e| format!("Failed downloading {}: {}", short_name, e))?;
+
+                if !file_resp.status().is_success() {
+                    return Err(format!("HTTP {} downloading {}", file_resp.status(), raw_url));
+                }
+
+                zip_writer
+                    .start_file(&blob.path, zip_options)
+                    .map_err(|e| format!("Failed adding {} to ZIP: {}", blob.path, e))?;
+
+                let mut stream = file_resp.bytes_stream();
+                while let Some(chunk_res) = stream.next().await {
+                    let chunk = chunk_res.map_err(|e| e.to_string())?;
+                    zip_writer.write_all(&chunk).map_err(|e| e.to_string())?;
+                    bytes_processed += chunk.len() as u64;
+                }
+            }
+
+            zip_writer
+                .finish()
+                .map_err(|e| format!("Failed to finalize ZIP archive: {}", e))?;
+
+            let out_str = zip_path.to_string_lossy().to_string();
+            let folder_str = dest_root.to_string_lossy().to_string();
+            emit_progress(
+                "completed",
+                bytes_processed,
+                total_bytes,
+                100,
+                format!("Saved ZIP archive ({} files) to {}", total_files, out_str),
+            );
+
+            return Ok(ManualDownloadResult {
+                output_path: out_str,
+                open_folder_path: folder_str,
+                file_count: total_files,
+                total_bytes: bytes_processed,
+                saved_as_archive: true,
+            });
+        }
+    }
+
+    if asset.download_url.trim().is_empty() {
+        return Err("This asset does not have a download URL.".to_string());
+    }
+
+    emit_progress(
+        "connecting",
+        0,
+        asset.file_size_bytes,
+        2,
+        "Connecting to download server...".to_string(),
+    );
+
+    let client = reqwest::Client::builder()
+        .user_agent("GTFO-Companion-App/1.0 (Windows NT 10.0; Win64; x64)")
+        .redirect(reqwest::redirect::Policy::limited(10))
+        .build()
+        .unwrap_or_else(|_| reqwest::Client::new());
+
+    let resp = client
+        .get(&asset.download_url)
+        .send()
+        .await
+        .map_err(|e| format!("Download request failed: {}", e))?;
+
+    if !resp.status().is_success() {
+        return Err(format!("Server returned HTTP {}", resp.status()));
+    }
+
+    let total_size = resp.content_length().unwrap_or(asset.file_size_bytes.max(1));
+    let temp_zip_path = get_app_data_dir().join(format!("{}.manual.tmp", asset.id));
+
+    let mut file = File::create(&temp_zip_path)
+        .map_err(|e| format!("Failed to create temporary archive: {}", e))?;
+
+    let mut downloaded: u64 = 0;
+    let mut hasher = Sha256::new();
+    let mut stream = resp.bytes_stream();
+
+    while let Some(chunk_res) = stream.next().await {
+        let chunk = chunk_res.map_err(|e| format!("Download stream error: {}", e))?;
+        file.write_all(&chunk)
+            .map_err(|e| format!("Disk write error: {}", e))?;
+        hasher.update(&chunk);
+        downloaded += chunk.len() as u64;
+
+        let pct = ((downloaded as f64 / total_size as f64) * 90.0).min(90.0) as u8;
+        emit_progress(
+            "downloading",
+            downloaded,
+            total_size,
+            pct.max(5),
+            format!(
+                "Downloading archive ({:.1} MB)...",
+                downloaded as f64 / 1_048_576.0
+            ),
+        );
+    }
+    file.flush().map_err(|e| e.to_string())?;
+    drop(file);
+
+    let computed_hash = hex::encode(hasher.finalize());
+    if verify_hash
+        && !asset.sha256.is_empty()
+        && asset.sha256.len() == 64
+        && !computed_hash.eq_ignore_ascii_case(&asset.sha256)
+    {
+        let _ = fs::remove_file(&temp_zip_path);
+        return Err(format!(
+            "SHA-256 checksum mismatch! Expected {}, got {}",
+            asset.sha256, computed_hash
+        ));
+    }
+
+    let mut temp_file = File::open(&temp_zip_path).map_err(|e| e.to_string())?;
+    let file_len = temp_file.metadata().map(|m| m.len()).unwrap_or(0);
+    if file_len == 0 {
+        let _ = fs::remove_file(&temp_zip_path);
+        return Err("Downloaded archive is 0 bytes (empty file).".to_string());
+    }
+
+    let mut header = [0u8; 16];
+    let bytes_read = temp_file.read(&mut header).unwrap_or(0);
+    let _ = temp_file.seek(SeekFrom::Start(0));
+
+    if bytes_read >= 1 && (header[0] == b'<' || header[0] == b'{') {
+        let mut text_buf = vec![0u8; 256];
+        let n = temp_file.read(&mut text_buf).unwrap_or(0);
+        let snippet = String::from_utf8_lossy(&text_buf[..n]);
+        let _ = fs::remove_file(&temp_zip_path);
+        return Err(format!(
+            "The server returned an HTML/API response instead of a downloadable archive (size: {} bytes). Response: {}",
+            file_len,
+            snippet
+                .trim()
+                .replace('\n', " ")
+                .chars()
+                .take(120)
+                .collect::<String>()
+        ));
+    }
+
+    if !extract_archive {
+        drop(temp_file);
+        let archive_name = derive_archive_filename(&asset);
+        let final_path = dest_root.join(&archive_name);
+        if fs::rename(&temp_zip_path, &final_path).is_err() {
+            fs::copy(&temp_zip_path, &final_path)
+                .map_err(|e| format!("Failed to save archive to {:?}: {}", final_path, e))?;
+            let _ = fs::remove_file(&temp_zip_path);
+        }
+        let out_str = final_path.to_string_lossy().to_string();
+        let folder_str = dest_root.to_string_lossy().to_string();
+        emit_progress(
+            "completed",
+            file_len,
+            file_len,
+            100,
+            format!("Saved archive to {}", out_str),
+        );
+        return Ok(ManualDownloadResult {
+            output_path: out_str,
+            open_folder_path: folder_str,
+            file_count: 1,
+            total_bytes: file_len,
+            saved_as_archive: true,
+        });
+    }
+
+    if bytes_read >= 4 && &header[0..4] == b"Rar!" {
+        let _ = fs::remove_file(&temp_zip_path);
+        return Err("The downloaded file is a RAR archive (.rar). Choose 'Save as ZIP / Archive' to save it without extracting.".to_string());
+    }
+    if bytes_read >= 6 && &header[0..6] == b"7z\xbc\xaf\x27\x1c" {
+        let _ = fs::remove_file(&temp_zip_path);
+        return Err("The downloaded file is a 7-Zip archive (.7z). Choose 'Save as ZIP / Archive' to save it without extracting.".to_string());
+    }
+
+    emit_progress(
+        "extracting",
+        downloaded,
+        total_size,
+        92,
+        "Extracting archive files...".to_string(),
+    );
+
+    let mut archive =
+        zip::ZipArchive::new(temp_file).map_err(|e| format!("Invalid ZIP archive: {}", e))?;
+
+    let explicit_prefix = asset.archive_subfolder.as_ref().map(|s| {
+        s.trim_matches(|c| c == '/' || c == '\\').replace('\\', "/")
+    });
+
+    let mut extracted_count: usize = 0;
+    for i in 0..archive.len() {
+        let mut entry = archive.by_index(i).map_err(|e| e.to_string())?;
+        let Some(enclosed_path) = entry.enclosed_name().map(|p| p.to_owned()) else {
+            continue;
+        };
+
+        let path_str = enclosed_path.to_string_lossy().replace('\\', "/");
+        let outpath = if let Some(prefix) = &explicit_prefix {
+            if !path_str.starts_with(prefix) {
+                continue;
+            }
+            let rel = path_str[prefix.len()..].trim_start_matches('/').to_string();
+            if rel.is_empty() {
+                continue;
+            }
+            dest_root.join(rel)
+        } else {
+            dest_root.join(enclosed_path)
+        };
+
+        if entry.name().ends_with('/') {
+            fs::create_dir_all(&outpath).map_err(|e| e.to_string())?;
+        } else {
+            if let Some(parent) = outpath.parent() {
+                fs::create_dir_all(parent).map_err(|e| e.to_string())?;
+            }
+            let mut outfile = File::create(&outpath).map_err(|e| e.to_string())?;
+            io::copy(&mut entry, &mut outfile).map_err(|e| e.to_string())?;
+            extracted_count += 1;
+        }
+    }
+
+    let _ = fs::remove_file(&temp_zip_path);
+
+    let out_str = dest_root.to_string_lossy().to_string();
+    emit_progress(
+        "completed",
+        downloaded,
+        total_size,
+        100,
+        format!("Extracted {} file(s) to {}", extracted_count, out_str),
+    );
+
+    Ok(ManualDownloadResult {
+        output_path: out_str.clone(),
+        open_folder_path: out_str,
+        file_count: extracted_count,
+        total_bytes: file_len,
+        saved_as_archive: false,
+    })
 }
 
 #[tauri::command]
@@ -3951,11 +4717,79 @@ fn append_app_log(level: String, source: String, message: String) -> Result<(), 
     write_app_log_line(&level, &source, &message)
 }
 
+#[derive(Debug, Serialize, Deserialize, Clone)]
+#[serde(rename_all = "camelCase")]
+pub struct AppLogSnapshot {
+    pub file_name: String,
+    pub file_path: String,
+    pub content: String,
+    pub total_bytes: u64,
+    pub line_count: usize,
+    pub truncated: bool,
+}
+
 #[tauri::command]
 fn get_app_logs_dir() -> Result<String, String> {
     let logger = ensure_app_logger();
     let state = logger.lock().map_err(|_| "Logger lock poisoned".to_string())?;
     Ok(state.logs_dir.to_string_lossy().to_string())
+}
+
+#[tauri::command]
+fn read_app_log(max_bytes: Option<usize>) -> Result<AppLogSnapshot, String> {
+    let logger = ensure_app_logger();
+    let log_path = {
+        let state = logger.lock().map_err(|_| "Logger lock poisoned".to_string())?;
+        state.current_log_path.clone()
+    };
+
+    let file_name = log_path
+        .file_name()
+        .map(|n| n.to_string_lossy().to_string())
+        .unwrap_or_else(|| CURRENT_LOG_FILE_NAME.to_string());
+    let file_path = log_path.to_string_lossy().to_string();
+
+    if !log_path.exists() {
+        return Ok(AppLogSnapshot {
+            file_name,
+            file_path,
+            content: String::new(),
+            total_bytes: 0,
+            line_count: 0,
+            truncated: false,
+        });
+    }
+
+    let bytes = fs::read(&log_path).map_err(|e| format!("Failed to read log file: {}", e))?;
+    let total_bytes = bytes.len() as u64;
+    let limit = max_bytes.unwrap_or(120_000).clamp(4_096, 240_000);
+
+    let (slice, truncated) = if bytes.len() > limit {
+        let start = bytes.len() - limit;
+        (&bytes[start..], true)
+    } else {
+        (bytes.as_slice(), false)
+    };
+
+    let mut content = String::from_utf8_lossy(slice).to_string();
+    if truncated {
+        if let Some(newline_idx) = content.find('\n') {
+            if newline_idx < 512 {
+                content = content[newline_idx + 1..].to_string();
+            }
+        }
+    }
+
+    let line_count = content.lines().count();
+
+    Ok(AppLogSnapshot {
+        file_name,
+        file_path,
+        content,
+        total_bytes,
+        line_count,
+        truncated,
+    })
 }
 
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
@@ -4120,6 +4954,9 @@ pub fn run() {
             get_installed_assets,
             scan_existing_installations,
             install_asset,
+            manual_download_asset,
+            get_default_download_dir,
+            pick_folder,
             uninstall_asset,
             verify_asset_integrity,
             start_discord_oauth,
@@ -4156,7 +4993,8 @@ pub fn run() {
             minimize_main_window,
             update_tray_notification_badge,
             append_app_log,
-            get_app_logs_dir
+            get_app_logs_dir,
+            read_app_log
         ])
         .run(tauri::generate_context!())
         .expect("error while running GTFO Companion App");

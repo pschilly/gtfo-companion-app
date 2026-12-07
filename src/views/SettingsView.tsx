@@ -4,6 +4,7 @@ import {
   ArrowSquareOut,
   ArrowsClockwise,
   Bell,
+  Bug,
   CaretDown,
   CaretLeft,
   CaretRight,
@@ -54,6 +55,7 @@ export const SettingsView: React.FC = () => {
     isCheckingAppUpdate,
     checkForAppUpdateAction,
     setIsUpdateModalOpen,
+    setIsBugReportModalOpen,
     sendTestNotification,
     unreadNotificationsCount,
     manifest,
@@ -476,19 +478,29 @@ export const SettingsView: React.FC = () => {
                     {logsDir || 'Desktop app only (install directory /logs)'}
                   </p>
                 </div>
-                <button
-                  type="button"
-                  disabled={!logsDir}
-                  onClick={() => {
-                    if (logsDir) {
-                      void openLocalPath(logsDir);
-                    }
-                  }}
-                  className="px-3 py-1.5 rounded-xl bg-stone-900 hover:bg-stone-800 border border-stone-700 text-xs font-medium text-amber-300 disabled:opacity-40 disabled:cursor-default inline-flex items-center gap-1.5 shrink-0 cursor-pointer transition-colors"
-                >
-                  <span>Open Logs Folder</span>
-                  <ArrowSquareOut className="w-3.5 h-3.5" />
-                </button>
+                <div className="flex flex-wrap items-center gap-2 shrink-0">
+                  <button
+                    type="button"
+                    onClick={() => setIsBugReportModalOpen(true)}
+                    className="px-3 py-1.5 rounded-xl bg-amber-500/15 hover:bg-amber-500/25 border border-amber-500/40 text-xs font-semibold text-amber-300 inline-flex items-center gap-1.5 cursor-pointer transition-colors"
+                  >
+                    <Bug className="w-3.5 h-3.5" />
+                    <span>Report a Bug</span>
+                  </button>
+                  <button
+                    type="button"
+                    disabled={!logsDir}
+                    onClick={() => {
+                      if (logsDir) {
+                        void openLocalPath(logsDir);
+                      }
+                    }}
+                    className="px-3 py-1.5 rounded-xl bg-stone-900 hover:bg-stone-800 border border-stone-700 text-xs font-medium text-amber-300 disabled:opacity-40 disabled:cursor-default inline-flex items-center gap-1.5 shrink-0 cursor-pointer transition-colors"
+                  >
+                    <span>Open Logs Folder</span>
+                    <ArrowSquareOut className="w-3.5 h-3.5" />
+                  </button>
+                </div>
               </div>
             </div>
           </div>

@@ -226,6 +226,8 @@ interface AppContextValue {
   setLoginModalOpen: (open: boolean) => void;
   selectedAsset: AssetItem | null;
   setSelectedAsset: (asset: AssetItem | null) => void;
+  manualDownloadAsset: AssetItem | null;
+  setManualDownloadAsset: (asset: AssetItem | null) => void;
   settings: AppSettings;
   updateSettings: (patch: Partial<AppSettings>) => void;
   installAsset: (asset: AssetItem) => Promise<void>;
@@ -300,6 +302,8 @@ interface AppContextValue {
   isQualificationTracked: (certId: number) => boolean;
   isUpdateModalOpen: boolean;
   setIsUpdateModalOpen: (open: boolean) => void;
+  isBugReportModalOpen: boolean;
+  setIsBugReportModalOpen: (open: boolean) => void;
   notifications: AppNotification[];
   unreadNotificationsCount: number;
   addNotification: (notification: Omit<AppNotification, 'id' | 'timestamp' | 'read'>) => void;
@@ -531,6 +535,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
   const [dcsEnv, setDcsEnv] = useState<DcsEnvironmentInfo | null>(null);
   const [loginModalOpen, setLoginModalOpen] = useState(false);
   const [selectedAsset, setSelectedAsset] = useState<AssetItem | null>(null);
+  const [manualDownloadAsset, setManualDownloadAsset] = useState<AssetItem | null>(null);
   const [selectedFlightPlanId, setSelectedFlightPlanId] = useState<string | number | null>(null);
   const [selectedCalendarEventUid, setSelectedCalendarEventUid] = useState<string | null>(null);
   const [selectedAnnouncementId, setSelectedAnnouncementId] = useState<number | null>(null);
@@ -1524,6 +1529,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
   const [devUpdatePreview, setDevUpdatePreviewState] = useState<AppUpdateInfo | null>(null);
   const [isCheckingAppUpdate, setIsCheckingAppUpdate] = useState(false);
   const [isUpdateModalOpen, setIsUpdateModalOpenState] = useState(false);
+  const [isBugReportModalOpen, setIsBugReportModalOpen] = useState(false);
   const isCheckingAppUpdateRef = useRef(false);
   const effectiveAppUpdate = useMemo(
     () => (import.meta.env.DEV && devUpdatePreview ? devUpdatePreview : appUpdate),
@@ -4062,6 +4068,8 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         setLoginModalOpen,
         selectedAsset,
         setSelectedAsset,
+        manualDownloadAsset,
+        setManualDownloadAsset,
         selectedFlightPlanId,
         setSelectedFlightPlanId,
         selectedCalendarEventUid,
@@ -4116,6 +4124,8 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         checkForAppUpdateAction,
         isUpdateModalOpen,
         setIsUpdateModalOpen,
+        isBugReportModalOpen,
+        setIsBugReportModalOpen,
         notifications,
         unreadNotificationsCount,
         addNotification,

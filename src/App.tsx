@@ -2,7 +2,9 @@ import React, { useEffect, useState } from 'react';
 import { ShieldWarning } from '@phosphor-icons/react';
 import { AppUpdateModal } from './components/AppUpdateModal';
 import { AssetDetailsModal } from './components/AssetDetailsModal';
+import { BugReportModal } from './components/BugReportModal';
 import { LoginModal } from './components/LoginModal';
+import { ManualDownloadModal } from './components/ManualDownloadModal';
 import { PathOnboardingModal } from './components/PathOnboardingModal';
 import { RepairPromptModal } from './components/RepairPromptModal';
 import { Sidebar } from './components/Sidebar';
@@ -244,10 +246,12 @@ const MainShell: React.FC = () => {
       </div>
 
       <AssetDetailsModal />
+      <ManualDownloadModal />
       <RepairPromptModal />
       <LoginModal />
       <PathOnboardingModal />
       <AppUpdateModal />
+      <BugReportModal />
     </div>
   );
 };

@@ -6,6 +6,7 @@ import {
   ArrowLeft,
   ArrowRight,
   ArrowSquareOut,
+  Bug,
   CalendarBlank,
   Certificate,
   Check,
@@ -61,6 +62,7 @@ export const TopBar: React.FC<TopBarProps> = ({ searchQuery, onSearchChange }) =
     setActiveTab,
     appUpdate,
     setIsUpdateModalOpen,
+    setIsBugReportModalOpen,
     memberFlightPlans,
     activeSortieFlightPlans,
     filedFlightPlans,
@@ -1043,6 +1045,17 @@ export const TopBar: React.FC<TopBarProps> = ({ searchQuery, onSearchChange }) =
               {upcomingCalendarEvents.length > 99 ? '99+' : upcomingCalendarEvents.length}
             </span>
           )}
+        </button>
+
+        {/* Report a Bug Shortcut Button */}
+        <button
+          type="button"
+          onClick={() => setIsBugReportModalOpen(true)}
+          className="relative p-2 rounded-xl border bg-stone-900/90 hover:bg-stone-800 border-stone-800 text-stone-300 hover:text-amber-400 transition-all cursor-pointer"
+          title="Report a Bug"
+          aria-label="Report a Bug"
+        >
+          <Bug className="w-4 h-4" />
         </button>
 
         {/* Tactical In-App & OS Notification Center */}

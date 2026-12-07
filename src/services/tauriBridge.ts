@@ -21,6 +21,7 @@ import {
   DownloadProgressEvent,
   InstalledAssetRecord,
   IntegrityCheckResult,
+  ManualDownloadResult,
   MemberPortalProfile,
   RequiredTier,
   RequirementLevel,
@@ -1025,6 +1026,64 @@ export async function installAssetCommand(
   }
 }
 
+export async function getDefaultDownloadDirCommand(): Promise<string> {
+  if (isTauriRuntime()) {
+    return await invoke<string>('get_default_download_dir');
+  }
+  return 'C:\\Users\\Pilot\\Downloads';
+}
+
+export async function pickFolderCommand(
+  initialPath?: string,
+  title?: string
+): Promise<string | null> {
+  if (!isTauriRuntime()) {
+    return null;
+  }
+  return await invoke<string | null>('pick_folder', {
+    initialPath: initialPath || null,
+    title: title || null,
+  });
+}
+
+export async function manualDownloadAssetCommand(
+  asset: AssetItem,
+  destinationDir: string,
+  extractArchive: boolean,
+  verifyHash: boolean,
+  onProgress?: (progress: DownloadProgressEvent) => void
+): Promise<ManualDownloadResult> {
+  if (!isTauriRuntime()) {
+    throw new Error(
+      'Manual download to a local folder requires running the native desktop application.'
+    );
+  }
+
+  let unlisten: UnlistenFn | null = null;
+  try {
+    if (onProgress) {
+      unlisten = await listen<DownloadProgressEvent>(
+        'asset-manual-download-progress',
+        (event) => {
+          if (event.payload.assetId === asset.id) {
+            onProgress(event.payload);
+          }
+        }
+      );
+    }
+    return await invoke<ManualDownloadResult>('manual_download_asset', {
+      asset,
+      destinationDir,
+      extractArchive,
+      verifyHash,
+    });
+  } finally {
+    if (unlisten) {
+      unlisten();
+    }
+  }
+}
+
 export async function uninstallAssetCommand(
   record: InstalledAssetRecord,
   dcsSavedGamesPath: string
@@ -1280,9 +1339,23 @@ export function appendAppLogCommand(level: string, source: string, message: stri
   invoke('append_app_log', { level, source, message }).catch(() => {});
 }
 
+export interface AppLogSnapshot {
+  fileName: string;
+  filePath: string;
+  content: string;
+  totalBytes: number;
+  lineCount: number;
+  truncated: boolean;
+}
+
 export async function getAppLogsDirCommand(): Promise<string> {
   if (!isTauriRuntime()) return '';
   return await invoke<string>('get_app_logs_dir');
+}
+
+export async function readAppLogCommand(maxBytes = 120000): Promise<AppLogSnapshot | null> {
+  if (!isTauriRuntime()) return null;
+  return await invoke<AppLogSnapshot>('read_app_log', { maxBytes });
 }
 
 

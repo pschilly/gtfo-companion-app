@@ -803,6 +803,14 @@ export interface DownloadProgressEvent {
   message: string;
 }
 
+export interface ManualDownloadResult {
+  outputPath: string;
+  openFolderPath: string;
+  fileCount: number;
+  totalBytes: number;
+  savedAsArchive: boolean;
+}
+
 export interface TelemetryLogEntry {
   id: string;
   timestamp: string;
