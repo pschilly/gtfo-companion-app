@@ -120,7 +120,12 @@ import {
   AppUpdateInfo,
 } from '../services/updaterService';
 import {
+  clearServerNotifications,
+  deleteServerNotification,
   dispatchDesktopToast,
+  fetchServerNotifications,
+  markAllServerNotificationsRead,
+  markServerNotificationRead,
   setWindowPreferencesCommand,
   updateTrayNotificationBadgeCommand,
 } from '../services/notificationService';
@@ -256,6 +261,10 @@ interface AppContextValue {
   setOpenNewsComposerRequested: (open: boolean) => void;
   openMyHeroSubmissionsRequested: boolean;
   setOpenMyHeroSubmissionsRequested: (open: boolean) => void;
+  requestedRosterTab: 'leadership' | 'roster' | 'applicants' | null;
+  setRequestedRosterTab: (tab: 'leadership' | 'roster' | 'applicants' | null) => void;
+  requestedApplicantId: number | null;
+  setRequestedApplicantId: (id: number | null) => void;
   highlightedCertId: number | null;
   setHighlightedCertId: (id: number | null) => void;
   hasConfirmedDcsPath: boolean;
@@ -311,6 +320,7 @@ interface AppContextValue {
   markAllNotificationsAsRead: () => void;
   clearNotification: (id: string) => void;
   clearAllNotifications: () => void;
+  syncServerNotifications: () => Promise<void>;
   sendTestNotification: () => Promise<void>;
   // S2 Operations: Campaigns
   campaignsList: CampaignItem[];
@@ -541,6 +551,10 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
   const [selectedAnnouncementId, setSelectedAnnouncementId] = useState<number | null>(null);
   const [openNewsComposerRequested, setOpenNewsComposerRequested] = useState(false);
   const [openMyHeroSubmissionsRequested, setOpenMyHeroSubmissionsRequested] = useState(false);
+  const [requestedRosterTab, setRequestedRosterTab] = useState<
+    'leadership' | 'roster' | 'applicants' | null
+  >(null);
+  const [requestedApplicantId, setRequestedApplicantId] = useState<number | null>(null);
   const [highlightedCertId, setHighlightedCertId] = useState<number | null>(null);
   const [logs, setLogs] = useState<TelemetryLogEntry[]>([]);
   const [isPortalLive, setIsPortalLive] = useState(false);
@@ -1145,6 +1159,8 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         can_assign_squadron: false,
         can_dismiss_squadron: false,
         can_override_squadron_qualification: false,
+        can_view_applicants: false,
+        can_process_applicants: false,
       };
       next.views.hero_images = false;
       next.crud.hero_images = {
@@ -1161,6 +1177,8 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         can_assign_squadron: true,
         can_dismiss_squadron: true,
         can_override_squadron_qualification: true,
+        can_view_applicants: true,
+        can_process_applicants: true,
       };
       next.views.hero_images = true;
       next.crud.hero_images = {
@@ -1207,6 +1225,8 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         can_assign_squadron: false,
         can_dismiss_squadron: false,
         can_override_squadron_qualification: false,
+        can_view_applicants: false,
+        can_process_applicants: false,
       };
       next.views.hero_images = false;
       next.crud.hero_images = {
@@ -1732,13 +1752,27 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
 
   const markNotificationAsRead = useCallback(
     (id: string) => {
+      let targetServerId: string | undefined;
       setNotifications((prev) => {
+        const target = prev.find((n) => n.id === id);
+        targetServerId = target?.serverId;
         const next = prev.map((n) => (n.id === id ? { ...n, read: true } : n));
         persistNotifications(next);
         return next;
       });
+      if (targetServerId && userSession?.hasPortalToken) {
+        const baseUrl = settings.memberPortalApiUrl || STATIC_CONFIG.portalBaseUrl;
+        void markServerNotificationRead(baseUrl, targetServerId, userSession.accessToken).catch(
+          () => {}
+        );
+      }
     },
-    [persistNotifications]
+    [
+      persistNotifications,
+      settings.memberPortalApiUrl,
+      userSession?.accessToken,
+      userSession?.hasPortalToken,
+    ]
   );
 
   const markAllNotificationsAsRead = useCallback(() => {
@@ -1747,13 +1781,24 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       persistNotifications(next);
       return next;
     });
-  }, [persistNotifications]);
+    if (userSession?.hasPortalToken) {
+      const baseUrl = settings.memberPortalApiUrl || STATIC_CONFIG.portalBaseUrl;
+      void markAllServerNotificationsRead(baseUrl, userSession.accessToken).catch(() => {});
+    }
+  }, [
+    persistNotifications,
+    settings.memberPortalApiUrl,
+    userSession?.accessToken,
+    userSession?.hasPortalToken,
+  ]);
 
   const clearNotification = useCallback(
     (id: string) => {
+      let targetServerId: string | undefined;
       setNotifications((prev) => {
         const target = prev.find((n) => n.id === id);
         if (target) {
+          targetServerId = target.serverId;
           const fp = target.fingerprint || `${target.category}:${target.title}:${target.message}`;
           setDismissedFingerprints((dPrev) => {
             const next = { ...dPrev, [fp]: Date.now() };
@@ -1766,8 +1811,20 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         persistNotifications(next);
         return next;
       });
+      if (targetServerId && userSession?.hasPortalToken) {
+        const baseUrl = settings.memberPortalApiUrl || STATIC_CONFIG.portalBaseUrl;
+        void deleteServerNotification(baseUrl, targetServerId, userSession.accessToken).catch(
+          () => {}
+        );
+      }
     },
-    [persistDismissedFingerprints, persistNotifications]
+    [
+      persistDismissedFingerprints,
+      persistNotifications,
+      settings.memberPortalApiUrl,
+      userSession?.accessToken,
+      userSession?.hasPortalToken,
+    ]
   );
 
   const clearAllNotifications = useCallback(() => {
@@ -1786,7 +1843,89 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       localStorage.removeItem(STORAGE_KEYS.NOTIFICATIONS);
       return [];
     });
-  }, [persistDismissedFingerprints]);
+    if (userSession?.hasPortalToken) {
+      const baseUrl = settings.memberPortalApiUrl || STATIC_CONFIG.portalBaseUrl;
+      void clearServerNotifications(baseUrl, userSession.accessToken).catch(() => {});
+    }
+  }, [
+    persistDismissedFingerprints,
+    settings.memberPortalApiUrl,
+    userSession?.accessToken,
+    userSession?.hasPortalToken,
+  ]);
+
+  const seenServerNotificationIdsRef = useRef<Set<string>>(new Set());
+
+  const syncServerNotifications = useCallback(async () => {
+    if (!userSession?.hasPortalToken) {
+      return;
+    }
+
+    const baseUrl = settings.memberPortalApiUrl || STATIC_CONFIG.portalBaseUrl;
+    try {
+      const serverItems = await fetchServerNotifications(baseUrl, userSession.accessToken, 50);
+
+      setNotifications((prev) => {
+        const prevByServerId = new Map<string, AppNotification>();
+        prev.forEach((item) => {
+          if (item.serverId) {
+            prevByServerId.set(item.serverId, item);
+          }
+        });
+
+        const newlyArrivedUnread: AppNotification[] = [];
+        serverItems.forEach((item) => {
+          const sid = item.serverId;
+          if (!sid) return;
+          const alreadyKnown =
+            prevByServerId.has(sid) || seenServerNotificationIdsRef.current.has(sid);
+          seenServerNotificationIdsRef.current.add(sid);
+          if (!alreadyKnown && !item.read) {
+            newlyArrivedUnread.push(item);
+          }
+        });
+
+        if (settings.enableDesktopNotifications && newlyArrivedUnread.length > 0) {
+          newlyArrivedUnread.slice(0, 3).forEach((item) => {
+            void dispatchDesktopToast(`GTFO: ${item.title}`, item.message);
+          });
+        }
+
+        const localOnly = prev.filter((item) => !item.serverId);
+        const merged = [...serverItems, ...localOnly]
+          .sort((a, b) => new Date(b.timestamp).getTime() - new Date(a.timestamp).getTime())
+          .slice(0, 50);
+
+        activeFingerprintsRef.current.clear();
+        merged.forEach((n) => {
+          const fp = n.fingerprint || `${n.category}:${n.title}:${n.message}`;
+          activeFingerprintsRef.current.add(fp);
+        });
+
+        persistNotifications(merged);
+        return merged;
+      });
+    } catch {
+      // Non-fatal background sync error
+    }
+  }, [
+    persistNotifications,
+    settings.enableDesktopNotifications,
+    settings.memberPortalApiUrl,
+    userSession?.accessToken,
+    userSession?.hasPortalToken,
+  ]);
+
+  useEffect(() => {
+    if (!userSession?.hasPortalToken) {
+      return;
+    }
+    void syncServerNotifications();
+    const intervalId = window.setInterval(() => {
+      void syncServerNotifications();
+    }, 60_000);
+    return () => window.clearInterval(intervalId);
+  }, [syncServerNotifications, userSession?.hasPortalToken]);
 
   const sendTestNotification = useCallback(async () => {
     const testFp = `test_notification:${Date.now()}`;
@@ -4080,6 +4219,10 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         setOpenNewsComposerRequested,
         openMyHeroSubmissionsRequested,
         setOpenMyHeroSubmissionsRequested,
+        requestedRosterTab,
+        setRequestedRosterTab,
+        requestedApplicantId,
+        setRequestedApplicantId,
         highlightedCertId,
         setHighlightedCertId,
         settings,
@@ -4133,6 +4276,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         markAllNotificationsAsRead,
         clearNotification,
         clearAllNotifications,
+        syncServerNotifications,
         sendTestNotification,
         // S1 & S3 Task Force extensions
         squadronsList,

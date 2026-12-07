@@ -4,8 +4,9 @@ import {
   requestPermission,
   sendNotification,
 } from '@tauri-apps/plugin-notification';
-import { isTauriRuntime } from './tauriBridge';
-import { WindowPreferences } from '../types';
+import { isTauriRuntime, sendPortalApiRequest } from './tauriBridge';
+import { normalizeCompanionBaseUrl } from './flightPlanService';
+import { AppNotification, NavigationTab, NotificationCategory, WindowPreferences } from '../types';
 
 /**
  * Checks and requests desktop OS notification permission.
@@ -127,5 +128,98 @@ export async function updateTrayNotificationBadgeCommand(unreadCount: number): P
       console.warn('Failed to update system tray notification badge:', err);
     }
   }
+}
+
+export interface ServerNotificationApiItem {
+  id: string;
+  server_id: string;
+  title: string;
+  message: string;
+  category: NotificationCategory;
+  action_tab?: NavigationTab | null;
+  metadata?: Record<string, unknown>;
+  fingerprint?: string;
+  read: boolean;
+  read_at?: string | null;
+  timestamp: string;
+}
+
+export interface FetchServerNotificationsResponse {
+  success: boolean;
+  unread_count: number;
+  notifications: ServerNotificationApiItem[];
+}
+
+export async function fetchServerNotifications(
+  baseUrl: string,
+  token?: string,
+  limit = 50
+): Promise<AppNotification[]> {
+  const cleanBase = normalizeCompanionBaseUrl(baseUrl);
+  const res = await sendPortalApiRequest<FetchServerNotificationsResponse>(
+    `${cleanBase}/notifications?limit=${limit}`,
+    'GET',
+    undefined,
+    token
+  );
+  if (!res?.success || !Array.isArray(res.notifications)) {
+    return [];
+  }
+  return res.notifications.map((item) => ({
+    id: item.id || `db:${item.server_id}`,
+    serverId: item.server_id,
+    fingerprint: item.fingerprint || `db:${item.server_id}`,
+    title: item.title,
+    message: item.message,
+    category: item.category || 'app',
+    timestamp: item.timestamp,
+    read: Boolean(item.read),
+    actionTab: item.action_tab || undefined,
+    metadata: item.metadata || undefined,
+  }));
+}
+
+export async function markServerNotificationRead(
+  baseUrl: string,
+  serverId: string,
+  token?: string
+): Promise<void> {
+  const cleanBase = normalizeCompanionBaseUrl(baseUrl);
+  await sendPortalApiRequest(
+    `${cleanBase}/notifications/${encodeURIComponent(serverId)}/read`,
+    'POST',
+    {},
+    token
+  );
+}
+
+export async function markAllServerNotificationsRead(
+  baseUrl: string,
+  token?: string
+): Promise<void> {
+  const cleanBase = normalizeCompanionBaseUrl(baseUrl);
+  await sendPortalApiRequest(`${cleanBase}/notifications/read-all`, 'POST', {}, token);
+}
+
+export async function deleteServerNotification(
+  baseUrl: string,
+  serverId: string,
+  token?: string
+): Promise<void> {
+  const cleanBase = normalizeCompanionBaseUrl(baseUrl);
+  await sendPortalApiRequest(
+    `${cleanBase}/notifications/${encodeURIComponent(serverId)}`,
+    'DELETE',
+    undefined,
+    token
+  );
+}
+
+export async function clearServerNotifications(
+  baseUrl: string,
+  token?: string
+): Promise<void> {
+  const cleanBase = normalizeCompanionBaseUrl(baseUrl);
+  await sendPortalApiRequest(`${cleanBase}/notifications`, 'DELETE', undefined, token);
 }
 

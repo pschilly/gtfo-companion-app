@@ -2,7 +2,9 @@ import { invoke } from '@tauri-apps/api/core';
 import { GTFO_SQUADRONS, normalizePortalCdnUrl } from '../data/portalData';
 import { stripHtml } from '../utils/formatters';
 import {
+  EnlistmentApplicant,
   QualificationCourse,
+  RosterManagementOptions,
   RosterMemberDetail,
   RosterMemberDetailResponse,
   RosterMemberPermissions,
@@ -424,6 +426,10 @@ const DEFAULT_ROSTER_PERMISSIONS: RosterMemberPermissions = {
   can_assign_squadron: false,
   can_dismiss_squadron: false,
   can_override_squadron_qualification: false,
+  can_issue_award: false,
+  can_add_service_record: false,
+  can_delete_service_record: false,
+  can_issue_certificate: false,
   is_council: false,
   is_super_admin: false,
 };
@@ -697,5 +703,247 @@ export async function fetchRosterMemberDetail(
   }
 
   throw new Error('Unable to load member dossier from the Task Force portal.');
+}
+
+export interface FetchRosterApplicantsResponse {
+  success: boolean;
+  count: number;
+  applicants: EnlistmentApplicant[];
+}
+
+export interface ProcessApplicantResponse {
+  success: boolean;
+  message?: string;
+  error?: string;
+  applicant_id?: number;
+}
+
+/**
+ * Fetch pending Task Force enlistment applications (Council / S1 only).
+ */
+export async function fetchRosterApplicants(
+  baseUrl: string,
+  token?: string
+): Promise<EnlistmentApplicant[]> {
+  const cleanBase = normalizeCompanionBaseUrl(baseUrl);
+  const res = await sendPortalApiRequest<FetchRosterApplicantsResponse>(
+    `${cleanBase}/roster/applicants`,
+    'GET',
+    undefined,
+    token
+  );
+  if (!res?.success || !Array.isArray(res.applicants)) {
+    return [];
+  }
+  return res.applicants;
+}
+
+/**
+ * Approve a pending enlistment application (transfers to 42nd Holding Squadron & runs Discord onboarding).
+ */
+export async function approveRosterApplicant(
+  baseUrl: string,
+  applicantId: number,
+  token?: string
+): Promise<ProcessApplicantResponse> {
+  const cleanBase = normalizeCompanionBaseUrl(baseUrl);
+  return await sendPortalApiRequest<ProcessApplicantResponse>(
+    `${cleanBase}/roster/applicants/${applicantId}/approve`,
+    'POST',
+    {},
+    token
+  );
+}
+
+/**
+ * Deny a pending enlistment application with an optional note.
+ */
+export async function denyRosterApplicant(
+  baseUrl: string,
+  applicantId: number,
+  reason: string | undefined,
+  token?: string
+): Promise<ProcessApplicantResponse> {
+  const cleanBase = normalizeCompanionBaseUrl(baseUrl);
+  return await sendPortalApiRequest<ProcessApplicantResponse>(
+    `${cleanBase}/roster/applicants/${applicantId}/deny`,
+    'POST',
+    reason && reason.trim() ? { reason: reason.trim() } : {},
+    token
+  );
+}
+
+export interface MemberActionApiResponse {
+  success: boolean;
+  message?: string;
+  error?: string;
+  requires_override?: boolean;
+  callsign?: string;
+  xp?: number;
+  discord_updated?: boolean;
+  discord_error?: string | null;
+}
+
+export async function fetchRosterManagementOptions(
+  baseUrl: string,
+  token?: string
+): Promise<RosterManagementOptions> {
+  const cleanBase = normalizeCompanionBaseUrl(baseUrl);
+  const res = await sendPortalApiRequest<{
+    success: boolean;
+    options?: RosterManagementOptions;
+  }>(`${cleanBase}/roster/management-options`, 'GET', undefined, token);
+
+  return (
+    res?.options ?? {
+      awards: [],
+      squadrons: [],
+      certificates: [],
+      service_record_types: [],
+    }
+  );
+}
+
+export async function updateMemberRosterGroup(
+  baseUrl: string,
+  memberId: number,
+  group: 'core' | 'community',
+  token?: string
+): Promise<MemberActionApiResponse> {
+  const cleanBase = normalizeCompanionBaseUrl(baseUrl);
+  return await sendPortalApiRequest<MemberActionApiResponse>(
+    `${cleanBase}/roster/${memberId}/group`,
+    'POST',
+    { group },
+    token
+  );
+}
+
+export async function assignMemberSquadron(
+  baseUrl: string,
+  memberId: number,
+  squadronId: number,
+  overrideQualifications = false,
+  token?: string
+): Promise<MemberActionApiResponse> {
+  const cleanBase = normalizeCompanionBaseUrl(baseUrl);
+  return await sendPortalApiRequest<MemberActionApiResponse>(
+    `${cleanBase}/roster/${memberId}/squadron`,
+    'POST',
+    {
+      squadron_id: squadronId,
+      override_qualifications: overrideQualifications,
+    },
+    token
+  );
+}
+
+export async function dismissMemberSquadron(
+  baseUrl: string,
+  memberId: number,
+  token?: string
+): Promise<MemberActionApiResponse> {
+  const cleanBase = normalizeCompanionBaseUrl(baseUrl);
+  return await sendPortalApiRequest<MemberActionApiResponse>(
+    `${cleanBase}/roster/${memberId}/squadron`,
+    'DELETE',
+    undefined,
+    token
+  );
+}
+
+export async function changeMemberCallsign(
+  baseUrl: string,
+  memberId: number,
+  payload: { name: string; reason: string; update_discord?: boolean },
+  token?: string
+): Promise<MemberActionApiResponse> {
+  const cleanBase = normalizeCompanionBaseUrl(baseUrl);
+  return await sendPortalApiRequest<MemberActionApiResponse>(
+    `${cleanBase}/roster/${memberId}/callsign`,
+    'POST',
+    payload,
+    token
+  );
+}
+
+export async function adjustMemberXp(
+  baseUrl: string,
+  memberId: number,
+  payload: { mode: 'add' | 'deduct'; amount: number; reason: string },
+  token?: string
+): Promise<MemberActionApiResponse> {
+  const cleanBase = normalizeCompanionBaseUrl(baseUrl);
+  return await sendPortalApiRequest<MemberActionApiResponse>(
+    `${cleanBase}/roster/${memberId}/xp`,
+    'POST',
+    payload,
+    token
+  );
+}
+
+export async function issueMemberAward(
+  baseUrl: string,
+  memberId: number,
+  payload: { award_id: number; issued_at?: string },
+  token?: string
+): Promise<MemberActionApiResponse> {
+  const cleanBase = normalizeCompanionBaseUrl(baseUrl);
+  return await sendPortalApiRequest<MemberActionApiResponse>(
+    `${cleanBase}/roster/${memberId}/awards`,
+    'POST',
+    payload,
+    token
+  );
+}
+
+export async function issueMemberCertificate(
+  baseUrl: string,
+  memberId: number,
+  payload: {
+    certificate_id: number;
+    started_at?: string;
+    completed_at?: string;
+    issued_at?: string;
+  },
+  token?: string
+): Promise<MemberActionApiResponse> {
+  const cleanBase = normalizeCompanionBaseUrl(baseUrl);
+  return await sendPortalApiRequest<MemberActionApiResponse>(
+    `${cleanBase}/roster/${memberId}/certificates`,
+    'POST',
+    payload,
+    token
+  );
+}
+
+export async function addMemberServiceRecord(
+  baseUrl: string,
+  memberId: number,
+  payload: { type: string; details: string },
+  token?: string
+): Promise<MemberActionApiResponse> {
+  const cleanBase = normalizeCompanionBaseUrl(baseUrl);
+  return await sendPortalApiRequest<MemberActionApiResponse>(
+    `${cleanBase}/roster/${memberId}/service-records`,
+    'POST',
+    payload,
+    token
+  );
+}
+
+export async function deleteMemberServiceRecord(
+  baseUrl: string,
+  memberId: number,
+  serviceRecordId: number | string,
+  token?: string
+): Promise<MemberActionApiResponse> {
+  const cleanBase = normalizeCompanionBaseUrl(baseUrl);
+  return await sendPortalApiRequest<MemberActionApiResponse>(
+    `${cleanBase}/roster/${memberId}/service-records/${serviceRecordId}`,
+    'DELETE',
+    undefined,
+    token
+  );
 }
 

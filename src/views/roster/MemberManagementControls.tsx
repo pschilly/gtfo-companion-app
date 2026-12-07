@@ -1,0 +1,1073 @@
+import React, { useEffect, useMemo, useState } from 'react';
+import { createPortal } from 'react-dom';
+import {
+  ArrowSquareOut,
+  ArrowsLeftRight,
+  Certificate,
+  CheckCircle,
+  CircleNotch,
+  IdentificationBadge,
+  Medal,
+  NotePencil,
+  ShieldCheck,
+  Trash,
+  TrendDown,
+  TrendUp,
+  UsersFour,
+  WarningCircle,
+  X,
+} from '@phosphor-icons/react';
+import { STATIC_CONFIG } from '../../config/constants';
+import { useApp } from '../../context/AppContext';
+import {
+  addMemberServiceRecord,
+  adjustMemberXp,
+  assignMemberSquadron,
+  changeMemberCallsign,
+  deleteMemberServiceRecord,
+  dismissMemberSquadron,
+  fetchRosterManagementOptions,
+  issueMemberAward,
+  issueMemberCertificate,
+  updateMemberRosterGroup,
+} from '../../services/taskforceService';
+import {
+  RosterManagementOptions,
+  RosterMemberDetail,
+  RosterMemberPermissions,
+  ServiceRecordEntry,
+} from '../../types';
+
+export type MemberManagementModalType =
+  | null
+  | 'group'
+  | 'squadron'
+  | 'callsign'
+  | 'xp'
+  | 'award'
+  | 'certificate'
+  | 'service_record'
+  | 'delete_service_record';
+
+interface MemberManagementControlsProps {
+  member: RosterMemberDetail;
+  permissions: RosterMemberPermissions;
+  portalUrl: string | null;
+  externalModal: MemberManagementModalType;
+  pendingDeleteEntry: ServiceRecordEntry | null;
+  onCloseExternalModal: () => void;
+  onActionSuccess: (message: string, refreshRoster?: boolean) => Promise<void>;
+}
+
+const todayIsoDate = (): string => new Date().toISOString().slice(0, 10);
+
+export const MemberManagementControls: React.FC<MemberManagementControlsProps> = ({
+  member,
+  permissions,
+  portalUrl,
+  externalModal,
+  pendingDeleteEntry,
+  onCloseExternalModal,
+  onActionSuccess,
+}) => {
+  const { settings, userSession, addLog } = useApp();
+  const baseUrl = settings.memberPortalApiUrl || STATIC_CONFIG.portalBaseUrl;
+
+  const [activeModal, setActiveModal] = useState<MemberManagementModalType>(null);
+  const [options, setOptions] = useState<RosterManagementOptions | null>(null);
+  const [isLoadingOptions, setIsLoadingOptions] = useState(false);
+
+  const [isSubmitting, setIsSubmitting] = useState(false);
+  const [errorMsg, setErrorMsg] = useState<string | null>(null);
+  const [statusBanner, setStatusBanner] = useState<string | null>(null);
+
+  // Transfer Group state
+  const [targetGroup, setTargetGroup] = useState<'core' | 'community'>(
+    member.isCore ? 'community' : 'core'
+  );
+
+  // Squadron state
+  const [selectedSquadronId, setSelectedSquadronId] = useState<string>('');
+  const [overrideQualifications, setOverrideQualifications] = useState(false);
+  const [requiresOverridePrompt, setRequiresOverridePrompt] = useState(false);
+  const [confirmDismissSquadron, setConfirmDismissSquadron] = useState(false);
+
+  // Callsign state
+  const [newCallsign, setNewCallsign] = useState(member.callsign);
+  const [callsignReason, setCallsignReason] = useState('');
+  const [updateDiscordNick, setUpdateDiscordNick] = useState(true);
+
+  // XP state
+  const [xpMode, setXpMode] = useState<'add' | 'deduct'>('add');
+  const [xpAmount, setXpAmount] = useState('100');
+  const [xpReason, setXpReason] = useState('');
+
+  // Award state
+  const [selectedAwardId, setSelectedAwardId] = useState('');
+  const [awardIssuedAt, setAwardIssuedAt] = useState(todayIsoDate);
+
+  // Certificate state
+  const [selectedCertificateId, setSelectedCertificateId] = useState('');
+  const [certStartedAt, setCertStartedAt] = useState(todayIsoDate);
+  const [certCompletedAt, setCertCompletedAt] = useState(todayIsoDate);
+  const [certIssuedAt, setCertIssuedAt] = useState(todayIsoDate);
+  const [certFilterText, setCertFilterText] = useState('');
+
+  // Add Service Record state
+  const [srType, setSrType] = useState('note');
+  const [srDetails, setSrDetails] = useState('');
+
+  const effectiveModal = externalModal ?? activeModal;
+
+  const hasAnyAction = Boolean(
+    permissions.can_update_group ||
+      permissions.can_assign_squadron ||
+      permissions.can_change_callsign ||
+      permissions.can_manage_xp ||
+      permissions.can_issue_award ||
+      permissions.can_issue_certificate ||
+      permissions.can_add_service_record
+  );
+
+  const ensureOptionsLoaded = async () => {
+    if (options || isLoadingOptions || !userSession?.hasPortalToken) return;
+    setIsLoadingOptions(true);
+    try {
+      const loaded = await fetchRosterManagementOptions(baseUrl, userSession.accessToken);
+      setOptions(loaded);
+    } catch (err) {
+      setErrorMsg(err instanceof Error ? err.message : 'Unable to load management options.');
+    } finally {
+      setIsLoadingOptions(false);
+    }
+  };
+
+  useEffect(() => {
+    if (effectiveModal && ['squadron', 'award', 'certificate', 'service_record'].includes(effectiveModal)) {
+      void ensureOptionsLoaded();
+    }
+  }, [effectiveModal]);
+
+  const closeModal = () => {
+    if (isSubmitting) return;
+    setActiveModal(null);
+    onCloseExternalModal();
+    setErrorMsg(null);
+    setRequiresOverridePrompt(false);
+    setConfirmDismissSquadron(false);
+  };
+
+  const openModal = (type: MemberManagementModalType) => {
+    setErrorMsg(null);
+    setStatusBanner(null);
+    setRequiresOverridePrompt(false);
+    setConfirmDismissSquadron(false);
+
+    if (type === 'group') {
+      setTargetGroup(member.isCore ? 'community' : 'core');
+    } else if (type === 'squadron') {
+      setSelectedSquadronId(member.squadronId ? String(member.squadronId) : '');
+      setOverrideQualifications(false);
+    } else if (type === 'callsign') {
+      setNewCallsign(member.callsign);
+      setCallsignReason('');
+      setUpdateDiscordNick(Boolean(member.discordId));
+    } else if (type === 'xp') {
+      setXpMode('add');
+      setXpAmount('100');
+      setXpReason('');
+    } else if (type === 'award') {
+      setSelectedAwardId('');
+      setAwardIssuedAt(todayIsoDate());
+    } else if (type === 'certificate') {
+      setSelectedCertificateId('');
+      const today = todayIsoDate();
+      setCertStartedAt(today);
+      setCertCompletedAt(today);
+      setCertIssuedAt(today);
+      setCertFilterText('');
+    } else if (type === 'service_record') {
+      setSrType('note');
+      setSrDetails('');
+    }
+
+    setActiveModal(type);
+  };
+
+  // Certificates not already issued to this member
+  const availableCertificates = useMemo(() => {
+    const all = options?.certificates ?? [];
+    const heldIds = new Set(
+      (member.certificates ?? []).filter((c) => c.isIssued).map((c) => c.id)
+    );
+    const q = certFilterText.trim().toLowerCase();
+    return all.filter((c) => {
+      if (heldIds.has(c.id)) return false;
+      if (!q) return true;
+      return (
+        c.name.toLowerCase().includes(q) ||
+        (c.code && c.code.toLowerCase().includes(q)) ||
+        c.airframe_label.toLowerCase().includes(q)
+      );
+    });
+  }, [options?.certificates, member.certificates, certFilterText]);
+
+  const selectedSquadronObj = useMemo(() => {
+    const id = Number(selectedSquadronId);
+    if (!id || !options?.squadrons) return null;
+    return options.squadrons.find((s) => s.id === id) ?? null;
+  }, [selectedSquadronId, options?.squadrons]);
+
+  const missingSquadronCerts = useMemo(() => {
+    if (!selectedSquadronObj) return [];
+    const heldIds = new Set(
+      (member.certificates ?? []).filter((c) => c.isIssued).map((c) => c.id)
+    );
+    return selectedSquadronObj.required_certificates.filter((rc) => !heldIds.has(rc.id));
+  }, [selectedSquadronObj, member.certificates]);
+
+  const runAction = async (
+    fn: () => Promise<{ success: boolean; message?: string; error?: string; requires_override?: boolean }>,
+    refreshRoster = false
+  ) => {
+    setIsSubmitting(true);
+    setErrorMsg(null);
+    try {
+      const res = await fn();
+      if (!res.success) {
+        if (res.requires_override) {
+          setRequiresOverridePrompt(true);
+        }
+        throw new Error(res.error || 'Action failed.');
+      }
+      const successMessage = res.message || 'Member record updated.';
+      addLog('success', 'PORTAL', successMessage);
+      setStatusBanner(successMessage);
+      setActiveModal(null);
+      onCloseExternalModal();
+      await onActionSuccess(successMessage, refreshRoster);
+    } catch (err) {
+      const msg = err instanceof Error ? err.message : String(err);
+      setErrorMsg(msg);
+      addLog('error', 'PORTAL', `Member action failed: ${msg}`);
+    } finally {
+      setIsSubmitting(false);
+    }
+  };
+
+  if (!hasAnyAction && !effectiveModal) {
+    return null;
+  }
+
+  const authorityLabel = permissions.is_super_admin
+    ? 'Super Admin'
+    : permissions.is_council
+    ? 'Council Authority'
+    : 'Leadership / Specialist';
+
+  return (
+    <>
+      {hasAnyAction && (
+        <div className="rounded-2xl border border-amber-500/35 bg-amber-950/20 px-5 py-4 space-y-3 shadow-lg">
+          <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2">
+            <div className="flex flex-wrap items-center gap-2">
+              <span className="text-xs font-display font-bold uppercase tracking-wider text-amber-300 flex items-center gap-1.5">
+                <ShieldCheck className="w-4 h-4 text-amber-400" weight="duotone" />
+                <span>Member Record Management</span>
+              </span>
+              <span className="px-2 py-0.5 rounded-full bg-amber-500/20 border border-amber-500/40 text-amber-200 text-[11px] font-bold uppercase tracking-wider">
+                {authorityLabel}
+              </span>
+            </div>
+
+            {portalUrl && (
+              <a
+                href={portalUrl}
+                target="_blank"
+                rel="noreferrer"
+                className="px-3 py-1 rounded-xl bg-stone-950 hover:bg-stone-800 border border-amber-500/35 text-amber-300 text-[11px] font-semibold inline-flex items-center gap-1.5 transition-colors shrink-0 self-start sm:self-auto"
+              >
+                <span>Web Portal</span>
+                <ArrowSquareOut className="w-3.5 h-3.5" />
+              </a>
+            )}
+          </div>
+
+          <div className="flex flex-wrap items-center gap-2">
+            {permissions.can_update_group && (
+              <button
+                type="button"
+                onClick={() => openModal('group')}
+                className="px-3 py-1.5 rounded-xl bg-stone-950 hover:bg-stone-800 border border-stone-700 hover:border-amber-500/50 text-xs font-semibold text-stone-200 hover:text-amber-300 inline-flex items-center gap-1.5 transition-colors cursor-pointer"
+              >
+                <ArrowsLeftRight className="w-3.5 h-3.5 text-amber-400" />
+                <span>Transfer {member.isCore ? '→ Community' : '→ CORE'}</span>
+              </button>
+            )}
+
+            {permissions.can_assign_squadron && (
+              <button
+                type="button"
+                onClick={() => openModal('squadron')}
+                className="px-3 py-1.5 rounded-xl bg-stone-950 hover:bg-stone-800 border border-stone-700 hover:border-amber-500/50 text-xs font-semibold text-stone-200 hover:text-amber-300 inline-flex items-center gap-1.5 transition-colors cursor-pointer"
+              >
+                <UsersFour className="w-3.5 h-3.5 text-amber-400" />
+                <span>{member.squadron ? 'Squadron Assignment' : 'Assign Squadron'}</span>
+              </button>
+            )}
+
+            {permissions.can_change_callsign && (
+              <button
+                type="button"
+                onClick={() => openModal('callsign')}
+                className="px-3 py-1.5 rounded-xl bg-stone-950 hover:bg-stone-800 border border-stone-700 hover:border-amber-500/50 text-xs font-semibold text-stone-200 hover:text-amber-300 inline-flex items-center gap-1.5 transition-colors cursor-pointer"
+              >
+                <IdentificationBadge className="w-3.5 h-3.5 text-sky-400" />
+                <span>Change Callsign</span>
+              </button>
+            )}
+
+            {permissions.can_manage_xp && (
+              <button
+                type="button"
+                onClick={() => openModal('xp')}
+                className="px-3 py-1.5 rounded-xl bg-stone-950 hover:bg-stone-800 border border-stone-700 hover:border-amber-500/50 text-xs font-semibold text-stone-200 hover:text-amber-300 inline-flex items-center gap-1.5 transition-colors cursor-pointer"
+              >
+                <TrendUp className="w-3.5 h-3.5 text-emerald-400" />
+                <span>Adjust XP</span>
+              </button>
+            )}
+
+            {permissions.can_issue_award && (
+              <button
+                type="button"
+                onClick={() => openModal('award')}
+                className="px-3 py-1.5 rounded-xl bg-stone-950 hover:bg-stone-800 border border-stone-700 hover:border-amber-500/50 text-xs font-semibold text-stone-200 hover:text-amber-300 inline-flex items-center gap-1.5 transition-colors cursor-pointer"
+              >
+                <Medal className="w-3.5 h-3.5 text-amber-400" />
+                <span>Issue Award</span>
+              </button>
+            )}
+
+            {permissions.can_issue_certificate && (
+              <button
+                type="button"
+                onClick={() => openModal('certificate')}
+                className="px-3 py-1.5 rounded-xl bg-stone-950 hover:bg-stone-800 border border-stone-700 hover:border-sky-500/50 text-xs font-semibold text-stone-200 hover:text-sky-300 inline-flex items-center gap-1.5 transition-colors cursor-pointer"
+              >
+                <Certificate className="w-3.5 h-3.5 text-sky-400" />
+                <span>Issue Certificate</span>
+              </button>
+            )}
+
+            {permissions.can_add_service_record && (
+              <button
+                type="button"
+                onClick={() => openModal('service_record')}
+                className="px-3 py-1.5 rounded-xl bg-stone-950 hover:bg-stone-800 border border-stone-700 hover:border-amber-500/50 text-xs font-semibold text-stone-200 hover:text-amber-300 inline-flex items-center gap-1.5 transition-colors cursor-pointer"
+              >
+                <NotePencil className="w-3.5 h-3.5 text-stone-300" />
+                <span>Add Service Record</span>
+              </button>
+            )}
+          </div>
+
+          {statusBanner && (
+            <div className="px-3 py-2 rounded-xl bg-emerald-500/10 border border-emerald-500/30 text-xs text-emerald-200 flex items-center justify-between gap-2">
+              <div className="flex items-center gap-2">
+                <CheckCircle className="w-4 h-4 text-emerald-400 shrink-0" weight="fill" />
+                <span>{statusBanner}</span>
+              </div>
+              <button
+                type="button"
+                onClick={() => setStatusBanner(null)}
+                className="text-stone-400 hover:text-stone-200 cursor-pointer"
+              >
+                <X className="w-3.5 h-3.5" />
+              </button>
+            </div>
+          )}
+        </div>
+      )}
+
+      {/* Action Modal Portal */}
+      {effectiveModal &&
+        typeof document !== 'undefined' &&
+        createPortal(
+          <div
+            onClick={closeModal}
+            className="fixed inset-0 z-[1470] bg-stone-950/85 backdrop-blur-md flex items-center justify-center p-4"
+            role="dialog"
+            aria-modal="true"
+          >
+            <div
+              onClick={(e) => e.stopPropagation()}
+              className="w-full max-w-lg max-h-[90vh] rounded-2xl bg-stone-900 border border-stone-800 shadow-2xl overflow-hidden flex flex-col"
+            >
+              {/* Modal Header */}
+              <div className="px-5 py-4 bg-stone-950 border-b border-stone-800 flex items-center justify-between gap-3">
+                <div>
+                  <h3 className="font-display font-bold text-base text-stone-100">
+                    {effectiveModal === 'group' && `Transfer Roster Tier — ${member.callsign}`}
+                    {effectiveModal === 'squadron' && `Squadron Assignment — ${member.callsign}`}
+                    {effectiveModal === 'callsign' && `Change Callsign — ${member.callsign}`}
+                    {effectiveModal === 'xp' && `Adjust Experience Points — ${member.callsign}`}
+                    {effectiveModal === 'award' && `Issue Award — ${member.callsign}`}
+                    {effectiveModal === 'certificate' && `Issue Certification — ${member.callsign}`}
+                    {effectiveModal === 'service_record' &&
+                      `Add Service Record Entry — ${member.callsign}`}
+                    {effectiveModal === 'delete_service_record' &&
+                      `Remove Service Record Entry`}
+                  </h3>
+                </div>
+                <button
+                  type="button"
+                  onClick={closeModal}
+                  disabled={isSubmitting}
+                  className="p-1.5 rounded-lg bg-stone-900 hover:bg-stone-800 border border-stone-800 text-stone-400 hover:text-stone-100 cursor-pointer disabled:opacity-40"
+                >
+                  <X className="w-4 h-4" />
+                </button>
+              </div>
+
+              {/* Modal Body */}
+              <div className="p-5 space-y-4 overflow-y-auto">
+                {errorMsg && (
+                  <div className="p-3 rounded-xl bg-red-500/10 border border-red-500/30 text-xs text-red-300 flex items-start gap-2">
+                    <WarningCircle className="w-4 h-4 text-red-400 shrink-0 mt-0.5" />
+                    <span>{errorMsg}</span>
+                  </div>
+                )}
+
+                {isLoadingOptions &&
+                  ['squadron', 'award', 'certificate', 'service_record'].includes(
+                    effectiveModal
+                  ) && (
+                    <div className="py-6 text-center text-xs text-stone-400 flex items-center justify-center gap-2">
+                      <CircleNotch className="w-4 h-4 animate-spin text-amber-400" />
+                      <span>Loading options...</span>
+                    </div>
+                  )}
+
+                {/* 1. Transfer CORE / Community */}
+                {effectiveModal === 'group' && (
+                  <div className="space-y-3">
+                    <p className="text-xs text-stone-300">
+                      Current Roster Tier:{' '}
+                      <strong className="text-amber-300">{member.tier}</strong>. Select the new
+                      roster tier for {member.callsign}.
+                    </p>
+                    <div className="grid grid-cols-2 gap-2.5">
+                      {(
+                        [
+                          { id: 'core', label: 'CORE Roster', desc: 'Primary operational roster' },
+                          {
+                            id: 'community',
+                            label: 'Community Roster',
+                            desc: 'Community / casual flight roster',
+                          },
+                        ] as const
+                      ).map((opt) => (
+                        <button
+                          key={opt.id}
+                          type="button"
+                          onClick={() => setTargetGroup(opt.id)}
+                          className={`p-3.5 rounded-xl border text-left transition-all cursor-pointer ${
+                            targetGroup === opt.id
+                              ? 'bg-amber-500/15 border-amber-500/60 text-amber-200'
+                              : 'bg-stone-950 border-stone-800 text-stone-300 hover:border-stone-700'
+                          }`}
+                        >
+                          <div className="font-display font-bold text-sm">{opt.label}</div>
+                          <div className="text-[11px] text-stone-400 mt-0.5">{opt.desc}</div>
+                        </button>
+                      ))}
+                    </div>
+                  </div>
+                )}
+
+                {/* 2. Squadron Assignment / Dismissal */}
+                {effectiveModal === 'squadron' && !isLoadingOptions && (
+                  <div className="space-y-4">
+                    {member.squadron && (
+                      <div className="p-3.5 rounded-xl bg-stone-950 border border-stone-800 flex items-center justify-between gap-3">
+                        <div className="text-xs">
+                          <div className="text-stone-400">Current Squadron</div>
+                          <div className="font-display font-bold text-sm text-amber-300 mt-0.5">
+                            {member.squadron}
+                          </div>
+                        </div>
+                        {permissions.can_dismiss_squadron &&
+                          (!confirmDismissSquadron ? (
+                            <button
+                              type="button"
+                              onClick={() => setConfirmDismissSquadron(true)}
+                              className="px-3 py-1.5 rounded-lg bg-red-500/15 hover:bg-red-500/25 border border-red-500/40 text-red-300 text-xs font-semibold inline-flex items-center gap-1.5 cursor-pointer"
+                            >
+                              <Trash className="w-3.5 h-3.5" />
+                              <span>Dismiss</span>
+                            </button>
+                          ) : (
+                            <button
+                              type="button"
+                              disabled={isSubmitting}
+                              onClick={() =>
+                                void runAction(
+                                  () =>
+                                    dismissMemberSquadron(
+                                      baseUrl,
+                                      member.id,
+                                      userSession?.accessToken
+                                    ),
+                                  true
+                                )
+                              }
+                              className="px-3 py-1.5 rounded-lg bg-red-600 hover:bg-red-500 text-white text-xs font-bold cursor-pointer disabled:opacity-50"
+                            >
+                              Confirm Dismiss
+                            </button>
+                          ))}
+                      </div>
+                    )}
+
+                    <div className="space-y-1.5">
+                      <label className="block text-xs font-semibold text-stone-200">
+                        Assign to Squadron
+                      </label>
+                      <select
+                        value={selectedSquadronId}
+                        onChange={(e) => {
+                          setSelectedSquadronId(e.target.value);
+                          setRequiresOverridePrompt(false);
+                        }}
+                        className="w-full px-3 py-2.5 rounded-xl bg-stone-950 border border-stone-800 focus:border-amber-500/60 focus:outline-none text-xs text-stone-100"
+                      >
+                        <option value="">Select a squadron...</option>
+                        {(options?.squadrons ?? []).map((sq) => (
+                          <option key={sq.id} value={sq.id}>
+                            {sq.abbreviation ? `${sq.abbreviation} — ${sq.name}` : sq.name}
+                          </option>
+                        ))}
+                      </select>
+                    </div>
+
+                    {(missingSquadronCerts.length > 0 || requiresOverridePrompt) && (
+                      <div className="p-3.5 rounded-xl bg-amber-500/10 border border-amber-500/35 space-y-2.5 text-xs">
+                        <div className="text-amber-300 font-semibold">
+                          Baseline Qualification Requirement Not Met
+                        </div>
+                        {missingSquadronCerts.length > 0 && (
+                          <p className="text-stone-300">
+                            Missing:{' '}
+                            <span className="text-amber-200 font-medium">
+                              {missingSquadronCerts.map((c) => c.name).join(', ')}
+                            </span>
+                          </p>
+                        )}
+                        <label className="flex items-center gap-2 cursor-pointer text-stone-200">
+                          <input
+                            type="checkbox"
+                            checked={overrideQualifications}
+                            onChange={(e) => setOverrideQualifications(e.target.checked)}
+                            className="rounded border-stone-700 bg-stone-950 text-amber-500"
+                          />
+                          <span>Override baseline qualification requirements (Council)</span>
+                        </label>
+                      </div>
+                    )}
+                  </div>
+                )}
+
+                {/* 3. Callsign Change */}
+                {effectiveModal === 'callsign' && (
+                  <div className="space-y-3.5">
+                    <div className="space-y-1.5">
+                      <label className="block text-xs font-semibold text-stone-200">
+                        New Callsign <span className="text-amber-400">*</span>
+                      </label>
+                      <input
+                        type="text"
+                        value={newCallsign}
+                        onChange={(e) => setNewCallsign(e.target.value)}
+                        maxLength={20}
+                        placeholder="Max 20 characters"
+                        className="w-full px-3.5 py-2 rounded-xl bg-stone-950 border border-stone-800 focus:border-amber-500/60 focus:outline-none text-xs text-stone-100"
+                      />
+                    </div>
+                    <div className="space-y-1.5">
+                      <label className="block text-xs font-semibold text-stone-200">
+                        Reason <span className="text-amber-400">*</span>
+                      </label>
+                      <input
+                        type="text"
+                        value={callsignReason}
+                        onChange={(e) => setCallsignReason(e.target.value)}
+                        maxLength={500}
+                        placeholder="Logged in member's service record"
+                        className="w-full px-3.5 py-2 rounded-xl bg-stone-950 border border-stone-800 focus:border-amber-500/60 focus:outline-none text-xs text-stone-100"
+                      />
+                    </div>
+                    <label className="flex items-center gap-2 text-xs text-stone-300 cursor-pointer">
+                      <input
+                        type="checkbox"
+                        checked={updateDiscordNick}
+                        onChange={(e) => setUpdateDiscordNick(e.target.checked)}
+                        className="rounded border-stone-700 bg-stone-950 text-amber-500"
+                      />
+                      <span>Also update Discord nickname to GTFO | {newCallsign || '...'}</span>
+                    </label>
+                  </div>
+                )}
+
+                {/* 4. XP Adjustment */}
+                {effectiveModal === 'xp' && (
+                  <div className="space-y-3.5">
+                    <div className="grid grid-cols-2 gap-2.5">
+                      <button
+                        type="button"
+                        onClick={() => setXpMode('add')}
+                        className={`p-3 rounded-xl border text-xs font-bold flex items-center justify-center gap-1.5 cursor-pointer ${
+                          xpMode === 'add'
+                            ? 'bg-emerald-500/15 border-emerald-500/50 text-emerald-300'
+                            : 'bg-stone-950 border-stone-800 text-stone-400'
+                        }`}
+                      >
+                        <TrendUp className="w-4 h-4" />
+                        <span>Grant XP</span>
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => setXpMode('deduct')}
+                        className={`p-3 rounded-xl border text-xs font-bold flex items-center justify-center gap-1.5 cursor-pointer ${
+                          xpMode === 'deduct'
+                            ? 'bg-rose-500/15 border-rose-500/50 text-rose-300'
+                            : 'bg-stone-950 border-stone-800 text-stone-400'
+                        }`}
+                      >
+                        <TrendDown className="w-4 h-4" />
+                        <span>Deduct XP</span>
+                      </button>
+                    </div>
+                    <div className="space-y-1.5">
+                      <label className="block text-xs font-semibold text-stone-200">
+                        XP Amount (Current: {member.xp.toLocaleString()} XP)
+                      </label>
+                      <input
+                        type="number"
+                        min={1}
+                        max={100000}
+                        value={xpAmount}
+                        onChange={(e) => setXpAmount(e.target.value)}
+                        className="w-full px-3.5 py-2 rounded-xl bg-stone-950 border border-stone-800 focus:border-amber-500/60 focus:outline-none text-xs text-stone-100 font-mono"
+                      />
+                    </div>
+                    <div className="space-y-1.5">
+                      <label className="block text-xs font-semibold text-stone-200">
+                        Reason <span className="text-amber-400">*</span>
+                      </label>
+                      <input
+                        type="text"
+                        value={xpReason}
+                        onChange={(e) => setXpReason(e.target.value)}
+                        maxLength={500}
+                        placeholder="Logged in member's service record"
+                        className="w-full px-3.5 py-2 rounded-xl bg-stone-950 border border-stone-800 focus:border-amber-500/60 focus:outline-none text-xs text-stone-100"
+                      />
+                    </div>
+                  </div>
+                )}
+
+                {/* 5. Issue Award */}
+                {effectiveModal === 'award' && !isLoadingOptions && (
+                  <div className="space-y-3.5">
+                    <div className="space-y-1.5">
+                      <label className="block text-xs font-semibold text-stone-200">
+                        Award <span className="text-amber-400">*</span>
+                      </label>
+                      <select
+                        value={selectedAwardId}
+                        onChange={(e) => setSelectedAwardId(e.target.value)}
+                        className="w-full px-3 py-2.5 rounded-xl bg-stone-950 border border-stone-800 focus:border-amber-500/60 focus:outline-none text-xs text-stone-100"
+                      >
+                        <option value="">Select an award...</option>
+                        {(options?.awards ?? []).map((a) => (
+                          <option key={a.id} value={a.id}>
+                            {a.name} (+{a.xp_value} XP)
+                          </option>
+                        ))}
+                      </select>
+                    </div>
+                    <div className="space-y-1.5">
+                      <label className="block text-xs font-semibold text-stone-200">
+                        Issued Date
+                      </label>
+                      <input
+                        type="date"
+                        value={awardIssuedAt}
+                        onChange={(e) => setAwardIssuedAt(e.target.value)}
+                        className="w-full px-3 py-2 rounded-xl bg-stone-950 border border-stone-800 focus:border-amber-500/60 focus:outline-none text-xs text-stone-100"
+                      />
+                    </div>
+                  </div>
+                )}
+
+                {/* 6. Issue Certificate */}
+                {effectiveModal === 'certificate' && !isLoadingOptions && (
+                  <div className="space-y-3.5">
+                    <div className="space-y-1.5">
+                      <label className="block text-xs font-semibold text-stone-200">
+                        Filter Courses
+                      </label>
+                      <input
+                        type="text"
+                        value={certFilterText}
+                        onChange={(e) => setCertFilterText(e.target.value)}
+                        placeholder="Filter by course name, code, or airframe..."
+                        className="w-full px-3 py-2 rounded-xl bg-stone-950 border border-stone-800 focus:border-amber-500/60 focus:outline-none text-xs text-stone-100"
+                      />
+                    </div>
+                    <div className="space-y-1.5">
+                      <label className="block text-xs font-semibold text-stone-200">
+                        Course / Qualification <span className="text-amber-400">*</span>
+                      </label>
+                      <select
+                        value={selectedCertificateId}
+                        onChange={(e) => setSelectedCertificateId(e.target.value)}
+                        className="w-full px-3 py-2.5 rounded-xl bg-stone-950 border border-stone-800 focus:border-amber-500/60 focus:outline-none text-xs text-stone-100"
+                      >
+                        <option value="">
+                          Select a qualification ({availableCertificates.length} available)...
+                        </option>
+                        {availableCertificates.map((c) => (
+                          <option key={c.id} value={c.id}>
+                            [{c.airframe_label}] {c.code ? `${c.code} — ` : ''}
+                            {c.name}
+                            {c.xp_value > 0 ? ` (+${c.xp_value} XP)` : ''}
+                          </option>
+                        ))}
+                      </select>
+                    </div>
+                    <div className="grid grid-cols-3 gap-2">
+                      <div className="space-y-1">
+                        <label className="block text-[11px] font-semibold text-stone-400">
+                          Started
+                        </label>
+                        <input
+                          type="date"
+                          value={certStartedAt}
+                          onChange={(e) => setCertStartedAt(e.target.value)}
+                          className="w-full px-2.5 py-1.5 rounded-lg bg-stone-950 border border-stone-800 text-xs text-stone-100"
+                        />
+                      </div>
+                      <div className="space-y-1">
+                        <label className="block text-[11px] font-semibold text-stone-400">
+                          Completed
+                        </label>
+                        <input
+                          type="date"
+                          value={certCompletedAt}
+                          onChange={(e) => setCertCompletedAt(e.target.value)}
+                          className="w-full px-2.5 py-1.5 rounded-lg bg-stone-950 border border-stone-800 text-xs text-stone-100"
+                        />
+                      </div>
+                      <div className="space-y-1">
+                        <label className="block text-[11px] font-semibold text-stone-400">
+                          Issued
+                        </label>
+                        <input
+                          type="date"
+                          value={certIssuedAt}
+                          onChange={(e) => setCertIssuedAt(e.target.value)}
+                          className="w-full px-2.5 py-1.5 rounded-lg bg-stone-950 border border-stone-800 text-xs text-stone-100"
+                        />
+                      </div>
+                    </div>
+                  </div>
+                )}
+
+                {/* 7. Add Service Record Entry */}
+                {effectiveModal === 'service_record' && !isLoadingOptions && (
+                  <div className="space-y-3.5">
+                    <div className="space-y-1.5">
+                      <label className="block text-xs font-semibold text-stone-200">
+                        Entry Type <span className="text-amber-400">*</span>
+                      </label>
+                      <select
+                        value={srType}
+                        onChange={(e) => setSrType(e.target.value)}
+                        className="w-full px-3 py-2.5 rounded-xl bg-stone-950 border border-stone-800 focus:border-amber-500/60 focus:outline-none text-xs text-stone-100"
+                      >
+                        {(options?.service_record_types ?? [{ value: 'note', label: 'Note' }]).map(
+                          (t) => (
+                            <option key={t.value} value={t.value}>
+                              {t.label}
+                            </option>
+                          )
+                        )}
+                      </select>
+                    </div>
+                    <div className="space-y-1.5">
+                      <label className="block text-xs font-semibold text-stone-200">
+                        Details <span className="text-amber-400">*</span>
+                      </label>
+                      <textarea
+                        value={srDetails}
+                        onChange={(e) => setSrDetails(e.target.value)}
+                        rows={4}
+                        maxLength={2000}
+                        placeholder="Enter service record details..."
+                        className="w-full px-3.5 py-2.5 rounded-xl bg-stone-950 border border-stone-800 focus:border-amber-500/60 focus:outline-none text-xs text-stone-100"
+                      />
+                    </div>
+                  </div>
+                )}
+
+                {/* 8. Super Admin: Delete Service Record Entry */}
+                {effectiveModal === 'delete_service_record' && pendingDeleteEntry && (
+                  <div className="space-y-3 text-xs">
+                    <p className="text-stone-300">
+                      Are you sure you want to permanently remove this service record entry for{' '}
+                      <strong className="text-stone-100">{member.callsign}</strong>? This cannot be
+                      undone.
+                    </p>
+                    <div className="p-3 rounded-xl bg-stone-950 border border-red-500/30 space-y-1">
+                      <div className="text-[11px] font-semibold text-red-300">
+                        {pendingDeleteEntry.typeLabel}
+                      </div>
+                      <p className="text-stone-300">{pendingDeleteEntry.details}</p>
+                    </div>
+                  </div>
+                )}
+              </div>
+
+              {/* Modal Footer */}
+              <div className="px-5 py-3.5 bg-stone-950 border-t border-stone-800 flex items-center justify-end gap-2.5">
+                <button
+                  type="button"
+                  onClick={closeModal}
+                  disabled={isSubmitting}
+                  className="px-4 py-2 rounded-xl bg-stone-800 hover:bg-stone-700 text-xs font-medium text-stone-300 cursor-pointer disabled:opacity-40"
+                >
+                  Cancel
+                </button>
+
+                {effectiveModal === 'group' && (
+                  <button
+                    type="button"
+                    disabled={isSubmitting}
+                    onClick={() =>
+                      void runAction(
+                        () =>
+                          updateMemberRosterGroup(
+                            baseUrl,
+                            member.id,
+                            targetGroup,
+                            userSession?.accessToken
+                          ),
+                        true
+                      )
+                    }
+                    className="px-4 py-2 rounded-xl bg-amber-500 hover:bg-amber-400 text-stone-950 text-xs font-bold inline-flex items-center gap-1.5 cursor-pointer disabled:opacity-50"
+                  >
+                    {isSubmitting && <CircleNotch className="w-3.5 h-3.5 animate-spin" />}
+                    <span>Save Transfer</span>
+                  </button>
+                )}
+
+                {effectiveModal === 'squadron' && (
+                  <button
+                    type="button"
+                    disabled={isSubmitting || !selectedSquadronId}
+                    onClick={() =>
+                      void runAction(
+                        () =>
+                          assignMemberSquadron(
+                            baseUrl,
+                            member.id,
+                            Number(selectedSquadronId),
+                            overrideQualifications,
+                            userSession?.accessToken
+                          ),
+                        true
+                      )
+                    }
+                    className="px-4 py-2 rounded-xl bg-amber-500 hover:bg-amber-400 text-stone-950 text-xs font-bold inline-flex items-center gap-1.5 cursor-pointer disabled:opacity-50"
+                  >
+                    {isSubmitting && <CircleNotch className="w-3.5 h-3.5 animate-spin" />}
+                    <span>Assign Squadron</span>
+                  </button>
+                )}
+
+                {effectiveModal === 'callsign' && (
+                  <button
+                    type="button"
+                    disabled={
+                      isSubmitting ||
+                      newCallsign.trim().length < 2 ||
+                      callsignReason.trim().length < 2
+                    }
+                    onClick={() =>
+                      void runAction(
+                        () =>
+                          changeMemberCallsign(
+                            baseUrl,
+                            member.id,
+                            {
+                              name: newCallsign.trim(),
+                              reason: callsignReason.trim(),
+                              update_discord: updateDiscordNick,
+                            },
+                            userSession?.accessToken
+                          ),
+                        true
+                      )
+                    }
+                    className="px-4 py-2 rounded-xl bg-amber-500 hover:bg-amber-400 text-stone-950 text-xs font-bold inline-flex items-center gap-1.5 cursor-pointer disabled:opacity-50"
+                  >
+                    {isSubmitting && <CircleNotch className="w-3.5 h-3.5 animate-spin" />}
+                    <span>Update Callsign</span>
+                  </button>
+                )}
+
+                {effectiveModal === 'xp' && (
+                  <button
+                    type="button"
+                    disabled={
+                      isSubmitting ||
+                      !Number.isFinite(Number(xpAmount)) ||
+                      Number(xpAmount) < 1 ||
+                      xpReason.trim().length < 2
+                    }
+                    onClick={() =>
+                      void runAction(
+                        () =>
+                          adjustMemberXp(
+                            baseUrl,
+                            member.id,
+                            {
+                              mode: xpMode,
+                              amount: Math.floor(Number(xpAmount)),
+                              reason: xpReason.trim(),
+                            },
+                            userSession?.accessToken
+                          ),
+                        true
+                      )
+                    }
+                    className={`px-4 py-2 rounded-xl text-xs font-bold inline-flex items-center gap-1.5 cursor-pointer disabled:opacity-50 ${
+                      xpMode === 'deduct'
+                        ? 'bg-rose-600 hover:bg-rose-500 text-white'
+                        : 'bg-emerald-500 hover:bg-emerald-400 text-stone-950'
+                    }`}
+                  >
+                    {isSubmitting && <CircleNotch className="w-3.5 h-3.5 animate-spin" />}
+                    <span>{xpMode === 'deduct' ? 'Deduct XP' : 'Grant XP'}</span>
+                  </button>
+                )}
+
+                {effectiveModal === 'award' && (
+                  <button
+                    type="button"
+                    disabled={isSubmitting || !selectedAwardId}
+                    onClick={() =>
+                      void runAction(
+                        () =>
+                          issueMemberAward(
+                            baseUrl,
+                            member.id,
+                            {
+                              award_id: Number(selectedAwardId),
+                              issued_at: awardIssuedAt || undefined,
+                            },
+                            userSession?.accessToken
+                          ),
+                        true
+                      )
+                    }
+                    className="px-4 py-2 rounded-xl bg-amber-500 hover:bg-amber-400 text-stone-950 text-xs font-bold inline-flex items-center gap-1.5 cursor-pointer disabled:opacity-50"
+                  >
+                    {isSubmitting && <CircleNotch className="w-3.5 h-3.5 animate-spin" />}
+                    <span>Issue Award</span>
+                  </button>
+                )}
+
+                {effectiveModal === 'certificate' && (
+                  <button
+                    type="button"
+                    disabled={isSubmitting || !selectedCertificateId}
+                    onClick={() =>
+                      void runAction(
+                        () =>
+                          issueMemberCertificate(
+                            baseUrl,
+                            member.id,
+                            {
+                              certificate_id: Number(selectedCertificateId),
+                              started_at: certStartedAt || undefined,
+                              completed_at: certCompletedAt || undefined,
+                              issued_at: certIssuedAt || undefined,
+                            },
+                            userSession?.accessToken
+                          ),
+                        true
+                      )
+                    }
+                    className="px-4 py-2 rounded-xl bg-sky-500 hover:bg-sky-400 text-stone-950 text-xs font-bold inline-flex items-center gap-1.5 cursor-pointer disabled:opacity-50"
+                  >
+                    {isSubmitting && <CircleNotch className="w-3.5 h-3.5 animate-spin" />}
+                    <span>Issue Certification</span>
+                  </button>
+                )}
+
+                {effectiveModal === 'service_record' && (
+                  <button
+                    type="button"
+                    disabled={isSubmitting || srDetails.trim().length < 2}
+                    onClick={() =>
+                      void runAction(() =>
+                        addMemberServiceRecord(
+                          baseUrl,
+                          member.id,
+                          {
+                            type: srType,
+                            details: srDetails.trim(),
+                          },
+                          userSession?.accessToken
+                        )
+                      )
+                    }
+                    className="px-4 py-2 rounded-xl bg-amber-500 hover:bg-amber-400 text-stone-950 text-xs font-bold inline-flex items-center gap-1.5 cursor-pointer disabled:opacity-50"
+                  >
+                    {isSubmitting && <CircleNotch className="w-3.5 h-3.5 animate-spin" />}
+                    <span>Add Entry</span>
+                  </button>
+                )}
+
+                {effectiveModal === 'delete_service_record' && pendingDeleteEntry && (
+                  <button
+                    type="button"
+                    disabled={isSubmitting}
+                    onClick={() =>
+                      void runAction(() =>
+                        deleteMemberServiceRecord(
+                          baseUrl,
+                          member.id,
+                          pendingDeleteEntry.id,
+                          userSession?.accessToken
+                        )
+                      )
+                    }
+                    className="px-4 py-2 rounded-xl bg-red-600 hover:bg-red-500 text-white text-xs font-bold inline-flex items-center gap-1.5 cursor-pointer disabled:opacity-50"
+                  >
+                    {isSubmitting && <CircleNotch className="w-3.5 h-3.5 animate-spin" />}
+                    <span>Remove Entry</span>
+                  </button>
+                )}
+              </div>
+            </div>
+          </div>,
+          document.body
+        )}
+    </>
+  );
+};

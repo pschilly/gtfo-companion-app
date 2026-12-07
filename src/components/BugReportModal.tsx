@@ -67,6 +67,7 @@ export const BugReportModal: React.FC = () => {
     memberProfile,
     logs,
     addLog,
+    addNotification,
   } = useApp();
 
   const [title, setTitle] = useState('');
@@ -88,8 +89,11 @@ export const BugReportModal: React.FC = () => {
   const [submitError, setSubmitError] = useState<string | null>(null);
   const [createdIssue, setCreatedIssue] = useState<BugReportIssue | null>(null);
 
+  const logsRef = useRef(logs);
+  logsRef.current = logs;
+
   const buildFallbackInMemoryLog = useCallback((): AppLogSnapshot => {
-    const lines = [...logs]
+    const lines = [...logsRef.current]
       .reverse()
       .map(
         (entry) =>
@@ -104,7 +108,7 @@ export const BugReportModal: React.FC = () => {
       lineCount: lines.length,
       truncated: false,
     };
-  }, [logs]);
+  }, []);
 
   const loadLogSnapshot = useCallback(async () => {
     setIsLoadingLog(true);
@@ -293,6 +297,15 @@ export const BugReportModal: React.FC = () => {
         'PORTAL',
         `Submitted GitHub bug report #${response.issue.number}: ${response.issue.title}`
       );
+      addNotification({
+        title: `Bug Report Submitted (#${response.issue.number})`,
+        message: `"${response.issue.title}" has been filed on GitHub.`,
+        category: 'app',
+        fingerprint: `bug_report:${response.issue.number}`,
+        metadata: response.issue.html_url
+          ? { externalUrl: response.issue.html_url }
+          : undefined,
+      });
     } catch (err) {
       const message = err instanceof Error ? err.message : String(err);
       setSubmitError(message);
@@ -360,24 +373,38 @@ export const BugReportModal: React.FC = () => {
               </div>
             </div>
 
-            <div className="flex flex-wrap items-center justify-end gap-2.5 pt-1">
-              {createdIssue.html_url && (
-                <button
-                  type="button"
-                  onClick={() => void openExternalUrl(createdIssue.html_url)}
-                  className="px-4 py-2 rounded-xl bg-stone-800 hover:bg-stone-700 border border-stone-700 text-amber-300 text-xs font-semibold inline-flex items-center gap-1.5 transition-colors cursor-pointer"
-                >
-                  <span>View Issue on GitHub</span>
-                  <ArrowSquareOut className="w-3.5 h-3.5" />
-                </button>
-              )}
+            <div className="flex flex-wrap items-center justify-between gap-2.5 pt-1">
               <button
                 type="button"
-                onClick={handleClose}
-                className="px-4 py-2 rounded-xl bg-amber-500 hover:bg-amber-400 text-stone-950 text-xs font-bold transition-colors cursor-pointer"
+                onClick={() => {
+                  setCreatedIssue(null);
+                  setSubmitError(null);
+                  setScreenshotError(null);
+                  void loadLogSnapshot();
+                }}
+                className="px-4 py-2 rounded-xl bg-stone-800 hover:bg-stone-700 border border-stone-700 text-stone-200 text-xs font-semibold transition-colors cursor-pointer"
               >
-                Done
+                Submit Another
               </button>
+              <div className="flex flex-wrap items-center gap-2.5">
+                {createdIssue.html_url && (
+                  <button
+                    type="button"
+                    onClick={() => void openExternalUrl(createdIssue.html_url)}
+                    className="px-4 py-2 rounded-xl bg-stone-800 hover:bg-stone-700 border border-stone-700 text-amber-300 text-xs font-semibold inline-flex items-center gap-1.5 transition-colors cursor-pointer"
+                  >
+                    <span>View Issue on GitHub</span>
+                    <ArrowSquareOut className="w-3.5 h-3.5" />
+                  </button>
+                )}
+                <button
+                  type="button"
+                  onClick={handleClose}
+                  className="px-4 py-2 rounded-xl bg-amber-500 hover:bg-amber-400 text-stone-950 text-xs font-bold transition-colors cursor-pointer"
+                >
+                  Done
+                </button>
+              </div>
             </div>
           </div>
         ) : (

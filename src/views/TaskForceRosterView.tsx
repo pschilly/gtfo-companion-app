@@ -1,4 +1,4 @@
-import React, { useMemo, useState } from 'react';
+import React, { useCallback, useEffect, useMemo, useState } from 'react';
 import {
   ArrowRight,
   ArrowsClockwise,
@@ -19,14 +19,18 @@ import {
   Star,
   User,
   UserCheck,
+  UserPlus,
   UsersFour,
   X,
 } from '@phosphor-icons/react';
 import { PageHeader } from '../components/PageHeader';
 import { RibbonRack } from '../components/RibbonRack';
+import { STATIC_CONFIG } from '../config/constants';
 import { useApp } from '../context/AppContext';
-import { TaskForceMember } from '../types';
+import { fetchRosterApplicants } from '../services/taskforceService';
+import { EnlistmentApplicant, TaskForceMember } from '../types';
 import { formatShortDate } from '../utils/formatters';
+import { RosterApplicantsTab } from './roster/RosterApplicantsTab';
 import { RosterMemberDetailView } from './roster/RosterMemberDetailView';
 
 interface SquadronLeadershipGroup {
@@ -705,12 +709,80 @@ export const TaskForceRosterView: React.FC = () => {
     setRosterSquadronFilter,
     selectedRosterMemberId,
     setSelectedRosterMemberId,
+    permissions,
+    userSession,
+    requestedRosterTab,
+    setRequestedRosterTab,
+    requestedApplicantId,
+    setRequestedApplicantId,
   } = useApp();
 
-  // Sub-view: Hierarchical Leadership (default) vs Full Roster
-  const [activeView, setActiveView] = useState<'roster' | 'leadership'>(() =>
+  const canViewApplicants = Boolean(permissions.crud.roster?.can_view_applicants);
+  const canProcessApplicants = Boolean(permissions.crud.roster?.can_process_applicants);
+
+  // Sub-view: Hierarchical Leadership (default) vs Full Roster vs Applicants (S1/Council only)
+  const [activeView, setActiveView] = useState<'roster' | 'leadership' | 'applicants'>(() =>
     rosterSquadronFilter ? 'roster' : 'leadership'
   );
+
+  // S1 Applicants state
+  const [applicants, setApplicants] = useState<EnlistmentApplicant[]>([]);
+  const [isLoadingApplicants, setIsLoadingApplicants] = useState(false);
+  const [applicantsError, setApplicantsError] = useState<string | null>(null);
+
+  const loadApplicants = useCallback(async () => {
+    if (!canViewApplicants || !userSession?.hasPortalToken) {
+      setApplicants([]);
+      return;
+    }
+    setIsLoadingApplicants(true);
+    setApplicantsError(null);
+    try {
+      const baseUrl = settings.memberPortalApiUrl || STATIC_CONFIG.portalBaseUrl;
+      const list = await fetchRosterApplicants(baseUrl, userSession.accessToken);
+      setApplicants(list);
+    } catch (err) {
+      setApplicantsError(err instanceof Error ? err.message : 'Unable to load pending applicants.');
+    } finally {
+      setIsLoadingApplicants(false);
+    }
+  }, [
+    canViewApplicants,
+    settings.memberPortalApiUrl,
+    userSession?.accessToken,
+    userSession?.hasPortalToken,
+  ]);
+
+  useEffect(() => {
+    if (canViewApplicants) {
+      void loadApplicants();
+    } else {
+      setApplicants([]);
+      if (activeView === 'applicants') {
+        setActiveView('leadership');
+      }
+    }
+  }, [canViewApplicants, loadApplicants, activeView]);
+
+  useEffect(() => {
+    if (!requestedRosterTab) return;
+    if (requestedRosterTab === 'applicants' && !canViewApplicants) {
+      setRequestedRosterTab(null);
+      return;
+    }
+    setSelectedRosterMemberId(null);
+    setActiveView(requestedRosterTab);
+    setRequestedRosterTab(null);
+    if (requestedRosterTab === 'applicants') {
+      void loadApplicants();
+    }
+  }, [
+    requestedRosterTab,
+    canViewApplicants,
+    setRequestedRosterTab,
+    setSelectedRosterMemberId,
+    loadApplicants,
+  ]);
 
   // Local filter initialized from user settings (default false = CORE only)
   const [showAllMembers, setShowAllMembers] = useState<boolean>(
@@ -1129,9 +1201,55 @@ export const TaskForceRosterView: React.FC = () => {
             {totalCount}
           </span>
         </button>
+
+        {canViewApplicants && (
+          <button
+            type="button"
+            onClick={() => {
+              setActiveView('applicants');
+              void loadApplicants();
+            }}
+            className={`px-3.5 py-2 rounded-lg text-xs font-display font-semibold transition-all flex items-center gap-2 cursor-pointer ${
+              activeView === 'applicants'
+                ? 'bg-amber-500 text-stone-950 shadow-md font-bold'
+                : 'text-stone-400 hover:text-stone-200'
+            }`}
+          >
+            <UserPlus className="w-4 h-4" weight={activeView === 'applicants' ? 'fill' : 'regular'} />
+            <span>Applicants</span>
+            <span
+              className={`px-1.5 py-0.2 rounded-full text-[11px] font-mono tabular-nums ${
+                activeView === 'applicants'
+                  ? 'bg-stone-950/20 text-stone-950 font-bold'
+                  : applicants.length > 0
+                  ? 'bg-amber-500/20 text-amber-300 border border-amber-500/40 font-bold'
+                  : 'bg-stone-800 text-stone-400'
+              }`}
+            >
+              {applicants.length}
+            </span>
+          </button>
+        )}
       </div>
 
-      {activeView === 'roster' ? (
+      {activeView === 'applicants' && canViewApplicants ? (
+        <RosterApplicantsTab
+          applicants={applicants}
+          isLoading={isLoadingApplicants}
+          error={applicantsError}
+          canProcess={canProcessApplicants}
+          initialApplicantId={requestedApplicantId}
+          onClearInitialApplicantId={() => setRequestedApplicantId(null)}
+          onRefresh={loadApplicants}
+          onProcessed={async (applicantId, action) => {
+            setApplicants((prev) => prev.filter((item) => item.id !== applicantId));
+            await loadApplicants();
+            if (action === 'approved') {
+              await refreshTaskforceData();
+            }
+          }}
+        />
+      ) : activeView === 'roster' ? (
         <>
           {/* KPI Stats Strip: 3 Cards (CORE, Community, Total) */}
       <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">

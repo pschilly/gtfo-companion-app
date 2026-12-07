@@ -15,9 +15,9 @@ export const ALLOWED_HERO_EXTENSIONS = ['.jpg', '.jpeg', '.png', '.webp'] as con
 export const HERO_FILE_ACCEPT = '.jpg,.jpeg,.png,.webp,image/jpeg,image/png,image/webp';
 
 export const MAX_RAW_HERO_BYTES = 15 * 1024 * 1024; // 15 MB raw input cap
-export const MAX_OPTIMIZED_WIDTH_PX = 1920; // Full HD 16:9 ceiling (1920x1080)
-export const MAX_OPTIMIZED_HEIGHT_PX = 1080;
-export const TARGET_MAX_OUTPUT_BYTES = 1.25 * 1024 * 1024; // ~1.25 MB soft target
+export const MAX_OPTIMIZED_WIDTH_PX = 2560; // QHD 16:9 ceiling (2560x1440)
+export const MAX_OPTIMIZED_HEIGHT_PX = 1440;
+export const TARGET_MAX_OUTPUT_BYTES = 3.5 * 1024 * 1024; // ~3.5 MB soft target for high visual fidelity
 export const MIN_RECOMMENDED_WIDTH_PX = 1280;
 export const MIN_CROP_DIMENSION_PX = 160;
 
@@ -427,7 +427,7 @@ export function computeTargetOutputDimensions(
   const effectiveSourceHeight = Math.max(1, Math.round(1 / effectiveScale));
   const effectiveSourceWidth = Math.max(1, Math.round(aspectRatio / effectiveScale));
 
-  // Never upscale; cap at 1920x1080 so R2 stores crisp Full HD without bloated 4K files
+  // Never upscale; cap at 2560x1440 so R2 stores crisp QHD without bloated 4K PNGs
   const outputHeight = Math.max(
     1,
     Math.min(MAX_OPTIMIZED_HEIGHT_PX, effectiveSourceHeight)
@@ -452,8 +452,9 @@ function estimateDataUrlBytes(dataUrl: string): number {
 
 /**
  * Renders the transformed (panned, zoomed, rotated, flipped) 16:9 crop of the source image,
- * scales down to at most 1920x1080 (never upscaling), and encodes as optimized WEBP
- * (with JPEG fallback) before uploading to R2.
+ * scales down to at most 2560x1440 (never upscaling), and encodes as high-fidelity WEBP
+ * (with JPEG fallback) before uploading to R2. Preserves already-optimal untouched 16:9
+ * WEBP/JPEG images without generational re-encoding.
  */
 export async function renderCroppedOptimizedHeroImage(
   src: string,
@@ -466,6 +467,43 @@ export async function renderCroppedOptimizedHeroImage(
   const naturalHeight = img.naturalHeight || img.height;
 
   const clamped = clampHeroCropTransform(transform, naturalWidth, naturalHeight, aspectRatio);
+
+  // If the user made no crop/pan/zoom/rotate/flip changes and the source is already a
+  // cleanly-sized 16:9 WEBP or JPEG within our resolution and byte budget, pass it through
+  // untouched to avoid unnecessary lossy generational re-encoding.
+  const isUntouchedTransform =
+    Math.abs(clamped.offsetX) < 0.001 &&
+    Math.abs(clamped.offsetY) < 0.001 &&
+    Math.abs(clamped.zoom - 1) < 0.005 &&
+    Math.abs(clamped.rotation) < 0.05 &&
+    !clamped.flipX;
+  const sourceAspect = naturalWidth / Math.max(1, naturalHeight);
+  const isMatchingAspect = Math.abs(sourceAspect - aspectRatio) / aspectRatio < 0.01;
+  const isAlreadyWebp = src.startsWith('data:image/webp;base64,');
+  const isAlreadyJpeg =
+    src.startsWith('data:image/jpeg;base64,') || src.startsWith('data:image/jpg;base64,');
+
+  if (
+    isUntouchedTransform &&
+    isMatchingAspect &&
+    (isAlreadyWebp || isAlreadyJpeg) &&
+    naturalWidth <= MAX_OPTIMIZED_WIDTH_PX &&
+    naturalHeight <= MAX_OPTIMIZED_HEIGHT_PX
+  ) {
+    const srcBytes = estimateDataUrlBytes(src);
+    if (srcBytes > 0 && srcBytes <= TARGET_MAX_OUTPUT_BYTES) {
+      return {
+        dataUrl: src,
+        width: naturalWidth,
+        height: naturalHeight,
+        sizeBytes: srcBytes,
+        format: isAlreadyWebp ? 'webp' : 'jpeg',
+        quality: 1,
+        originalSizeBytes,
+        optimized: false,
+      };
+    }
+  }
   const { coverScale } = computeCoverScale(
     naturalWidth,
     naturalHeight,
@@ -513,12 +551,12 @@ export async function renderCroppedOptimizedHeroImage(
   ctx.restore();
 
   // Try WebP first (best quality-to-size ratio for R2), fallback to JPEG if unsupported
-  const testWebp = canvas.toDataURL('image/webp', 0.85);
+  const testWebp = canvas.toDataURL('image/webp', 0.94);
   const supportsWebp = testWebp.startsWith('data:image/webp');
   const mime = supportsWebp ? 'image/webp' : 'image/jpeg';
   const format: 'webp' | 'jpeg' = supportsWebp ? 'webp' : 'jpeg';
 
-  const qualitySteps = supportsWebp ? [0.85, 0.8, 0.76, 0.72] : [0.86, 0.82, 0.78, 0.74];
+  const qualitySteps = [0.94, 0.91, 0.88];
   let bestDataUrl = supportsWebp ? testWebp : canvas.toDataURL(mime, qualitySteps[0]);
   let bestQuality = qualitySteps[0];
   let bestBytes = estimateDataUrlBytes(bestDataUrl);

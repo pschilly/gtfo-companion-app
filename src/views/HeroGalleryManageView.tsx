@@ -1766,7 +1766,7 @@ export const HeroGalleryManageView: React.FC = () => {
 
               <div className="px-6 py-4 border-t border-stone-800 bg-stone-950/60 flex flex-wrap items-center justify-between gap-3 shrink-0">
                 <span className="text-[11px] text-stone-400">
-                  Images only (JPG, PNG, WEBP) &bull; Optimized to max 1920&times;1080 WEBP before
+                  Images only (JPG, PNG, WEBP) &bull; Optimized to max 2560&times;1440 WEBP before
                   saving to R2.
                 </span>
                 <div className="flex items-center gap-2 ml-auto">

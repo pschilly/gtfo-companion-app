@@ -14,7 +14,7 @@ import {
   ArrowSquareOut,
 } from '@phosphor-icons/react';
 import { listen } from '@tauri-apps/api/event';
-import { isTauriRuntime } from '../services/tauriBridge';
+import { isTauriRuntime, openExternalUrl } from '../services/tauriBridge';
 import { useApp } from '../context/AppContext';
 import { AppNotification, NotificationCategory } from '../types';
 
@@ -46,6 +46,9 @@ export const NotificationCenterDropdown: React.FC<NotificationCenterDropdownProp
     canViewSection,
     permissions,
     setOpenMyHeroSubmissionsRequested,
+    setRequestedRosterTab,
+    setRequestedApplicantId,
+    syncServerNotifications,
   } = useApp();
 
   const [isOpen, setIsOpen] = useState(false);
@@ -156,6 +159,20 @@ export const NotificationCenterDropdown: React.FC<NotificationCenterDropdownProp
       if (!appUpdate?.available || !appUpdate.rawUpdate) {
         checkForAppUpdateAction().catch(() => {});
       }
+      return;
+    }
+
+    const wantsApplicantsTab =
+      item.metadata?.rosterTab === 'applicants' ||
+      item.metadata?.kind === 'enlistment_application_submitted';
+
+    if (wantsApplicantsTab) {
+      setRequestedRosterTab('applicants');
+      const applicantId =
+        typeof item.metadata?.applicantId === 'number' ? item.metadata.applicantId : null;
+      setRequestedApplicantId(applicantId);
+      setActiveTab('roster');
+      setIsOpen(false);
       return;
     }
 
@@ -278,6 +295,14 @@ export const NotificationCenterDropdown: React.FC<NotificationCenterDropdownProp
       }
     }
 
+    const externalUrl =
+      typeof item.metadata?.externalUrl === 'string' ? item.metadata.externalUrl : undefined;
+    if (externalUrl && (externalUrl.startsWith('https://') || externalUrl.startsWith('http://'))) {
+      void openExternalUrl(externalUrl);
+      setIsOpen(false);
+      return;
+    }
+
     if (item.actionTab) {
       setActiveTab(item.actionTab);
     }
@@ -289,7 +314,15 @@ export const NotificationCenterDropdown: React.FC<NotificationCenterDropdownProp
     <div className="relative z-50" ref={dropdownRef}>
       {/* Bell Trigger Button */}
       <button
-        onClick={() => setIsOpen((prev) => !prev)}
+        onClick={() => {
+          setIsOpen((prev) => {
+            const next = !prev;
+            if (next) {
+              void syncServerNotifications();
+            }
+            return next;
+          });
+        }}
         className={`relative p-2 rounded-xl border transition-all ${
           isOpen
             ? 'bg-amber-500/20 border-amber-500/50 text-amber-300'

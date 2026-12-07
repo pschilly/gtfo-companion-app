@@ -28,6 +28,7 @@ import {
   Sparkle,
   SquaresFour,
   Star,
+  Trash,
   TrendDown,
   TrendUp,
   User,
@@ -55,6 +56,10 @@ import {
   TaskForceMember,
 } from '../../types';
 import { formatShortDate, stripHtml } from '../../utils/formatters';
+import {
+  MemberManagementControls,
+  MemberManagementModalType,
+} from './MemberManagementControls';
 
 type MemberDetailSubTab =
   | 'overview'
@@ -81,6 +86,10 @@ const DEFAULT_VIEWER_PERMISSIONS: RosterMemberPermissions = {
   can_assign_squadron: false,
   can_dismiss_squadron: false,
   can_override_squadron_qualification: false,
+  can_issue_award: false,
+  can_add_service_record: false,
+  can_delete_service_record: false,
+  can_issue_certificate: false,
   is_council: false,
   is_super_admin: false,
 };
@@ -200,7 +209,11 @@ export const RosterMemberDetailView: React.FC<RosterMemberDetailViewProps> = ({
     userSession,
     setActiveTab,
     devPermissionOverrides,
+    refreshTaskforceData,
   } = useApp();
+
+  const [externalMgmtModal, setExternalMgmtModal] = useState<MemberManagementModalType>(null);
+  const [pendingDeleteEntry, setPendingDeleteEntry] = useState<ServiceRecordEntry | null>(null);
 
   const [detail, setDetail] = useState<RosterMemberDetail | null>(null);
   const [viewerPermissions, setViewerPermissions] =
@@ -301,6 +314,10 @@ export const RosterMemberDetailView: React.FC<RosterMemberDetailViewProps> = ({
         can_assign_squadron: true,
         can_dismiss_squadron: true,
         can_override_squadron_qualification: true,
+        can_issue_award: true,
+        can_add_service_record: true,
+        can_delete_service_record: Boolean(mp.isSuperAdmin),
+        can_issue_certificate: true,
         is_council: Boolean(mp.isCouncil || mp.isSuperAdmin),
         is_super_admin: Boolean(mp.isSuperAdmin),
       };
@@ -489,31 +506,6 @@ export const RosterMemberDetailView: React.FC<RosterMemberDetailViewProps> = ({
     },
   ];
 
-  const capabilityPills = [
-    {
-      label: 'Status & Tier',
-      enabled: effectivePermissions.can_update_status || effectivePermissions.can_update_group,
-    },
-    {
-      label: 'Callsign',
-      enabled: effectivePermissions.can_change_callsign,
-    },
-    {
-      label: 'XP Adjustment',
-      enabled: effectivePermissions.can_manage_xp,
-    },
-    {
-      label: 'Squadron Assignment',
-      enabled: effectivePermissions.can_assign_squadron || effectivePermissions.can_dismiss_squadron,
-    },
-    {
-      label: 'Qualification Override',
-      enabled: effectivePermissions.can_override_squadron_qualification,
-    },
-  ];
-
-  const enabledCapabilities = capabilityPills.filter((cap) => cap.enabled);
-
   return (
     <div className="space-y-6 pb-12 w-full max-w-[2400px] mx-auto">
       <PageHeader
@@ -611,48 +603,25 @@ export const RosterMemberDetailView: React.FC<RosterMemberDetailViewProps> = ({
         </div>
       )}
 
-      {/* Council / S1 Member Record Management Foundation Strip */}
-      {effectivePermissions.can_manage_member && (
-        <div className="rounded-2xl border border-amber-500/35 bg-amber-950/20 px-5 py-4 flex flex-col lg:flex-row lg:items-center justify-between gap-3 shadow-lg">
-          <div className="space-y-1">
-            <div className="flex flex-wrap items-center gap-2">
-              <span className="text-xs font-display font-bold uppercase tracking-wider text-amber-300 flex items-center gap-1.5">
-                <ShieldCheck className="w-4 h-4 text-amber-400" weight="duotone" />
-                <span>Member Record Management</span>
-              </span>
-              <span className="px-2 py-0.5 rounded-full bg-amber-500/20 border border-amber-500/40 text-amber-200 text-[11px] font-bold uppercase tracking-wider">
-                Council / S1 Authority
-              </span>
-            </div>
-            <p className="text-xs text-stone-300">
-              In-app member record editing controls will be enabled here in the next phase.
-            </p>
-          </div>
-
-          <div className="flex flex-wrap items-center gap-2">
-            {enabledCapabilities.map((cap) => (
-              <span
-                key={cap.label}
-                className="px-2.5 py-1 rounded-lg border text-[11px] font-semibold flex items-center gap-1.5 bg-stone-950/80 border-amber-500/35 text-amber-200"
-              >
-                <CheckCircle className="w-3.5 h-3.5 text-emerald-400" />
-                <span>{cap.label}</span>
-              </span>
-            ))}
-
-            {portalUrl && (
-              <a
-                href={portalUrl}
-                target="_blank"
-                rel="noreferrer"
-                className="px-3 py-1.5 rounded-xl bg-stone-950 hover:bg-stone-800 border border-amber-500/40 text-amber-300 text-xs font-semibold flex items-center gap-1.5 transition-colors shrink-0"
-              >
-                <span>Open in Web Portal</span>
-                <ArrowSquareOut className="w-3.5 h-3.5" />
-              </a>
-            )}
-          </div>
-        </div>
+      {/* Member Record Management Controls (strictly permission-gated) */}
+      {detail && (
+        <MemberManagementControls
+          member={detail}
+          permissions={effectivePermissions}
+          portalUrl={portalUrl}
+          externalModal={externalMgmtModal}
+          pendingDeleteEntry={pendingDeleteEntry}
+          onCloseExternalModal={() => {
+            setExternalMgmtModal(null);
+            setPendingDeleteEntry(null);
+          }}
+          onActionSuccess={async (_msg, refreshRoster) => {
+            await loadMemberDetail(true);
+            if (refreshRoster) {
+              await refreshTaskforceData();
+            }
+          }}
+        />
       )}
 
       {/* Persistent 3-Column Hero Card */}
@@ -1639,22 +1608,35 @@ export const RosterMemberDetailView: React.FC<RosterMemberDetailViewProps> = ({
               ))}
             </div>
 
-            <div className="relative w-full lg:w-72">
-              <MagnifyingGlass className="w-4 h-4 text-stone-500 absolute left-3 top-1/2 -translate-y-1/2" />
-              <input
-                type="text"
-                placeholder="Search service record..."
-                value={recordSearch}
-                onChange={(e) => setRecordSearch(e.target.value)}
-                className="w-full pl-9 pr-8 py-1.5 rounded-xl bg-stone-950 border border-stone-800 text-stone-200 text-xs placeholder:text-stone-500 focus:outline-none focus:border-amber-500/60"
-              />
-              {recordSearch && (
+            <div className="flex items-center gap-2 w-full lg:w-auto">
+              <div className="relative flex-1 lg:w-72">
+                <MagnifyingGlass className="w-4 h-4 text-stone-500 absolute left-3 top-1/2 -translate-y-1/2" />
+                <input
+                  type="text"
+                  placeholder="Search service record..."
+                  value={recordSearch}
+                  onChange={(e) => setRecordSearch(e.target.value)}
+                  className="w-full pl-9 pr-8 py-1.5 rounded-xl bg-stone-950 border border-stone-800 text-stone-200 text-xs placeholder:text-stone-500 focus:outline-none focus:border-amber-500/60"
+                />
+                {recordSearch && (
+                  <button
+                    type="button"
+                    onClick={() => setRecordSearch('')}
+                    className="absolute right-2.5 top-1/2 -translate-y-1/2 text-stone-500 hover:text-stone-300"
+                  >
+                    <X className="w-3.5 h-3.5" />
+                  </button>
+                )}
+              </div>
+
+              {effectivePermissions.can_add_service_record && (
                 <button
                   type="button"
-                  onClick={() => setRecordSearch('')}
-                  className="absolute right-2.5 top-1/2 -translate-y-1/2 text-stone-500 hover:text-stone-300"
+                  onClick={() => setExternalMgmtModal('service_record')}
+                  className="px-3 py-1.5 rounded-xl bg-amber-500 hover:bg-amber-400 text-stone-950 text-xs font-bold inline-flex items-center gap-1.5 transition-colors shrink-0 cursor-pointer"
                 >
-                  <X className="w-3.5 h-3.5" />
+                  <NotePencil className="w-3.5 h-3.5" weight="bold" />
+                  <span>Add Entry</span>
                 </button>
               )}
             </div>
@@ -1690,11 +1672,27 @@ export const RosterMemberDetailView: React.FC<RosterMemberDetailViewProps> = ({
                           </span>
                           {entry.isAugmentee && <AugmenteeBadge />}
                         </div>
-                        {entry.createdAt && (
-                          <span className="text-[11px] font-mono text-stone-500">
-                            {formatShortDate(entry.createdAt)}
-                          </span>
-                        )}
+                        <div className="flex items-center gap-2">
+                          {entry.createdAt && (
+                            <span className="text-[11px] font-mono text-stone-500">
+                              {formatShortDate(entry.createdAt)}
+                            </span>
+                          )}
+                          {effectivePermissions.can_delete_service_record && (
+                            <button
+                              type="button"
+                              onClick={() => {
+                                setPendingDeleteEntry(entry);
+                                setExternalMgmtModal('delete_service_record');
+                              }}
+                              title="Remove Service Record Entry (Super Admin)"
+                              aria-label="Remove service record entry"
+                              className="p-1 rounded-lg bg-stone-900 hover:bg-red-950/80 border border-stone-800 hover:border-red-500/50 text-stone-400 hover:text-red-300 transition-colors cursor-pointer"
+                            >
+                              <Trash className="w-3.5 h-3.5" />
+                            </button>
+                          )}
+                        </div>
                       </div>
                       <p className="text-stone-200 leading-relaxed">{entry.details}</p>
                     </div>

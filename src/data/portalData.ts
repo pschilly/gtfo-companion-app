@@ -1010,6 +1010,8 @@ export function buildDefaultCompanionPermissions(
         can_assign_squadron: false,
         can_dismiss_squadron: false,
         can_override_squadron_qualification: false,
+        can_view_applicants: false,
+        can_process_applicants: false,
       },
       hero_images: {
         can_submit: effectiveTier === 'community' || effectiveTier === 'core',

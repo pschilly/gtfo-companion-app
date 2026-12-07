@@ -321,6 +321,8 @@ export interface CompanionPermissions {
       can_assign_squadron: boolean;
       can_dismiss_squadron: boolean;
       can_override_squadron_qualification: boolean;
+      can_view_applicants?: boolean;
+      can_process_applicants?: boolean;
     };
     hero_images: HeroImagesPermissions;
   };
@@ -829,6 +831,7 @@ export type NotificationCategory = 'app' | 'livery' | 'mod' | 'flight_plan' | 'c
 
 export interface AppNotification {
   id: string;
+  serverId?: string;
   fingerprint?: string;
   title: string;
   message: string;
@@ -841,6 +844,29 @@ export interface AppNotification {
   actionFlightPlanId?: string | number;
   actionAnnouncementId?: number;
   metadata?: Record<string, unknown>;
+}
+
+export interface EnlistmentApplicant {
+  id: number;
+  name: string;
+  callsign: string;
+  discord_id: string | null;
+  email: string | null;
+  avatar: string | null;
+  applied_at: string | null;
+  timezone: string;
+  airframe_id: number | null;
+  airframe_name: string | null;
+  how_found: string | null;
+  how_found_detail: string | null;
+  source: 'discord_modal' | 'portal' | string;
+  application_thread_id: string | null;
+  agreements: {
+    over_18: boolean;
+    english_proficiency: boolean;
+    read_charter: boolean;
+    agreed_coc: boolean;
+  };
 }
 
 export interface AppSettings {
@@ -941,8 +967,38 @@ export interface RosterMemberPermissions {
   can_assign_squadron: boolean;
   can_dismiss_squadron: boolean;
   can_override_squadron_qualification: boolean;
+  can_issue_award?: boolean;
+  can_add_service_record?: boolean;
+  can_delete_service_record?: boolean;
+  can_issue_certificate?: boolean;
   is_council: boolean;
   is_super_admin: boolean;
+}
+
+export interface RosterManagementOptions {
+  awards: Array<{
+    id: number;
+    name: string;
+    xp_value: number;
+    ribbon_url?: string | null;
+  }>;
+  squadrons: Array<{
+    id: number;
+    name: string;
+    abbreviation?: string | null;
+    required_certificates: Array<{ id: number; name: string }>;
+  }>;
+  certificates: Array<{
+    id: number;
+    code?: string | null;
+    name: string;
+    airframe_label: string;
+    xp_value: number;
+  }>;
+  service_record_types: Array<{
+    value: string;
+    label: string;
+  }>;
 }
 
 export interface RosterMemberSquadronEntry {
