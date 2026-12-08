@@ -1105,6 +1105,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         statistics: { ...base.crud.statistics },
         roster: { ...base.crud.roster },
         hero_images: { ...base.crud.hero_images },
+        awards: { ...base.crud.awards },
       },
     };
 
@@ -1170,6 +1171,15 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         can_update: false,
         can_delete: false,
       };
+      next.views.awards_manage = false;
+      next.crud.awards = {
+        can_view: false,
+        can_create: false,
+        can_update: false,
+        can_delete: false,
+        can_reorder: false,
+        can_manage: false,
+      };
     } else if (mp.isCouncil === true || mp.isSuperAdmin === true) {
       next.crud.roster = {
         can_manage_member: true,
@@ -1187,6 +1197,15 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         can_approve: true,
         can_update: true,
         can_delete: true,
+      };
+      next.views.awards_manage = true;
+      next.crud.awards = {
+        can_view: true,
+        can_create: true,
+        can_update: true,
+        can_delete: true,
+        can_reorder: true,
+        can_manage: true,
       };
     }
 

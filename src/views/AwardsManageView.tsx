@@ -46,7 +46,8 @@ function readFileAsDataUrl(file: File): Promise<string> {
 }
 
 export const AwardsManageView: React.FC = () => {
-  const { settings, userSession, permissions, addNotification, addLog } = useApp();
+  const { settings, userSession, permissions, devPermissionOverrides, addNotification, addLog } =
+    useApp();
   const baseUrl = settings.memberPortalApiUrl || STATIC_CONFIG.portalBaseUrl;
 
   const [awards, setAwards] = useState<ManagedAwardItem[]>([]);
@@ -88,7 +89,10 @@ export const AwardsManageView: React.FC = () => {
   const ribbonInputRef = useRef<HTMLInputElement | null>(null);
   const medalInputRef = useRef<HTMLInputElement | null>(null);
 
-  const effectivePerms = serverPerms || permissions.crud.awards;
+  const effectivePerms =
+    import.meta.env.DEV && devPermissionOverrides.enabled
+      ? permissions.crud.awards
+      : serverPerms || permissions.crud.awards;
   const canCreate = Boolean(effectivePerms?.can_create);
   const canUpdate = Boolean(effectivePerms?.can_update);
   const canDelete = Boolean(effectivePerms?.can_delete);
