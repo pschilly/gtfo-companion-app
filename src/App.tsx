@@ -52,7 +52,6 @@ const TAB_SECTION_MAP: Partial<Record<NavigationTab, CompanionSectionKey>> = {
   library: 'assets',
   liveries: 'assets',
   mods: 'assets',
-  hero_images: 'hero_images',
   awards_manage: 'awards_manage',
 };
 

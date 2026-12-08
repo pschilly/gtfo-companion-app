@@ -621,7 +621,7 @@ export const HeroImageSubmitModal: React.FC<HeroImageSubmitModalProps> = ({
           </div>
 
           <div className="flex items-center gap-2 shrink-0">
-            {canManageGallery && onOpenManagement && (
+            {onOpenManagement && (
               <button
                 type="button"
                 onClick={() => {
@@ -631,7 +631,7 @@ export const HeroImageSubmitModal: React.FC<HeroImageSubmitModalProps> = ({
                 className="px-3 py-1.5 rounded-xl bg-stone-900 hover:bg-stone-800 border border-stone-700 text-xs font-semibold text-amber-300 flex items-center gap-1.5 transition-colors cursor-pointer"
               >
                 <Images className="w-3.5 h-3.5" />
-                <span>Manage Gallery</span>
+                <span>{canManageGallery ? 'Manage Gallery' : 'Open Hero Gallery'}</span>
               </button>
             )}
 

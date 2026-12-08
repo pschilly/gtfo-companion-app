@@ -183,14 +183,10 @@ export const NotificationCenterDropdown: React.FC<NotificationCenterDropdownProp
       (!item.actionTab && /^(screenshot|hero (image|screenshot))/i.test(item.title));
 
     if (isHeroGalleryNotification) {
-      if (!wantsMyHeroSubmissions && canViewSection('hero_images')) {
-        setActiveTab('hero_images');
-      } else {
-        setActiveTab('home');
-        if (permissions.crud.hero_images?.can_submit) {
-          setOpenMyHeroSubmissionsRequested(true);
-        }
+      if (wantsMyHeroSubmissions) {
+        setOpenMyHeroSubmissionsRequested(true);
       }
+      setActiveTab('hero_images');
       setIsOpen(false);
       return;
     }

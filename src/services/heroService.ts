@@ -86,6 +86,14 @@ export interface MyHeroImagesResponse {
   permissions?: HeroImagesPermissions;
 }
 
+export interface HeroGalleryResponse {
+  success: boolean;
+  images: ManagedHeroImageItem[];
+  my_submissions: ManagedHeroImageItem[];
+  theatres: string[];
+  permissions?: HeroImagesPermissions;
+}
+
 export interface HeroImageSubmitPayload {
   title: string;
   callsign_credit?: string | null;
@@ -186,6 +194,19 @@ export async function fetchMyHeroImages(
   const cleanBase = normalizeCompanionBaseUrl(baseUrl);
   return await sendPortalApiRequest<MyHeroImagesResponse>(
     `${cleanBase}/hero-images/mine`,
+    'GET',
+    undefined,
+    token
+  );
+}
+
+export async function fetchHeroGallery(
+  baseUrl: string,
+  token?: string
+): Promise<HeroGalleryResponse> {
+  const cleanBase = normalizeCompanionBaseUrl(baseUrl);
+  return await sendPortalApiRequest<HeroGalleryResponse>(
+    `${cleanBase}/hero-images/gallery`,
     'GET',
     undefined,
     token

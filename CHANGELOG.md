@@ -2,6 +2,14 @@
 
 All notable changes to the GTFO Companion App are documented in this file.
 
+## [0.0.36] - 2026-12-08
+- **Multi-Purpose S4 - Logistics Hero Gallery Hub**:
+  - Moved **Hero Gallery** back to **S4 - Logistics** and opened it to all members with three focused views: **Community Gallery** (full searchable/filterable grid of all approved screenshots), **My Submissions** (full-page personal submission management with status summary cards), and permission-gated **Vetting & Management** for Council reviewers.
+- **Hero Submissions Editing, Deletion & Alteration Requests**:
+  - Added direct **Edit / Re-crop** (text metadata, **Re-crop Current**, and **Replace Image**) and **Delete** controls for unapproved submissions (`pending` or `rejected`, with rejected edits automatically resubmitting for review).
+  - Added an **Alteration Request** workflow for already-approved screenshots allowing submitters to propose text or crop/image fixes (with optional notes) or withdraw pending requests while keeping the live spotlight untouched until reviewed.
+  - Added an **Alteration Requests** filter pill, card badges, sidebar pending count inclusion, and a side-by-side **Review Alteration** diff modal in **Vetting & Management** for Council to approve or decline requested changes.
+
 ## [0.0.35] - 2026-12-07
 - **S5 - Administration (Hero Gallery & Awards Management)**:
   - Moved **Hero Gallery** into a new **S5 - Administration** sidebar section and added a full permission-gated **Awards Management** CRUD view (`AwardsManageView`) supporting award creation, editing, deletion, precedence reordering, ribbon/medal artwork uploads, requirements, and default citation templates.

@@ -17,8 +17,10 @@ import {
   MagnifyingGlass,
   NotePencil,
   PencilSimple,
+  ShieldCheck,
   Trash,
   UploadSimple,
+  User as UserIcon,
   Warehouse,
   WarningCircle,
   X,
@@ -32,7 +34,9 @@ import { useApp } from '../context/AppContext';
 import {
   approveHeroImage,
   approveHeroImageAlteration,
+  cancelHeroImageAlteration,
   deleteHeroImage,
+  fetchHeroGallery,
   fetchManagedHeroImages,
   HeroImagesCounts,
   HeroImageStatus,
@@ -40,6 +44,7 @@ import {
   rejectHeroImage,
   rejectHeroImageAlteration,
   reorderHeroImages,
+  requestHeroImageAlteration,
   updateHeroImage,
 } from '../services/heroService';
 import { formatShortDate } from '../utils/formatters';
@@ -52,8 +57,12 @@ import {
   LoadedHeroSourceImage,
   loadHeroSourceFromFile,
   loadRemoteHeroSource,
+  PreparedHeroImage,
   renderCroppedOptimizedHeroImage,
 } from '../utils/heroImageProcessing';
+
+type HeroGalleryTab = 'gallery' | 'mine' | 'vetting';
+type MySubmissionFilter = 'all' | 'pending' | 'approved' | 'rejected';
 
 type HeroStatusFilter =
   | 'all'
@@ -82,19 +91,35 @@ const EMPTY_COUNTS: HeroImagesCounts = {
 
 export const HeroGalleryManageView: React.FC = () => {
   const {
+    memberProfile,
     userSession,
     settings,
     permissions,
     addNotification,
     refreshPendingHeroImagesCount,
+    openMyHeroSubmissionsRequested,
+    setOpenMyHeroSubmissionsRequested,
   } = useApp();
 
   const baseUrl = settings.memberPortalApiUrl || STATIC_CONFIG.portalBaseUrl;
   const heroPerms = permissions.crud.hero_images;
   const canSubmit = Boolean(heroPerms?.can_submit);
+  const canManage = Boolean(heroPerms?.can_manage);
   const canApprove = Boolean(heroPerms?.can_approve);
   const canUpdate = Boolean(heroPerms?.can_update);
   const canDelete = Boolean(heroPerms?.can_delete);
+
+  const [activeViewTab, setActiveViewTab] = useState<HeroGalleryTab>(() =>
+    openMyHeroSubmissionsRequested ? 'mine' : canManage ? 'vetting' : 'gallery'
+  );
+
+  const [communityImages, setCommunityImages] = useState<ManagedHeroImageItem[]>([]);
+  const [mySubmissions, setMySubmissions] = useState<ManagedHeroImageItem[]>([]);
+  const [gallerySearchQuery, setGallerySearchQuery] = useState('');
+  const [galleryTheatreFilter, setGalleryTheatreFilter] = useState<string>('all');
+  const [galleryOnlyMine, setGalleryOnlyMine] = useState(false);
+  const [mineStatusFilter, setMineStatusFilter] = useState<MySubmissionFilter>('all');
+  const [mineSearchQuery, setMineSearchQuery] = useState('');
 
   const [images, setImages] = useState<ManagedHeroImageItem[]>([]);
   const [counts, setCounts] = useState<HeroImagesCounts>(EMPTY_COUNTS);
@@ -132,6 +157,27 @@ export const HeroGalleryManageView: React.FC = () => {
   const [showDeclineAlterationForm, setShowDeclineAlterationForm] = useState(false);
   const [alterationReviewError, setAlterationReviewError] = useState<string | null>(null);
 
+  // Owner Edit / Alteration Request modal state (for My Submissions & Community Gallery)
+  const [ownerEditingImage, setOwnerEditingImage] = useState<ManagedHeroImageItem | null>(null);
+  const [ownerEditMode, setOwnerEditMode] = useState<'direct' | 'alteration'>('direct');
+  const [ownerEditTitle, setOwnerEditTitle] = useState('');
+  const [ownerEditCredit, setOwnerEditCredit] = useState('');
+  const [ownerEditTheatre, setOwnerEditTheatre] = useState('');
+  const [ownerEditCaption, setOwnerEditCaption] = useState('');
+  const [ownerEditNote, setOwnerEditNote] = useState('');
+  const [ownerEditSource, setOwnerEditSource] = useState<LoadedHeroSourceImage | null>(null);
+  const [ownerEditCropTransform, setOwnerEditCropTransform] = useState<HeroCropTransform>({
+    ...DEFAULT_HERO_CROP_TRANSFORM,
+  });
+  const [isOwnerEditCropping, setIsOwnerEditCropping] = useState(false);
+  const [ownerEditPrepared, setOwnerEditPrepared] = useState<
+    (PreparedHeroImage & { filename: string }) | null
+  >(null);
+  const [ownerClearProposedImage, setOwnerClearProposedImage] = useState(false);
+  const [isPreparingOwnerImage, setIsPreparingOwnerImage] = useState(false);
+  const [ownerEditError, setOwnerEditError] = useState<string | null>(null);
+  const ownerEditFileInputRef = useRef<HTMLInputElement | null>(null);
+
   // Crop & Optimize existing image modal state
   const [croppingImage, setCroppingImage] = useState<ManagedHeroImageItem | null>(null);
   const [cropSource, setCropSource] = useState<LoadedHeroSourceImage | null>(null);
@@ -143,7 +189,12 @@ export const HeroGalleryManageView: React.FC = () => {
   const cropFileInputRef = useRef<HTMLInputElement | null>(null);
 
   // Drag-and-drop reordering state & refs
-  const canReorder = canUpdate && !searchQuery.trim() && mutatingId === null;
+  const canReorder =
+    activeViewTab === 'vetting' &&
+    canManage &&
+    canUpdate &&
+    !searchQuery.trim() &&
+    mutatingId === null;
   const [draggedImageId, setDraggedImageId] = useState<number | null>(null);
   const [dragOverImageId, setDragOverImageId] = useState<number | null>(null);
   const [dragPointer, setDragPointer] = useState<{ x: number; y: number } | null>(null);
@@ -166,26 +217,62 @@ export const HeroGalleryManageView: React.FC = () => {
     setIsLoading(true);
     setErrorMsg(null);
     try {
-      const res = await fetchManagedHeroImages(baseUrl, {}, userSession?.accessToken);
-      setImages(Array.isArray(res.images) ? res.images : []);
-      setCounts(res.counts || EMPTY_COUNTS);
-      setTheatres(Array.isArray(res.theatres) ? res.theatres : []);
+      const [galleryRes, managedRes] = await Promise.all([
+        fetchHeroGallery(baseUrl, userSession?.accessToken),
+        canManage
+          ? fetchManagedHeroImages(baseUrl, {}, userSession?.accessToken)
+          : Promise.resolve(null),
+      ]);
+
+      setCommunityImages(Array.isArray(galleryRes.images) ? galleryRes.images : []);
+      setMySubmissions(Array.isArray(galleryRes.my_submissions) ? galleryRes.my_submissions : []);
+
+      if (managedRes) {
+        setImages(Array.isArray(managedRes.images) ? managedRes.images : []);
+        setCounts(managedRes.counts || EMPTY_COUNTS);
+        setTheatres(
+          Array.isArray(managedRes.theatres)
+            ? managedRes.theatres
+            : Array.isArray(galleryRes.theatres)
+              ? galleryRes.theatres
+              : []
+        );
+      } else {
+        setImages([]);
+        setCounts(EMPTY_COUNTS);
+        setTheatres(Array.isArray(galleryRes.theatres) ? galleryRes.theatres : []);
+      }
     } catch (err) {
       setErrorMsg(err instanceof Error ? err.message : 'Unable to load Hero Gallery records.');
     } finally {
       setIsLoading(false);
     }
-  }, [baseUrl, userSession?.accessToken]);
+  }, [baseUrl, canManage, userSession?.accessToken]);
 
   useEffect(() => {
     void loadGallery();
   }, [loadGallery]);
 
   useEffect(() => {
+    if (openMyHeroSubmissionsRequested) {
+      setActiveViewTab('mine');
+      setOpenMyHeroSubmissionsRequested(false);
+    }
+  }, [openMyHeroSubmissionsRequested, setOpenMyHeroSubmissionsRequested]);
+
+  useEffect(() => {
+    if (!canManage && activeViewTab === 'vetting') {
+      setActiveViewTab('gallery');
+    }
+  }, [activeViewTab, canManage]);
+
+  useEffect(() => {
     const handleKeyDown = (e: KeyboardEvent) => {
       if (e.key !== 'Escape') return;
       if (deletingImage && mutatingId === null) {
         setDeletingImage(null);
+      } else if (ownerEditingImage && mutatingId === null) {
+        setOwnerEditingImage(null);
       } else if (reviewingAlterationImage && mutatingId === null) {
         setReviewingAlterationImage(null);
       } else if (rejectingImage && mutatingId === null) {
@@ -206,6 +293,7 @@ export const HeroGalleryManageView: React.FC = () => {
     editingImage,
     inspectedImage,
     mutatingId,
+    ownerEditingImage,
     rejectingImage,
     reviewingAlterationImage,
   ]);
@@ -711,7 +799,12 @@ export const HeroGalleryManageView: React.FC = () => {
   };
 
   const handleConfirmDelete = async () => {
-    if (!deletingImage || !canDelete || mutatingId !== null) return;
+    if (!deletingImage || mutatingId !== null) return;
+    const isOwnerDeletingUnapproved =
+      deletingImage.status !== 'approved' &&
+      mySubmissions.some((item) => item.id === deletingImage.id);
+    if (!canDelete && !isOwnerDeletingUnapproved) return;
+
     setMutatingId(deletingImage.id);
     const targetTitle = deletingImage.title;
     const targetId = deletingImage.id;
@@ -722,7 +815,9 @@ export const HeroGalleryManageView: React.FC = () => {
       }
       setDeletingImage(null);
       await loadGallery();
-      await refreshPendingHeroImagesCount();
+      if (canManage) {
+        await refreshPendingHeroImagesCount();
+      }
       addNotification({
         title: 'Screenshot Deleted',
         message: `"${targetTitle}" has been removed from the Hero Gallery.`,
@@ -732,6 +827,223 @@ export const HeroGalleryManageView: React.FC = () => {
     } catch (err) {
       setErrorMsg(err instanceof Error ? err.message : 'Failed to delete screenshot.');
       setDeletingImage(null);
+    } finally {
+      setMutatingId(null);
+    }
+  };
+
+  const openOwnerEditModal = (img: ManagedHeroImageItem) => {
+    const mode: 'direct' | 'alteration' = img.status === 'approved' ? 'alteration' : 'direct';
+    const pendingAlt = mode === 'alteration' ? img.pending_alteration_request : null;
+
+    setOwnerEditingImage(img);
+    setOwnerEditMode(mode);
+    setOwnerEditTitle(pendingAlt?.title ?? img.title ?? '');
+    setOwnerEditCredit(pendingAlt ? (pendingAlt.callsign_credit ?? '') : (img.callsign_credit ?? ''));
+    setOwnerEditTheatre(pendingAlt ? (pendingAlt.theatre ?? '') : (img.theatre ?? ''));
+    setOwnerEditCaption(pendingAlt ? (pendingAlt.caption ?? '') : (img.caption ?? ''));
+    setOwnerEditNote(pendingAlt?.request_note ?? '');
+    setOwnerEditSource(null);
+    setOwnerEditPrepared(null);
+    setOwnerEditCropTransform({ ...DEFAULT_HERO_CROP_TRANSFORM });
+    setIsOwnerEditCropping(false);
+    setOwnerClearProposedImage(false);
+    setOwnerEditError(null);
+  };
+
+  const handleOwnerRecropCurrent = async () => {
+    if (!ownerEditingImage || isPreparingOwnerImage || mutatingId !== null) return;
+    setOwnerEditError(null);
+    setIsPreparingOwnerImage(true);
+    try {
+      const targetUrl =
+        ownerEditMode === 'alteration' &&
+        !ownerClearProposedImage &&
+        ownerEditingImage.pending_alteration_request?.image_url
+          ? ownerEditingImage.pending_alteration_request.image_url
+          : ownerEditingImage.image_url;
+      const loaded = await loadRemoteHeroSource(
+        targetUrl,
+        `${ownerEditingImage.title || 'hero-image'}.webp`,
+        userSession?.accessToken
+      );
+      setOwnerEditSource(loaded);
+      setOwnerEditCropTransform({ ...DEFAULT_HERO_CROP_TRANSFORM });
+      setOwnerEditPrepared(null);
+      setOwnerClearProposedImage(false);
+      setIsOwnerEditCropping(true);
+    } catch (err) {
+      setOwnerEditError(
+        err instanceof Error ? err.message : 'Unable to load current screenshot for re-cropping.'
+      );
+    } finally {
+      setIsPreparingOwnerImage(false);
+    }
+  };
+
+  const handleOwnerReplacementFile = async (file: File | null | undefined) => {
+    if (!file) return;
+    setOwnerEditError(null);
+    setIsPreparingOwnerImage(true);
+    try {
+      const loaded = await loadHeroSourceFromFile(file);
+      setOwnerEditSource(loaded);
+      setOwnerEditCropTransform({ ...DEFAULT_HERO_CROP_TRANSFORM });
+      setOwnerEditPrepared(null);
+      setOwnerClearProposedImage(false);
+      setIsOwnerEditCropping(true);
+    } catch (err) {
+      setOwnerEditError(err instanceof Error ? err.message : 'Unable to load replacement image.');
+    } finally {
+      setIsPreparingOwnerImage(false);
+    }
+  };
+
+  const handleApplyOwnerCrop = async () => {
+    if (!ownerEditSource || isPreparingOwnerImage) return;
+    setOwnerEditError(null);
+    setIsPreparingOwnerImage(true);
+    try {
+      const prepared = await renderCroppedOptimizedHeroImage(
+        ownerEditSource.src,
+        ownerEditCropTransform,
+        ownerEditSource.originalSizeBytes
+      );
+      setOwnerEditPrepared({
+        ...prepared,
+        filename: buildOptimizedFilename(ownerEditSource.filename, prepared.format),
+      });
+      setOwnerClearProposedImage(false);
+      setIsOwnerEditCropping(false);
+    } catch (err) {
+      setOwnerEditError(err instanceof Error ? err.message : 'Unable to apply crop.');
+    } finally {
+      setIsPreparingOwnerImage(false);
+    }
+  };
+
+  const handleSaveOwnerEdit = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!ownerEditingImage || mutatingId !== null || isPreparingOwnerImage) return;
+    if (!ownerEditTitle.trim()) {
+      setOwnerEditError('Title is required.');
+      return;
+    }
+
+    setOwnerEditError(null);
+    setMutatingId(ownerEditingImage.id);
+    try {
+      let prepared = ownerEditPrepared;
+      if (isOwnerEditCropping && ownerEditSource) {
+        const rendered = await renderCroppedOptimizedHeroImage(
+          ownerEditSource.src,
+          ownerEditCropTransform,
+          ownerEditSource.originalSizeBytes
+        );
+        prepared = {
+          ...rendered,
+          filename: buildOptimizedFilename(ownerEditSource.filename, rendered.format),
+        };
+        setOwnerEditPrepared(prepared);
+        setIsOwnerEditCropping(false);
+      }
+
+      if (ownerEditMode === 'direct') {
+        const res = await updateHeroImage(
+          baseUrl,
+          ownerEditingImage.id,
+          {
+            title: ownerEditTitle.trim(),
+            callsign_credit: ownerEditCredit.trim() || null,
+            theatre: ownerEditTheatre.trim() || null,
+            caption: ownerEditCaption.trim() || null,
+            ...(prepared
+              ? { image_data_url: prepared.dataUrl, filename: prepared.filename }
+              : {}),
+          },
+          userSession?.accessToken
+        );
+        if (inspectedImage?.id === res.image.id) {
+          setInspectedImage(res.image);
+        }
+        setOwnerEditingImage(null);
+        await loadGallery();
+        if (canManage) {
+          await refreshPendingHeroImagesCount();
+        }
+        addNotification({
+          title:
+            ownerEditingImage.status === 'rejected'
+              ? 'Submission Updated & Resubmitted'
+              : 'Submission Updated',
+          message: res.message || `Saved changes to "${res.image.title}".`,
+          category: 'app',
+          actionTab: 'hero_images',
+          metadata: { openHeroSubmissions: true },
+        });
+      } else {
+        const res = await requestHeroImageAlteration(
+          baseUrl,
+          ownerEditingImage.id,
+          {
+            title: ownerEditTitle.trim(),
+            callsign_credit: ownerEditCredit.trim() || null,
+            theatre: ownerEditTheatre.trim() || null,
+            caption: ownerEditCaption.trim() || null,
+            request_note: ownerEditNote.trim() || null,
+            ...(prepared
+              ? { image_data_url: prepared.dataUrl, filename: prepared.filename }
+              : {}),
+            ...(ownerClearProposedImage && !prepared ? { clear_proposed_image: true } : {}),
+          },
+          userSession?.accessToken
+        );
+        if (inspectedImage?.id === res.image.id) {
+          setInspectedImage(res.image);
+        }
+        setOwnerEditingImage(null);
+        await loadGallery();
+        if (canManage) {
+          await refreshPendingHeroImagesCount();
+        }
+        addNotification({
+          title: 'Alteration Request Sent',
+          message:
+            res.message ||
+            `Your alteration request for "${res.image.title}" has been queued for Council review.`,
+          category: 'app',
+          actionTab: 'hero_images',
+          metadata: { openHeroSubmissions: true },
+        });
+      }
+    } catch (err) {
+      setOwnerEditError(err instanceof Error ? err.message : 'Unable to save changes.');
+    } finally {
+      setMutatingId(null);
+    }
+  };
+
+  const handleWithdrawOwnAlteration = async (img: ManagedHeroImageItem) => {
+    if (mutatingId !== null) return;
+    setMutatingId(img.id);
+    try {
+      const res = await cancelHeroImageAlteration(baseUrl, img.id, userSession?.accessToken);
+      if (inspectedImage?.id === img.id) {
+        setInspectedImage(res.image);
+      }
+      await loadGallery();
+      if (canManage) {
+        await refreshPendingHeroImagesCount();
+      }
+      addNotification({
+        title: 'Alteration Request Withdrawn',
+        message: `Withdrew your pending alteration request for "${img.title}".`,
+        category: 'app',
+        actionTab: 'hero_images',
+        metadata: { openHeroSubmissions: true },
+      });
+    } catch (err) {
+      setErrorMsg(err instanceof Error ? err.message : 'Failed to withdraw alteration request.');
     } finally {
       setMutatingId(null);
     }
@@ -830,23 +1142,114 @@ export const HeroGalleryManageView: React.FC = () => {
     { id: 'rejected', label: 'Rejected', count: counts.rejected },
   ];
 
+  const mySubmissionIds = useMemo(
+    () => new Set(mySubmissions.map((item) => item.id)),
+    [mySubmissions]
+  );
+
+  const availableGalleryTheatres = useMemo(() => {
+    const unique = new Set<string>();
+    communityImages.forEach((img) => {
+      if (img.theatre && img.theatre.trim()) {
+        unique.add(img.theatre.trim());
+      }
+    });
+    return Array.from(unique).sort((a, b) => a.localeCompare(b));
+  }, [communityImages]);
+
+  const filteredCommunityImages = useMemo(() => {
+    const q = gallerySearchQuery.trim().toLowerCase();
+    return communityImages.filter((img) => {
+      if (galleryOnlyMine && !mySubmissionIds.has(img.id)) return false;
+      if (galleryTheatreFilter !== 'all' && (img.theatre || '').trim() !== galleryTheatreFilter) {
+        return false;
+      }
+      if (q) {
+        const haystack = [
+          img.title,
+          img.credit,
+          img.callsign_credit,
+          img.theatre,
+          img.caption,
+          img.submitted_by_name,
+        ]
+          .filter(Boolean)
+          .join(' ')
+          .toLowerCase();
+        if (!haystack.includes(q)) return false;
+      }
+      return true;
+    });
+  }, [
+    communityImages,
+    galleryOnlyMine,
+    gallerySearchQuery,
+    galleryTheatreFilter,
+    mySubmissionIds,
+  ]);
+
+  const mySubmissionCounts = useMemo(() => {
+    let pending = 0;
+    let approved = 0;
+    let rejected = 0;
+    let alterationPending = 0;
+    mySubmissions.forEach((item) => {
+      if (item.status === 'approved') approved += 1;
+      else if (item.status === 'rejected') rejected += 1;
+      else pending += 1;
+      if (item.pending_alteration_request) alterationPending += 1;
+    });
+    return {
+      all: mySubmissions.length,
+      pending,
+      approved,
+      rejected,
+      alterationPending,
+    };
+  }, [mySubmissions]);
+
+  const filteredMySubmissions = useMemo(() => {
+    const q = mineSearchQuery.trim().toLowerCase();
+    return mySubmissions.filter((item) => {
+      if (mineStatusFilter === 'pending' && item.status !== 'pending') return false;
+      if (mineStatusFilter === 'approved' && item.status !== 'approved') return false;
+      if (mineStatusFilter === 'rejected' && item.status !== 'rejected') return false;
+      if (q) {
+        const haystack = [item.title, item.credit, item.callsign_credit, item.theatre, item.caption]
+          .filter(Boolean)
+          .join(' ')
+          .toLowerCase();
+        if (!haystack.includes(q)) return false;
+      }
+      return true;
+    });
+  }, [mineSearchQuery, mineStatusFilter, mySubmissions]);
+
+  const vettingBadgeCount = Number(counts.pending || 0) + Number(counts.alteration_requests || 0);
+
   return (
     <div className="space-y-6 pb-10 w-full max-w-[2400px] mx-auto">
       <PageHeader
-        ariaLabel="Hero Gallery Management breadcrumb"
+        ariaLabel="Hero Gallery breadcrumb"
         breadcrumbs={[
-          { label: 'S5 - Administration', icon: <Warehouse className="w-3.5 h-3.5" /> },
+          { label: 'S4 - Logistics', icon: <Warehouse className="w-3.5 h-3.5" /> },
           { label: 'Hero Gallery', icon: <Images className="w-3.5 h-3.5" /> },
         ]}
-        title="Hero Gallery Management"
-        subtitle="Vet community screenshot submissions, curate the Home spotlight rotation, edit pilot credits, and manage display order."
+        title="Hero Gallery"
+        subtitle={
+          canManage
+            ? 'Browse the full community spotlight gallery, manage your own screenshot submissions, and vet incoming submissions or alteration requests.'
+            : 'Browse all approved community screenshots, submit new DCS captures for the Home spotlight, and manage your own submissions.'
+        }
         actions={
           <div className="flex flex-wrap items-center gap-2">
             <button
               type="button"
               onClick={() => {
                 void loadGallery();
-                void refreshPendingHeroImagesCount();
+                if (canManage) {
+                  void refreshPendingHeroImagesCount();
+                }
               }}
               disabled={isLoading}
               className="px-3.5 py-2 rounded-xl bg-stone-950 hover:bg-stone-800 border border-stone-800 text-xs font-semibold text-stone-200 flex items-center gap-2 transition-colors cursor-pointer disabled:opacity-50"
@@ -862,13 +1265,675 @@ export const HeroGalleryManageView: React.FC = () => {
                 className="px-4 py-2 rounded-xl bg-amber-500 hover:bg-amber-400 text-stone-950 text-xs font-bold flex items-center gap-2 shadow-md shadow-amber-500/20 transition-all cursor-pointer"
               >
                 <CameraPlus className="w-4 h-4" />
-                <span>Upload Screenshot</span>
+                <span>{canManage ? 'Upload Screenshot' : 'Submit Screenshot'}</span>
               </button>
             )}
           </div>
         }
       />
 
+      {/* Multi-Purpose Mode Tabs */}
+      <div className="flex flex-wrap items-center gap-2 p-1.5 rounded-2xl border border-stone-800 bg-stone-950/75 w-fit">
+        <button
+          type="button"
+          onClick={() => setActiveViewTab('gallery')}
+          className={`px-4 py-2 rounded-xl text-xs font-semibold flex items-center gap-2 transition-all cursor-pointer ${
+            activeViewTab === 'gallery'
+              ? 'bg-amber-500 text-stone-950 font-bold shadow-md shadow-amber-500/20'
+              : 'text-stone-300 hover:text-stone-100 hover:bg-stone-900'
+          }`}
+        >
+          <Images className="w-4 h-4" />
+          <span>Community Gallery</span>
+          <span
+            className={`px-1.5 py-0.5 rounded-full text-[10px] font-mono tabular-nums ${
+              activeViewTab === 'gallery'
+                ? 'bg-stone-950/20 text-stone-950'
+                : 'bg-stone-900 text-stone-400'
+            }`}
+          >
+            {communityImages.length}
+          </span>
+        </button>
+
+        {(canSubmit || mySubmissions.length > 0) && (
+          <button
+            type="button"
+            onClick={() => setActiveViewTab('mine')}
+            className={`px-4 py-2 rounded-xl text-xs font-semibold flex items-center gap-2 transition-all cursor-pointer ${
+              activeViewTab === 'mine'
+                ? 'bg-amber-500 text-stone-950 font-bold shadow-md shadow-amber-500/20'
+                : 'text-stone-300 hover:text-stone-100 hover:bg-stone-900'
+            }`}
+          >
+            <UserIcon className="w-4 h-4" />
+            <span>My Submissions</span>
+            <span
+              className={`px-1.5 py-0.5 rounded-full text-[10px] font-mono tabular-nums ${
+                activeViewTab === 'mine'
+                  ? 'bg-stone-950/20 text-stone-950'
+                  : 'bg-stone-900 text-stone-400'
+              }`}
+            >
+              {mySubmissions.length}
+            </span>
+          </button>
+        )}
+
+        {canManage && (
+          <button
+            type="button"
+            onClick={() => setActiveViewTab('vetting')}
+            className={`px-4 py-2 rounded-xl text-xs font-semibold flex items-center gap-2 transition-all cursor-pointer ${
+              activeViewTab === 'vetting'
+                ? 'bg-amber-500 text-stone-950 font-bold shadow-md shadow-amber-500/20'
+                : 'text-stone-300 hover:text-stone-100 hover:bg-stone-900'
+            }`}
+          >
+            <ShieldCheck className="w-4 h-4" />
+            <span>Vetting &amp; Management</span>
+            {vettingBadgeCount > 0 && (
+              <span
+                className={`px-1.5 py-0.5 rounded-full text-[10px] font-mono tabular-nums font-bold ${
+                  activeViewTab === 'vetting'
+                    ? 'bg-stone-950/25 text-stone-950'
+                    : 'bg-amber-500/20 text-amber-300 border border-amber-500/40'
+                }`}
+              >
+                {vettingBadgeCount}
+              </span>
+            )}
+          </button>
+        )}
+      </div>
+
+      {errorMsg && activeViewTab !== 'vetting' && (
+        <div className="p-4 rounded-2xl bg-rose-950/45 border border-rose-500/40 text-xs text-rose-200 flex items-center justify-between gap-3">
+          <div className="flex items-center gap-2">
+            <WarningCircle className="w-4 h-4 text-rose-400 shrink-0" />
+            <span>{errorMsg}</span>
+          </div>
+          <button
+            type="button"
+            onClick={() => setErrorMsg(null)}
+            className="text-rose-300 hover:text-white cursor-pointer"
+          >
+            <X className="w-4 h-4" />
+          </button>
+        </div>
+      )}
+
+      {/* TAB 1: Community Gallery */}
+      {activeViewTab === 'gallery' && (
+        <div className="space-y-5">
+          <div className="p-3.5 rounded-2xl border border-stone-800 bg-stone-900/90 flex flex-col lg:flex-row lg:items-center justify-between gap-3">
+            <div className="flex items-center gap-2 flex-wrap">
+              <span className="inline-flex items-center gap-1 text-xs text-stone-400">
+                <Funnel className="w-3.5 h-3.5 text-amber-400" />
+                <span>Theatre:</span>
+              </span>
+              <select
+                value={galleryTheatreFilter}
+                onChange={(e) => setGalleryTheatreFilter(e.target.value)}
+                className="px-3 py-1.5 rounded-xl bg-stone-950 border border-stone-800 text-xs text-stone-200 focus:outline-none focus:border-amber-500/60"
+              >
+                <option value="all">All Theatres ({communityImages.length})</option>
+                {availableGalleryTheatres.map((theatreName) => (
+                  <option key={theatreName} value={theatreName}>
+                    {theatreName}
+                  </option>
+                ))}
+              </select>
+
+              {mySubmissionCounts.approved > 0 && (
+                <button
+                  type="button"
+                  onClick={() => setGalleryOnlyMine((prev) => !prev)}
+                  className={`px-3 py-1.5 rounded-xl text-xs font-semibold transition-colors cursor-pointer ${
+                    galleryOnlyMine
+                      ? 'bg-amber-500/20 border border-amber-400/60 text-amber-200'
+                      : 'bg-stone-950 hover:bg-stone-800 border border-stone-800 text-stone-300'
+                  }`}
+                >
+                  My Live Shots ({mySubmissionCounts.approved})
+                </button>
+              )}
+            </div>
+
+            <div className="relative w-full lg:w-72">
+              <MagnifyingGlass className="w-4 h-4 text-stone-400 absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none" />
+              <input
+                type="text"
+                value={gallerySearchQuery}
+                onChange={(e) => setGallerySearchQuery(e.target.value)}
+                placeholder="Search title, pilot, theatre..."
+                className="w-full pl-9 pr-8 py-1.5 rounded-xl bg-stone-950 border border-stone-800 text-xs text-stone-100 placeholder:text-stone-500 focus:outline-none focus:border-amber-500/60"
+              />
+              {gallerySearchQuery && (
+                <button
+                  type="button"
+                  onClick={() => setGallerySearchQuery('')}
+                  className="absolute right-2.5 top-1/2 -translate-y-1/2 text-stone-400 hover:text-stone-200 cursor-pointer"
+                  aria-label="Clear gallery search"
+                >
+                  <X className="w-3.5 h-3.5" />
+                </button>
+              )}
+            </div>
+          </div>
+
+          {isLoading && communityImages.length === 0 ? (
+            <div className="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-3 gap-5">
+              {[1, 2, 3].map((idx) => (
+                <div
+                  key={idx}
+                  className="rounded-3xl border border-stone-800 bg-stone-900/70 overflow-hidden animate-pulse"
+                >
+                  <div className="aspect-video bg-stone-800/70" />
+                  <div className="p-4 space-y-2.5">
+                    <div className="h-4 w-2/3 rounded bg-stone-800" />
+                    <div className="h-3 w-1/2 rounded bg-stone-800/80" />
+                  </div>
+                </div>
+              ))}
+            </div>
+          ) : filteredCommunityImages.length === 0 ? (
+            <div className="p-12 rounded-3xl border border-dashed border-stone-800 bg-stone-900/60 text-center space-y-3">
+              <Camera className="w-10 h-10 text-stone-600 mx-auto" />
+              <div className="space-y-1">
+                <h3 className="font-display font-bold text-base text-stone-200">
+                  No matching community screenshots
+                </h3>
+                <p className="text-xs text-stone-400 max-w-md mx-auto">
+                  {communityImages.length === 0
+                    ? 'No screenshots have been approved into the Hero Gallery yet.'
+                    : 'Try clearing your search or selecting a different theatre filter.'}
+                </p>
+              </div>
+              {galleryTheatreFilter !== 'all' || gallerySearchQuery || galleryOnlyMine ? (
+                <button
+                  type="button"
+                  onClick={() => {
+                    setGalleryTheatreFilter('all');
+                    setGallerySearchQuery('');
+                    setGalleryOnlyMine(false);
+                  }}
+                  className="px-4 py-2 rounded-xl bg-stone-800 hover:bg-stone-700 border border-stone-700 text-xs font-semibold text-stone-200 cursor-pointer"
+                >
+                  Clear Filters
+                </button>
+              ) : null}
+            </div>
+          ) : (
+            <div className="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-3 gap-5">
+              {filteredCommunityImages.map((img) => {
+                const isMine = mySubmissionIds.has(img.id);
+                const pendingAlt = isMine ? (img.pending_alteration_request ?? null) : null;
+                return (
+                  <div
+                    key={img.id}
+                    className="rounded-3xl border border-stone-800 bg-stone-900/90 overflow-hidden shadow-xl flex flex-col justify-between transition-all hover:border-stone-700"
+                  >
+                    <div>
+                      <div
+                        onClick={() => setInspectedImage(img)}
+                        className="relative aspect-video bg-stone-950 overflow-hidden group cursor-zoom-in"
+                      >
+                        <img
+                          src={img.image_url}
+                          alt={img.title}
+                          className="w-full h-full object-cover object-center group-hover:scale-[1.02] transition-transform duration-300"
+                        />
+                        <div className="absolute inset-x-0 top-0 h-14 bg-gradient-to-b from-stone-950/75 to-transparent pointer-events-none" />
+                        <div className="absolute inset-x-0 bottom-0 h-14 bg-gradient-to-t from-stone-950/75 to-transparent pointer-events-none" />
+
+                        <div className="absolute top-3 left-3 flex flex-wrap items-center gap-1.5">
+                          {isMine && (
+                            <span className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full text-[11px] font-bold bg-amber-500/25 text-amber-200 border border-amber-400/50 backdrop-blur-md">
+                              Your Shot
+                            </span>
+                          )}
+                          {pendingAlt && (
+                            <span className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full text-[11px] font-bold bg-sky-500/25 text-sky-200 border border-sky-400/50 backdrop-blur-md">
+                              <NotePencil className="w-3 h-3" />
+                              Alteration Pending
+                            </span>
+                          )}
+                        </div>
+
+                        <button
+                          type="button"
+                          onClick={(e) => {
+                            e.stopPropagation();
+                            setInspectedImage(img);
+                          }}
+                          className="absolute top-3 right-3 w-7 h-7 rounded-full bg-stone-950/80 hover:bg-stone-900 border border-stone-800 text-stone-300 hover:text-amber-300 flex items-center justify-center backdrop-blur-md transition-colors cursor-pointer"
+                          title="Inspect full image"
+                          aria-label="Inspect full image"
+                        >
+                          <ArrowsOut className="w-3.5 h-3.5" />
+                        </button>
+
+                        {img.theatre && (
+                          <span className="absolute bottom-2.5 left-3 px-2.5 py-0.5 rounded-full bg-stone-950/80 border border-stone-800 text-[11px] font-medium text-stone-200 backdrop-blur-md">
+                            {img.theatre}
+                          </span>
+                        )}
+                      </div>
+
+                      <div className="p-4 space-y-2">
+                        <h3 className="font-display font-bold text-base text-stone-100 leading-snug">
+                          {img.title}
+                        </h3>
+                        <div className="flex flex-wrap items-center gap-x-2 gap-y-0.5 text-xs text-stone-400">
+                          <span>
+                            Shot by <strong className="text-amber-300">{img.credit}</strong>
+                          </span>
+                          {img.approved_at && (
+                            <>
+                              <span className="text-stone-600">&bull;</span>
+                              <span>{formatShortDate(img.approved_at)}</span>
+                            </>
+                          )}
+                        </div>
+                        {img.caption && (
+                          <p className="text-xs text-stone-300 leading-relaxed line-clamp-2">
+                            {img.caption}
+                          </p>
+                        )}
+                      </div>
+                    </div>
+
+                    {isMine && (
+                      <div className="px-4 py-2.5 border-t border-stone-800/80 bg-stone-950/55 flex items-center justify-between gap-2">
+                        <span className="text-[11px] text-stone-400">Live in spotlight</span>
+                        <button
+                          type="button"
+                          onClick={() => openOwnerEditModal(img)}
+                          className="px-2.5 py-1 rounded-xl bg-sky-500/15 hover:bg-sky-500/25 border border-sky-500/35 text-sky-300 text-xs font-semibold inline-flex items-center gap-1 transition-colors cursor-pointer"
+                        >
+                          <NotePencil className="w-3.5 h-3.5" />
+                          <span>{pendingAlt ? 'Edit Alteration Request' : 'Request Alteration'}</span>
+                        </button>
+                      </div>
+                    )}
+                  </div>
+                );
+              })}
+            </div>
+          )}
+        </div>
+      )}
+
+      {/* TAB 2: My Submissions */}
+      {activeViewTab === 'mine' && (
+        <div className="space-y-5">
+          {/* Summary Strip */}
+          <div className="grid grid-cols-2 lg:grid-cols-4 gap-4">
+            <button
+              type="button"
+              onClick={() => setMineStatusFilter('all')}
+              className={`text-left p-4 rounded-2xl border transition-all cursor-pointer ${
+                mineStatusFilter === 'all'
+                  ? 'bg-stone-800/90 border-amber-400/60 shadow-lg'
+                  : 'bg-stone-900/90 border-stone-800 hover:border-stone-600'
+              }`}
+            >
+              <div className="flex items-center justify-between gap-2">
+                <span className="text-xs font-semibold uppercase tracking-wider text-stone-400">
+                  Total Submitted
+                </span>
+                <Images className="w-4 h-4 text-amber-400" />
+              </div>
+              <div className="mt-2 font-display text-2xl font-bold text-stone-100 tabular-nums">
+                {mySubmissionCounts.all}
+              </div>
+              <div className="text-[11px] text-stone-400 mt-0.5">All of your captures</div>
+            </button>
+
+            <button
+              type="button"
+              onClick={() =>
+                setMineStatusFilter((prev) => (prev === 'pending' ? 'all' : 'pending'))
+              }
+              className={`text-left p-4 rounded-2xl border transition-all cursor-pointer ${
+                mineStatusFilter === 'pending'
+                  ? 'bg-amber-500/15 border-amber-400/60 shadow-lg shadow-amber-500/10'
+                  : 'bg-stone-900/90 border-stone-800 hover:border-amber-500/40'
+              }`}
+            >
+              <div className="flex items-center justify-between gap-2">
+                <span className="text-xs font-semibold uppercase tracking-wider text-stone-400">
+                  Pending Review
+                </span>
+                <Clock className="w-4 h-4 text-amber-400" />
+              </div>
+              <div className="mt-2 font-display text-2xl font-bold text-amber-300 tabular-nums">
+                {mySubmissionCounts.pending}
+              </div>
+              <div className="text-[11px] text-stone-400 mt-0.5">Editable &amp; deletable</div>
+            </button>
+
+            <button
+              type="button"
+              onClick={() =>
+                setMineStatusFilter((prev) => (prev === 'approved' ? 'all' : 'approved'))
+              }
+              className={`text-left p-4 rounded-2xl border transition-all cursor-pointer ${
+                mineStatusFilter === 'approved'
+                  ? 'bg-emerald-500/15 border-emerald-400/60 shadow-lg shadow-emerald-500/10'
+                  : 'bg-stone-900/90 border-stone-800 hover:border-emerald-500/40'
+              }`}
+            >
+              <div className="flex items-center justify-between gap-2">
+                <span className="text-xs font-semibold uppercase tracking-wider text-stone-400">
+                  Approved
+                </span>
+                <CheckCircle className="w-4 h-4 text-emerald-400" />
+              </div>
+              <div className="mt-2 font-display text-2xl font-bold text-emerald-300 tabular-nums">
+                {mySubmissionCounts.approved}
+              </div>
+              <div className="text-[11px] text-stone-400 mt-0.5">
+                {mySubmissionCounts.alterationPending > 0
+                  ? `${mySubmissionCounts.alterationPending} alteration pending`
+                  : 'Alterations via request'}
+              </div>
+            </button>
+
+            <button
+              type="button"
+              onClick={() =>
+                setMineStatusFilter((prev) => (prev === 'rejected' ? 'all' : 'rejected'))
+              }
+              className={`text-left p-4 rounded-2xl border transition-all cursor-pointer ${
+                mineStatusFilter === 'rejected'
+                  ? 'bg-rose-500/15 border-rose-400/60 shadow-lg shadow-rose-500/10'
+                  : 'bg-stone-900/90 border-stone-800 hover:border-rose-500/40'
+              }`}
+            >
+              <div className="flex items-center justify-between gap-2">
+                <span className="text-xs font-semibold uppercase tracking-wider text-stone-400">
+                  Needs Revision
+                </span>
+                <XCircle className="w-4 h-4 text-rose-400" />
+              </div>
+              <div className="mt-2 font-display text-2xl font-bold text-rose-300 tabular-nums">
+                {mySubmissionCounts.rejected}
+              </div>
+              <div className="text-[11px] text-stone-400 mt-0.5">Edit to resubmit or delete</div>
+            </button>
+          </div>
+
+          {/* Filter Toolbar */}
+          <div className="p-3.5 rounded-2xl border border-stone-800 bg-stone-900/90 flex flex-col lg:flex-row lg:items-center justify-between gap-3">
+            <p className="text-xs text-stone-400">
+              Unapproved submissions can be edited or deleted directly. Approved screenshots require
+              a Council alteration request to update.
+            </p>
+
+            <div className="relative w-full lg:w-72">
+              <MagnifyingGlass className="w-4 h-4 text-stone-400 absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none" />
+              <input
+                type="text"
+                value={mineSearchQuery}
+                onChange={(e) => setMineSearchQuery(e.target.value)}
+                placeholder="Search your submissions..."
+                className="w-full pl-9 pr-8 py-1.5 rounded-xl bg-stone-950 border border-stone-800 text-xs text-stone-100 placeholder:text-stone-500 focus:outline-none focus:border-amber-500/60"
+              />
+              {mineSearchQuery && (
+                <button
+                  type="button"
+                  onClick={() => setMineSearchQuery('')}
+                  className="absolute right-2.5 top-1/2 -translate-y-1/2 text-stone-400 hover:text-stone-200 cursor-pointer"
+                  aria-label="Clear search"
+                >
+                  <X className="w-3.5 h-3.5" />
+                </button>
+              )}
+            </div>
+          </div>
+
+          {filteredMySubmissions.length === 0 ? (
+            <div className="p-12 rounded-3xl border border-dashed border-stone-800 bg-stone-900/60 text-center space-y-3">
+              <Camera className="w-10 h-10 text-stone-600 mx-auto" />
+              <div className="space-y-1">
+                <h3 className="font-display font-bold text-base text-stone-200">
+                  {mySubmissions.length === 0
+                    ? 'You have not submitted any screenshots yet'
+                    : 'No matching submissions'}
+                </h3>
+                <p className="text-xs text-stone-400 max-w-md mx-auto">
+                  {mySubmissions.length === 0
+                    ? 'Submit a clean widescreen screenshot from your latest sortie for a chance to be featured on the Home banner.'
+                    : 'Try clearing your search or status filter.'}
+                </p>
+              </div>
+              {mySubmissions.length === 0 && canSubmit ? (
+                <button
+                  type="button"
+                  onClick={() => setIsUploadModalOpen(true)}
+                  className="px-4 py-2 rounded-xl bg-amber-500 hover:bg-amber-400 text-stone-950 font-bold text-xs inline-flex items-center gap-1.5 transition-colors cursor-pointer"
+                >
+                  <CameraPlus className="w-4 h-4" />
+                  <span>Submit Your First Screenshot</span>
+                </button>
+              ) : (
+                <button
+                  type="button"
+                  onClick={() => {
+                    setMineStatusFilter('all');
+                    setMineSearchQuery('');
+                  }}
+                  className="px-4 py-2 rounded-xl bg-stone-800 hover:bg-stone-700 border border-stone-700 text-xs font-semibold text-stone-200 cursor-pointer"
+                >
+                  Clear Filters
+                </button>
+              )}
+            </div>
+          ) : (
+            <div className="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-3 gap-5">
+              {filteredMySubmissions.map((item) => {
+                const isApproved = item.status === 'approved';
+                const isBusy = mutatingId === item.id;
+                const pendingAlt = item.pending_alteration_request ?? null;
+                const latestAlt = item.latest_alteration_request ?? null;
+
+                const statusBadge = isApproved ? (
+                  <span className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full text-[11px] font-bold bg-emerald-500/20 text-emerald-300 border border-emerald-500/40 backdrop-blur-md">
+                    <CheckCircle className="w-3 h-3" />
+                    {item.is_active ? 'Approved & Live' : 'Approved (Benched)'}
+                  </span>
+                ) : item.status === 'rejected' ? (
+                  <span className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full text-[11px] font-bold bg-rose-500/20 text-rose-300 border border-rose-500/40 backdrop-blur-md">
+                    <XCircle className="w-3 h-3" />
+                    Rejected
+                  </span>
+                ) : (
+                  <span className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full text-[11px] font-bold bg-amber-500/25 text-amber-200 border border-amber-400/50 backdrop-blur-md">
+                    <Clock className="w-3 h-3" />
+                    Pending Review
+                  </span>
+                );
+
+                return (
+                  <div
+                    key={item.id}
+                    className={`rounded-3xl border bg-stone-900/90 overflow-hidden shadow-xl flex flex-col justify-between ${
+                      pendingAlt
+                        ? 'border-sky-500/45 ring-1 ring-sky-500/15'
+                        : item.status === 'rejected'
+                          ? 'border-rose-500/35'
+                          : 'border-stone-800'
+                    }`}
+                  >
+                    <div>
+                      <div
+                        onClick={() => setInspectedImage(item)}
+                        className="relative aspect-video bg-stone-950 overflow-hidden group cursor-zoom-in"
+                      >
+                        <img
+                          src={item.image_url}
+                          alt={item.title}
+                          className="w-full h-full object-cover object-center group-hover:scale-[1.02] transition-transform duration-300"
+                        />
+                        <div className="absolute inset-x-0 top-0 h-16 bg-gradient-to-b from-stone-950/75 to-transparent pointer-events-none" />
+                        <div className="absolute inset-x-0 bottom-0 h-14 bg-gradient-to-t from-stone-950/75 to-transparent pointer-events-none" />
+
+                        <div className="absolute top-3 left-3 flex flex-wrap items-center gap-1.5">
+                          {statusBadge}
+                          {pendingAlt && (
+                            <span className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full text-[11px] font-bold bg-sky-500/25 text-sky-200 border border-sky-400/50 backdrop-blur-md">
+                              <NotePencil className="w-3 h-3" />
+                              Alteration Pending
+                            </span>
+                          )}
+                        </div>
+
+                        <button
+                          type="button"
+                          onClick={(e) => {
+                            e.stopPropagation();
+                            setInspectedImage(item);
+                          }}
+                          className="absolute top-3 right-3 w-7 h-7 rounded-full bg-stone-950/80 hover:bg-stone-900 border border-stone-800 text-stone-300 hover:text-amber-300 flex items-center justify-center backdrop-blur-md transition-colors cursor-pointer"
+                          title="Inspect full image"
+                          aria-label="Inspect full image"
+                        >
+                          <ArrowsOut className="w-3.5 h-3.5" />
+                        </button>
+
+                        {item.theatre && (
+                          <span className="absolute bottom-2.5 left-3 px-2.5 py-0.5 rounded-full bg-stone-950/80 border border-stone-800 text-[11px] font-medium text-stone-200 backdrop-blur-md">
+                            {item.theatre}
+                          </span>
+                        )}
+                      </div>
+
+                      <div className="p-4 space-y-2.5">
+                        <div>
+                          <h3 className="font-display font-bold text-base text-stone-100 leading-snug">
+                            {item.title}
+                          </h3>
+                          <div className="flex flex-wrap items-center gap-x-2 gap-y-0.5 text-xs text-stone-400 mt-1">
+                            <span>
+                              Credit: <strong className="text-amber-300">{item.credit}</strong>
+                            </span>
+                            {item.created_at && (
+                              <>
+                                <span className="text-stone-600">&bull;</span>
+                                <span>Submitted {formatShortDate(item.created_at)}</span>
+                              </>
+                            )}
+                          </div>
+                        </div>
+
+                        {item.caption && (
+                          <p className="text-xs text-stone-300 leading-relaxed line-clamp-2">
+                            {item.caption}
+                          </p>
+                        )}
+
+                        {item.status === 'rejected' && item.rejection_reason && (
+                          <div className="p-2.5 rounded-xl bg-rose-950/40 border border-rose-500/30 text-xs text-rose-200">
+                            <span className="font-semibold text-rose-300">Review Note: </span>
+                            {item.rejection_reason}
+                          </div>
+                        )}
+
+                        {pendingAlt && (
+                          <div className="p-2.5 rounded-xl bg-sky-950/40 border border-sky-500/35 text-xs text-sky-200 space-y-1">
+                            <div className="font-semibold text-sky-300 flex items-center gap-1.5">
+                              <NotePencil className="w-3.5 h-3.5 shrink-0" />
+                              <span>
+                                Alteration Pending Review
+                                {pendingAlt.has_image_change ? ' (New Crop/Image)' : ''}
+                              </span>
+                            </div>
+                            {pendingAlt.request_note && (
+                              <p className="text-[11px] text-sky-200/90 line-clamp-2">
+                                {pendingAlt.request_note}
+                              </p>
+                            )}
+                          </div>
+                        )}
+
+                        {!pendingAlt &&
+                          latestAlt?.status === 'rejected' &&
+                          latestAlt.review_note && (
+                            <div className="p-2.5 rounded-xl bg-rose-950/35 border border-rose-500/25 text-xs text-rose-200">
+                              <span className="font-semibold text-rose-300">
+                                Alteration Declined:{' '}
+                              </span>
+                              {latestAlt.review_note}
+                            </div>
+                          )}
+                      </div>
+                    </div>
+
+                    <div className="px-4 py-3 border-t border-stone-800/80 bg-stone-950/55 flex flex-wrap items-center justify-between gap-2">
+                      {!isApproved ? (
+                        <>
+                          <button
+                            type="button"
+                            onClick={() => openOwnerEditModal(item)}
+                            disabled={isBusy}
+                            className="px-3 py-1.5 rounded-xl bg-amber-500/15 hover:bg-amber-500/25 border border-amber-500/40 text-amber-300 text-xs font-semibold flex items-center gap-1.5 transition-colors cursor-pointer disabled:opacity-50"
+                          >
+                            <PencilSimple className="w-3.5 h-3.5" />
+                            <span>
+                              {item.status === 'rejected' ? 'Edit & Resubmit' : 'Edit / Re-crop'}
+                            </span>
+                          </button>
+
+                          <button
+                            type="button"
+                            onClick={() => setDeletingImage(item)}
+                            disabled={isBusy}
+                            className="px-3 py-1.5 rounded-xl bg-rose-500/10 hover:bg-rose-500/20 border border-rose-500/35 text-rose-300 text-xs font-semibold flex items-center gap-1.5 transition-colors cursor-pointer disabled:opacity-50"
+                          >
+                            <Trash className="w-3.5 h-3.5" />
+                            <span>Delete</span>
+                          </button>
+                        </>
+                      ) : (
+                        <>
+                          <button
+                            type="button"
+                            onClick={() => openOwnerEditModal(item)}
+                            disabled={isBusy}
+                            className="px-3 py-1.5 rounded-xl bg-sky-500/15 hover:bg-sky-500/25 border border-sky-500/40 text-sky-300 text-xs font-semibold flex items-center gap-1.5 transition-colors cursor-pointer disabled:opacity-50"
+                          >
+                            <NotePencil className="w-3.5 h-3.5" />
+                            <span>
+                              {pendingAlt ? 'Edit Alteration Request' : 'Request Alteration'}
+                            </span>
+                          </button>
+
+                          {pendingAlt && (
+                            <button
+                              type="button"
+                              onClick={() => void handleWithdrawOwnAlteration(item)}
+                              disabled={isBusy}
+                              className="px-3 py-1.5 rounded-xl bg-stone-900 hover:bg-stone-800 border border-stone-700 text-stone-300 hover:text-rose-300 text-xs font-semibold transition-colors cursor-pointer disabled:opacity-50"
+                            >
+                              {isBusy ? 'Withdrawing...' : 'Withdraw'}
+                            </button>
+                          )}
+                        </>
+                      )}
+                    </div>
+                  </div>
+                );
+              })}
+            </div>
+          )}
+        </div>
+      )}
+
+      {/* TAB 3: Vetting & Management (Permission-Gated) */}
+      {activeViewTab === 'vetting' && canManage && (
+        <div className="space-y-6">
       {/* KPI Summary Cards */}
       <div className="grid grid-cols-2 lg:grid-cols-4 gap-4">
         <button
@@ -1388,6 +2453,8 @@ export const HeroGalleryManageView: React.FC = () => {
               </div>
             );
           })}
+        </div>
+      )}
         </div>
       )}
 
@@ -2264,6 +3331,363 @@ export const HeroGalleryManageView: React.FC = () => {
             document.body
           );
         })()}
+
+      {/* Owner Edit / Alteration Request Modal */}
+      {ownerEditingImage &&
+        typeof document !== 'undefined' &&
+        createPortal(
+          <div
+            onClick={() => {
+              if (mutatingId === null) setOwnerEditingImage(null);
+            }}
+            className="fixed inset-0 !m-0 w-screen h-screen z-[1475] bg-stone-950/85 backdrop-blur-md flex items-center justify-center p-4 sm:p-6 overflow-y-auto"
+            role="dialog"
+            aria-modal="true"
+            aria-label={
+              ownerEditMode === 'alteration'
+                ? 'Request Hero Image Alteration'
+                : 'Edit Hero Submission'
+            }
+          >
+            <div
+              onClick={(e) => e.stopPropagation()}
+              className="w-full max-w-3xl rounded-3xl border border-stone-800 bg-stone-900/95 shadow-2xl overflow-hidden flex flex-col max-h-[92vh]"
+            >
+              <div className="px-6 py-4 border-b border-stone-800 bg-stone-950/70 flex items-center justify-between gap-3 shrink-0">
+                <div className="flex items-center gap-3 min-w-0">
+                  <div
+                    className={`w-10 h-10 rounded-xl border flex items-center justify-center shrink-0 ${
+                      ownerEditMode === 'alteration'
+                        ? 'bg-sky-500/15 border-sky-500/35 text-sky-400'
+                        : 'bg-amber-500/15 border-amber-500/35 text-amber-400'
+                    }`}
+                  >
+                    {ownerEditMode === 'alteration' ? (
+                      <NotePencil className="w-5 h-5" />
+                    ) : (
+                      <PencilSimple className="w-5 h-5" />
+                    )}
+                  </div>
+                  <div className="min-w-0">
+                    <h3 className="font-display font-bold text-base text-stone-100 truncate">
+                      {ownerEditMode === 'alteration'
+                        ? ownerEditingImage.pending_alteration_request
+                          ? 'Edit Pending Alteration Request'
+                          : 'Request Alteration'
+                        : ownerEditingImage.status === 'rejected'
+                          ? 'Fix & Resubmit Screenshot'
+                          : 'Edit Pending Submission'}
+                    </h3>
+                    <p className="text-xs text-stone-400 truncate">
+                      {ownerEditMode === 'alteration'
+                        ? 'Propose text or crop/image changes for Council review before updating the live spotlight.'
+                        : 'Update your screenshot crop or metadata directly while awaiting approval.'}
+                    </p>
+                  </div>
+                </div>
+                <button
+                  type="button"
+                  onClick={() => {
+                    if (mutatingId === null) setOwnerEditingImage(null);
+                  }}
+                  className="w-8 h-8 rounded-xl bg-stone-900 hover:bg-stone-800 border border-stone-800 text-stone-400 hover:text-stone-100 flex items-center justify-center cursor-pointer"
+                >
+                  <X className="w-4 h-4" />
+                </button>
+              </div>
+
+              <form onSubmit={handleSaveOwnerEdit} className="flex-1 overflow-y-auto p-6 space-y-5">
+                {ownerEditError && (
+                  <div className="p-3 rounded-xl bg-rose-950/45 border border-rose-500/40 text-xs text-rose-200 flex items-start gap-2">
+                    <WarningCircle className="w-4 h-4 text-rose-400 shrink-0 mt-0.5" />
+                    <span>{ownerEditError}</span>
+                  </div>
+                )}
+
+                {ownerEditMode === 'direct' && ownerEditingImage.status === 'rejected' && (
+                  <div className="p-3 rounded-xl bg-amber-950/35 border border-amber-500/30 text-xs text-amber-200">
+                    Saving changes will automatically resubmit this screenshot to the Pending Review
+                    queue.
+                    {ownerEditingImage.rejection_reason && (
+                      <div className="mt-1 text-rose-200">
+                        <span className="font-semibold text-rose-300">Previous Note: </span>
+                        {ownerEditingImage.rejection_reason}
+                      </div>
+                    )}
+                  </div>
+                )}
+
+                {/* Screenshot / Crop Section */}
+                <div className="space-y-2">
+                  <div className="flex flex-wrap items-center justify-between gap-2">
+                    <label className="text-xs font-semibold uppercase tracking-wider text-stone-300">
+                      Screenshot &amp; 16:9 Crop
+                    </label>
+                    <div className="flex flex-wrap items-center gap-1.5">
+                      <button
+                        type="button"
+                        onClick={() => void handleOwnerRecropCurrent()}
+                        disabled={isPreparingOwnerImage || mutatingId !== null}
+                        className="px-2.5 py-1 rounded-lg bg-amber-500/15 hover:bg-amber-500/25 border border-amber-500/35 text-amber-300 text-[11px] font-semibold inline-flex items-center gap-1 transition-colors cursor-pointer disabled:opacity-50"
+                      >
+                        <Crop className="w-3.5 h-3.5" />
+                        <span>Re-crop Current</span>
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => ownerEditFileInputRef.current?.click()}
+                        disabled={isPreparingOwnerImage || mutatingId !== null}
+                        className="px-2.5 py-1 rounded-lg bg-stone-950 hover:bg-stone-800 border border-stone-700 text-stone-200 text-[11px] font-semibold inline-flex items-center gap-1 transition-colors cursor-pointer disabled:opacity-50"
+                      >
+                        <UploadSimple className="w-3.5 h-3.5" />
+                        <span>Replace Image</span>
+                      </button>
+                      {(ownerEditPrepared ||
+                        (ownerEditMode === 'alteration' &&
+                          !ownerClearProposedImage &&
+                          ownerEditingImage.pending_alteration_request?.has_image_change)) && (
+                        <button
+                          type="button"
+                          onClick={() => {
+                            setOwnerEditPrepared(null);
+                            setOwnerEditSource(null);
+                            setIsOwnerEditCropping(false);
+                            setOwnerClearProposedImage(true);
+                          }}
+                          disabled={mutatingId !== null}
+                          className="px-2.5 py-1 rounded-lg bg-stone-950 hover:bg-stone-800 border border-stone-700 text-stone-400 hover:text-stone-200 text-[11px] font-semibold transition-colors cursor-pointer disabled:opacity-50"
+                        >
+                          Revert Image
+                        </button>
+                      )}
+                    </div>
+                  </div>
+
+                  <input
+                    ref={ownerEditFileInputRef}
+                    type="file"
+                    accept={HERO_FILE_ACCEPT}
+                    onChange={(e) => {
+                      const file = e.target.files?.[0];
+                      e.target.value = '';
+                      void handleOwnerReplacementFile(file);
+                    }}
+                    className="hidden"
+                  />
+
+                  {isPreparingOwnerImage ? (
+                    <div className="p-8 rounded-2xl border border-stone-800 bg-stone-950/70 text-center space-y-2">
+                      <ArrowsClockwise className="w-7 h-7 text-amber-400 animate-spin mx-auto" />
+                      <p className="text-xs text-stone-300">Loading screenshot for cropping...</p>
+                    </div>
+                  ) : isOwnerEditCropping && ownerEditSource ? (
+                    <div className="rounded-2xl border border-amber-500/35 bg-stone-950/70 p-3.5 space-y-3">
+                      <HeroImageCropper
+                        src={ownerEditSource.src}
+                        naturalWidth={ownerEditSource.naturalWidth}
+                        naturalHeight={ownerEditSource.naturalHeight}
+                        transform={ownerEditCropTransform}
+                        onChange={setOwnerEditCropTransform}
+                        disabled={mutatingId !== null || isPreparingOwnerImage}
+                      />
+                      <div className="flex items-center justify-end gap-2">
+                        <button
+                          type="button"
+                          onClick={() => setIsOwnerEditCropping(false)}
+                          disabled={isPreparingOwnerImage}
+                          className="px-3 py-1.5 rounded-xl bg-stone-900 hover:bg-stone-800 border border-stone-700 text-xs font-semibold text-stone-300 cursor-pointer"
+                        >
+                          Cancel Crop
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => void handleApplyOwnerCrop()}
+                          disabled={isPreparingOwnerImage || mutatingId !== null}
+                          className="px-3.5 py-1.5 rounded-xl bg-amber-500 hover:bg-amber-400 text-stone-950 text-xs font-bold inline-flex items-center gap-1.5 cursor-pointer disabled:opacity-50"
+                        >
+                          <Check className="w-3.5 h-3.5" weight="bold" />
+                          <span>Apply Crop</span>
+                        </button>
+                      </div>
+                    </div>
+                  ) : (
+                    <div className="rounded-2xl overflow-hidden border border-stone-800 bg-stone-950">
+                      <div className="relative aspect-video">
+                        <img
+                          src={
+                            ownerEditPrepared
+                              ? ownerEditPrepared.dataUrl
+                              : ownerEditMode === 'alteration' &&
+                                  !ownerClearProposedImage &&
+                                  ownerEditingImage.pending_alteration_request?.image_url
+                                ? ownerEditingImage.pending_alteration_request.image_url
+                                : ownerEditingImage.image_url
+                          }
+                          alt={ownerEditTitle || ownerEditingImage.title}
+                          className="w-full h-full object-cover"
+                        />
+                        {(ownerEditPrepared ||
+                          (ownerEditMode === 'alteration' &&
+                            !ownerClearProposedImage &&
+                            ownerEditingImage.pending_alteration_request?.has_image_change)) && (
+                          <span className="absolute top-3 left-3 px-2.5 py-0.5 rounded-full bg-amber-500/90 text-stone-950 text-[11px] font-bold">
+                            {ownerEditPrepared ? 'Updated Crop Ready' : 'Proposed Image Attached'}
+                          </span>
+                        )}
+                      </div>
+                    </div>
+                  )}
+                </div>
+
+                {/* Metadata Inputs */}
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+                  <div className="space-y-1.5 sm:col-span-2">
+                    <label
+                      htmlFor="hero-owner-edit-title"
+                      className="block text-xs font-semibold uppercase tracking-wider text-stone-300"
+                    >
+                      Title <span className="text-amber-400">*</span>
+                    </label>
+                    <input
+                      id="hero-owner-edit-title"
+                      type="text"
+                      value={ownerEditTitle}
+                      onChange={(e) => setOwnerEditTitle(e.target.value)}
+                      maxLength={120}
+                      required
+                      className="w-full px-3.5 py-2 rounded-xl bg-stone-950 border border-stone-800 text-sm text-stone-100 focus:outline-none focus:border-amber-500/60"
+                    />
+                  </div>
+
+                  <div className="space-y-1.5">
+                    <label
+                      htmlFor="hero-owner-edit-credit"
+                      className="block text-xs font-semibold uppercase tracking-wider text-stone-300"
+                    >
+                      Pilot Credit / Callsign
+                    </label>
+                    <input
+                      id="hero-owner-edit-credit"
+                      type="text"
+                      value={ownerEditCredit}
+                      onChange={(e) => setOwnerEditCredit(e.target.value)}
+                      maxLength={80}
+                      placeholder={memberProfile.callsign || 'Leave blank for account callsign'}
+                      className="w-full px-3.5 py-2 rounded-xl bg-stone-950 border border-stone-800 text-sm text-stone-100 focus:outline-none focus:border-amber-500/60"
+                    />
+                  </div>
+
+                  <div className="space-y-1.5">
+                    <label
+                      htmlFor="hero-owner-edit-theatre"
+                      className="block text-xs font-semibold uppercase tracking-wider text-stone-300"
+                    >
+                      DCS Theatre / Map
+                    </label>
+                    <input
+                      id="hero-owner-edit-theatre"
+                      type="text"
+                      list="gtfo-hero-owner-theatres"
+                      value={ownerEditTheatre}
+                      onChange={(e) => setOwnerEditTheatre(e.target.value)}
+                      maxLength={80}
+                      placeholder="e.g. Syria, Caucasus, Kola"
+                      className="w-full px-3.5 py-2 rounded-xl bg-stone-950 border border-stone-800 text-sm text-stone-100 focus:outline-none focus:border-amber-500/60"
+                    />
+                    <datalist id="gtfo-hero-owner-theatres">
+                      {theatres.map((t) => (
+                        <option key={t} value={t} />
+                      ))}
+                    </datalist>
+                  </div>
+
+                  <div className="space-y-1.5 sm:col-span-2">
+                    <label
+                      htmlFor="hero-owner-edit-caption"
+                      className="block text-xs font-semibold uppercase tracking-wider text-stone-300"
+                    >
+                      Caption / Sortie Context
+                    </label>
+                    <textarea
+                      id="hero-owner-edit-caption"
+                      value={ownerEditCaption}
+                      onChange={(e) => setOwnerEditCaption(e.target.value)}
+                      maxLength={1000}
+                      rows={3}
+                      className="w-full px-3.5 py-2 rounded-xl bg-stone-950 border border-stone-800 text-sm text-stone-100 focus:outline-none focus:border-amber-500/60 resize-none"
+                    />
+                  </div>
+
+                  {ownerEditMode === 'alteration' && (
+                    <div className="space-y-1.5 sm:col-span-2">
+                      <label
+                        htmlFor="hero-owner-edit-note"
+                        className="block text-xs font-semibold uppercase tracking-wider text-stone-300"
+                      >
+                        Alteration Note (Optional)
+                      </label>
+                      <textarea
+                        id="hero-owner-edit-note"
+                        value={ownerEditNote}
+                        onChange={(e) => setOwnerEditNote(e.target.value)}
+                        maxLength={1000}
+                        rows={2}
+                        placeholder="Briefly explain what you fixed (e.g. fixed spelling in title, tightened crop)..."
+                        className="w-full px-3.5 py-2 rounded-xl bg-stone-950 border border-stone-800 text-sm text-stone-100 placeholder:text-stone-500 focus:outline-none focus:border-sky-500/60 resize-none"
+                      />
+                    </div>
+                  )}
+                </div>
+
+                <div className="pt-3 border-t border-stone-800 flex items-center justify-end gap-2">
+                  <button
+                    type="button"
+                    onClick={() => setOwnerEditingImage(null)}
+                    disabled={mutatingId !== null}
+                    className="px-4 py-2 rounded-xl bg-stone-950 hover:bg-stone-800 border border-stone-800 text-xs font-semibold text-stone-300 cursor-pointer disabled:opacity-50"
+                  >
+                    Cancel
+                  </button>
+                  <button
+                    type="submit"
+                    disabled={mutatingId !== null || isPreparingOwnerImage || !ownerEditTitle.trim()}
+                    className={`px-5 py-2 rounded-xl text-xs font-bold inline-flex items-center gap-2 transition-all cursor-pointer disabled:opacity-50 ${
+                      ownerEditMode === 'alteration'
+                        ? 'bg-sky-500 hover:bg-sky-400 text-stone-950 shadow-md shadow-sky-500/20'
+                        : 'bg-amber-500 hover:bg-amber-400 text-stone-950 shadow-md shadow-amber-500/20'
+                    }`}
+                  >
+                    {mutatingId !== null ? (
+                      <>
+                        <ArrowsClockwise className="w-3.5 h-3.5 animate-spin" />
+                        <span>Saving...</span>
+                      </>
+                    ) : ownerEditMode === 'alteration' ? (
+                      <>
+                        <NotePencil className="w-3.5 h-3.5" />
+                        <span>
+                          {ownerEditingImage.pending_alteration_request
+                            ? 'Update Alteration Request'
+                            : 'Submit Alteration Request'}
+                        </span>
+                      </>
+                    ) : (
+                      <>
+                        <Check className="w-3.5 h-3.5" weight="bold" />
+                        <span>
+                          {ownerEditingImage.status === 'rejected'
+                            ? 'Save & Resubmit'
+                            : 'Save Changes'}
+                        </span>
+                      </>
+                    )}
+                  </button>
+                </div>
+              </form>
+            </div>
+          </div>,
+          document.body
+        )}
 
       {/* Floating Drag Preview Chip */}
       {draggedImageId !== null &&

@@ -420,20 +420,22 @@ export const Sidebar: React.FC = () => {
               ? 'bg-amber-500 text-stone-950 font-bold animate-pulse'
               : 'bg-stone-800 text-stone-300',
         },
+        {
+          id: 'hero_images',
+          label: 'Hero Gallery',
+          icon: <Images className="w-[18px] h-[18px]" />,
+          badge:
+            canViewSection('hero_images') && pendingHeroImagesCount > 0
+              ? pendingHeroImagesCount
+              : undefined,
+          badgeColor: 'bg-amber-500/20 text-amber-300 border border-amber-500/40 font-bold',
+        },
       ],
     },
     {
       title: 'S5 - Administration',
       icon: <ShieldCheck className="w-4 h-4" />,
       items: [
-        {
-          id: 'hero_images',
-          sectionKey: 'hero_images',
-          label: 'Hero Gallery',
-          icon: <Images className="w-[18px] h-[18px]" />,
-          badge: pendingHeroImagesCount > 0 ? pendingHeroImagesCount : undefined,
-          badgeColor: 'bg-amber-500/20 text-amber-300 border border-amber-500/40 font-bold',
-        },
         {
           id: 'awards_manage',
           sectionKey: 'awards_manage',

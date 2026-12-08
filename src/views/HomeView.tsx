@@ -1104,9 +1104,7 @@ export const HomeView: React.FC = () => {
             void refreshPendingHeroImagesCount();
           }
         }}
-        onOpenManagement={
-          canViewSection('hero_images') ? () => setActiveTab('hero_images') : undefined
-        }
+        onOpenManagement={() => setActiveTab('hero_images')}
       />
     </div>
   );
