@@ -19,6 +19,26 @@ export interface HeroImagesResponse {
 }
 
 export type HeroImageStatus = 'pending' | 'approved' | 'rejected';
+export type HeroImageAlterationStatus = 'pending' | 'approved' | 'rejected' | 'cancelled';
+
+export interface HeroImageAlterationRequestItem {
+  id: number;
+  hero_image_id: number;
+  title: string | null;
+  callsign_credit: string | null;
+  theatre: string | null;
+  caption: string | null;
+  image_url: string | null;
+  has_image_change: boolean;
+  request_note: string | null;
+  status: HeroImageAlterationStatus | string;
+  requested_by_name: string | null;
+  reviewed_by_name: string | null;
+  reviewed_at: string | null;
+  review_note: string | null;
+  created_at: string | null;
+  updated_at: string | null;
+}
 
 export interface ManagedHeroImageItem {
   id: number;
@@ -38,6 +58,8 @@ export interface ManagedHeroImageItem {
   submitted_by_id: number | null;
   created_at: string | null;
   updated_at: string | null;
+  pending_alteration_request?: HeroImageAlterationRequestItem | null;
+  latest_alteration_request?: HeroImageAlterationRequestItem | null;
 }
 
 export interface HeroImagesCounts {
@@ -47,6 +69,7 @@ export interface HeroImagesCounts {
   active: number;
   benched: number;
   rejected: number;
+  alteration_requests?: number;
 }
 
 export interface ManagedHeroImagesResponse {
@@ -88,10 +111,22 @@ export interface HeroImageUpdatePayload {
   filename?: string | null;
 }
 
+export interface HeroImageAlterationPayload {
+  title: string;
+  callsign_credit?: string | null;
+  theatre?: string | null;
+  caption?: string | null;
+  image_data_url?: string | null;
+  filename?: string | null;
+  request_note?: string | null;
+  clear_proposed_image?: boolean;
+}
+
 export interface HeroImageMutationResponse {
   success: boolean;
   message?: string;
   image: ManagedHeroImageItem;
+  alteration_request?: HeroImageAlterationRequestItem;
   permissions?: HeroImagesPermissions;
 }
 
@@ -249,6 +284,65 @@ export async function reorderHeroImages(
     `${cleanBase}/hero-images/reorder`,
     'POST',
     { ordered_ids: orderedIds },
+    token
+  );
+}
+
+export async function requestHeroImageAlteration(
+  baseUrl: string,
+  id: number,
+  payload: HeroImageAlterationPayload,
+  token?: string
+): Promise<HeroImageMutationResponse> {
+  const cleanBase = normalizeCompanionBaseUrl(baseUrl);
+  return await sendPortalApiRequest<HeroImageMutationResponse>(
+    `${cleanBase}/hero-images/${id}/alteration-request`,
+    'POST',
+    payload,
+    token
+  );
+}
+
+export async function cancelHeroImageAlteration(
+  baseUrl: string,
+  id: number,
+  token?: string
+): Promise<HeroImageMutationResponse> {
+  const cleanBase = normalizeCompanionBaseUrl(baseUrl);
+  return await sendPortalApiRequest<HeroImageMutationResponse>(
+    `${cleanBase}/hero-images/${id}/alteration-request`,
+    'DELETE',
+    undefined,
+    token
+  );
+}
+
+export async function approveHeroImageAlteration(
+  baseUrl: string,
+  id: number,
+  reviewNote?: string,
+  token?: string
+): Promise<HeroImageMutationResponse> {
+  const cleanBase = normalizeCompanionBaseUrl(baseUrl);
+  return await sendPortalApiRequest<HeroImageMutationResponse>(
+    `${cleanBase}/hero-images/${id}/alteration-request/approve`,
+    'POST',
+    reviewNote && reviewNote.trim() ? { review_note: reviewNote.trim() } : {},
+    token
+  );
+}
+
+export async function rejectHeroImageAlteration(
+  baseUrl: string,
+  id: number,
+  reviewNote: string,
+  token?: string
+): Promise<HeroImageMutationResponse> {
+  const cleanBase = normalizeCompanionBaseUrl(baseUrl);
+  return await sendPortalApiRequest<HeroImageMutationResponse>(
+    `${cleanBase}/hero-images/${id}/alteration-request/reject`,
+    'POST',
+    { review_note: reviewNote },
     token
   );
 }

@@ -3921,7 +3921,9 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         userSession?.accessToken
       );
       if (res?.success && res.counts) {
-        setPendingHeroImagesCount(Number(res.counts.pending || 0));
+        setPendingHeroImagesCount(
+          Number(res.counts.pending || 0) + Number(res.counts.alteration_requests || 0)
+        );
       }
     } catch {
       // Non-blocking background sync

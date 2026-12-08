@@ -15,6 +15,7 @@ import {
   Funnel,
   Images,
   MagnifyingGlass,
+  NotePencil,
   PencilSimple,
   Trash,
   UploadSimple,
@@ -30,12 +31,14 @@ import { STATIC_CONFIG } from '../config/constants';
 import { useApp } from '../context/AppContext';
 import {
   approveHeroImage,
+  approveHeroImageAlteration,
   deleteHeroImage,
   fetchManagedHeroImages,
   HeroImagesCounts,
   HeroImageStatus,
   ManagedHeroImageItem,
   rejectHeroImage,
+  rejectHeroImageAlteration,
   reorderHeroImages,
   updateHeroImage,
 } from '../services/heroService';
@@ -52,7 +55,13 @@ import {
   renderCroppedOptimizedHeroImage,
 } from '../utils/heroImageProcessing';
 
-type HeroStatusFilter = 'all' | 'pending' | 'approved' | 'benched' | 'rejected';
+type HeroStatusFilter =
+  | 'all'
+  | 'pending'
+  | 'alteration_requests'
+  | 'approved'
+  | 'benched'
+  | 'rejected';
 
 const QUICK_REJECTION_REASONS = [
   'HUD, FPS counter, or overlay clutter visible',
@@ -68,6 +77,7 @@ const EMPTY_COUNTS: HeroImagesCounts = {
   active: 0,
   benched: 0,
   rejected: 0,
+  alteration_requests: 0,
 };
 
 export const HeroGalleryManageView: React.FC = () => {
@@ -115,6 +125,12 @@ export const HeroGalleryManageView: React.FC = () => {
   const [rejectError, setRejectError] = useState<string | null>(null);
 
   const [deletingImage, setDeletingImage] = useState<ManagedHeroImageItem | null>(null);
+
+  const [reviewingAlterationImage, setReviewingAlterationImage] =
+    useState<ManagedHeroImageItem | null>(null);
+  const [alterationDeclineReason, setAlterationDeclineReason] = useState('');
+  const [showDeclineAlterationForm, setShowDeclineAlterationForm] = useState(false);
+  const [alterationReviewError, setAlterationReviewError] = useState<string | null>(null);
 
   // Crop & Optimize existing image modal state
   const [croppingImage, setCroppingImage] = useState<ManagedHeroImageItem | null>(null);
@@ -170,6 +186,8 @@ export const HeroGalleryManageView: React.FC = () => {
       if (e.key !== 'Escape') return;
       if (deletingImage && mutatingId === null) {
         setDeletingImage(null);
+      } else if (reviewingAlterationImage && mutatingId === null) {
+        setReviewingAlterationImage(null);
       } else if (rejectingImage && mutatingId === null) {
         setRejectingImage(null);
       } else if (croppingImage && mutatingId === null) {
@@ -182,7 +200,15 @@ export const HeroGalleryManageView: React.FC = () => {
     };
     window.addEventListener('keydown', handleKeyDown);
     return () => window.removeEventListener('keydown', handleKeyDown);
-  }, [croppingImage, deletingImage, editingImage, inspectedImage, mutatingId, rejectingImage]);
+  }, [
+    croppingImage,
+    deletingImage,
+    editingImage,
+    inspectedImage,
+    mutatingId,
+    rejectingImage,
+    reviewingAlterationImage,
+  ]);
 
   useEffect(() => {
     if (!orderSavedAt) return;
@@ -412,6 +438,9 @@ export const HeroGalleryManageView: React.FC = () => {
     const q = searchQuery.trim().toLowerCase();
     return images.filter((img) => {
       if (statusFilter === 'pending' && img.status !== 'pending') return false;
+      if (statusFilter === 'alteration_requests' && !img.pending_alteration_request) {
+        return false;
+      }
       if (statusFilter === 'approved' && !(img.status === 'approved' && img.is_active)) {
         return false;
       }
@@ -708,6 +737,82 @@ export const HeroGalleryManageView: React.FC = () => {
     }
   };
 
+  const openAlterationReviewModal = (img: ManagedHeroImageItem) => {
+    setReviewingAlterationImage(img);
+    setAlterationDeclineReason('');
+    setShowDeclineAlterationForm(false);
+    setAlterationReviewError(null);
+  };
+
+  const handleApproveAlteration = async () => {
+    if (!reviewingAlterationImage || !canApprove || mutatingId !== null) return;
+    setAlterationReviewError(null);
+    setMutatingId(reviewingAlterationImage.id);
+    try {
+      const res = await approveHeroImageAlteration(
+        baseUrl,
+        reviewingAlterationImage.id,
+        undefined,
+        userSession?.accessToken
+      );
+      if (inspectedImage?.id === reviewingAlterationImage.id) {
+        setInspectedImage(res.image);
+      }
+      setReviewingAlterationImage(null);
+      await loadGallery();
+      await refreshPendingHeroImagesCount();
+      addNotification({
+        title: 'Alteration Request Approved',
+        message: `Applied requested changes to "${res.image.title}".`,
+        category: 'app',
+        actionTab: 'hero_images',
+      });
+    } catch (err) {
+      setAlterationReviewError(
+        err instanceof Error ? err.message : 'Failed to approve alteration request.'
+      );
+    } finally {
+      setMutatingId(null);
+    }
+  };
+
+  const handleDeclineAlteration = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!reviewingAlterationImage || !canApprove || mutatingId !== null) return;
+    if (!alterationDeclineReason.trim()) {
+      setAlterationReviewError('Please provide a reason for declining this alteration request.');
+      return;
+    }
+    setAlterationReviewError(null);
+    setMutatingId(reviewingAlterationImage.id);
+    try {
+      const res = await rejectHeroImageAlteration(
+        baseUrl,
+        reviewingAlterationImage.id,
+        alterationDeclineReason.trim(),
+        userSession?.accessToken
+      );
+      if (inspectedImage?.id === reviewingAlterationImage.id) {
+        setInspectedImage(res.image);
+      }
+      setReviewingAlterationImage(null);
+      await loadGallery();
+      await refreshPendingHeroImagesCount();
+      addNotification({
+        title: 'Alteration Request Declined',
+        message: `Declined requested changes for "${res.image.title}".`,
+        category: 'app',
+        actionTab: 'hero_images',
+      });
+    } catch (err) {
+      setAlterationReviewError(
+        err instanceof Error ? err.message : 'Failed to decline alteration request.'
+      );
+    } finally {
+      setMutatingId(null);
+    }
+  };
+
   const toggleKpiFilter = (next: HeroStatusFilter) => {
     setStatusFilter((prev) => (prev === next ? 'all' : next));
   };
@@ -715,6 +820,11 @@ export const HeroGalleryManageView: React.FC = () => {
   const filterPills: Array<{ id: HeroStatusFilter; label: string; count: number }> = [
     { id: 'all', label: 'All Submissions', count: counts.all },
     { id: 'pending', label: 'Pending Review', count: counts.pending },
+    {
+      id: 'alteration_requests',
+      label: 'Alteration Requests',
+      count: Number(counts.alteration_requests || 0),
+    },
     { id: 'approved', label: 'Live in Rotation', count: counts.active },
     { id: 'benched', label: 'Benched', count: counts.benched },
     { id: 'rejected', label: 'Rejected', count: counts.rejected },
@@ -1060,6 +1170,12 @@ export const HeroGalleryManageView: React.FC = () => {
 
                     <div className="absolute top-3 left-3 flex flex-wrap items-center gap-1.5">
                       {statusBadge}
+                      {img.pending_alteration_request && (
+                        <span className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full text-[11px] font-bold bg-sky-500/25 text-sky-200 border border-sky-400/50 backdrop-blur-md">
+                          <NotePencil className="w-3 h-3" />
+                          Alteration Requested
+                        </span>
+                      )}
                       {canReorder ? (
                         <span
                           data-hero-drag-handle="true"
@@ -1143,6 +1259,25 @@ export const HeroGalleryManageView: React.FC = () => {
                         {img.rejection_reason}
                       </div>
                     )}
+
+                    {img.pending_alteration_request && (
+                      <div className="p-2.5 rounded-xl bg-sky-950/40 border border-sky-500/35 text-xs text-sky-200 space-y-1">
+                        <div className="font-semibold text-sky-300 flex items-center gap-1.5">
+                          <NotePencil className="w-3.5 h-3.5 shrink-0" />
+                          <span>
+                            Alteration Requested
+                            {img.pending_alteration_request.has_image_change
+                              ? ' (New Crop/Image)'
+                              : ''}
+                          </span>
+                        </div>
+                        {img.pending_alteration_request.request_note && (
+                          <p className="text-[11px] text-sky-200/90 line-clamp-2">
+                            {img.pending_alteration_request.request_note}
+                          </p>
+                        )}
+                      </div>
+                    )}
                   </div>
                 </div>
 
@@ -1150,6 +1285,18 @@ export const HeroGalleryManageView: React.FC = () => {
                 {(canApprove || canUpdate || canDelete) && (
                   <div className="px-4 py-3 border-t border-stone-800/80 bg-stone-950/55 flex flex-wrap items-center justify-between gap-2">
                     <div className="flex flex-wrap items-center gap-1.5">
+                      {canApprove && img.pending_alteration_request && (
+                        <button
+                          type="button"
+                          onClick={() => openAlterationReviewModal(img)}
+                          disabled={isBusy}
+                          className="px-2.5 py-1.5 rounded-xl bg-sky-500/20 hover:bg-sky-500/30 border border-sky-400/50 text-sky-200 text-xs font-bold flex items-center gap-1 transition-colors cursor-pointer disabled:opacity-50"
+                        >
+                          <NotePencil className="w-3.5 h-3.5" />
+                          <span>Review Alteration</span>
+                        </button>
+                      )}
+
                       {canApprove && img.status !== 'approved' && (
                         <button
                           type="button"
@@ -1858,6 +2005,265 @@ export const HeroGalleryManageView: React.FC = () => {
           </div>,
           document.body
         )}
+
+      {/* Review Alteration Request Modal */}
+      {reviewingAlterationImage &&
+        reviewingAlterationImage.pending_alteration_request &&
+        typeof document !== 'undefined' &&
+        (() => {
+          const alt = reviewingAlterationImage.pending_alteration_request;
+          const fieldDiffs: Array<{
+            label: string;
+            current: string;
+            proposed: string;
+            changed: boolean;
+          }> = [
+            {
+              label: 'Title',
+              current: reviewingAlterationImage.title || '—',
+              proposed: alt.title || '—',
+              changed: (alt.title || '') !== (reviewingAlterationImage.title || ''),
+            },
+            {
+              label: 'Pilot Credit',
+              current: reviewingAlterationImage.callsign_credit || '—',
+              proposed: alt.callsign_credit || '—',
+              changed:
+                (alt.callsign_credit || '') !==
+                (reviewingAlterationImage.callsign_credit || ''),
+            },
+            {
+              label: 'Theatre',
+              current: reviewingAlterationImage.theatre || '—',
+              proposed: alt.theatre || '—',
+              changed: (alt.theatre || '') !== (reviewingAlterationImage.theatre || ''),
+            },
+            {
+              label: 'Caption',
+              current: reviewingAlterationImage.caption || '—',
+              proposed: alt.caption || '—',
+              changed: (alt.caption || '') !== (reviewingAlterationImage.caption || ''),
+            },
+          ];
+
+          return createPortal(
+            <div
+              onClick={() => {
+                if (mutatingId === null) setReviewingAlterationImage(null);
+              }}
+              className="fixed inset-0 !m-0 w-screen h-screen z-[1475] bg-stone-950/85 backdrop-blur-md flex items-center justify-center p-4 sm:p-6 overflow-y-auto"
+              role="dialog"
+              aria-modal="true"
+              aria-label="Review Alteration Request"
+            >
+              <div
+                onClick={(e) => e.stopPropagation()}
+                className="w-full max-w-3xl rounded-3xl border border-sky-500/35 bg-stone-900/95 shadow-2xl overflow-hidden flex flex-col max-h-[92vh]"
+              >
+                <div className="px-6 py-4 border-b border-stone-800 bg-stone-950/70 flex items-center justify-between gap-3 shrink-0">
+                  <div className="flex items-center gap-3 min-w-0">
+                    <div className="w-10 h-10 rounded-xl bg-sky-500/15 border border-sky-500/35 text-sky-400 flex items-center justify-center shrink-0">
+                      <NotePencil className="w-5 h-5" />
+                    </div>
+                    <div className="min-w-0">
+                      <h3 className="font-display font-bold text-base text-stone-100 truncate">
+                        Review Alteration Request
+                      </h3>
+                      <p className="text-xs text-stone-400 truncate">
+                        Requested by {alt.requested_by_name || reviewingAlterationImage.credit}
+                        {alt.created_at ? ` on ${formatShortDate(alt.created_at)}` : ''}
+                      </p>
+                    </div>
+                  </div>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      if (mutatingId === null) setReviewingAlterationImage(null);
+                    }}
+                    className="w-8 h-8 rounded-xl bg-stone-900 hover:bg-stone-800 border border-stone-800 text-stone-400 hover:text-stone-100 flex items-center justify-center cursor-pointer"
+                  >
+                    <X className="w-4 h-4" />
+                  </button>
+                </div>
+
+                <div className="flex-1 overflow-y-auto p-6 space-y-5">
+                  {alterationReviewError && (
+                    <div className="p-3 rounded-xl bg-rose-950/45 border border-rose-500/40 text-xs text-rose-200 flex items-center gap-2">
+                      <WarningCircle className="w-4 h-4 text-rose-400 shrink-0" />
+                      <span>{alterationReviewError}</span>
+                    </div>
+                  )}
+
+                  {alt.request_note && (
+                    <div className="p-3.5 rounded-2xl bg-sky-950/35 border border-sky-500/30 text-xs text-sky-100 space-y-1">
+                      <div className="text-[11px] font-bold uppercase tracking-wider text-sky-300">
+                        Submitter Note
+                      </div>
+                      <p className="leading-relaxed">{alt.request_note}</p>
+                    </div>
+                  )}
+
+                  {alt.has_image_change && alt.image_url && (
+                    <div className="space-y-2">
+                      <div className="text-xs font-semibold uppercase tracking-wider text-stone-300">
+                        Screenshot / Crop Comparison
+                      </div>
+                      <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                        <div className="rounded-2xl overflow-hidden border border-stone-800 bg-stone-950">
+                          <div className="px-3 py-1.5 text-[11px] font-semibold text-stone-400 border-b border-stone-800">
+                            Current Live Image
+                          </div>
+                          <div className="aspect-video">
+                            <img
+                              src={reviewingAlterationImage.image_url}
+                              alt="Current live"
+                              className="w-full h-full object-cover"
+                            />
+                          </div>
+                        </div>
+                        <div className="rounded-2xl overflow-hidden border border-sky-500/50 bg-stone-950">
+                          <div className="px-3 py-1.5 text-[11px] font-bold text-sky-300 border-b border-sky-500/30 bg-sky-950/30">
+                            Proposed Replacement / Crop
+                          </div>
+                          <div className="aspect-video">
+                            <img
+                              src={alt.image_url}
+                              alt="Proposed replacement"
+                              className="w-full h-full object-cover"
+                            />
+                          </div>
+                        </div>
+                      </div>
+                    </div>
+                  )}
+
+                  <div className="space-y-2">
+                    <div className="text-xs font-semibold uppercase tracking-wider text-stone-300">
+                      Metadata Changes
+                    </div>
+                    <div className="space-y-2">
+                      {fieldDiffs.map((diff) => (
+                        <div
+                          key={diff.label}
+                          className={`p-3 rounded-xl border text-xs ${
+                            diff.changed
+                              ? 'bg-sky-950/25 border-sky-500/35'
+                              : 'bg-stone-950/50 border-stone-800/80 opacity-70'
+                          }`}
+                        >
+                          <div className="flex items-center justify-between gap-2 mb-1">
+                            <span className="font-semibold text-stone-300">{diff.label}</span>
+                            {diff.changed ? (
+                              <span className="px-2 py-0.5 rounded-full text-[10px] font-bold bg-sky-500/20 text-sky-300 border border-sky-500/35">
+                                Modified
+                              </span>
+                            ) : (
+                              <span className="text-[10px] text-stone-500">Unchanged</span>
+                            )}
+                          </div>
+                          {diff.changed ? (
+                            <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
+                              <div className="p-2 rounded-lg bg-stone-950/80 border border-stone-800 text-stone-400 line-through">
+                                {diff.current}
+                              </div>
+                              <div className="p-2 rounded-lg bg-sky-950/40 border border-sky-500/30 text-sky-100 font-medium">
+                                {diff.proposed}
+                              </div>
+                            </div>
+                          ) : (
+                            <div className="text-stone-400">{diff.current}</div>
+                          )}
+                        </div>
+                      ))}
+                    </div>
+                  </div>
+
+                  {showDeclineAlterationForm && (
+                    <form
+                      onSubmit={handleDeclineAlteration}
+                      className="p-4 rounded-2xl bg-rose-950/30 border border-rose-500/35 space-y-3"
+                    >
+                      <label
+                        htmlFor="hero-decline-alt-reason"
+                        className="block text-xs font-semibold text-rose-200"
+                      >
+                        Reason for Declining Alterations <span className="text-rose-400">*</span>
+                      </label>
+                      <textarea
+                        id="hero-decline-alt-reason"
+                        value={alterationDeclineReason}
+                        onChange={(e) => setAlterationDeclineReason(e.target.value)}
+                        rows={2}
+                        maxLength={1000}
+                        required
+                        placeholder="Explain why these requested changes were declined..."
+                        className="w-full px-3 py-2 rounded-xl bg-stone-950 border border-rose-500/40 text-xs text-stone-100 placeholder:text-stone-500 focus:outline-none focus:border-rose-400 resize-none"
+                      />
+                      <div className="flex items-center justify-end gap-2">
+                        <button
+                          type="button"
+                          onClick={() => setShowDeclineAlterationForm(false)}
+                          disabled={mutatingId !== null}
+                          className="px-3 py-1.5 rounded-xl bg-stone-900 hover:bg-stone-800 border border-stone-700 text-xs font-semibold text-stone-300 cursor-pointer"
+                        >
+                          Cancel
+                        </button>
+                        <button
+                          type="submit"
+                          disabled={mutatingId !== null || !alterationDeclineReason.trim()}
+                          className="px-4 py-1.5 rounded-xl bg-rose-600 hover:bg-rose-500 text-white text-xs font-bold cursor-pointer disabled:opacity-50"
+                        >
+                          {mutatingId !== null ? 'Declining...' : 'Confirm Decline'}
+                        </button>
+                      </div>
+                    </form>
+                  )}
+                </div>
+
+                <div className="px-6 py-4 border-t border-stone-800 bg-stone-950/70 flex flex-wrap items-center justify-between gap-2 shrink-0">
+                  {!showDeclineAlterationForm ? (
+                    <button
+                      type="button"
+                      onClick={() => setShowDeclineAlterationForm(true)}
+                      disabled={mutatingId !== null}
+                      className="px-4 py-2 rounded-xl bg-rose-500/15 hover:bg-rose-500/25 border border-rose-500/40 text-rose-300 text-xs font-semibold inline-flex items-center gap-1.5 transition-colors cursor-pointer disabled:opacity-50"
+                    >
+                      <XCircle className="w-4 h-4" />
+                      <span>Decline Alterations</span>
+                    </button>
+                  ) : (
+                    <span className="text-[11px] text-rose-300">
+                      Provide a reason above to decline.
+                    </span>
+                  )}
+
+                  <div className="flex items-center gap-2 ml-auto">
+                    <button
+                      type="button"
+                      onClick={() => setReviewingAlterationImage(null)}
+                      disabled={mutatingId !== null}
+                      className="px-4 py-2 rounded-xl bg-stone-900 hover:bg-stone-800 border border-stone-700 text-xs font-semibold text-stone-300 cursor-pointer disabled:opacity-50"
+                    >
+                      Close
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => void handleApproveAlteration()}
+                      disabled={mutatingId !== null}
+                      className="px-4 py-2 rounded-xl bg-emerald-500 hover:bg-emerald-400 text-stone-950 text-xs font-bold inline-flex items-center gap-1.5 transition-colors cursor-pointer disabled:opacity-50"
+                    >
+                      <CheckCircle className="w-4 h-4" />
+                      <span>
+                        {mutatingId !== null ? 'Applying...' : 'Approve & Apply Changes'}
+                      </span>
+                    </button>
+                  </div>
+                </div>
+              </div>
+            </div>,
+            document.body
+          );
+        })()}
 
       {/* Floating Drag Preview Chip */}
       {draggedImageId !== null &&
