@@ -17,6 +17,7 @@ import {
   DcsDtcData,
   DcsEnvironmentInfo,
   DcsNicknameInfo,
+  DetectedPdfViewer,
   DiscordUserSession,
   DownloadProgressEvent,
   InstalledAssetRecord,
@@ -1356,6 +1357,22 @@ export async function getAppLogsDirCommand(): Promise<string> {
 export async function readAppLogCommand(maxBytes = 120000): Promise<AppLogSnapshot | null> {
   if (!isTauriRuntime()) return null;
   return await invoke<AppLogSnapshot>('read_app_log', { maxBytes });
+}
+
+export async function detectInstalledPdfViewersCommand(): Promise<DetectedPdfViewer[]> {
+  if (!isTauriRuntime()) return [];
+  return await invoke<DetectedPdfViewer[]>('detect_installed_pdf_viewers');
+}
+
+export async function pickExecutableFileCommand(
+  initialPath?: string,
+  title?: string
+): Promise<string | null> {
+  if (!isTauriRuntime()) return null;
+  return await invoke<string | null>('pick_executable_file', {
+    initialPath: initialPath || null,
+    title: title || null,
+  });
 }
 
 

@@ -12,7 +12,9 @@ import {
   CheckCircle,
   Clock,
   Desktop,
+  FilePdf,
   FloppyDisk,
+  FolderOpen,
   FolderSimplePlus,
   Gear,
   GraduationCap,
@@ -33,7 +35,14 @@ import { DEFAULT_SETTINGS, STATIC_CONFIG } from '../config/constants';
 import { useApp } from '../context/AppContext';
 import { MarkdownViewer } from '../components/MarkdownViewer';
 import { PageHeader } from '../components/PageHeader';
-import { getAppLogsDirCommand, openLocalPath } from '../services/tauriBridge';
+import {
+  detectInstalledPdfViewersCommand,
+  getAppLogsDirCommand,
+  isTauriRuntime,
+  openLocalPath,
+  pickExecutableFileCommand,
+} from '../services/tauriBridge';
+import { DetectedPdfViewer } from '../types';
 import { APP_CHANGELOG_ENTRIES } from '../utils/changelog';
 import { formatShortDate } from '../utils/formatters';
 
@@ -67,11 +76,21 @@ export const SettingsView: React.FC = () => {
   } = useApp();
 
   const [logsDir, setLogsDir] = useState<string>('');
+  const [detectedPdfViewers, setDetectedPdfViewers] = useState<DetectedPdfViewer[]>([]);
+  const [isPickingPdfViewer, setIsPickingPdfViewer] = useState(false);
 
   useEffect(() => {
     getAppLogsDirCommand()
       .then((dir) => {
         if (dir) setLogsDir(dir);
+      })
+      .catch(() => {});
+
+    detectInstalledPdfViewersCommand()
+      .then((viewers) => {
+        if (Array.isArray(viewers)) {
+          setDetectedPdfViewers(viewers);
+        }
       })
       .catch(() => {});
   }, []);
@@ -163,6 +182,37 @@ export const SettingsView: React.FC = () => {
     setWorldPathInput(candidatePath);
     updateSettings({ dcsWorldRootPath: candidatePath, autoDetectDcsPath: false });
     refreshDcsEnv(pathInput.trim(), candidatePath);
+  };
+
+  const configuredPdfViewerPath = (settings.pdfViewerPath || '').trim();
+  const matchedDetectedViewer = configuredPdfViewerPath
+    ? detectedPdfViewers.find(
+        (v) => v.path.toLowerCase() === configuredPdfViewerPath.toLowerCase()
+      )
+    : undefined;
+  const pdfViewerSelectValue = matchedDetectedViewer
+    ? matchedDetectedViewer.path
+    : configuredPdfViewerPath
+      ? '__custom__'
+      : '';
+
+  const handleBrowsePdfViewer = async () => {
+    if (!isTauriRuntime()) return;
+    setIsPickingPdfViewer(true);
+    try {
+      const picked = await pickExecutableFileCommand(
+        configuredPdfViewerPath || undefined,
+        'Select Default PDF Viewer Application'
+      );
+      if (picked && picked.trim()) {
+        updateSettings({ pdfViewerPath: picked.trim() });
+        flashSavedBanner();
+      }
+    } catch {
+      // ignore picker cancellation/errors
+    } finally {
+      setIsPickingPdfViewer(false);
+    }
   };
 
   const handleManualCheck = async () => {
@@ -501,6 +551,95 @@ export const SettingsView: React.FC = () => {
                     <ArrowSquareOut className="w-3.5 h-3.5" />
                   </button>
                 </div>
+              </div>
+            </div>
+
+            {/* Section 4: Kneeboard & Flight Plan PDF Viewer */}
+            <div className="pt-6 border-t border-stone-800/80 space-y-4">
+              <div className="flex items-center gap-2">
+                <FilePdf className="w-4 h-4 text-amber-400" />
+                <h3 className="font-display font-semibold text-stone-200 text-sm">
+                  Flight Plan &amp; Kneeboard PDF Viewer
+                </h3>
+              </div>
+              <p className="text-xs text-stone-400 leading-relaxed">
+                Choose which application opens flight plan and kneeboard PDFs. Leave on{' '}
+                <span className="text-stone-200 font-medium">System Default</span> to use your Windows association, or pick a specific browser/viewer (such as Edge, Chrome, Firefox, or SumatraPDF) to bypass Adobe Acrobat issues.
+              </p>
+
+              <div className="p-3.5 rounded-xl bg-stone-950/80 border border-stone-800 space-y-3">
+                <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+                  <div className="space-y-0.5 min-w-0">
+                    <span className="text-xs font-semibold text-stone-200">
+                      Default PDF Viewer Application
+                    </span>
+                    <p className="text-[11px] font-mono text-stone-500 truncate">
+                      {configuredPdfViewerPath || 'System Default (uses Windows .pdf association)'}
+                    </p>
+                  </div>
+
+                  <div className="flex flex-wrap items-center gap-2 shrink-0">
+                    <select
+                      value={pdfViewerSelectValue}
+                      onChange={(e) => {
+                        const val = e.target.value;
+                        if (val === '__custom__') {
+                          void handleBrowsePdfViewer();
+                          return;
+                        }
+                        updateSettings({ pdfViewerPath: val });
+                        flashSavedBanner();
+                      }}
+                      className="px-3 py-1.5 rounded-xl bg-stone-900 border border-stone-700 text-xs text-stone-200 focus:outline-none focus:border-amber-500/60 max-w-[260px]"
+                    >
+                      <option value="">System Default (Windows)</option>
+                      {detectedPdfViewers.map((viewer) => (
+                        <option key={viewer.id} value={viewer.path}>
+                          {viewer.name}
+                          {viewer.kind === 'browser' ? ' (Browser)' : ''}
+                        </option>
+                      ))}
+                      {configuredPdfViewerPath && !matchedDetectedViewer && (
+                        <option value="__custom__">
+                          Custom: {configuredPdfViewerPath.split(/[\\/]/).pop()}
+                        </option>
+                      )}
+                    </select>
+
+                    {isTauriRuntime() && (
+                      <button
+                        type="button"
+                        disabled={isPickingPdfViewer}
+                        onClick={() => void handleBrowsePdfViewer()}
+                        className="px-3 py-1.5 rounded-xl bg-stone-900 hover:bg-stone-800 border border-stone-700 text-xs font-medium text-stone-200 hover:text-amber-300 disabled:opacity-50 inline-flex items-center gap-1.5 cursor-pointer transition-colors"
+                      >
+                        <FolderOpen className="w-3.5 h-3.5" />
+                        <span>{isPickingPdfViewer ? 'Browsing...' : 'Browse .exe'}</span>
+                      </button>
+                    )}
+
+                    {configuredPdfViewerPath && (
+                      <button
+                        type="button"
+                        onClick={() => {
+                          updateSettings({ pdfViewerPath: '' });
+                          flashSavedBanner();
+                        }}
+                        className="px-2.5 py-1.5 rounded-xl bg-stone-900 hover:bg-stone-800 border border-stone-700 text-xs font-medium text-stone-400 hover:text-stone-200 inline-flex items-center gap-1 cursor-pointer transition-colors"
+                        title="Reset to System Default"
+                      >
+                        <ArrowCounterClockwise className="w-3.5 h-3.5" />
+                        <span>Reset</span>
+                      </button>
+                    )}
+                  </div>
+                </div>
+
+                {configuredPdfViewerPath && (
+                  <p className="text-[11px] text-stone-500 leading-relaxed">
+                    If this executable is ever moved or uninstalled, the app will automatically fall back to your Windows System Default viewer.
+                  </p>
+                )}
               </div>
             </div>
           </div>

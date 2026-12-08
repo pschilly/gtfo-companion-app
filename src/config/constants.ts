@@ -54,4 +54,5 @@ export const DEFAULT_SETTINGS: AppSettings = {
   mapDistanceUnit: 'nm',
   mapRouteTicks: { type: 'off', interval: 5 },
   mapDoghouses: 'on',
+  pdfViewerPath: '',
 };

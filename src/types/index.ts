@@ -903,6 +903,15 @@ export interface AppSettings {
   mapRouteTicks: MapRouteTickConfig;
   /** Map: Show leg doghouses (heading / distance / ETE boxes) along flight paths */
   mapDoghouses: 'on' | 'off';
+  /** Optional executable path for opening kneeboard PDFs (empty string = System Default) */
+  pdfViewerPath: string;
+}
+
+export interface DetectedPdfViewer {
+  id: string;
+  name: string;
+  path: string;
+  kind: 'browser' | 'viewer' | string;
 }
 
 export type MapDistanceUnit = 'nm' | 'km';

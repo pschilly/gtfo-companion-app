@@ -3998,18 +3998,22 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
 
   const openPdfKneeboardViewer = useCallback(
     async (pdfUrl: string, fileName?: string): Promise<string> => {
-      addLog('info', 'ATC', `Opening PDF Kneeboard viewer for ${fileName || 'flight plan'}...`);
+      const configuredViewer = settings.pdfViewerPath?.trim() || '';
+      const viewerLabel = configuredViewer
+        ? configuredViewer.split(/[\\/]/).pop() || configuredViewer
+        : 'system default viewer';
+      addLog('info', 'ATC', `Opening PDF Kneeboard for ${fileName || 'flight plan'} via ${viewerLabel}...`);
       const token = userSession?.accessToken;
       try {
-        const opened = await openPdfExternalViewer(pdfUrl, fileName, token);
-        addLog('success', 'ATC', `Opened PDF Kneeboard in system viewer.`);
+        const opened = await openPdfExternalViewer(pdfUrl, fileName, token, configuredViewer || undefined);
+        addLog('success', 'ATC', `Opened PDF Kneeboard in ${viewerLabel}.`);
         return opened;
       } catch (err: any) {
-        addLog('error', 'ATC', `Failed opening PDF in default viewer: ${String(err)}`);
+        addLog('error', 'ATC', `Failed opening PDF in ${viewerLabel}: ${String(err)}`);
         throw err;
       }
     },
-    [addLog, userSession?.accessToken]
+    [addLog, settings.pdfViewerPath, userSession?.accessToken]
   );
 
   const saveJf17AirspaceDirect = useCallback(

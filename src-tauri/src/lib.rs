@@ -1747,6 +1747,276 @@ async fn pick_folder(
     }
 }
 
+#[cfg(target_os = "windows")]
+fn pick_executable_file_windows(
+    initial_path: Option<String>,
+    title: Option<String>,
+) -> Result<Option<String>, String> {
+    use std::ffi::{c_void, OsStr};
+    use std::os::windows::ffi::OsStrExt;
+
+    #[repr(C)]
+    struct Guid {
+        data1: u32,
+        data2: u16,
+        data3: u16,
+        data4: [u8; 8],
+    }
+
+    #[repr(C)]
+    struct ComDlgFilterSpec {
+        psz_name: *const u16,
+        psz_spec: *const u16,
+    }
+
+    #[link(name = "ole32")]
+    extern "system" {
+        fn CoInitializeEx(pv_reserved: *mut c_void, dw_co_init: u32) -> i32;
+        fn CoUninitialize();
+        fn CoCreateInstance(
+            rclsid: *const Guid,
+            p_unk_outer: *mut c_void,
+            dw_cls_context: u32,
+            riid: *const Guid,
+            ppv: *mut *mut c_void,
+        ) -> i32;
+        fn CoTaskMemFree(pv: *mut c_void);
+    }
+
+    #[link(name = "shell32")]
+    extern "system" {
+        fn SHCreateItemFromParsingName(
+            psz_path: *const u16,
+            pbc: *mut c_void,
+            riid: *const Guid,
+            ppv: *mut *mut c_void,
+        ) -> i32;
+    }
+
+    const COINIT_APARTMENTTHREADED: u32 = 0x2;
+    const COINIT_DISABLE_OLE1DDE: u32 = 0x4;
+    const CLSCTX_INPROC_SERVER: u32 = 0x1;
+    const FOS_FORCEFILESYSTEM: u32 = 0x0000_0040;
+    const FOS_PATHMUSTEXIST: u32 = 0x0000_0800;
+    const FOS_FILEMUSTEXIST: u32 = 0x0000_1000;
+    const SIGDN_FILESYSPATH: u32 = 0x8005_8000;
+    const HRESULT_CANCELLED: i32 = 0x8007_04C7u32 as i32;
+
+    const CLSID_FILE_OPEN_DIALOG: Guid = Guid {
+        data1: 0xDC1C_5A9C,
+        data2: 0xE88A,
+        data3: 0x4DDE,
+        data4: [0xA5, 0xA1, 0x60, 0xF8, 0x2A, 0x20, 0xAE, 0xF7],
+    };
+    const IID_IFILE_OPEN_DIALOG: Guid = Guid {
+        data1: 0xD57C_7288,
+        data2: 0xD4AD,
+        data3: 0x4768,
+        data4: [0xBE, 0x02, 0x9D, 0x96, 0x95, 0x32, 0xD9, 0x60],
+    };
+    const IID_ISHELL_ITEM: Guid = Guid {
+        data1: 0x4382_6D1E,
+        data2: 0xE718,
+        data3: 0x42EE,
+        data4: [0xBC, 0x55, 0xA1, 0xE2, 0x61, 0xC3, 0x7B, 0xFE],
+    };
+
+    std::thread::spawn(move || unsafe {
+        let co_hr = CoInitializeEx(
+            std::ptr::null_mut(),
+            COINIT_APARTMENTTHREADED | COINIT_DISABLE_OLE1DDE,
+        );
+        let should_uninit = co_hr >= 0;
+
+        let mut dialog_ptr: *mut c_void = std::ptr::null_mut();
+        let hr = CoCreateInstance(
+            &CLSID_FILE_OPEN_DIALOG,
+            std::ptr::null_mut(),
+            CLSCTX_INPROC_SERVER,
+            &IID_IFILE_OPEN_DIALOG,
+            &mut dialog_ptr,
+        );
+        if hr < 0 || dialog_ptr.is_null() {
+            if should_uninit {
+                CoUninitialize();
+            }
+            return Err(format!("Failed to initialize Windows file picker (0x{:08X}).", hr as u32));
+        }
+
+        let vtable = *(dialog_ptr as *const *const *const c_void);
+        let release_fn: unsafe extern "system" fn(*mut c_void) -> u32 =
+            std::mem::transmute(*vtable.add(2));
+        let show_fn: unsafe extern "system" fn(*mut c_void, *mut c_void) -> i32 =
+            std::mem::transmute(*vtable.add(3));
+        let set_file_types_fn: unsafe extern "system" fn(*mut c_void, u32, *const ComDlgFilterSpec) -> i32 =
+            std::mem::transmute(*vtable.add(4));
+        let set_options_fn: unsafe extern "system" fn(*mut c_void, u32) -> i32 =
+            std::mem::transmute(*vtable.add(9));
+        let get_options_fn: unsafe extern "system" fn(*mut c_void, *mut u32) -> i32 =
+            std::mem::transmute(*vtable.add(10));
+        let set_folder_fn: unsafe extern "system" fn(*mut c_void, *mut c_void) -> i32 =
+            std::mem::transmute(*vtable.add(12));
+        let set_title_fn: unsafe extern "system" fn(*mut c_void, *const u16) -> i32 =
+            std::mem::transmute(*vtable.add(17));
+        let get_result_fn: unsafe extern "system" fn(*mut c_void, *mut *mut c_void) -> i32 =
+            std::mem::transmute(*vtable.add(20));
+
+        let mut opts: u32 = 0;
+        if get_options_fn(dialog_ptr, &mut opts) >= 0 {
+            let _ = set_options_fn(
+                dialog_ptr,
+                opts | FOS_FORCEFILESYSTEM | FOS_PATHMUSTEXIST | FOS_FILEMUSTEXIST,
+            );
+        }
+
+        let exe_name: Vec<u16> = OsStr::new("Applications (*.exe)")
+            .encode_wide()
+            .chain(std::iter::once(0))
+            .collect();
+        let exe_spec: Vec<u16> = OsStr::new("*.exe")
+            .encode_wide()
+            .chain(std::iter::once(0))
+            .collect();
+        let all_name: Vec<u16> = OsStr::new("All Files (*.*)")
+            .encode_wide()
+            .chain(std::iter::once(0))
+            .collect();
+        let all_spec: Vec<u16> = OsStr::new("*.*")
+            .encode_wide()
+            .chain(std::iter::once(0))
+            .collect();
+        let filters = [
+            ComDlgFilterSpec {
+                psz_name: exe_name.as_ptr(),
+                psz_spec: exe_spec.as_ptr(),
+            },
+            ComDlgFilterSpec {
+                psz_name: all_name.as_ptr(),
+                psz_spec: all_spec.as_ptr(),
+            },
+        ];
+        let _ = set_file_types_fn(dialog_ptr, filters.len() as u32, filters.as_ptr());
+
+        if let Some(t) = title {
+            if !t.trim().is_empty() {
+                let wide: Vec<u16> = OsStr::new(t.trim())
+                    .encode_wide()
+                    .chain(std::iter::once(0))
+                    .collect();
+                let _ = set_title_fn(dialog_ptr, wide.as_ptr());
+            }
+        }
+
+        let resolved_initial_dir: Option<PathBuf> = initial_path
+            .as_deref()
+            .map(str::trim)
+            .filter(|s| !s.is_empty())
+            .and_then(|s| {
+                let p = Path::new(s);
+                if p.is_dir() {
+                    Some(p.to_path_buf())
+                } else if p.is_file() {
+                    p.parent().map(Path::to_path_buf)
+                } else {
+                    None
+                }
+            })
+            .or_else(|| {
+                std::env::var_os("ProgramFiles")
+                    .map(PathBuf::from)
+                    .filter(|p| p.is_dir())
+            });
+
+        if let Some(init_dir) = resolved_initial_dir {
+            let wide: Vec<u16> = init_dir
+                .as_os_str()
+                .encode_wide()
+                .chain(std::iter::once(0))
+                .collect();
+            let mut item_ptr: *mut c_void = std::ptr::null_mut();
+            if SHCreateItemFromParsingName(
+                wide.as_ptr(),
+                std::ptr::null_mut(),
+                &IID_ISHELL_ITEM,
+                &mut item_ptr,
+            ) >= 0
+                && !item_ptr.is_null()
+            {
+                let _ = set_folder_fn(dialog_ptr, item_ptr);
+                let item_vt = *(item_ptr as *const *const *const c_void);
+                let item_release: unsafe extern "system" fn(*mut c_void) -> u32 =
+                    std::mem::transmute(*item_vt.add(2));
+                item_release(item_ptr);
+            }
+        }
+
+        let show_hr = show_fn(dialog_ptr, std::ptr::null_mut());
+        let result = if show_hr == HRESULT_CANCELLED {
+            Ok(None)
+        } else if show_hr < 0 {
+            Err(format!("File picker failed (0x{:08X}).", show_hr as u32))
+        } else {
+            let mut result_item: *mut c_void = std::ptr::null_mut();
+            let res_hr = get_result_fn(dialog_ptr, &mut result_item);
+            if res_hr < 0 || result_item.is_null() {
+                Err(format!("Failed to read selected file (0x{:08X}).", res_hr as u32))
+            } else {
+                let item_vt = *(result_item as *const *const *const c_void);
+                let item_release: unsafe extern "system" fn(*mut c_void) -> u32 =
+                    std::mem::transmute(*item_vt.add(2));
+                let get_display_name: unsafe extern "system" fn(
+                    *mut c_void,
+                    u32,
+                    *mut *mut u16,
+                ) -> i32 = std::mem::transmute(*item_vt.add(5));
+
+                let mut name_ptr: *mut u16 = std::ptr::null_mut();
+                let name_hr = get_display_name(result_item, SIGDN_FILESYSPATH, &mut name_ptr);
+                item_release(result_item);
+
+                if name_hr >= 0 && !name_ptr.is_null() {
+                    let mut len = 0usize;
+                    while *name_ptr.add(len) != 0 {
+                        len += 1;
+                    }
+                    let slice = std::slice::from_raw_parts(name_ptr, len);
+                    let path_string = String::from_utf16_lossy(slice);
+                    CoTaskMemFree(name_ptr as *mut c_void);
+                    Ok(Some(path_string))
+                } else {
+                    Err("Selected item does not have a filesystem path.".to_string())
+                }
+            }
+        };
+
+        release_fn(dialog_ptr);
+        if should_uninit {
+            CoUninitialize();
+        }
+        result
+    })
+    .join()
+    .map_err(|_| "File picker thread panicked.".to_string())?
+}
+
+#[tauri::command]
+async fn pick_executable_file(
+    initial_path: Option<String>,
+    title: Option<String>,
+) -> Result<Option<String>, String> {
+    #[cfg(target_os = "windows")]
+    {
+        tokio::task::spawn_blocking(move || pick_executable_file_windows(initial_path, title))
+            .await
+            .map_err(|e| format!("File picker task failed: {}", e))?
+    }
+    #[cfg(not(target_os = "windows"))]
+    {
+        let _ = (initial_path, title);
+        Err("Native executable picker is currently only supported on Windows.".to_string())
+    }
+}
+
 #[tauri::command]
 async fn manual_download_asset(
     app: AppHandle,
@@ -3718,12 +3988,54 @@ fn shell_execute_error_description(code: isize) -> &'static str {
         28 | 29 | 30 => "DDE transaction failed",
         31 => "No default application is associated with this file type",
         32 => "Required DLL not found",
-        _ => "Windows ShellExecuteW error",
+        _ => "Windows ShellExecuteExW error",
     }
 }
 
 #[cfg(target_os = "windows")]
-fn run_shell_execute_w(target: &str, verb: Option<&str>) -> Result<(), isize> {
+#[repr(C)]
+struct ShellExecuteInfoW {
+    cb_size: u32,
+    f_mask: u32,
+    hwnd: *mut std::ffi::c_void,
+    lp_verb: *const u16,
+    lp_file: *const u16,
+    lp_parameters: *const u16,
+    lp_directory: *const u16,
+    n_show: i32,
+    h_inst_app: *mut std::ffi::c_void,
+    lp_id_list: *mut std::ffi::c_void,
+    lp_class: *const u16,
+    hkey_class: *mut std::ffi::c_void,
+    dw_hot_key: u32,
+    h_icon_or_monitor: *mut std::ffi::c_void,
+    h_process: *mut std::ffi::c_void,
+}
+
+#[cfg(target_os = "windows")]
+#[derive(Debug, Clone)]
+struct ShellExecuteExError {
+    last_error: u32,
+    h_inst_app: isize,
+    os_message: String,
+}
+
+#[cfg(target_os = "windows")]
+fn normalize_windows_shell_target(target: &str) -> String {
+    if target.starts_with("http://") || target.starts_with("https://") {
+        return target.to_string();
+    }
+    let stripped = target.strip_prefix(r"\\?\").unwrap_or(target);
+    stripped.replace('/', "\\")
+}
+
+#[cfg(target_os = "windows")]
+fn run_shell_execute_ex_w(
+    target: &str,
+    verb: Option<&str>,
+    flags: u32,
+    co_init_flags: u32,
+) -> Result<(), ShellExecuteExError> {
     use std::ffi::OsStr;
     use std::os::windows::ffi::OsStrExt;
 
@@ -3735,18 +4047,9 @@ fn run_shell_execute_w(target: &str, verb: Option<&str>) -> Result<(), isize> {
 
     #[link(name = "shell32")]
     extern "system" {
-        fn ShellExecuteW(
-            hwnd: *mut std::ffi::c_void,
-            lp_operation: *const u16,
-            lp_file: *const u16,
-            lp_parameters: *const u16,
-            lp_directory: *const u16,
-            n_show_cmd: i32,
-        ) -> isize;
+        fn ShellExecuteExW(p_exec_info: *mut ShellExecuteInfoW) -> i32;
     }
 
-    const COINIT_APARTMENTTHREADED: u32 = 0x2;
-    const COINIT_DISABLE_OLE1DDE: u32 = 0x4;
     const SW_SHOWNORMAL: i32 = 1;
 
     let target_wide: Vec<u16> = OsStr::new(target)
@@ -3759,65 +4062,150 @@ fn run_shell_execute_w(target: &str, verb: Option<&str>) -> Result<(), isize> {
             .chain(std::iter::once(0))
             .collect()
     });
+    let dir_wide: Option<Vec<u16>> = if !target.starts_with("http://")
+        && !target.starts_with("https://")
+    {
+        Path::new(target)
+            .parent()
+            .filter(|p| !p.as_os_str().is_empty() && p.exists())
+            .map(|p| {
+                p.as_os_str()
+                    .encode_wide()
+                    .chain(std::iter::once(0))
+                    .collect()
+            })
+    } else {
+        None
+    };
 
     // Run on a dedicated OS thread with a clean STA COM apartment as recommended
-    // by Microsoft's ShellExecuteW documentation, avoiding powershell.exe completely.
+    // by Microsoft's ShellExecuteExW documentation, using SEE_MASK_NOASYNC so
+    // DDE / COM DelegateExecute handlers (such as Adobe Acrobat) finish before
+    // CoUninitialize and thread teardown.
     std::thread::spawn(move || unsafe {
-        let hr = CoInitializeEx(
-            std::ptr::null_mut(),
-            COINIT_APARTMENTTHREADED | COINIT_DISABLE_OLE1DDE,
-        );
-        let verb_ptr = verb_wide
-            .as_ref()
-            .map(|v| v.as_ptr())
-            .unwrap_or(std::ptr::null());
-        let res = ShellExecuteW(
-            std::ptr::null_mut(),
-            verb_ptr,
-            target_wide.as_ptr(),
-            std::ptr::null(),
-            std::ptr::null(),
-            SW_SHOWNORMAL,
-        );
+        let hr = CoInitializeEx(std::ptr::null_mut(), co_init_flags);
+        let mut sei = ShellExecuteInfoW {
+            cb_size: std::mem::size_of::<ShellExecuteInfoW>() as u32,
+            f_mask: flags,
+            hwnd: std::ptr::null_mut(),
+            lp_verb: verb_wide
+                .as_ref()
+                .map(|v| v.as_ptr())
+                .unwrap_or(std::ptr::null()),
+            lp_file: target_wide.as_ptr(),
+            lp_parameters: std::ptr::null(),
+            lp_directory: dir_wide
+                .as_ref()
+                .map(|d| d.as_ptr())
+                .unwrap_or(std::ptr::null()),
+            n_show: SW_SHOWNORMAL,
+            h_inst_app: std::ptr::null_mut(),
+            lp_id_list: std::ptr::null_mut(),
+            lp_class: std::ptr::null(),
+            hkey_class: std::ptr::null_mut(),
+            dw_hot_key: 0,
+            h_icon_or_monitor: std::ptr::null_mut(),
+            h_process: std::ptr::null_mut(),
+        };
+
+        let ok = ShellExecuteExW(&mut sei) != 0;
+        let result = if ok {
+            Ok(())
+        } else {
+            let io_err = std::io::Error::last_os_error();
+            Err(ShellExecuteExError {
+                last_error: io_err.raw_os_error().unwrap_or(0) as u32,
+                h_inst_app: sei.h_inst_app as isize,
+                os_message: io_err.to_string(),
+            })
+        };
+
         if hr >= 0 {
             CoUninitialize();
         }
-        if res > 32 {
-            Ok(())
-        } else {
-            Err(res)
-        }
+        result
     })
     .join()
-    .unwrap_or(Err(-1))
+    .unwrap_or_else(|_| {
+        Err(ShellExecuteExError {
+            last_error: 0,
+            h_inst_app: -1,
+            os_message: "ShellExecuteExW worker thread panicked".to_string(),
+        })
+    })
+}
+
+#[cfg(target_os = "windows")]
+fn spawn_explorer_open(target: &str) -> Result<(), String> {
+    use std::os::windows::process::CommandExt;
+    let sanitized = target.replace('"', "");
+    std::process::Command::new("explorer.exe")
+        .raw_arg(format!("\"{}\"", sanitized))
+        .spawn()
+        .map(|_| ())
+        .map_err(|e| e.to_string())
 }
 
 #[cfg(target_os = "windows")]
 fn open_in_default_app(target: &str) -> Result<(), String> {
-    // 1. Try default verb (NULL) first, then explicit "open" verb.
-    if run_shell_execute_w(target, None).is_ok() {
+    const COINIT_APARTMENTTHREADED: u32 = 0x2;
+    const COINIT_DISABLE_OLE1DDE: u32 = 0x4;
+    const SEE_MASK_NOASYNC: u32 = 0x0000_0100;
+    const SEE_MASK_FLAG_NO_UI: u32 = 0x0000_0400;
+
+    let normalized = normalize_windows_shell_target(target);
+    let is_url = normalized.starts_with("http://") || normalized.starts_with("https://");
+    let is_local_file = !is_url && Path::new(&normalized).is_file();
+
+    let primary_flags = SEE_MASK_NOASYNC | SEE_MASK_FLAG_NO_UI;
+    let primary_coinit = COINIT_APARTMENTTHREADED | COINIT_DISABLE_OLE1DDE;
+
+    // 1. Try default verb (NULL) first, then explicit "open" verb via ShellExecuteExW.
+    if run_shell_execute_ex_w(&normalized, None, primary_flags, primary_coinit).is_ok() {
         return Ok(());
     }
-    let err_code = match run_shell_execute_w(target, Some("open")) {
+    let err = match run_shell_execute_ex_w(&normalized, Some("open"), primary_flags, primary_coinit)
+    {
         Ok(()) => return Ok(()),
-        Err(code) => code,
+        Err(e) => e,
     };
 
-    // 2. If this is an existing local file and Windows reports no/broken file association
-    //    (e.g., no default PDF viewer or a previously uninstalled viewer), fall back to
-    //    the native Windows "Open with..." picker.
-    let is_local_file = !target.starts_with("http://")
-        && !target.starts_with("https://")
-        && Path::new(target).is_file();
+    // 2. Some legacy DDE handlers (including older Adobe Acrobat associations) can reject
+    //    COINIT_DISABLE_OLE1DDE; retry once with plain STA COM initialization.
+    let is_access_or_dde = err.last_error == 5
+        || matches!(err.h_inst_app, 5 | 28 | 29 | 30);
+    if is_local_file
+        && is_access_or_dde
+        && run_shell_execute_ex_w(&normalized, Some("open"), primary_flags, COINIT_APARTMENTTHREADED)
+            .is_ok()
+    {
+        let _ = write_app_log_line(
+            "WARN",
+            "SHELL",
+            &format!(
+                "ShellExecuteExW succeeded on STA-DDE retry for '{}' after initial Win32 error {} (hInstApp={})",
+                normalized, err.last_error, err.h_inst_app
+            ),
+        );
+        return Ok(());
+    }
 
-    if is_local_file && matches!(err_code, 2 | 3 | 27 | 31) {
-        if run_shell_execute_w(target, Some("openas")).is_ok() {
+    // 3. If this is an existing local file and Windows reports no/broken file association
+    //    (ERROR_FILE_NOT_FOUND=2, ERROR_PATH_NOT_FOUND=3, ERROR_NO_ASSOCIATION=1155, or
+    //    legacy hInstApp 2/3/27/31), open the native Windows "Open with..." picker.
+    let is_missing_association = matches!(err.last_error, 2 | 3 | 1155)
+        || matches!(err.h_inst_app, 2 | 3 | 27 | 31);
+
+    if is_local_file && is_missing_association {
+        if run_shell_execute_ex_w(&normalized, Some("openas"), SEE_MASK_NOASYNC, primary_coinit)
+            .is_ok()
+        {
             return Ok(());
         }
         use std::os::windows::process::CommandExt;
         const CREATE_NO_WINDOW: u32 = 0x08000000;
         if std::process::Command::new("rundll32.exe")
-            .raw_arg(format!("shell32.dll,OpenAs_RunDLL {}", target))
+            .raw_arg(format!("shell32.dll,OpenAs_RunDLL {}", normalized))
             .creation_flags(CREATE_NO_WINDOW)
             .spawn()
             .is_ok()
@@ -3826,11 +4214,32 @@ fn open_in_default_app(target: &str) -> Result<(), String> {
         }
     }
 
+    // 4. For Access Denied (code 5), Elevation Required (740), MSIX/Store handlers,
+    //    Adobe Acrobat Protected Mode / UAC integrity mismatches, or other ShellExecuteExW
+    //    failures on an existing local file (or URL with code 5), delegate to explorer.exe.
+    //    Explorer IPCs to the user's medium-integrity desktop shell, matching a native
+    //    File Explorer double-click.
+    if is_local_file || (is_url && (err.last_error == 5 || err.h_inst_app == 5)) {
+        if spawn_explorer_open(&normalized).is_ok() {
+            let _ = write_app_log_line(
+                "WARN",
+                "SHELL",
+                &format!(
+                    "ShellExecuteExW failed (win32={}, hInstApp={}: {}) for '{}'; delegated to explorer.exe",
+                    err.last_error, err.h_inst_app, err.os_message, normalized
+                ),
+            );
+            return Ok(());
+        }
+    }
+
     Err(format!(
-        "Windows ShellExecuteW failed (code {}: {}) for '{}'",
-        err_code,
-        shell_execute_error_description(err_code),
-        target
+        "Windows ShellExecuteExW failed (win32 {}: {}; hInstApp {}: {}) for '{}'",
+        err.last_error,
+        err.os_message,
+        err.h_inst_app,
+        shell_execute_error_description(err.h_inst_app),
+        normalized
     ))
 }
 
@@ -3982,11 +4391,160 @@ fn install_dtc_cartridge(
     Ok(target_file.to_string_lossy().to_string())
 }
 
+#[derive(Debug, Serialize, Clone)]
+#[serde(rename_all = "camelCase")]
+struct DetectedPdfViewer {
+    id: String,
+    name: String,
+    path: String,
+    kind: String,
+}
+
+#[tauri::command]
+fn detect_installed_pdf_viewers() -> Vec<DetectedPdfViewer> {
+    #[cfg(target_os = "windows")]
+    {
+        let mut results: Vec<DetectedPdfViewer> = Vec::new();
+        let mut seen_paths: std::collections::HashSet<String> = std::collections::HashSet::new();
+
+        let pf = std::env::var_os("ProgramFiles").map(PathBuf::from);
+        let pf86 = std::env::var_os("ProgramFiles(x86)").map(PathBuf::from);
+        let local_app_data = std::env::var_os("LOCALAPPDATA").map(PathBuf::from);
+
+        let bases: Vec<PathBuf> = [pf, pf86, local_app_data].into_iter().flatten().collect();
+
+        let candidates: &[(&str, &str, &str, &[&str])] = &[
+            (
+                "msedge",
+                "Microsoft Edge",
+                "browser",
+                &[r"Microsoft\Edge\Application\msedge.exe"],
+            ),
+            (
+                "chrome",
+                "Google Chrome",
+                "browser",
+                &[r"Google\Chrome\Application\chrome.exe"],
+            ),
+            (
+                "firefox",
+                "Mozilla Firefox",
+                "browser",
+                &[r"Mozilla Firefox\firefox.exe"],
+            ),
+            (
+                "brave",
+                "Brave Browser",
+                "browser",
+                &[r"BraveSoftware\Brave-Browser\Application\brave.exe"],
+            ),
+            (
+                "sumatrapdf",
+                "SumatraPDF",
+                "viewer",
+                &[r"SumatraPDF\SumatraPDF.exe"],
+            ),
+            (
+                "foxit",
+                "Foxit PDF Reader / Editor",
+                "viewer",
+                &[
+                    r"Foxit Software\Foxit PDF Reader\FoxitPDFReader.exe",
+                    r"Foxit Software\Foxit Reader\FoxitReader.exe",
+                    r"Foxit Software\Foxit PDF Editor\FoxitPDFEditor.exe",
+                ],
+            ),
+            (
+                "pdfxchange",
+                "PDF-XChange Editor",
+                "viewer",
+                &[r"Tracker Software\PDF Editor\PDFXEdit.exe"],
+            ),
+            (
+                "acrobat",
+                "Adobe Acrobat",
+                "viewer",
+                &[
+                    r"Adobe\Acrobat DC\Acrobat\Acrobat.exe",
+                    r"Adobe\Acrobat\Acrobat\Acrobat.exe",
+                    r"Adobe\Acrobat Reader DC\Reader\AcroRd32.exe",
+                ],
+            ),
+        ];
+
+        for (id, name, kind, rel_paths) in candidates {
+            'candidate: for rel in *rel_paths {
+                for base in &bases {
+                    let full = base.join(rel);
+                    if full.is_file() {
+                        let path_str = full.to_string_lossy().to_string();
+                        let key = path_str.to_lowercase();
+                        if seen_paths.insert(key) {
+                            results.push(DetectedPdfViewer {
+                                id: (*id).to_string(),
+                                name: (*name).to_string(),
+                                path: path_str,
+                                kind: (*kind).to_string(),
+                            });
+                            break 'candidate;
+                        }
+                    }
+                }
+            }
+        }
+
+        results
+    }
+    #[cfg(not(target_os = "windows"))]
+    {
+        Vec::new()
+    }
+}
+
+fn open_with_specific_app(executable_path: &str, target_file: &str) -> Result<(), String> {
+    let exe = Path::new(executable_path);
+    if !exe.is_file() {
+        return Err(format!("Configured PDF viewer executable not found: {}", executable_path));
+    }
+
+    let mut cmd = std::process::Command::new(exe);
+    cmd.arg(target_file);
+    if let Some(parent) = Path::new(target_file).parent() {
+        if parent.is_dir() {
+            cmd.current_dir(parent);
+        }
+    }
+    cmd.spawn()
+        .map(|_| ())
+        .map_err(|e| format!("Failed to launch '{}': {}", executable_path, e))
+}
+
+fn open_pdf_file_with_preference(
+    path_str: &str,
+    viewer_path: Option<&str>,
+) -> Result<(), String> {
+    if let Some(raw_viewer) = viewer_path.map(str::trim).filter(|s| !s.is_empty()) {
+        if Path::new(raw_viewer).is_file() {
+            return open_with_specific_app(raw_viewer, path_str);
+        }
+        let _ = write_app_log_line(
+            "WARN",
+            "SHELL",
+            &format!(
+                "Configured PDF viewer '{}' no longer exists on disk; falling back to system default viewer",
+                raw_viewer
+            ),
+        );
+    }
+    open_in_default_app(path_str)
+}
+
 #[tauri::command]
 async fn open_pdf_kneeboard(
     pdf_url: String,
     file_name: Option<String>,
     access_token: Option<String>,
+    viewer_path: Option<String>,
 ) -> Result<String, String> {
     let raw_name = file_name.unwrap_or_else(|| "flight_plan.pdf".to_string());
     let sanitized_name: String = raw_name
@@ -4051,14 +4609,16 @@ async fn open_pdf_kneeboard(
         let local_path = PathBuf::from(&pdf_url);
         if local_path.exists() {
             let path_str = local_path.to_string_lossy().to_string();
-            open_in_default_app(&path_str).map_err(|e| format!("Failed to open PDF viewer: {}", e))?;
+            open_pdf_file_with_preference(&path_str, viewer_path.as_deref())
+                .map_err(|e| format!("Failed to open PDF viewer: {}", e))?;
             return Ok(path_str);
         }
         return Err(format!("Invalid PDF URL or file path: {}", pdf_url));
     }
 
     let path_str = target_path.to_string_lossy().to_string();
-    open_in_default_app(&path_str).map_err(|e| format!("Failed to open PDF in default viewer: {}", e))?;
+    open_pdf_file_with_preference(&path_str, viewer_path.as_deref())
+        .map_err(|e| format!("Failed to open PDF viewer: {}", e))?;
     Ok(path_str)
 }
 
@@ -4984,6 +5544,8 @@ pub fn run() {
             fetch_portal_binary,
             open_external_url,
             open_local_path,
+            pick_executable_file,
+            detect_installed_pdf_viewers,
             get_dcs_nickname,
             update_dcs_nickname,
             get_window_preferences,
@@ -5234,6 +5796,24 @@ nicknames =
         assert_eq!(
             normalize_companion_base_url("   "),
             "https://members.globaltaskforceoverlord.org/api/v1/companion"
+        );
+    }
+
+    #[cfg(target_os = "windows")]
+    #[test]
+    fn test_windows_shell_execute_info_layout_and_target_normalization() {
+        #[cfg(target_pointer_width = "64")]
+        assert_eq!(std::mem::size_of::<ShellExecuteInfoW>(), 112);
+        #[cfg(target_pointer_width = "32")]
+        assert_eq!(std::mem::size_of::<ShellExecuteInfoW>(), 60);
+
+        assert_eq!(
+            normalize_windows_shell_target(r"\\?\C:\Users\Cameron\AppData\Local\Temp/kneeboards/test.pdf"),
+            r"C:\Users\Cameron\AppData\Local\Temp\kneeboards\test.pdf"
+        );
+        assert_eq!(
+            normalize_windows_shell_target("https://example.com/path/to/file.pdf"),
+            "https://example.com/path/to/file.pdf"
         );
     }
 }

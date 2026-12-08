@@ -539,7 +539,8 @@ export async function installDtcCartridgeDirect(
 export async function openPdfExternalViewer(
   pdfUrl: string,
   fileName?: string,
-  token?: string
+  token?: string,
+  viewerPath?: string
 ): Promise<string> {
   if (isTauriRuntime()) {
     try {
@@ -547,6 +548,7 @@ export async function openPdfExternalViewer(
         pdfUrl,
         fileName: fileName || null,
         accessToken: token || null,
+        viewerPath: viewerPath?.trim() ? viewerPath.trim() : null,
       });
     } catch (err) {
       if (isUnauthorizedError(err)) {
