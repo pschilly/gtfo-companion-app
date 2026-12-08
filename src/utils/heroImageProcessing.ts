@@ -14,10 +14,11 @@ export const ALLOWED_HERO_EXTENSIONS = ['.jpg', '.jpeg', '.png', '.webp'] as con
 
 export const HERO_FILE_ACCEPT = '.jpg,.jpeg,.png,.webp,image/jpeg,image/png,image/webp';
 
-export const MAX_RAW_HERO_BYTES = 15 * 1024 * 1024; // 15 MB raw input cap
-export const MAX_OPTIMIZED_WIDTH_PX = 2560; // QHD 16:9 ceiling (2560x1440)
-export const MAX_OPTIMIZED_HEIGHT_PX = 1440;
-export const TARGET_MAX_OUTPUT_BYTES = 3.5 * 1024 * 1024; // ~3.5 MB soft target for high visual fidelity
+export const MAX_RAW_HERO_BYTES = 20 * 1024 * 1024; // 20 MB raw input cap (supports 4K DCS PNGs)
+export const MAX_OPTIMIZED_WIDTH_PX = 3840; // 4K UHD 16:9 ceiling (3840x2160)
+export const MAX_OPTIMIZED_HEIGHT_PX = 2160;
+export const MAX_LOSSLESS_PNG_BYTES = 6 * 1024 * 1024; // Keep 100% lossless PNG when <= 6 MB
+export const TARGET_MAX_OUTPUT_BYTES = 7 * 1024 * 1024; // ~7 MB binary (~9.3 MB base64) ceiling for max fidelity
 export const MIN_RECOMMENDED_WIDTH_PX = 1280;
 export const MIN_CROP_DIMENSION_PX = 160;
 
@@ -51,7 +52,7 @@ export interface PreparedHeroImage {
   width: number;
   height: number;
   sizeBytes: number;
-  format: 'webp' | 'jpeg';
+  format: 'png' | 'webp' | 'jpeg';
   quality: number;
   originalSizeBytes?: number;
   optimized: boolean;
@@ -427,7 +428,7 @@ export function computeTargetOutputDimensions(
   const effectiveSourceHeight = Math.max(1, Math.round(1 / effectiveScale));
   const effectiveSourceWidth = Math.max(1, Math.round(aspectRatio / effectiveScale));
 
-  // Never upscale; cap at 2560x1440 so R2 stores crisp QHD without bloated 4K PNGs
+  // Never upscale; cap at 4K UHD (3840x2160) to preserve full native screenshot sharpness
   const outputHeight = Math.max(
     1,
     Math.min(MAX_OPTIMIZED_HEIGHT_PX, effectiveSourceHeight)
@@ -452,9 +453,10 @@ function estimateDataUrlBytes(dataUrl: string): number {
 
 /**
  * Renders the transformed (panned, zoomed, rotated, flipped) 16:9 crop of the source image,
- * scales down to at most 2560x1440 (never upscaling), and encodes as high-fidelity WEBP
- * (with JPEG fallback) before uploading to R2. Preserves already-optimal untouched 16:9
- * WEBP/JPEG images without generational re-encoding.
+ * preserves resolution up to 4K UHD (3840x2160, never upscaling), and keeps untouched 16:9
+ * PNG/WEBP/JPEG originals bit-for-bit when within the upload budget. For cropped/transformed
+ * images, prefers 100% lossless PNG when within budget, falling back to maximum-fidelity WEBP
+ * (or JPEG if WEBP is unsupported).
  */
 export async function renderCroppedOptimizedHeroImage(
   src: string,
@@ -469,8 +471,8 @@ export async function renderCroppedOptimizedHeroImage(
   const clamped = clampHeroCropTransform(transform, naturalWidth, naturalHeight, aspectRatio);
 
   // If the user made no crop/pan/zoom/rotate/flip changes and the source is already a
-  // cleanly-sized 16:9 WEBP or JPEG within our resolution and byte budget, pass it through
-  // untouched to avoid unnecessary lossy generational re-encoding.
+  // cleanly-sized 16:9 PNG, WEBP, or JPEG within our resolution and byte budget, pass it through
+  // completely untouched to avoid any re-encoding quality loss.
   const isUntouchedTransform =
     Math.abs(clamped.offsetX) < 0.001 &&
     Math.abs(clamped.offsetY) < 0.001 &&
@@ -479,6 +481,7 @@ export async function renderCroppedOptimizedHeroImage(
     !clamped.flipX;
   const sourceAspect = naturalWidth / Math.max(1, naturalHeight);
   const isMatchingAspect = Math.abs(sourceAspect - aspectRatio) / aspectRatio < 0.01;
+  const isAlreadyPng = src.startsWith('data:image/png;base64,');
   const isAlreadyWebp = src.startsWith('data:image/webp;base64,');
   const isAlreadyJpeg =
     src.startsWith('data:image/jpeg;base64,') || src.startsWith('data:image/jpg;base64,');
@@ -486,7 +489,7 @@ export async function renderCroppedOptimizedHeroImage(
   if (
     isUntouchedTransform &&
     isMatchingAspect &&
-    (isAlreadyWebp || isAlreadyJpeg) &&
+    (isAlreadyPng || isAlreadyWebp || isAlreadyJpeg) &&
     naturalWidth <= MAX_OPTIMIZED_WIDTH_PX &&
     naturalHeight <= MAX_OPTIMIZED_HEIGHT_PX
   ) {
@@ -497,7 +500,7 @@ export async function renderCroppedOptimizedHeroImage(
         width: naturalWidth,
         height: naturalHeight,
         sizeBytes: srcBytes,
-        format: isAlreadyWebp ? 'webp' : 'jpeg',
+        format: isAlreadyPng ? 'png' : isAlreadyWebp ? 'webp' : 'jpeg',
         quality: 1,
         originalSizeBytes,
         optimized: false,
@@ -550,13 +553,31 @@ export async function renderCroppedOptimizedHeroImage(
   ctx.drawImage(img, -drawWidth / 2, -drawHeight / 2, drawWidth, drawHeight);
   ctx.restore();
 
-  // Try WebP first (best quality-to-size ratio for R2), fallback to JPEG if unsupported
-  const testWebp = canvas.toDataURL('image/webp', 0.94);
+  // 1. Prefer 100% lossless PNG when the cropped output fits comfortably within our upload budget
+  const pngDataUrl = canvas.toDataURL('image/png');
+  if (pngDataUrl.startsWith('data:image/png;base64,')) {
+    const pngBytes = estimateDataUrlBytes(pngDataUrl);
+    if (pngBytes > 0 && pngBytes <= MAX_LOSSLESS_PNG_BYTES) {
+      return {
+        dataUrl: pngDataUrl,
+        width: outputWidth,
+        height: outputHeight,
+        sizeBytes: pngBytes,
+        format: 'png',
+        quality: 1,
+        originalSizeBytes,
+        optimized: true,
+      };
+    }
+  }
+
+  // 2. Otherwise encode at maximum-fidelity WEBP (with JPEG fallback if WEBP is unsupported)
+  const testWebp = canvas.toDataURL('image/webp', 1.0);
   const supportsWebp = testWebp.startsWith('data:image/webp');
   const mime = supportsWebp ? 'image/webp' : 'image/jpeg';
   const format: 'webp' | 'jpeg' = supportsWebp ? 'webp' : 'jpeg';
 
-  const qualitySteps = [0.94, 0.91, 0.88];
+  const qualitySteps = supportsWebp ? [1.0, 0.98, 0.96, 0.94] : [0.98, 0.96, 0.94];
   let bestDataUrl = supportsWebp ? testWebp : canvas.toDataURL(mime, qualitySteps[0]);
   let bestQuality = qualitySteps[0];
   let bestBytes = estimateDataUrlBytes(bestDataUrl);
@@ -574,7 +595,7 @@ export async function renderCroppedOptimizedHeroImage(
     !bestDataUrl.startsWith('data:image/webp;base64,') &&
     !bestDataUrl.startsWith('data:image/jpeg;base64,')
   ) {
-    throw new Error('Failed to encode image as WEBP or JPEG.');
+    throw new Error('Failed to encode image as PNG, WEBP, or JPEG.');
   }
 
   return {
@@ -591,11 +612,12 @@ export async function renderCroppedOptimizedHeroImage(
 
 export function buildOptimizedFilename(
   originalFilename: string,
-  format: 'webp' | 'jpeg'
+  format: 'png' | 'webp' | 'jpeg'
 ): string {
   const base = (originalFilename || 'hero-screenshot')
     .replace(/\.[^/.]+$/, '')
     .trim();
   const safeBase = base || 'hero-screenshot';
-  return `${safeBase}.${format === 'webp' ? 'webp' : 'jpg'}`;
+  const ext = format === 'png' ? 'png' : format === 'webp' ? 'webp' : 'jpg';
+  return `${safeBase}.${ext}`;
 }

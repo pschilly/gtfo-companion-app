@@ -1681,7 +1681,7 @@ export const HeroGalleryManageView: React.FC = () => {
                       Crop &amp; Optimize: {croppingImage.title}
                     </h2>
                     <p className="text-xs text-stone-400 truncate">
-                      Frame within the 16:9 reference box. Saved as an optimized Full HD WEBP to R2.
+                      Frame within the 16:9 reference box. Saved at up to 4K UHD (lossless PNG or max-quality WEBP) to R2.
                     </p>
                   </div>
                 </div>
@@ -1766,7 +1766,7 @@ export const HeroGalleryManageView: React.FC = () => {
 
               <div className="px-6 py-4 border-t border-stone-800 bg-stone-950/60 flex flex-wrap items-center justify-between gap-3 shrink-0">
                 <span className="text-[11px] text-stone-400">
-                  Images only (JPG, PNG, WEBP) &bull; Optimized to max 2560&times;1440 WEBP before
+                  Images only (JPG, PNG, WEBP) &bull; Preserved up to 3840&times;2160 (lossless PNG or max-quality WEBP) before
                   saving to R2.
                 </span>
                 <div className="flex items-center gap-2 ml-auto">

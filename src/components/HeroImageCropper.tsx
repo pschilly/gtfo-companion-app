@@ -442,7 +442,7 @@ export const HeroImageCropper: React.FC<HeroImageCropperProps> = ({
           </div>
 
           <span className="text-[11px] font-mono tabular-nums text-stone-300">
-            Output: {outputDims.outputWidth}&times;{outputDims.outputHeight} px (WEBP)
+            Output: {outputDims.outputWidth}&times;{outputDims.outputHeight} px
           </span>
         </div>
       </div>

@@ -587,7 +587,7 @@ export const HeroImageSubmitModal: React.FC<HeroImageSubmitModalProps> = ({
                     DCS Screenshot <span className="text-amber-400">*</span>
                   </label>
                   <span className="text-[11px] text-stone-500">
-                    16:9 crop &bull; JPG, PNG, WEBP only (images only, up to 15 MB)
+                    16:9 crop &bull; JPG, PNG, WEBP only (up to 20 MB)
                   </span>
                 </div>
 
@@ -635,7 +635,7 @@ export const HeroImageSubmitModal: React.FC<HeroImageSubmitModalProps> = ({
                             Drop your DCS screenshot here, or click to browse
                           </p>
                           <p className="text-xs text-stone-400">
-                            JPG, PNG, or WEBP images only. You can crop to the 16:9 banner frame before uploading; images are automatically optimized to Full HD WEBP.
+                            JPG, PNG, or WEBP images only. You can crop to the 16:9 banner frame before uploading; screenshots are preserved at up to 4K UHD in lossless PNG or maximum-quality WEBP.
                           </p>
                         </div>
                       </div>
@@ -789,10 +789,14 @@ export const HeroImageSubmitModal: React.FC<HeroImageSubmitModalProps> = ({
                       <span className="tabular-nums shrink-0">
                         {selectedFile.width}&times;{selectedFile.height} &bull;{' '}
                         {formatFileSize(selectedFile.sizeBytes)} {selectedFile.format.toUpperCase()}
-                        {selectedFile.originalSizeBytes &&
-                        selectedFile.originalSizeBytes > selectedFile.sizeBytes
-                          ? ` (Optimized from ${formatFileSize(selectedFile.originalSizeBytes)})`
-                          : ' (Optimized)'}
+                        {!selectedFile.optimized
+                          ? ' (Original)'
+                          : selectedFile.format === 'png'
+                            ? ' (Lossless)'
+                            : selectedFile.originalSizeBytes &&
+                                selectedFile.originalSizeBytes > selectedFile.sizeBytes
+                              ? ` (High-Res from ${formatFileSize(selectedFile.originalSizeBytes)})`
+                              : ' (High-Res)'}
                       </span>
                     </div>
                   </div>
