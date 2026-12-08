@@ -143,9 +143,9 @@ export async function fetchSquadrons(
           ? String(sq.primaryAirframe)
           : parsedAirframes[0]?.name || null;
 
-        const parsedCallsigns = Array.isArray(sq.callsigns)
+        const parsedCallsigns: SquadronCallsignEntry[] = Array.isArray(sq.callsigns)
           ? sq.callsigns
-              .map((item: any) => {
+              .map((item: any): SquadronCallsignEntry | null => {
                 if (typeof item === 'string') {
                   const str = item.trim();
                   return str ? { callsign: str, purpose: null, airframe: primaryAf } : null;

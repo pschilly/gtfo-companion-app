@@ -720,7 +720,7 @@ export const MemberManagementControls: React.FC<MemberManagementControlsProps> =
                     return interpolateCitationTemplate(awardObj.citation_template, {
                       callsign: member.callsign || member.name || 'Aviator',
                       name: member.name || member.callsign || 'Aviator',
-                      grade: member.gradeTitle || member.grade || '',
+                      grade: member.gradeName || member.grade || '',
                       squadron: member.squadron || 'Global Task Force Overlord',
                       award: awardObj.name,
                       date: dateStr || todayIsoDate(),

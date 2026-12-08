@@ -69,6 +69,9 @@ export async function fetchMemberFlightPlans(
     return {
       total: 0,
       plans: [],
+      missions_count: 0,
+      authored_count: 0,
+      private_count: 0,
     };
   }
 
@@ -127,6 +130,7 @@ export async function fetchActiveSortieFlightPlans(
     }
     return {
       active_sortie: null,
+      total: 0,
       plans: [],
     };
   }

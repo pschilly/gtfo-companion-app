@@ -282,7 +282,6 @@ export const RosterMemberDetailView: React.FC<RosterMemberDetailViewProps> = ({
     setDetail(null);
     setActiveSubTab('overview');
     setCertSearch('');
-    setExpandedCertIds({});
     setRecordFilter('all');
     setRecordSearch('');
     loadMemberDetail(false);
