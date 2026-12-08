@@ -4,6 +4,7 @@ import {
   AirplaneTilt,
   Certificate,
   Check,
+  FilmStrip,
   ListChecks,
   Medal,
   Scroll,
@@ -31,6 +32,11 @@ export const DossierNav: React.FC = () => {
       id: 'flight_log',
       label: 'Flight Log',
       icon: <AirplaneInFlight className="w-4 h-4" />,
+    },
+    {
+      id: 'dossier_replays',
+      label: 'My Replays',
+      icon: <FilmStrip className="w-4 h-4" />,
     },
     {
       id: 'airframes',

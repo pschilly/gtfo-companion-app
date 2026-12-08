@@ -17,6 +17,7 @@ export type NavigationTab =
   | 'news'
   | 'dashboard'
   | 'flight_log'
+  | 'dossier_replays'
   | 'checklist'
   | 'airframes'
   | 'qualifications'
@@ -36,6 +37,7 @@ export type NavigationTab =
   | 'training_missions'
   | 'training_maps'
   | 'statistics'
+  | 'replays'
   | 'hero_images'
   | 'awards_manage';
 
@@ -917,6 +919,8 @@ export interface AppSettings {
   mapDoghouses: 'on' | 'off';
   /** Optional executable path for opening kneeboard PDFs (empty string = System Default) */
   pdfViewerPath: string;
+  tacviewExecutablePath?: string;
+  replaysDownloadPath?: string;
 }
 
 export interface DetectedPdfViewer {
@@ -924,6 +928,88 @@ export interface DetectedPdfViewer {
   name: string;
   path: string;
   kind: 'browser' | 'viewer' | string;
+}
+
+export interface TacviewDetectionResult {
+  installed: boolean;
+  executablePath: string | null;
+  versionLabel: string | null;
+  defaultReplayDir: string;
+}
+
+export interface ReplayDownloadResult {
+  filePath: string;
+  fileName: string;
+  bytesWritten: number;
+  launchedTacview: boolean;
+}
+
+export interface ReplayCacheStats {
+  cacheDir: string;
+  fileCount: number;
+  totalBytes: number;
+}
+
+export interface ClearReplayCacheResult {
+  deletedFiles: number;
+  freedBytes: number;
+  remainingFiles: number;
+}
+
+export interface TacviewReplayRecord {
+  id: string;
+  node_name: string | null;
+  server_name: string | null;
+  path: string | null;
+  filename: string | null;
+  size: number;
+  duration: number;
+  title: string;
+  reference_time: string | null;
+  recording_time: string | null;
+  data_source: string | null;
+  data_recorder: string | null;
+  aircraft_count: number;
+}
+
+export interface TacviewReplayAircraft {
+  object_id: number | string | null;
+  type: string | null;
+  name: string | null;
+  pilot: string | null;
+  group_name: string | null;
+  created_offset: number | null;
+  deleted_offset: number | null;
+  duration_seconds: number | null;
+}
+
+export interface TacviewReplayListResponse {
+  replays: TacviewReplayRecord[];
+  total: number;
+  offset: number;
+  limit: number;
+  indexed: boolean;
+  servers: string[];
+  scope: 'all' | 'mine';
+  resolved_pilot: string | null;
+  pilot_source: 'dcs_nickname' | 'callsign' | 'custom' | null;
+  dcs_nickname: string | null;
+  callsign: string | null;
+  available: boolean;
+  error: string | null;
+}
+
+export interface TacviewReplayDetailResponse {
+  recording: TacviewReplayRecord;
+  aircraft: TacviewReplayAircraft[];
+  flights: string[];
+}
+
+export interface TacviewReplayPilotsResponse {
+  pilots: string[];
+  query: string;
+  available: boolean;
+  error: string | null;
 }
 
 export type MapDistanceUnit = 'nm' | 'km';

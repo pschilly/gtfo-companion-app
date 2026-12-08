@@ -35,6 +35,7 @@ import { ElectionsView } from './views/ElectionsView';
 import { TrainingMapsView } from './views/TrainingMapsView';
 import { TrainingMissionsView } from './views/TrainingMissionsView';
 import { StatisticsCentreView } from './views/StatisticsCentreView';
+import { ReplaysView } from './views/ReplaysView';
 import { HeroGalleryManageView } from './views/HeroGalleryManageView';
 
 const TAB_SECTION_MAP: Partial<Record<NavigationTab, CompanionSectionKey>> = {
@@ -222,6 +223,7 @@ const MainShell: React.FC = () => {
               {activeTab === 'calendar' && <EventCalendarView />}
               {activeTab === 'dashboard' && <DashboardView />}
               {activeTab === 'flight_log' && <FlightLogView />}
+              {activeTab === 'dossier_replays' && <ReplaysView mode="dossier" />}
               {activeTab === 'checklist' && <ChecklistView />}
               {activeTab === 'airframes' && <AirframesView />}
               {activeTab === 'qualifications' && <QualificationsView />}
@@ -229,6 +231,7 @@ const MainShell: React.FC = () => {
               {activeTab === 'training_missions' && <TrainingMissionsView />}
               {activeTab === 'training_maps' && <TrainingMapsView />}
               {activeTab === 'statistics' && <StatisticsCentreView />}
+              {activeTab === 'replays' && <ReplaysView mode="taskforce" />}
               {activeTab === 'squadrons' && <SquadronsView />}
               {activeTab === 'roster' && <TaskForceRosterView />}
               {activeTab === 'elections' && <ElectionsView />}

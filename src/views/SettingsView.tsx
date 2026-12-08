@@ -13,6 +13,7 @@ import {
   Clock,
   Desktop,
   FilePdf,
+  FilmStrip,
   FloppyDisk,
   FolderOpen,
   FolderSimplePlus,
@@ -29,6 +30,7 @@ import {
   Sliders,
   SlidersHorizontal,
   Sparkle,
+  Trash,
   UsersFour,
 } from '@phosphor-icons/react';
 import { DEFAULT_SETTINGS, STATIC_CONFIG } from '../config/constants';
@@ -36,13 +38,17 @@ import { useApp } from '../context/AppContext';
 import { MarkdownViewer } from '../components/MarkdownViewer';
 import { PageHeader } from '../components/PageHeader';
 import {
+  clearReplayCacheCommand,
   detectInstalledPdfViewersCommand,
+  detectTacviewInstallationCommand,
   getAppLogsDirCommand,
+  getReplayCacheStatsCommand,
   isTauriRuntime,
   openLocalPath,
   pickExecutableFileCommand,
+  pickFolderCommand,
 } from '../services/tauriBridge';
-import { DetectedPdfViewer } from '../types';
+import { DetectedPdfViewer, ReplayCacheStats, TacviewDetectionResult } from '../types';
 import { APP_CHANGELOG_ENTRIES } from '../utils/changelog';
 import { formatShortDate } from '../utils/formatters';
 
@@ -78,6 +84,20 @@ export const SettingsView: React.FC = () => {
   const [logsDir, setLogsDir] = useState<string>('');
   const [detectedPdfViewers, setDetectedPdfViewers] = useState<DetectedPdfViewer[]>([]);
   const [isPickingPdfViewer, setIsPickingPdfViewer] = useState(false);
+  const [tacviewDetection, setTacviewDetection] = useState<TacviewDetectionResult | null>(null);
+  const [isPickingTacviewExe, setIsPickingTacviewExe] = useState(false);
+  const [isPickingReplaysDir, setIsPickingReplaysDir] = useState(false);
+  const [replayCacheStats, setReplayCacheStats] = useState<ReplayCacheStats | null>(null);
+  const [isClearingReplayCache, setIsClearingReplayCache] = useState(false);
+  const [replayCacheFeedback, setReplayCacheFeedback] = useState<string | null>(null);
+
+  const refreshReplayCacheStats = () => {
+    getReplayCacheStatsCommand()
+      .then((stats) => {
+        if (stats) setReplayCacheStats(stats);
+      })
+      .catch(() => {});
+  };
 
   useEffect(() => {
     getAppLogsDirCommand()
@@ -93,6 +113,14 @@ export const SettingsView: React.FC = () => {
         }
       })
       .catch(() => {});
+
+    detectTacviewInstallationCommand()
+      .then((info) => {
+        if (info) setTacviewDetection(info);
+      })
+      .catch(() => {});
+
+    refreshReplayCacheStats();
   }, []);
 
   const [activeSubTab, setActiveSubTab] = useState<SettingsSubTab>('app');
@@ -212,6 +240,86 @@ export const SettingsView: React.FC = () => {
       // ignore picker cancellation/errors
     } finally {
       setIsPickingPdfViewer(false);
+    }
+  };
+
+  const configuredTacviewPath = (settings.tacviewExecutablePath || '').trim();
+  const configuredReplaysDir = (settings.replaysDownloadPath || '').trim();
+
+  const handleBrowseTacviewExecutable = async () => {
+    if (!isTauriRuntime()) return;
+    setIsPickingTacviewExe(true);
+    try {
+      const picked = await pickExecutableFileCommand(
+        configuredTacviewPath || tacviewDetection?.executablePath || undefined,
+        'Select Tacview Executable (Tacview64.exe / Tacview.exe)'
+      );
+      if (picked && picked.trim()) {
+        updateSettings({ tacviewExecutablePath: picked.trim() });
+        flashSavedBanner();
+      }
+    } catch {
+      // ignore picker cancellation/errors
+    } finally {
+      setIsPickingTacviewExe(false);
+    }
+  };
+
+  const handleBrowseReplaysDownloadDir = async () => {
+    if (!isTauriRuntime()) return;
+    setIsPickingReplaysDir(true);
+    try {
+      const picked = await pickFolderCommand(
+        configuredReplaysDir || tacviewDetection?.defaultReplayDir || undefined,
+        'Select Tacview Replays Download Folder'
+      );
+      if (picked && picked.trim()) {
+        updateSettings({ replaysDownloadPath: picked.trim() });
+        flashSavedBanner();
+      }
+    } catch {
+      // ignore picker cancellation/errors
+    } finally {
+      setIsPickingReplaysDir(false);
+    }
+  };
+
+  const formatCacheBytes = (bytes: number): string => {
+    if (!Number.isFinite(bytes) || bytes <= 0) return '0 B';
+    const units = ['B', 'KB', 'MB', 'GB'];
+    let val = bytes;
+    let idx = 0;
+    while (val >= 1024 && idx < units.length - 1) {
+      val /= 1024;
+      idx += 1;
+    }
+    return `${val >= 10 || idx === 0 ? val.toFixed(0) : val.toFixed(1)} ${units[idx]}`;
+  };
+
+  const handleClearReplayCache = async () => {
+    if (!isTauriRuntime()) return;
+    setIsClearingReplayCache(true);
+    setReplayCacheFeedback(null);
+    try {
+      const result = await clearReplayCacheCommand();
+      if (result.deletedFiles === 0 && result.remainingFiles === 0) {
+        setReplayCacheFeedback('Replay cache is already empty.');
+      } else if (result.remainingFiles > 0) {
+        setReplayCacheFeedback(
+          `Cleared ${result.deletedFiles} cached file(s) (${formatCacheBytes(result.freedBytes)}). ${result.remainingFiles} file(s) could not be removed (currently open in Tacview).`
+        );
+      } else {
+        setReplayCacheFeedback(
+          `Cleared ${result.deletedFiles} cached replay file(s), freeing ${formatCacheBytes(result.freedBytes)}.`
+        );
+      }
+      refreshReplayCacheStats();
+    } catch (err) {
+      setReplayCacheFeedback(
+        err instanceof Error ? err.message : 'Unable to clear replay cache.'
+      );
+    } finally {
+      setIsClearingReplayCache(false);
     }
   };
 
@@ -639,6 +747,153 @@ export const SettingsView: React.FC = () => {
                   <p className="text-[11px] text-stone-500 leading-relaxed">
                     If this executable is ever moved or uninstalled, the app will automatically fall back to your Windows System Default viewer.
                   </p>
+                )}
+              </div>
+            </div>
+
+            {/* Tacview & Replays Integration */}
+            <div className="pt-5 border-t border-stone-800/80 space-y-3">
+              <div className="flex items-center gap-2">
+                <FilmStrip className="w-4 h-4 text-amber-400" />
+                <h3 className="font-display font-semibold text-stone-200 text-sm">
+                  Tacview &amp; Replays
+                </h3>
+              </div>
+              <p className="text-xs text-stone-400 leading-relaxed">
+                Configure your local Tacview executable and where downloaded <span className="font-mono text-stone-300">.acmi</span> replay files are saved. Leave blank to use auto-detected paths.
+              </p>
+
+              <div className="p-3.5 rounded-xl bg-stone-950/80 border border-stone-800 space-y-3">
+                <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+                  <div className="space-y-0.5 min-w-0">
+                    <span className="text-xs font-semibold text-stone-200">
+                      Tacview Executable
+                    </span>
+                    <p className="text-[11px] font-mono text-stone-500 truncate">
+                      {configuredTacviewPath ||
+                        (tacviewDetection?.executablePath
+                          ? `Auto-detected: ${tacviewDetection.executablePath}`
+                          : 'Not auto-detected (will fall back to Windows .acmi association)')}
+                    </p>
+                  </div>
+
+                  <div className="flex flex-wrap items-center gap-2 shrink-0">
+                    {isTauriRuntime() && (
+                      <button
+                        type="button"
+                        disabled={isPickingTacviewExe}
+                        onClick={() => void handleBrowseTacviewExecutable()}
+                        className="px-3 py-1.5 rounded-xl bg-stone-900 hover:bg-stone-800 border border-stone-700 text-xs font-medium text-stone-200 hover:text-amber-300 disabled:opacity-50 inline-flex items-center gap-1.5 cursor-pointer transition-colors"
+                      >
+                        <FolderOpen className="w-3.5 h-3.5" />
+                        <span>{isPickingTacviewExe ? 'Browsing...' : 'Browse .exe'}</span>
+                      </button>
+                    )}
+
+                    {configuredTacviewPath && (
+                      <button
+                        type="button"
+                        onClick={() => {
+                          updateSettings({ tacviewExecutablePath: '' });
+                          flashSavedBanner();
+                        }}
+                        className="px-2.5 py-1.5 rounded-xl bg-stone-900 hover:bg-stone-800 border border-stone-700 text-xs font-medium text-stone-400 hover:text-stone-200 inline-flex items-center gap-1 cursor-pointer transition-colors"
+                      >
+                        <ArrowCounterClockwise className="w-3.5 h-3.5" />
+                        <span>Reset</span>
+                      </button>
+                    )}
+                  </div>
+                </div>
+
+                <div className="pt-3 border-t border-stone-800/80 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+                  <div className="space-y-0.5 min-w-0">
+                    <span className="text-xs font-semibold text-stone-200">
+                      Replay Download Folder
+                    </span>
+                    <p className="text-[11px] font-mono text-stone-500 truncate">
+                      {configuredReplaysDir ||
+                        (tacviewDetection?.defaultReplayDir
+                          ? `Default: ${tacviewDetection.defaultReplayDir}`
+                          : 'Default Documents\\Tacview or Downloads')}
+                    </p>
+                  </div>
+
+                  <div className="flex flex-wrap items-center gap-2 shrink-0">
+                    {isTauriRuntime() && (
+                      <button
+                        type="button"
+                        disabled={isPickingReplaysDir}
+                        onClick={() => void handleBrowseReplaysDownloadDir()}
+                        className="px-3 py-1.5 rounded-xl bg-stone-900 hover:bg-stone-800 border border-stone-700 text-xs font-medium text-stone-200 hover:text-amber-300 disabled:opacity-50 inline-flex items-center gap-1.5 cursor-pointer transition-colors"
+                      >
+                        <FolderOpen className="w-3.5 h-3.5" />
+                        <span>{isPickingReplaysDir ? 'Browsing...' : 'Choose Folder'}</span>
+                      </button>
+                    )}
+
+                    {configuredReplaysDir && (
+                      <button
+                        type="button"
+                        onClick={() => {
+                          updateSettings({ replaysDownloadPath: '' });
+                          flashSavedBanner();
+                        }}
+                        className="px-2.5 py-1.5 rounded-xl bg-stone-900 hover:bg-stone-800 border border-stone-700 text-xs font-medium text-stone-400 hover:text-stone-200 inline-flex items-center gap-1 cursor-pointer transition-colors"
+                      >
+                        <ArrowCounterClockwise className="w-3.5 h-3.5" />
+                        <span>Reset</span>
+                      </button>
+                    )}
+                  </div>
+                </div>
+
+                {isTauriRuntime() && (
+                  <div className="pt-3 border-t border-stone-800/80 space-y-2">
+                    <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+                      <div className="space-y-0.5 min-w-0">
+                        <span className="text-xs font-semibold text-stone-200">
+                          Cached Replays (Opened in Tacview)
+                        </span>
+                        <p className="text-[11px] font-mono text-stone-500 truncate">
+                          {replayCacheStats
+                            ? `${replayCacheStats.fileCount} file(s) • ${formatCacheBytes(replayCacheStats.totalBytes)} in ${replayCacheStats.cacheDir}`
+                            : 'Checking temporary replay cache...'}
+                        </p>
+                      </div>
+
+                      <div className="flex flex-wrap items-center gap-2 shrink-0">
+                        {replayCacheStats?.cacheDir && replayCacheStats.fileCount > 0 && (
+                          <button
+                            type="button"
+                            onClick={() => openLocalPath(replayCacheStats.cacheDir)}
+                            className="px-2.5 py-1.5 rounded-xl bg-stone-900 hover:bg-stone-800 border border-stone-700 text-xs font-medium text-stone-300 hover:text-amber-300 inline-flex items-center gap-1.5 cursor-pointer transition-colors"
+                          >
+                            <FolderOpen className="w-3.5 h-3.5" />
+                            <span>Open Folder</span>
+                          </button>
+                        )}
+
+                        <button
+                          type="button"
+                          disabled={
+                            isClearingReplayCache ||
+                            !replayCacheStats ||
+                            replayCacheStats.fileCount === 0
+                          }
+                          onClick={() => void handleClearReplayCache()}
+                          className="px-3 py-1.5 rounded-xl bg-red-500/15 hover:bg-red-500/25 border border-red-500/35 text-xs font-medium text-red-300 disabled:opacity-40 inline-flex items-center gap-1.5 cursor-pointer transition-colors"
+                        >
+                          <Trash className="w-3.5 h-3.5" />
+                          <span>{isClearingReplayCache ? 'Clearing...' : 'Clear Replay Cache'}</span>
+                        </button>
+                      </div>
+                    </div>
+
+                    {replayCacheFeedback && (
+                      <p className="text-[11px] text-amber-300">{replayCacheFeedback}</p>
+                    )}
+                  </div>
                 )}
               </div>
             </div>

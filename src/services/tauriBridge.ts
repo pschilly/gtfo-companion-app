@@ -17,7 +17,11 @@ import {
   DcsDtcData,
   DcsEnvironmentInfo,
   DcsNicknameInfo,
+  ClearReplayCacheResult,
   DetectedPdfViewer,
+  ReplayCacheStats,
+  ReplayDownloadResult,
+  TacviewDetectionResult,
   DiscordUserSession,
   DownloadProgressEvent,
   InstalledAssetRecord,
@@ -1365,6 +1369,50 @@ export async function pickExecutableFileCommand(
     initialPath: initialPath || null,
     title: title || null,
   });
+}
+
+export async function detectTacviewInstallationCommand(): Promise<TacviewDetectionResult | null> {
+  if (!isTauriRuntime()) return null;
+  return await invoke<TacviewDetectionResult>('detect_tacview_installation');
+}
+
+export async function downloadReplayFileCommand(options: {
+  downloadUrl: string;
+  fileName?: string | null;
+  destinationDir?: string | null;
+  accessToken?: string;
+}): Promise<ReplayDownloadResult> {
+  return await invoke<ReplayDownloadResult>('download_replay_file', {
+    downloadUrl: options.downloadUrl,
+    fileName: options.fileName || null,
+    destinationDir: options.destinationDir || null,
+    accessToken: options.accessToken || null,
+  });
+}
+
+export async function openReplayInTacviewCommand(options: {
+  downloadUrl: string;
+  fileName?: string | null;
+  accessToken?: string;
+  tacviewPath?: string | null;
+  destinationDir?: string | null;
+}): Promise<ReplayDownloadResult> {
+  return await invoke<ReplayDownloadResult>('open_replay_in_tacview', {
+    downloadUrl: options.downloadUrl,
+    fileName: options.fileName || null,
+    accessToken: options.accessToken || null,
+    tacviewPath: options.tacviewPath || null,
+    destinationDir: options.destinationDir || null,
+  });
+}
+
+export async function getReplayCacheStatsCommand(): Promise<ReplayCacheStats | null> {
+  if (!isTauriRuntime()) return null;
+  return await invoke<ReplayCacheStats>('get_replay_cache_stats');
+}
+
+export async function clearReplayCacheCommand(): Promise<ClearReplayCacheResult> {
+  return await invoke<ClearReplayCacheResult>('clear_replay_cache');
 }
 
 

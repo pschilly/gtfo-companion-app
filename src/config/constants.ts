@@ -55,4 +55,6 @@ export const DEFAULT_SETTINGS: AppSettings = {
   mapRouteTicks: { type: 'off', interval: 5 },
   mapDoghouses: 'on',
   pdfViewerPath: '',
+  tacviewExecutablePath: '',
+  replaysDownloadPath: '',
 };

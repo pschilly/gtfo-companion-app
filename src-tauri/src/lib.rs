@@ -4622,6 +4622,427 @@ async fn open_pdf_kneeboard(
     Ok(path_str)
 }
 
+#[derive(Debug, Serialize, Deserialize, Clone)]
+#[serde(rename_all = "camelCase")]
+struct TacviewDetectionResult {
+    installed: bool,
+    executable_path: Option<String>,
+    version_label: Option<String>,
+    default_replay_dir: String,
+}
+
+#[derive(Debug, Serialize, Deserialize, Clone)]
+#[serde(rename_all = "camelCase")]
+struct ReplayDownloadResult {
+    file_path: String,
+    file_name: String,
+    bytes_written: u64,
+    launched_tacview: bool,
+}
+
+#[derive(Debug, Serialize, Deserialize, Clone)]
+#[serde(rename_all = "camelCase")]
+struct ReplayCacheStats {
+    cache_dir: String,
+    file_count: u64,
+    total_bytes: u64,
+}
+
+#[derive(Debug, Serialize, Deserialize, Clone)]
+#[serde(rename_all = "camelCase")]
+struct ClearReplayCacheResult {
+    deleted_files: u64,
+    freed_bytes: u64,
+    remaining_files: u64,
+}
+
+fn replay_cache_dir() -> PathBuf {
+    std::env::temp_dir().join("gtfo_companion").join("replays")
+}
+
+fn default_tacview_documents_dir() -> String {
+    if let Some(profile) = std::env::var_os("USERPROFILE").or_else(|| std::env::var_os("HOME")) {
+        let tacview_docs = PathBuf::from(profile).join("Documents").join("Tacview");
+        if tacview_docs.is_dir() {
+            return tacview_docs.to_string_lossy().to_string();
+        }
+    }
+    get_default_download_dir()
+}
+
+fn find_tacview_executable() -> Option<(String, String)> {
+    #[cfg(target_os = "windows")]
+    {
+        let mut candidates: Vec<(PathBuf, &str)> = Vec::new();
+
+        let bases: Vec<PathBuf> = [
+            std::env::var_os("ProgramFiles").map(PathBuf::from),
+            std::env::var_os("ProgramFiles(x86)").map(PathBuf::from),
+            std::env::var_os("LOCALAPPDATA").map(PathBuf::from),
+        ]
+        .into_iter()
+        .flatten()
+        .collect();
+
+        for base in &bases {
+            candidates.push((base.join(r"Tacview\Tacview64.exe"), "Tacview (64-bit)"));
+            candidates.push((base.join(r"Tacview\Tacview.exe"), "Tacview"));
+            candidates.push((
+                base.join(r"Steam\steamapps\common\Tacview\Tacview64.exe"),
+                "Tacview (Steam 64-bit)",
+            ));
+            candidates.push((
+                base.join(r"Steam\steamapps\common\Tacview\Tacview.exe"),
+                "Tacview (Steam)",
+            ));
+        }
+
+        for drive in ["C", "D", "E", "F", "G"] {
+            candidates.push((
+                PathBuf::from(format!(r"{}:\SteamLibrary\steamapps\common\Tacview\Tacview64.exe", drive)),
+                "Tacview (Steam 64-bit)",
+            ));
+            candidates.push((
+                PathBuf::from(format!(r"{}:\SteamLibrary\steamapps\common\Tacview\Tacview.exe", drive)),
+                "Tacview (Steam)",
+            ));
+            candidates.push((
+                PathBuf::from(format!(r"{}:\Program Files (x86)\Tacview\Tacview64.exe", drive)),
+                "Tacview (64-bit)",
+            ));
+            candidates.push((
+                PathBuf::from(format!(r"{}:\Program Files\Tacview\Tacview64.exe", drive)),
+                "Tacview (64-bit)",
+            ));
+        }
+
+        for (path, label) in candidates {
+            if path.is_file() {
+                return Some((path.to_string_lossy().to_string(), label.to_string()));
+            }
+        }
+
+        // Fallback: check Windows Registry (.acmi / Tacview open command) without flashing a console window
+        use std::os::windows::process::CommandExt;
+        const CREATE_NO_WINDOW: u32 = 0x08000000;
+        let reg_queries = [
+            r"HKCR\Tacview.ACMI\shell\open\command",
+            r"HKLM\SOFTWARE\Classes\Tacview.ACMI\shell\open\command",
+            r"HKCU\SOFTWARE\Classes\Tacview.ACMI\shell\open\command",
+        ];
+
+        for key in reg_queries {
+            if let Ok(output) = std::process::Command::new("reg")
+                .args(["query", key, "/ve"])
+                .creation_flags(CREATE_NO_WINDOW)
+                .output()
+            {
+                if output.status.success() {
+                    let stdout = String::from_utf8_lossy(&output.stdout);
+                    for line in stdout.lines() {
+                        if let Some(pos) = line.to_lowercase().find("tacview") {
+                            let slice = &line[..];
+                            // Extract quoted path if present
+                            if let Some(first_q) = slice.find('"') {
+                                if let Some(rest) = slice.get(first_q + 1..) {
+                                    if let Some(second_q) = rest.find('"') {
+                                        let exe = rest[..second_q].trim();
+                                        if Path::new(exe).is_file() {
+                                            return Some((exe.to_string(), "Tacview (Registry)".to_string()));
+                                        }
+                                    }
+                                }
+                            } else {
+                                let _ = pos;
+                            }
+                        }
+                    }
+                }
+            }
+        }
+
+        None
+    }
+
+    #[cfg(not(target_os = "windows"))]
+    {
+        None
+    }
+}
+
+fn sanitize_acmi_filename(raw_name: &str) -> String {
+    let base = raw_name
+        .rsplit(['/', '\\'])
+        .next()
+        .unwrap_or(raw_name)
+        .trim();
+
+    let sanitized: String = base
+        .chars()
+        .map(|c| match c {
+            '<' | '>' | ':' | '"' | '/' | '\\' | '|' | '?' | '*' => '_',
+            _ => c,
+        })
+        .collect();
+
+    let trimmed = sanitized.trim();
+    let target = if trimmed.is_empty() {
+        "Tacview-replay.zip.acmi".to_string()
+    } else {
+        trimmed.to_string()
+    };
+
+    if target.to_lowercase().ends_with(".acmi") {
+        target
+    } else {
+        format!("{}.acmi", target)
+    }
+}
+
+async fn stream_replay_to_dir(
+    download_url: &str,
+    file_name: Option<String>,
+    dest_dir: &Path,
+    access_token: Option<String>,
+) -> Result<(PathBuf, String, u64), String> {
+    if !(download_url.starts_with("http://") || download_url.starts_with("https://")) {
+        return Err("Invalid replay download URL".to_string());
+    }
+
+    fs::create_dir_all(dest_dir)
+        .map_err(|e| format!("Failed to create replay directory '{}': {}", dest_dir.display(), e))?;
+
+    let client = build_portal_http_client(download_url, 180)?;
+    let mut req = client.get(download_url);
+    if let Some(token) = resolve_effective_bearer_token(access_token) {
+        req = req.bearer_auth(token);
+    }
+
+    let resp = req
+        .send()
+        .await
+        .map_err(|e| format!("Failed to download Tacview replay: {}", e))?;
+
+    if !resp.status().is_success() {
+        return Err(format!(
+            "Portal returned HTTP {} for replay download",
+            resp.status().as_u16()
+        ));
+    }
+
+    let header_name = resp
+        .headers()
+        .get("content-disposition")
+        .and_then(|h| h.to_str().ok())
+        .and_then(|cd| {
+            for part in cd.split(';') {
+                let p = part.trim();
+                if p.to_lowercase().starts_with("filename=") {
+                    let raw = p[9..].trim_matches('"').trim_matches('\'').trim();
+                    if !raw.is_empty() {
+                        return Some(raw.to_string());
+                    }
+                }
+            }
+            None
+        });
+
+    let resolved_name = sanitize_acmi_filename(
+        file_name
+            .as_deref()
+            .filter(|s| !s.trim().is_empty())
+            .or(header_name.as_deref())
+            .unwrap_or("Tacview-replay.zip.acmi"),
+    );
+
+    let mut target_path = dest_dir.join(&resolved_name);
+    let mut file = match File::create(&target_path) {
+        Ok(f) => f,
+        Err(_) => {
+            let ts = std::time::SystemTime::now()
+                .duration_since(std::time::UNIX_EPOCH)
+                .map(|d| d.as_millis())
+                .unwrap_or(0);
+            let fallback_name = format!("{}_{}", ts, resolved_name);
+            target_path = dest_dir.join(&fallback_name);
+            File::create(&target_path)
+                .map_err(|e| format!("Failed to create replay file '{}': {}", target_path.display(), e))?
+        }
+    };
+
+    let mut bytes_written: u64 = 0;
+    let mut stream = resp.bytes_stream();
+    while let Some(chunk_res) = stream.next().await {
+        let chunk = chunk_res.map_err(|e| format!("Error reading replay stream: {}", e))?;
+        file.write_all(&chunk)
+            .map_err(|e| format!("Error writing replay to disk: {}", e))?;
+        bytes_written += chunk.len() as u64;
+    }
+
+    file.flush()
+        .map_err(|e| format!("Failed to flush replay file: {}", e))?;
+
+    let final_name = target_path
+        .file_name()
+        .and_then(|n| n.to_str())
+        .unwrap_or(&resolved_name)
+        .to_string();
+
+    Ok((target_path, final_name, bytes_written))
+}
+
+#[tauri::command]
+fn detect_tacview_installation() -> TacviewDetectionResult {
+    let default_replay_dir = default_tacview_documents_dir();
+    match find_tacview_executable() {
+        Some((exe_path, label)) => TacviewDetectionResult {
+            installed: true,
+            executable_path: Some(exe_path),
+            version_label: Some(label),
+            default_replay_dir,
+        },
+        None => TacviewDetectionResult {
+            installed: false,
+            executable_path: None,
+            version_label: None,
+            default_replay_dir,
+        },
+    }
+}
+
+#[tauri::command]
+async fn download_replay_file(
+    download_url: String,
+    file_name: Option<String>,
+    destination_dir: Option<String>,
+    access_token: Option<String>,
+) -> Result<ReplayDownloadResult, String> {
+    let dir = destination_dir
+        .map(|d| d.trim().to_string())
+        .filter(|d| !d.is_empty())
+        .map(PathBuf::from)
+        .unwrap_or_else(|| PathBuf::from(default_tacview_documents_dir()));
+
+    let (path, final_name, bytes_written) =
+        stream_replay_to_dir(&download_url, file_name, &dir, access_token).await?;
+
+    Ok(ReplayDownloadResult {
+        file_path: path.to_string_lossy().to_string(),
+        file_name: final_name,
+        bytes_written,
+        launched_tacview: false,
+    })
+}
+
+#[tauri::command]
+async fn open_replay_in_tacview(
+    download_url: String,
+    file_name: Option<String>,
+    access_token: Option<String>,
+    tacview_path: Option<String>,
+    destination_dir: Option<String>,
+) -> Result<ReplayDownloadResult, String> {
+    let dir = destination_dir
+        .map(|d| d.trim().to_string())
+        .filter(|d| !d.is_empty())
+        .map(PathBuf::from)
+        .unwrap_or_else(replay_cache_dir);
+
+    let (path, final_name, bytes_written) =
+        stream_replay_to_dir(&download_url, file_name, &dir, access_token).await?;
+
+    let path_str = path.to_string_lossy().to_string();
+
+    let explicit_exe = tacview_path
+        .map(|p| p.trim().to_string())
+        .filter(|p| !p.is_empty() && Path::new(p).is_file());
+
+    let resolved_exe = explicit_exe.or_else(|| find_tacview_executable().map(|(p, _)| p));
+
+    if let Some(exe) = resolved_exe {
+        open_with_specific_app(&exe, &path_str)
+            .map_err(|e| format!("Failed to launch Tacview: {}", e))?;
+    } else {
+        open_in_default_app(&path_str)
+            .map_err(|e| format!("Tacview executable was not found and system default handler failed: {}", e))?;
+    }
+
+    Ok(ReplayDownloadResult {
+        file_path: path_str,
+        file_name: final_name,
+        bytes_written,
+        launched_tacview: true,
+    })
+}
+
+#[tauri::command]
+fn get_replay_cache_stats() -> ReplayCacheStats {
+    let dir = replay_cache_dir();
+    let mut file_count: u64 = 0;
+    let mut total_bytes: u64 = 0;
+
+    if let Ok(entries) = fs::read_dir(&dir) {
+        for entry in entries.flatten() {
+            if let Ok(meta) = entry.metadata() {
+                if meta.is_file() {
+                    file_count += 1;
+                    total_bytes += meta.len();
+                }
+            }
+        }
+    }
+
+    ReplayCacheStats {
+        cache_dir: dir.to_string_lossy().to_string(),
+        file_count,
+        total_bytes,
+    }
+}
+
+#[tauri::command]
+fn clear_replay_cache() -> Result<ClearReplayCacheResult, String> {
+    let dir = replay_cache_dir();
+    let mut deleted_files: u64 = 0;
+    let mut freed_bytes: u64 = 0;
+    let mut remaining_files: u64 = 0;
+
+    if !dir.exists() {
+        return Ok(ClearReplayCacheResult {
+            deleted_files: 0,
+            freed_bytes: 0,
+            remaining_files: 0,
+        });
+    }
+
+    let entries = fs::read_dir(&dir)
+        .map_err(|e| format!("Failed to read replay cache directory: {}", e))?;
+
+    for entry in entries.flatten() {
+        let path = entry.path();
+        if let Ok(meta) = entry.metadata() {
+            if meta.is_file() {
+                let len = meta.len();
+                match fs::remove_file(&path) {
+                    Ok(_) => {
+                        deleted_files += 1;
+                        freed_bytes += len;
+                    }
+                    Err(_) => {
+                        // File may currently be locked open in Tacview
+                        remaining_files += 1;
+                    }
+                }
+            }
+        }
+    }
+
+    Ok(ClearReplayCacheResult {
+        deleted_files,
+        freed_bytes,
+        remaining_files,
+    })
+}
+
 #[tauri::command]
 fn save_binary_file(
     target_path: String,
@@ -5546,6 +5967,11 @@ pub fn run() {
             open_local_path,
             pick_executable_file,
             detect_installed_pdf_viewers,
+            detect_tacview_installation,
+            download_replay_file,
+            open_replay_in_tacview,
+            get_replay_cache_stats,
+            clear_replay_cache,
             get_dcs_nickname,
             update_dcs_nickname,
             get_window_preferences,

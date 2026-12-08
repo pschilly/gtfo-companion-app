@@ -17,6 +17,7 @@ import {
   Check,
   Compass,
   Crosshair,
+  FilmStrip,
   Folder,
   Gear,
   GraduationCap,
@@ -279,6 +280,11 @@ export const Sidebar: React.FC = () => {
           icon: <AirplaneInFlight className="w-[18px] h-[18px]" />,
         },
         {
+          id: 'dossier_replays',
+          label: 'My Replays',
+          icon: <FilmStrip className="w-[18px] h-[18px]" />,
+        },
+        {
           id: 'airframes',
           label: 'Airframes',
           icon: <AirplaneTilt className="w-[18px] h-[18px]" />,
@@ -371,6 +377,11 @@ export const Sidebar: React.FC = () => {
           sectionKey: 'statistics',
           label: 'Statistical Analysis Centre',
           icon: <ChartBar className="w-[18px] h-[18px]" />,
+        },
+        {
+          id: 'replays',
+          label: 'Tacview Replays',
+          icon: <FilmStrip className="w-[18px] h-[18px]" />,
         },
         {
           id: 'training_missions',
