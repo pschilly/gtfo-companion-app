@@ -2,6 +2,19 @@
 
 All notable changes to the GTFO Companion App are documented in this file.
 
+## [0.0.35] - 2026-12-07
+- **S5 - Administration (Hero Gallery & Awards Management)**:
+  - Moved **Hero Gallery** into a new **S5 - Administration** sidebar section and added a full permission-gated **Awards Management** CRUD view (`AwardsManageView`) supporting award creation, editing, deletion, precedence reordering, ribbon/medal artwork uploads, requirements, and default citation templates.
+- **Award Citations, Templates & Discord Announcements**:
+  - Added a **Citation** textarea (with automatic `{callsign}`, `{name}`, `{grade}`, `{squadron}`, `{award}`, `{date}` template interpolation) and **Post to Discord Announcements** toggle to the **Issue Award** modal.
+  - Added per-issuance citation previews and a full **Citation Reader** modal to **Your Dossier → Awards & Decorations**, plus **View Award** notification routing.
+- **Military Ribbon Rack & Pagination Improvements**:
+  - Updated the Dossier **Awards & Decorations** ribbon rack to use the shared military 3-per-row `RibbonRack` component with `xl` and `2xl` scaling.
+  - Added pagination across **Dossier → Awards** and **Roster Member Detail** tabs (Airframes: 9/page, streamlined Certifications with Qualifications Zone links: 9/page, most recent Award Issuances: 4/page, Service Record: 10/page).
+- **4K Hero Screenshot Fidelity & Enforced Portal Auth Fix**:
+  - Raised Hero Spotlight uploads to `3840×2160` 4K UHD (`20 MB` raw cap) with bit-for-bit pass-through for untouched 16:9 PNG/WEBP/JPEG files and lossless PNG output for crops up to `6 MB`.
+  - Fixed immediate post-login HTTP 401 logouts when `COMPANION_AUTH_ENFORCED=true` by routing all Task Force roster/squadron/qualifications/campaign/training/statistics requests through the Tauri keyring-authenticated bridge instead of unauthenticated browser `fetch()`.
+
 ## [0.0.34] - 2026-12-07
 - **Adobe Acrobat & Windows PDF Viewer Reliability**:
   - Upgraded the Windows default-app launcher from legacy `ShellExecuteW` to `ShellExecuteExW` (`SEE_MASK_NOASYNC | SEE_MASK_FLAG_NO_UI`, parent working directory, and full Win32 `GetLastError` diagnostics), with an STA-DDE retry and `explorer.exe` desktop-shell delegation fallback to resolve `code 5: Access denied` errors with Adobe Acrobat.
