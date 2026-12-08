@@ -1,16 +1,18 @@
-import React, { useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useState } from 'react';
+import { createPortal } from 'react-dom';
 import {
   ArrowSquareOut,
-  CheckCircle,
   Medal,
-  Shield,
+  Quotes,
   Sparkle,
   SquaresFour,
-  Star,
+  X,
 } from '@phosphor-icons/react';
 import { PageHeader } from '../components/PageHeader';
+import { RibbonRack } from '../components/RibbonRack';
 import { STATIC_CONFIG } from '../config/constants';
 import { useApp } from '../context/AppContext';
+import { MemberAward, TaskForceRibbon } from '../types';
 import { formatShortDate } from '../utils/formatters';
 
 const HtmlRenderer: React.FC<{ html: string; className?: string }> = ({ html, className = '' }) => {
@@ -26,8 +28,31 @@ const HtmlRenderer: React.FC<{ html: string; className?: string }> = ({ html, cl
 export const AwardsView: React.FC = () => {
   const { memberProfile, setActiveTab } = useApp();
   const [selectedCategory, setSelectedCategory] = useState<string>('all');
+  const [inspectedAward, setInspectedAward] = useState<MemberAward | null>(null);
+
+  useEffect(() => {
+    if (!inspectedAward) return;
+    const handleKeyDown = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') setInspectedAward(null);
+    };
+    window.addEventListener('keydown', handleKeyDown);
+    return () => window.removeEventListener('keydown', handleKeyDown);
+  }, [inspectedAward]);
 
   const awards = memberProfile.awards || [];
+  const ribbonRackItems = useMemo<TaskForceRibbon[]>(
+    () =>
+      awards.map((aw) => ({
+        id: aw.id,
+        name: aw.name,
+        description: aw.description || null,
+        ribbonUrl: aw.ribbonUrl || '',
+        medalUrl: aw.medalUrl || null,
+        issueCount: aw.issueCount || 1,
+        numeralUrl: aw.numeralUrl || null,
+      })),
+    [awards]
+  );
   const totalAwardXp = awards.reduce((sum, a) => sum + (a.xpValue || 0), 0);
   const totalSorties = awards.reduce(
     (sum, a) => sum + (a.issuances?.length || a.issueCount || 1),
@@ -88,41 +113,12 @@ export const AwardsView: React.FC = () => {
               <span>Official Ribbon Rack</span>
             </div>
             <span className="text-xs text-stone-400">
-              Authorized for wear • Order of Precedence
+              Order of Precedence
             </span>
           </div>
 
-          <div className="flex flex-wrap items-center justify-center sm:justify-start gap-3 p-5 rounded-xl bg-stone-950/80 border border-stone-800/80">
-            {awards.map((aw) => (
-              <div
-                key={aw.id}
-                className="relative inline-flex items-center justify-center h-9 w-28 rounded bg-stone-950 border border-stone-800 shadow-lg overflow-hidden shrink-0 group cursor-help transition-transform hover:scale-110"
-                title={`${aw.name} (${aw.category}) — ${aw.issueCount}x Awarded`}
-              >
-                {aw.ribbonUrl ? (
-                  <img
-                    src={aw.ribbonUrl}
-                    alt={aw.name}
-                    className="w-full h-full object-cover"
-                  />
-                ) : (
-                  <div className="w-full h-full bg-gradient-to-r from-amber-600 via-stone-800 to-amber-600 flex items-center justify-center text-[11px] font-semibold text-stone-200">
-                    {aw.name.slice(0, 8)}
-                  </div>
-                )}
-                {aw.numeralUrl ? (
-                  <img
-                    src={aw.numeralUrl}
-                    alt={`${aw.issueCount}`}
-                    className="absolute h-6 w-auto object-contain drop-shadow-md pointer-events-none"
-                  />
-                ) : aw.issueCount > 1 ? (
-                  <span className="absolute px-1.5 py-0.5 rounded bg-black/80 text-amber-300 font-mono font-bold text-[11px] drop-shadow-md border border-stone-700">
-                    {aw.issueCount}
-                  </span>
-                ) : null}
-              </div>
-            ))}
+          <div className="flex items-center justify-center p-5 rounded-xl bg-stone-950/80 border border-stone-800/80">
+            <RibbonRack ribbons={ribbonRackItems} size="2xl" />
           </div>
         </div>
       )}
@@ -288,21 +284,167 @@ export const AwardsView: React.FC = () => {
                 </div>
               </div>
 
-              <div className="pt-3 border-t border-stone-800/80 flex flex-wrap items-center justify-between text-xs text-stone-400 gap-2">
-                <span>
-                  Issued {formatShortDate(aw.issuedAt)}
-                  {aw.issuedBy ? ` by ${aw.issuedBy}` : ''}
-                </span>
-                {aw.issuances && aw.issuances.length > 1 && (
-                  <span className="text-amber-400 font-semibold">
-                    {aw.issuances.length} sorties recorded
-                  </span>
-                )}
-              </div>
+              {/* Award Issuances & Citations */}
+              {(() => {
+                const issuances = aw.issuances && aw.issuances.length > 0 ? aw.issuances : [];
+                const hasAnyCitation =
+                  issuances.some((iss) => Boolean(iss.citation?.trim())) || Boolean(aw.citation?.trim());
+
+                return (
+                  <div className="space-y-2.5 pt-3 border-t border-stone-800/80">
+                    {issuances.length > 0 ? (
+                      <div className="space-y-1.5">
+                        {issuances.slice(0, 2).map((iss) => (
+                          <div
+                            key={iss.id}
+                            className="p-2.5 rounded-lg bg-stone-950/80 border border-stone-800/80 text-xs space-y-1"
+                          >
+                            <div className="flex items-center justify-between gap-2 text-[11px] text-stone-400">
+                              <span className="truncate">
+                                {iss.issuedBy ? `Issued by ${iss.issuedBy}` : 'Awarded'}
+                              </span>
+                              <span className="font-mono shrink-0">{formatShortDate(iss.issuedAt)}</span>
+                            </div>
+                            {iss.citation && (
+                              <p className="text-stone-300 italic whitespace-pre-line line-clamp-3 leading-relaxed">
+                                &ldquo;{iss.citation}&rdquo;
+                              </p>
+                            )}
+                          </div>
+                        ))}
+                        {issuances.length > 2 && (
+                          <p className="text-[11px] text-stone-400">
+                            +{issuances.length - 2} more issuance{issuances.length - 2 === 1 ? '' : 's'} recorded
+                          </p>
+                        )}
+                      </div>
+                    ) : aw.citation ? (
+                      <div className="p-2.5 rounded-lg bg-stone-950/80 border border-stone-800/80 text-xs">
+                        <p className="text-stone-300 italic whitespace-pre-line line-clamp-3 leading-relaxed">
+                          &ldquo;{aw.citation}&rdquo;
+                        </p>
+                      </div>
+                    ) : null}
+
+                    <div className="flex flex-wrap items-center justify-between text-xs text-stone-400 gap-2">
+                      <span>
+                        Issued {formatShortDate(aw.issuedAt)}
+                        {aw.issuedBy ? ` by ${aw.issuedBy}` : ''}
+                      </span>
+                      {(hasAnyCitation || issuances.length > 1) && (
+                        <button
+                          type="button"
+                          onClick={() => setInspectedAward(aw)}
+                          className="inline-flex items-center gap-1 text-amber-400 hover:text-amber-300 font-semibold transition-colors cursor-pointer"
+                        >
+                          <Quotes className="w-3.5 h-3.5" />
+                          <span>{issuances.length > 1 ? `View All (${issuances.length})` : 'Read Citation'}</span>
+                        </button>
+                      )}
+                    </div>
+                  </div>
+                );
+              })()}
             </div>
           ))}
         </div>
       )}
+
+      {/* Full Award Citation Modal */}
+      {inspectedAward &&
+        typeof document !== 'undefined' &&
+        createPortal(
+          <div
+            onClick={() => setInspectedAward(null)}
+            className="fixed inset-0 !m-0 w-screen h-screen z-[1460] bg-stone-950/85 backdrop-blur-md flex items-center justify-center p-4 sm:p-6 overflow-y-auto"
+            role="dialog"
+            aria-modal="true"
+            aria-label={`${inspectedAward.name} Citation`}
+          >
+            <div
+              onClick={(e) => e.stopPropagation()}
+              className="w-full max-w-2xl rounded-3xl border border-stone-800 bg-stone-900/95 shadow-2xl overflow-hidden flex flex-col max-h-[88vh]"
+            >
+              <div className="px-6 py-4 border-b border-stone-800 bg-stone-950/70 flex items-center justify-between gap-3 shrink-0">
+                <div className="flex items-center gap-3 min-w-0">
+                  {inspectedAward.medalUrl ? (
+                    <img
+                      src={inspectedAward.medalUrl}
+                      alt={inspectedAward.name}
+                      className="w-10 h-10 object-contain shrink-0"
+                    />
+                  ) : (
+                    <div className="w-10 h-10 rounded-xl bg-amber-500/15 border border-amber-500/35 text-amber-400 flex items-center justify-center shrink-0">
+                      <Medal className="w-5 h-5" />
+                    </div>
+                  )}
+                  <div className="min-w-0">
+                    <h2 className="font-display font-bold text-base text-stone-100 truncate">
+                      {inspectedAward.name}
+                    </h2>
+                    <p className="text-xs text-stone-400">
+                      {inspectedAward.category} &bull;{' '}
+                      {inspectedAward.issueCount > 1
+                        ? `${inspectedAward.issueCount}x Awarded`
+                        : 'Official Award Citation'}
+                    </p>
+                  </div>
+                </div>
+                <button
+                  type="button"
+                  onClick={() => setInspectedAward(null)}
+                  className="w-8 h-8 rounded-xl bg-stone-900 hover:bg-stone-800 border border-stone-800 text-stone-400 hover:text-stone-100 flex items-center justify-center transition-colors cursor-pointer"
+                  aria-label="Close citation dialog"
+                >
+                  <X className="w-4 h-4" />
+                </button>
+              </div>
+
+              <div className="flex-1 overflow-y-auto p-6 space-y-4">
+                {inspectedAward.issuances && inspectedAward.issuances.length > 0 ? (
+                  inspectedAward.issuances.map((iss, idx) => (
+                    <div
+                      key={iss.id || idx}
+                      className="p-4 rounded-2xl bg-stone-950/80 border border-stone-800 space-y-2.5"
+                    >
+                      <div className="flex flex-wrap items-center justify-between gap-2 text-xs text-stone-400 pb-2 border-b border-stone-800/70">
+                        <span className="font-semibold text-amber-300">
+                          {inspectedAward.issuances && inspectedAward.issuances.length > 1
+                            ? `Award #${inspectedAward.issuances.length - idx}`
+                            : 'Official Citation'}
+                          {iss.issuedBy ? ` • Issued by ${iss.issuedBy}` : ''}
+                        </span>
+                        <span className="font-mono">{formatShortDate(iss.issuedAt)}</span>
+                      </div>
+                      {iss.citation ? (
+                        <p className="text-sm text-stone-200 italic whitespace-pre-line leading-relaxed">
+                          &ldquo;{iss.citation}&rdquo;
+                        </p>
+                      ) : (
+                        <p className="text-xs text-stone-500 italic">
+                          No individual citation recorded for this issuance.
+                        </p>
+                      )}
+                    </div>
+                  ))
+                ) : inspectedAward.citation ? (
+                  <div className="p-4 rounded-2xl bg-stone-950/80 border border-stone-800 space-y-2">
+                    <div className="flex items-center justify-between text-xs text-stone-400 pb-2 border-b border-stone-800/70">
+                      <span className="font-semibold text-amber-300">
+                        {inspectedAward.issuedBy ? `Issued by ${inspectedAward.issuedBy}` : 'Official Citation'}
+                      </span>
+                      <span className="font-mono">{formatShortDate(inspectedAward.issuedAt)}</span>
+                    </div>
+                    <p className="text-sm text-stone-200 italic whitespace-pre-line leading-relaxed">
+                      &ldquo;{inspectedAward.citation}&rdquo;
+                    </p>
+                  </div>
+                ) : null}
+              </div>
+            </div>
+          </div>,
+          document.body
+        )}
     </div>
   );
 };

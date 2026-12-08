@@ -39,7 +39,7 @@ export function getMilitaryRibbonRows<T>(items: T[], maxColumns = 3): T[][] {
 export interface RibbonRackProps {
   ribbons: TaskForceRibbon[];
   rackUrl?: string | null;
-  size?: 'sm' | 'md' | 'lg';
+  size?: 'sm' | 'md' | 'lg' | 'xl' | '2xl';
 }
 
 export const RibbonRack: React.FC<RibbonRackProps> = ({ ribbons, rackUrl, size = 'sm' }) => {
@@ -51,7 +51,7 @@ export const RibbonRack: React.FC<RibbonRackProps> = ({ ribbons, rackUrl, size =
   // If a pre-rendered rack PNG from User::renderRibbonRackPng() is available and hasn't errored
   if (rackUrl && !imageFailed) {
     const heightStyle =
-      size === 'lg' ? 'h-14 sm:h-16' : size === 'md' ? 'h-10 sm:h-12' : 'h-8 sm:h-9';
+      size === '2xl' ? 'h-28 sm:h-32' : size === 'xl' ? 'h-24 sm:h-28' : size === 'lg' ? 'h-14 sm:h-16' : size === 'md' ? 'h-10 sm:h-12' : 'h-8 sm:h-9';
     return (
       <div className="flex justify-center items-center py-0.5">
         <img
@@ -68,11 +68,26 @@ export const RibbonRack: React.FC<RibbonRackProps> = ({ ribbons, rackUrl, size =
   // Fallback: stacked dynamic CSS ribbon tiles matching military order of precedence
   // Aspect ratio is 220:56 (~3.93:1) with seamless 0px gap between tiles
   const tileDims =
-    size === 'lg'
+    size === '2xl'
+      ? 'w-40 h-10 text-base'
+      : size === 'xl'
+      ? 'w-32 h-8 text-sm'
+      : size === 'lg'
       ? 'w-24 h-6 text-xs'
       : size === 'md'
-      ? 'w-18 h-4.5 text-[11px] leading-none'
+      ? 'w-[72px] h-[18px] text-[11px] leading-none'
       : 'w-14 h-3.5 text-[10px] leading-none';
+
+  const numeralHeight =
+    size === '2xl'
+      ? 'h-6'
+      : size === 'xl'
+      ? 'h-5'
+      : size === 'lg'
+      ? 'h-4'
+      : size === 'md'
+      ? 'h-3.5'
+      : 'h-3';
 
   return (
     <div className="flex flex-col items-center justify-center gap-0 py-0.5">
@@ -101,7 +116,7 @@ export const RibbonRack: React.FC<RibbonRackProps> = ({ ribbons, rackUrl, size =
                     <img
                       src={ribbon.numeralUrl}
                       alt={`${ribbon.issueCount}x`}
-                      className="h-3 max-w-full object-contain filter drop-shadow"
+                      className={`${numeralHeight} max-w-full object-contain filter drop-shadow`}
                     />
                   ) : (
                     <span className="font-mono font-black text-amber-300 drop-shadow-[0_1px_2px_rgba(0,0,0,0.95)]">

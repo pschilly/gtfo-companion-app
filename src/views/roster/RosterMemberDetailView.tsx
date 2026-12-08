@@ -1512,24 +1512,34 @@ export const RosterMemberDetailView: React.FC<RosterMemberDetailViewProps> = ({
                     <p className="text-xs text-stone-300 leading-relaxed">{aw.description}</p>
                   )}
 
-                  {aw.issuances && aw.issuances.length > 0 && (
+                  {aw.issuances && aw.issuances.length > 0 ? (
                     <div className="pt-2.5 border-t border-stone-800/80 space-y-1.5">
                       {aw.issuances.map((iss) => (
                         <div
                           key={iss.id}
-                          className="p-2.5 rounded-lg bg-stone-950/80 border border-stone-800/80 text-xs space-y-0.5"
+                          className="p-2.5 rounded-lg bg-stone-950/80 border border-stone-800/80 text-xs space-y-1"
                         >
-                          <div className="flex items-center justify-between text-stone-400">
+                          <div className="flex items-center justify-between gap-2 text-stone-400">
                             <span>{iss.issuedBy ? `Issued by ${iss.issuedBy}` : 'Awarded'}</span>
-                            <span className="font-mono">{formatShortDate(iss.issuedAt)}</span>
+                            <span className="font-mono shrink-0">{formatShortDate(iss.issuedAt)}</span>
                           </div>
                           {iss.citation && (
-                            <p className="text-stone-300 italic">&quot;{iss.citation}&quot;</p>
+                            <p className="text-stone-200 italic whitespace-pre-line leading-relaxed">
+                              &ldquo;{iss.citation}&rdquo;
+                            </p>
                           )}
                         </div>
                       ))}
                     </div>
-                  )}
+                  ) : aw.citation ? (
+                    <div className="pt-2.5 border-t border-stone-800/80">
+                      <div className="p-2.5 rounded-lg bg-stone-950/80 border border-stone-800/80 text-xs">
+                        <p className="text-stone-200 italic whitespace-pre-line leading-relaxed">
+                          &ldquo;{aw.citation}&rdquo;
+                        </p>
+                      </div>
+                    </div>
+                  ) : null}
                 </div>
               ))}
             </div>

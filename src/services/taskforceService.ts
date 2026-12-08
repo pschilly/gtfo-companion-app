@@ -885,7 +885,12 @@ export async function adjustMemberXp(
 export async function issueMemberAward(
   baseUrl: string,
   memberId: number,
-  payload: { award_id: number; issued_at?: string },
+  payload: {
+    award_id: number;
+    issued_at?: string;
+    citation?: string;
+    announce_discord?: boolean;
+  },
   token?: string
 ): Promise<MemberActionApiResponse> {
   const cleanBase = normalizeCompanionBaseUrl(baseUrl);

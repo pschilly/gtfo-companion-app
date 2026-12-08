@@ -990,6 +990,7 @@ export interface RosterManagementOptions {
     name: string;
     xp_value: number;
     ribbon_url?: string | null;
+    citation_template?: string | null;
   }>;
   squadrons: Array<{
     id: number;

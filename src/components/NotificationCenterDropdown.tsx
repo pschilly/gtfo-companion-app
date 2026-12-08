@@ -527,6 +527,8 @@ export const NotificationCenterDropdown: React.FC<NotificationCenterDropdownProp
                           <span>
                             {item.category === 'flight_plan'
                               ? 'View in ATC'
+                              : item.actionTab === 'awards'
+                              ? 'View Award'
                               : item.category === 'announcement' &&
                                 (item.actionAnnouncementId !== undefined ||
                                   item.actionTab === 'news')

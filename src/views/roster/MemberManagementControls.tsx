@@ -61,6 +61,23 @@ interface MemberManagementControlsProps {
 
 const todayIsoDate = (): string => new Date().toISOString().slice(0, 10);
 
+function interpolateCitationTemplate(
+  template: string,
+  context: {
+    callsign: string;
+    name: string;
+    grade: string;
+    squadron: string;
+    award: string;
+    date: string;
+  }
+): string {
+  return template.replace(/\{(callsign|name|grade|squadron|award|date)\}/gi, (_, key: string) => {
+    const normalized = key.toLowerCase() as keyof typeof context;
+    return context[normalized] ?? '';
+  });
+}
+
 export const MemberManagementControls: React.FC<MemberManagementControlsProps> = ({
   member,
   permissions,
@@ -105,6 +122,9 @@ export const MemberManagementControls: React.FC<MemberManagementControlsProps> =
   // Award state
   const [selectedAwardId, setSelectedAwardId] = useState('');
   const [awardIssuedAt, setAwardIssuedAt] = useState(todayIsoDate);
+  const [awardCitation, setAwardCitation] = useState('');
+  const [awardCitationDirty, setAwardCitationDirty] = useState(false);
+  const [announceAwardDiscord, setAnnounceAwardDiscord] = useState(true);
 
   // Certificate state
   const [selectedCertificateId, setSelectedCertificateId] = useState('');
@@ -146,7 +166,14 @@ export const MemberManagementControls: React.FC<MemberManagementControlsProps> =
     if (effectiveModal && ['squadron', 'award', 'certificate', 'service_record'].includes(effectiveModal)) {
       void ensureOptionsLoaded();
     }
-  }, [effectiveModal]);
+    if (externalModal === 'award') {
+      setSelectedAwardId('');
+      setAwardIssuedAt(todayIsoDate());
+      setAwardCitation('');
+      setAwardCitationDirty(false);
+      setAnnounceAwardDiscord(true);
+    }
+  }, [effectiveModal, externalModal]);
 
   const closeModal = () => {
     if (isSubmitting) return;
@@ -179,6 +206,9 @@ export const MemberManagementControls: React.FC<MemberManagementControlsProps> =
     } else if (type === 'award') {
       setSelectedAwardId('');
       setAwardIssuedAt(todayIsoDate());
+      setAwardCitation('');
+      setAwardCitationDirty(false);
+      setAnnounceAwardDiscord(true);
     } else if (type === 'certificate') {
       setSelectedCertificateId('');
       const today = todayIsoDate();
@@ -678,38 +708,126 @@ export const MemberManagementControls: React.FC<MemberManagementControlsProps> =
                 )}
 
                 {/* 5. Issue Award */}
-                {effectiveModal === 'award' && !isLoadingOptions && (
-                  <div className="space-y-3.5">
-                    <div className="space-y-1.5">
-                      <label className="block text-xs font-semibold text-stone-200">
-                        Award <span className="text-amber-400">*</span>
+                {effectiveModal === 'award' && !isLoadingOptions && (() => {
+                  const selectedAwardObj = (options?.awards ?? []).find(
+                    (a) => String(a.id) === selectedAwardId
+                  );
+                  const buildTemplateCitation = (
+                    awardObj: RosterManagementOptions['awards'][number] | undefined,
+                    dateStr: string
+                  ) => {
+                    if (!awardObj?.citation_template) return '';
+                    return interpolateCitationTemplate(awardObj.citation_template, {
+                      callsign: member.callsign || member.name || 'Aviator',
+                      name: member.name || member.callsign || 'Aviator',
+                      grade: member.gradeTitle || member.grade || '',
+                      squadron: member.squadron || 'Global Task Force Overlord',
+                      award: awardObj.name,
+                      date: dateStr || todayIsoDate(),
+                    });
+                  };
+
+                  return (
+                    <div className="space-y-3.5">
+                      <div className="space-y-1.5">
+                        <label className="block text-xs font-semibold text-stone-200">
+                          Award <span className="text-amber-400">*</span>
+                        </label>
+                        <select
+                          value={selectedAwardId}
+                          onChange={(e) => {
+                            const nextId = e.target.value;
+                            setSelectedAwardId(nextId);
+                            const nextAward = (options?.awards ?? []).find(
+                              (a) => String(a.id) === nextId
+                            );
+                            if (!awardCitationDirty || !awardCitation.trim()) {
+                              setAwardCitation(buildTemplateCitation(nextAward, awardIssuedAt));
+                              setAwardCitationDirty(false);
+                            }
+                          }}
+                          className="w-full px-3 py-2.5 rounded-xl bg-stone-950 border border-stone-800 focus:border-amber-500/60 focus:outline-none text-xs text-stone-100"
+                        >
+                          <option value="">Select an award...</option>
+                          {(options?.awards ?? []).map((a) => (
+                            <option key={a.id} value={a.id}>
+                              {a.name} (+{a.xp_value} XP)
+                            </option>
+                          ))}
+                        </select>
+                      </div>
+
+                      <div className="space-y-1.5">
+                        <label className="block text-xs font-semibold text-stone-200">
+                          Issued Date
+                        </label>
+                        <input
+                          type="date"
+                          value={awardIssuedAt}
+                          onChange={(e) => setAwardIssuedAt(e.target.value)}
+                          className="w-full px-3 py-2 rounded-xl bg-stone-950 border border-stone-800 focus:border-amber-500/60 focus:outline-none text-xs text-stone-100"
+                        />
+                      </div>
+
+                      <div className="space-y-1.5">
+                        <div className="flex items-center justify-between gap-2">
+                          <label className="block text-xs font-semibold text-stone-200">
+                            Citation
+                          </label>
+                          {selectedAwardObj?.citation_template && (
+                            <button
+                              type="button"
+                              onClick={() => {
+                                setAwardCitation(
+                                  buildTemplateCitation(selectedAwardObj, awardIssuedAt)
+                                );
+                                setAwardCitationDirty(false);
+                              }}
+                              className="text-[11px] font-semibold text-amber-400 hover:text-amber-300 transition-colors cursor-pointer"
+                            >
+                              Reset to Template
+                            </button>
+                          )}
+                        </div>
+                        <textarea
+                          rows={4}
+                          value={awardCitation}
+                          onChange={(e) => {
+                            setAwardCitation(e.target.value);
+                            setAwardCitationDirty(true);
+                          }}
+                          maxLength={2000}
+                          placeholder={
+                            selectedAwardObj?.citation_template
+                              ? 'Citation pre-filled from award template...'
+                              : 'Optional commendation citation (logged on the award, Service Record, and Discord announcement)...'
+                          }
+                          className="w-full px-3.5 py-2.5 rounded-xl bg-stone-950 border border-stone-800 focus:border-amber-500/60 focus:outline-none text-xs text-stone-100 leading-relaxed resize-y"
+                        />
+                        <p className="text-[11px] text-stone-400">
+                          Saved on the award issuance and Service Record, and included in the member notification.
+                        </p>
+                      </div>
+
+                      <label className="flex items-start gap-2.5 p-3 rounded-xl bg-stone-950/70 border border-stone-800 cursor-pointer">
+                        <input
+                          type="checkbox"
+                          checked={announceAwardDiscord}
+                          onChange={(e) => setAnnounceAwardDiscord(e.target.checked)}
+                          className="mt-0.5 rounded border-stone-700 bg-stone-950 text-amber-500"
+                        />
+                        <span className="space-y-0.5">
+                          <span className="block text-xs font-semibold text-stone-200">
+                            Post to Discord Announcements
+                          </span>
+                          <span className="block text-[11px] text-stone-400">
+                            Publishes an award announcement with citation to the Discord announcements channel. Uncheck when backdating historical awards.
+                          </span>
+                        </span>
                       </label>
-                      <select
-                        value={selectedAwardId}
-                        onChange={(e) => setSelectedAwardId(e.target.value)}
-                        className="w-full px-3 py-2.5 rounded-xl bg-stone-950 border border-stone-800 focus:border-amber-500/60 focus:outline-none text-xs text-stone-100"
-                      >
-                        <option value="">Select an award...</option>
-                        {(options?.awards ?? []).map((a) => (
-                          <option key={a.id} value={a.id}>
-                            {a.name} (+{a.xp_value} XP)
-                          </option>
-                        ))}
-                      </select>
                     </div>
-                    <div className="space-y-1.5">
-                      <label className="block text-xs font-semibold text-stone-200">
-                        Issued Date
-                      </label>
-                      <input
-                        type="date"
-                        value={awardIssuedAt}
-                        onChange={(e) => setAwardIssuedAt(e.target.value)}
-                        className="w-full px-3 py-2 rounded-xl bg-stone-950 border border-stone-800 focus:border-amber-500/60 focus:outline-none text-xs text-stone-100"
-                      />
-                    </div>
-                  </div>
-                )}
+                  );
+                })()}
 
                 {/* 6. Issue Certificate */}
                 {effectiveModal === 'certificate' && !isLoadingOptions && (
@@ -972,15 +1090,17 @@ export const MemberManagementControls: React.FC<MemberManagementControlsProps> =
                     onClick={() =>
                       void runAction(
                         () =>
-                          issueMemberAward(
-                            baseUrl,
-                            member.id,
-                            {
-                              award_id: Number(selectedAwardId),
-                              issued_at: awardIssuedAt || undefined,
-                            },
-                            userSession?.accessToken
-                          ),
+                            issueMemberAward(
+                              baseUrl,
+                              member.id,
+                              {
+                                award_id: Number(selectedAwardId),
+                                issued_at: awardIssuedAt || undefined,
+                                citation: awardCitation.trim() || undefined,
+                                announce_discord: announceAwardDiscord,
+                              },
+                              userSession?.accessToken
+                            ),
                         true
                       )
                     }
