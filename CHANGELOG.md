@@ -2,6 +2,12 @@
 
 All notable changes to the GTFO Companion App are documented in this file.
 
+## [0.0.34] - 2026-12-07
+- **Adobe Acrobat & Windows PDF Viewer Reliability**:
+  - Upgraded the Windows default-app launcher from legacy `ShellExecuteW` to `ShellExecuteExW` (`SEE_MASK_NOASYNC | SEE_MASK_FLAG_NO_UI`, parent working directory, and full Win32 `GetLastError` diagnostics), with an STA-DDE retry and `explorer.exe` desktop-shell delegation fallback to resolve `code 5: Access denied` errors with Adobe Acrobat.
+- **Configurable Default PDF Viewer Setting**:
+  - Added a **Flight Plan & Kneeboard PDF Viewer** preference in **Settings → App Settings** supporting **System Default**, auto-detected installed browsers and PDF viewers (Edge, Chrome, Firefox, Brave, SumatraPDF, Foxit, PDF-XChange, Adobe Acrobat), and a native Windows `.exe` browser picker with automatic fallback to System Default if the configured executable is moved or removed.
+
 ## [0.0.33] - 2026-12-07
 - **S1 Member Record Management & Enlistment Applicants**:
   - Added full in-app **Member Record Management** controls (`MemberManagementControls`) on `RosterMemberDetailView` for updating roster groups, assigning/dismissing squadrons, changing callsigns, adjusting XP, issuing awards & certificates, and managing service record entries.
