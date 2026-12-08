@@ -1,0 +1,427 @@
+import React, { useEffect, useState } from 'react';
+import { createPortal } from 'react-dom';
+import { CircleNotch, GraduationCap, Plus, Trash, X } from '@phosphor-icons/react';
+import { RichTextEditor } from './RichTextEditor';
+import { QualificationAirframeOption, QualificationCourse } from '../types';
+import { QualificationMutationPayload } from '../services/qualificationService';
+
+interface QualificationCrudModalProps {
+  isOpen: boolean;
+  editingCourse: QualificationCourse | null;
+  airframeOptions: QualificationAirframeOption[];
+  isSaving: boolean;
+  errorMsg: string | null;
+  onClose: () => void;
+  onSubmit: (payload: QualificationMutationPayload) => Promise<void>;
+}
+
+export const QualificationCrudModal: React.FC<QualificationCrudModalProps> = ({
+  isOpen,
+  editingCourse,
+  airframeOptions,
+  isSaving,
+  errorMsg,
+  onClose,
+  onSubmit,
+}) => {
+  const [code, setCode] = useState('');
+  const [name, setName] = useState('');
+  const [xpValue, setXpValue] = useState('100');
+  const [trackKind, setTrackKind] = useState<'airframe' | 'support'>('airframe');
+  const [supportSpecialty, setSupportSpecialty] = useState<'ATC' | 'JTAC' | 'GCI'>('ATC');
+  const [airframeId, setAirframeId] = useState<string>('');
+  const [airframeIds, setAirframeIds] = useState<number[]>([]);
+  const [awardsCampaignAirframe, setAwardsCampaignAirframe] = useState(false);
+  const [awardedRole, setAwardedRole] = useState<'pilot' | 'crew' | 'both'>('pilot');
+  const [description, setDescription] = useState('');
+  const [requirements, setRequirements] = useState<Array<{ skill: string; benchmarks: string }>>([
+    { skill: '', benchmarks: '' },
+  ]);
+
+  useEffect(() => {
+    if (!isOpen) return;
+    if (editingCourse) {
+      setCode(editingCourse.code || '');
+      setName(editingCourse.name || '');
+      setXpValue(String(editingCourse.xpValue ?? 0));
+      const existingSpec = editingCourse.supportSpecialty;
+      if (existingSpec === 'ATC' || existingSpec === 'JTAC' || existingSpec === 'GCI') {
+        setTrackKind('support');
+        setSupportSpecialty(existingSpec);
+      } else {
+        setTrackKind('airframe');
+        setSupportSpecialty('ATC');
+      }
+      setAirframeId(editingCourse.airframeId ? String(editingCourse.airframeId) : String(airframeOptions[0]?.id ?? ''));
+      setAirframeIds(
+        editingCourse.airframeIds && editingCourse.airframeIds.length > 0
+          ? editingCourse.airframeIds
+          : editingCourse.airframeId
+            ? [editingCourse.airframeId]
+            : []
+      );
+      setAwardsCampaignAirframe(Boolean(editingCourse.awardsCampaignAirframe));
+      setAwardedRole(
+        editingCourse.awardedRole === 'crew' || editingCourse.awardedRole === 'both'
+          ? editingCourse.awardedRole
+          : 'pilot'
+      );
+      setDescription(editingCourse.description || '');
+      setRequirements(
+        editingCourse.requirements && editingCourse.requirements.length > 0
+          ? editingCourse.requirements.map((r) => ({
+              skill: r.skill || '',
+              benchmarks: r.benchmarks || '',
+            }))
+          : [{ skill: '', benchmarks: '' }]
+      );
+    } else {
+      setCode('');
+      setName('');
+      setXpValue('100');
+      setTrackKind('airframe');
+      setSupportSpecialty('ATC');
+      const firstId = airframeOptions[0]?.id;
+      setAirframeId(firstId ? String(firstId) : '');
+      setAirframeIds(firstId ? [firstId] : []);
+      setAwardsCampaignAirframe(false);
+      setAwardedRole('pilot');
+      setDescription('');
+      setRequirements([{ skill: '', benchmarks: '' }]);
+    }
+  }, [isOpen, editingCourse, airframeOptions]);
+
+  if (!isOpen) return null;
+
+  const toggleVariant = (id: number) => {
+    setAirframeIds((prev) =>
+      prev.includes(id) ? prev.filter((item) => item !== id) : [...prev, id]
+    );
+  };
+
+  const handleSubmit = async (e: React.FormEvent) => {
+    e.preventDefault();
+    const cleanedReqs = requirements
+      .map((r) => ({ skill: r.skill.trim(), benchmarks: r.benchmarks.trim() }))
+      .filter((r) => r.skill.length > 0 && r.benchmarks.length > 0);
+
+    const parsedPrimary = trackKind === 'airframe' ? Number(airframeId) : null;
+    if (trackKind === 'airframe' && !parsedPrimary) return;
+
+    await onSubmit({
+      code: code.trim(),
+      name: name.trim(),
+      description: description.trim() || null,
+      xp_value: Math.max(0, Number(xpValue) || 0),
+      support_specialty: trackKind === 'support' ? supportSpecialty : null,
+      airframe_id: parsedPrimary,
+      airframe_ids:
+        trackKind === 'airframe'
+          ? airframeIds.length > 0
+            ? airframeIds
+            : parsedPrimary
+              ? [parsedPrimary]
+              : []
+          : [],
+      awards_campaign_airframe: trackKind === 'airframe' && awardsCampaignAirframe,
+      awarded_role: trackKind === 'airframe' && awardsCampaignAirframe ? awardedRole : null,
+      requirements: cleanedReqs,
+    });
+  };
+
+  return createPortal(
+    <div
+      className="fixed inset-0 z-[100] bg-black/75 backdrop-blur-sm flex items-center justify-center p-4"
+      onClick={onClose}
+    >
+      <div
+        className="w-full max-w-3xl max-h-[90vh] rounded-2xl bg-stone-900 border border-stone-700 shadow-2xl flex flex-col overflow-hidden"
+        onClick={(e) => e.stopPropagation()}
+      >
+        <div className="px-5 py-4 border-b border-stone-800 flex items-center justify-between gap-3">
+          <div className="flex items-center gap-2.5">
+            <GraduationCap className="w-5 h-5 text-amber-400" weight="duotone" />
+            <h2 className="text-base font-display font-bold text-stone-100">
+              {editingCourse ? `Edit Qualification — ${editingCourse.code}` : 'Create Qualification'}
+            </h2>
+          </div>
+          <button
+            type="button"
+            onClick={onClose}
+            className="p-1.5 rounded-lg bg-stone-800 hover:bg-stone-700 text-stone-400 hover:text-stone-100 cursor-pointer"
+          >
+            <X className="w-4 h-4" />
+          </button>
+        </div>
+
+        <form onSubmit={handleSubmit} className="flex-1 overflow-y-auto p-5 space-y-4">
+          {errorMsg && (
+            <div className="p-3 rounded-xl bg-red-500/10 border border-red-500/30 text-xs text-red-200">
+              {errorMsg}
+            </div>
+          )}
+
+          <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
+            <div>
+              <label className="block text-[11px] font-semibold uppercase tracking-wider text-stone-400 mb-1">
+                Code *
+              </label>
+              <input
+                type="text"
+                required
+                value={code}
+                onChange={(e) => setCode(e.target.value)}
+                placeholder="e.g. FA18-WM"
+                className="w-full h-9 px-3 rounded-xl bg-stone-950 border border-stone-800 text-xs text-stone-100 focus:outline-none focus:border-amber-500/50"
+              />
+            </div>
+
+            <div className="sm:col-span-2">
+              <label className="block text-[11px] font-semibold uppercase tracking-wider text-stone-400 mb-1">
+                Qualification Name *
+              </label>
+              <input
+                type="text"
+                required
+                value={name}
+                onChange={(e) => setName(e.target.value)}
+                placeholder="e.g. F/A-18C Combat Wingman"
+                className="w-full h-9 px-3 rounded-xl bg-stone-950 border border-stone-800 text-xs text-stone-100 focus:outline-none focus:border-amber-500/50"
+              />
+            </div>
+          </div>
+
+          {/* Track Type: DCS Airframe vs Support Specialty (ATC / JTAC / GCI) */}
+          <div className="flex items-center gap-1.5 p-1 rounded-xl bg-stone-950 border border-stone-800 w-fit text-xs">
+            <button
+              type="button"
+              onClick={() => setTrackKind('airframe')}
+              className={`px-3 py-1.5 rounded-lg font-semibold transition-colors cursor-pointer ${
+                trackKind === 'airframe'
+                  ? 'bg-amber-500 text-stone-950 font-bold'
+                  : 'text-stone-400 hover:text-stone-200'
+              }`}
+            >
+              DCS Airframe
+            </button>
+            <button
+              type="button"
+              onClick={() => setTrackKind('support')}
+              className={`px-3 py-1.5 rounded-lg font-semibold transition-colors cursor-pointer ${
+                trackKind === 'support'
+                  ? 'bg-sky-500 text-stone-950 font-bold'
+                  : 'text-stone-400 hover:text-stone-200'
+              }`}
+            >
+              Support Specialty (ATC / JTAC / GCI)
+            </button>
+          </div>
+
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+            {trackKind === 'airframe' ? (
+              <div>
+                <label className="block text-[11px] font-semibold uppercase tracking-wider text-stone-400 mb-1">
+                  Primary Airframe *
+                </label>
+                <select
+                  required
+                  value={airframeId}
+                  onChange={(e) => {
+                    setAirframeId(e.target.value);
+                    const idNum = Number(e.target.value);
+                    if (idNum && !airframeIds.includes(idNum)) {
+                      setAirframeIds((prev) => [...prev, idNum]);
+                    }
+                  }}
+                  className="w-full h-9 px-3 rounded-xl bg-stone-950 border border-stone-800 text-xs text-stone-100 focus:outline-none focus:border-amber-500/50"
+                >
+                  <option value="">Select Airframe</option>
+                  {airframeOptions.map((af) => (
+                    <option key={af.id} value={af.id}>
+                      {af.name}
+                    </option>
+                  ))}
+                </select>
+              </div>
+            ) : (
+              <div>
+                <label className="block text-[11px] font-semibold uppercase tracking-wider text-stone-400 mb-1">
+                  Support Specialty *
+                </label>
+                <select
+                  required
+                  value={supportSpecialty}
+                  onChange={(e) => setSupportSpecialty(e.target.value as 'ATC' | 'JTAC' | 'GCI')}
+                  className="w-full h-9 px-3 rounded-xl bg-stone-950 border border-stone-800 text-xs text-stone-100 focus:outline-none focus:border-sky-500/50"
+                >
+                  <option value="ATC">ATC — Air Traffic Control (SUP-ATC)</option>
+                  <option value="JTAC">JTAC — Joint Terminal Attack Controller (SUP-JTAC)</option>
+                  <option value="GCI">GCI — Ground Controlled Intercept (SUP-GCI)</option>
+                </select>
+              </div>
+            )}
+
+            <div>
+              <label className="block text-[11px] font-semibold uppercase tracking-wider text-stone-400 mb-1">
+                XP Value *
+              </label>
+              <input
+                type="number"
+                required
+                min={0}
+                value={xpValue}
+                onChange={(e) => setXpValue(e.target.value)}
+                className="w-full h-9 px-3 rounded-xl bg-stone-950 border border-stone-800 text-xs text-stone-100 focus:outline-none focus:border-amber-500/50"
+              />
+            </div>
+          </div>
+
+          {trackKind === 'airframe' && airframeOptions.length > 0 && (
+            <div>
+              <label className="block text-[11px] font-semibold uppercase tracking-wider text-stone-400 mb-1.5">
+                Applicable Airframe Variants
+              </label>
+              <div className="flex flex-wrap gap-1.5 p-2.5 rounded-xl bg-stone-950/70 border border-stone-800 max-h-28 overflow-y-auto">
+                {airframeOptions.map((af) => {
+                  const selected = airframeIds.includes(af.id);
+                  return (
+                    <button
+                      key={af.id}
+                      type="button"
+                      onClick={() => toggleVariant(af.id)}
+                      className={`px-2.5 py-1 rounded-lg text-[11px] font-medium border transition-colors cursor-pointer ${
+                        selected
+                          ? 'bg-amber-500/20 border-amber-500/50 text-amber-300'
+                          : 'bg-stone-900 border-stone-800 text-stone-400 hover:text-stone-200'
+                      }`}
+                    >
+                      {af.name}
+                    </button>
+                  );
+                })}
+              </div>
+            </div>
+          )}
+
+          {trackKind === 'airframe' && (
+            <div className="p-3 rounded-xl bg-stone-950/70 border border-stone-800 flex flex-wrap items-center justify-between gap-3">
+              <label className="flex items-center gap-2 text-xs text-stone-200 cursor-pointer">
+                <input
+                  type="checkbox"
+                  checked={awardsCampaignAirframe}
+                  onChange={(e) => setAwardsCampaignAirframe(e.target.checked)}
+                  className="rounded border-stone-700 bg-stone-900 text-amber-500"
+                />
+                <span>Awards campaign airframe qualification</span>
+              </label>
+
+              {awardsCampaignAirframe && (
+                <select
+                  value={awardedRole}
+                  onChange={(e) => setAwardedRole(e.target.value as 'pilot' | 'crew' | 'both')}
+                  className="h-8 px-2.5 rounded-lg bg-stone-900 border border-stone-700 text-xs text-stone-200"
+                >
+                  <option value="pilot">Pilot Qualified</option>
+                  <option value="crew">Crew Qualified (RIO / WSO / Gunner)</option>
+                  <option value="both">Both (Pilot &amp; Crew)</option>
+                </select>
+              )}
+            </div>
+          )}
+
+          <div>
+            <label className="block text-[11px] font-semibold uppercase tracking-wider text-stone-400 mb-1">
+              Description
+            </label>
+            <RichTextEditor
+              value={description}
+              onChange={setDescription}
+              placeholder="Overview of what this qualification certifies..."
+              minHeightClass="min-h-[90px]"
+            />
+          </div>
+
+          <div className="space-y-2.5">
+            <div className="flex items-center justify-between">
+              <label className="text-[11px] font-semibold uppercase tracking-wider text-stone-400">
+                Syllabus Requirements / Hops *
+              </label>
+              <button
+                type="button"
+                onClick={() => setRequirements((prev) => [...prev, { skill: '', benchmarks: '' }])}
+                className="px-2.5 py-1 rounded-lg bg-stone-800 hover:bg-stone-700 text-amber-300 text-[11px] font-semibold inline-flex items-center gap-1 cursor-pointer"
+              >
+                <Plus className="w-3 h-3" />
+                <span>Add Hop / Skill</span>
+              </button>
+            </div>
+
+            {requirements.map((req, idx) => (
+              <div
+                key={idx}
+                className="p-3 rounded-xl bg-stone-950/70 border border-stone-800 space-y-2"
+              >
+                <div className="flex items-center gap-2">
+                  <input
+                    type="text"
+                    required
+                    value={req.skill}
+                    onChange={(e) =>
+                      setRequirements((prev) =>
+                        prev.map((item, i) => (i === idx ? { ...item, skill: e.target.value } : item))
+                      )
+                    }
+                    placeholder={`Skill / Hop #${idx + 1} title`}
+                    className="flex-1 h-8 px-2.5 rounded-lg bg-stone-900 border border-stone-800 text-xs text-stone-100 focus:outline-none focus:border-amber-500/50"
+                  />
+                  {requirements.length > 1 && (
+                    <button
+                      type="button"
+                      onClick={() =>
+                        setRequirements((prev) => prev.filter((_, i) => i !== idx))
+                      }
+                      className="p-1.5 rounded-lg bg-stone-900 hover:bg-red-500/20 text-stone-400 hover:text-red-300 cursor-pointer"
+                    >
+                      <Trash className="w-3.5 h-3.5" />
+                    </button>
+                  )}
+                </div>
+                <RichTextEditor
+                  value={req.benchmarks}
+                  onChange={(html) =>
+                    setRequirements((prev) =>
+                      prev.map((item, i) =>
+                        i === idx ? { ...item, benchmarks: html } : item
+                      )
+                    )
+                  }
+                  placeholder="Benchmarks the pilot must demonstrate..."
+                  minHeightClass="min-h-[90px]"
+                />
+              </div>
+            ))}
+          </div>
+
+          <div className="pt-3 border-t border-stone-800 flex items-center justify-end gap-2">
+            <button
+              type="button"
+              onClick={onClose}
+              className="h-9 px-4 rounded-xl bg-stone-800 hover:bg-stone-700 text-stone-300 text-xs font-medium cursor-pointer"
+            >
+              Cancel
+            </button>
+            <button
+              type="submit"
+              disabled={isSaving}
+              className="h-9 px-4 rounded-xl bg-amber-500 hover:bg-amber-400 text-stone-950 text-xs font-bold inline-flex items-center gap-1.5 cursor-pointer disabled:opacity-50"
+            >
+              {isSaving && <CircleNotch className="w-3.5 h-3.5 animate-spin" />}
+              <span>{editingCourse ? 'Save Changes' : 'Create Qualification'}</span>
+            </button>
+          </div>
+        </form>
+      </div>
+    </div>,
+    document.body
+  );
+};

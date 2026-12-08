@@ -6,7 +6,9 @@ import {
   ArrowSquareOut,
   Binoculars,
   CalendarBlank,
+  Check,
   CheckCircle,
+  CircleNotch,
   Clock,
   Coins,
   Crosshair,
@@ -18,10 +20,13 @@ import {
   MapPin,
   MapTrifold,
   Note,
+  PencilSimple,
+  Plus,
   Radio,
   ShieldChevron,
   Sword,
   Target,
+  Trash,
   Users,
   VideoCamera,
   WarningCircle,
@@ -29,8 +34,19 @@ import {
 } from '@phosphor-icons/react';
 import { useApp } from '../../context/AppContext';
 import { AttendeeCallsignControl } from '../../components/AttendeeCallsignControl';
+import { MarkdownEditor } from '../../components/MarkdownEditor';
 import { ShareLinkButton } from '../../components/ShareLinkButton';
 import { AugmenteeBadge } from '../../components/SortieAarWorkbench';
+import { STATIC_CONFIG } from '../../config/constants';
+import {
+  createMissionSortie,
+  deleteMissionSortie,
+  MissionFrequencyInput,
+  SortieMutationPayload,
+  updateCampaignMission,
+  updateMissionSortie,
+} from '../../services/campaignCrudService';
+import { htmlToSimpleMarkdown } from './CampaignMissionCrudModal';
 import { compareFlightCallsigns } from '../../utils/sortieCallsigns';
 import {
   CampaignItem,
@@ -204,6 +220,8 @@ export const CampaignMissionModal: React.FC<CampaignMissionModalProps> = ({
 }) => {
   const {
     userSession,
+    settings,
+    permissions,
     openSortieInCalendar,
     setSelectedFlightPlanId,
     setActiveTab,
@@ -215,6 +233,264 @@ export const CampaignMissionModal: React.FC<CampaignMissionModalProps> = ({
   const [activeSection, setActiveSection] = useState<MissionModalSection>(initialSection);
   const [lightboxImage, setLightboxImage] = useState<{ url: string; title: string } | null>(null);
   const [callsignOverrides, setCallsignOverrides] = useState<Record<number, string>>({});
+
+  // Inline Markdown Editing State (Council & Super Admin)
+  const [inlineEditKey, setInlineEditKey] = useState<
+    null | 'description' | keyof NonNullable<CampaignMissionItem['smeac']>
+  >(null);
+  const [inlineDraft, setInlineDraft] = useState('');
+  const [isSavingInline, setIsSavingInline] = useState(false);
+  const [inlineError, setInlineError] = useState<string | null>(null);
+
+  // Inline Objectives editing state
+  const [isEditingObjectives, setIsEditingObjectives] = useState(false);
+  const [objectivesDraft, setObjectivesDraft] = useState<
+    Array<{
+      title: string;
+      points: string;
+      priority: 'low' | 'medium' | 'high';
+      resource_type: string;
+      status: string;
+    }>
+  >([]);
+
+  // Inline Frequencies editing state
+  const [isEditingFreqs, setIsEditingFreqs] = useState(false);
+  const [freqsDraft, setFreqsDraft] = useState<MissionFrequencyInput[]>([]);
+
+  // Inline Sortie schedule / edit state
+  const [sortieEditorOpen, setSortieEditorOpen] = useState(false);
+  const [editingSortieId, setEditingSortieId] = useState<number | null>(null);
+  const [sortieForm, setSortieForm] = useState({
+    name: '',
+    scheduled_at: '',
+    signup_cutoff_at: '',
+    allow_opfor: false,
+    opfor_slots: '',
+    game_master_slots: '0',
+    jtac_slots: '0',
+    atc_slots: '0',
+    gci_slots: '0',
+    notes: '',
+  });
+  const [isSavingSortie, setIsSavingSortie] = useState(false);
+  const [sortieFormError, setSortieFormError] = useState<string | null>(null);
+
+  const openEditObjectives = () => {
+    setInlineError(null);
+    setObjectivesDraft(
+      (mission.objectives || []).map((obj) => ({
+        title: obj.name || obj.objective || '',
+        points: String(obj.points ?? 0),
+        priority: obj.priority === 'high' || obj.priority === 'low' ? obj.priority : 'medium',
+        resource_type: obj.resourceType || 'command_points',
+        status: obj.isCompleted ? 'completed' : obj.status || 'pending',
+      }))
+    );
+    setIsEditingObjectives(true);
+  };
+
+  const handleSaveObjectives = async () => {
+    setIsSavingInline(true);
+    setInlineError(null);
+    const baseUrl = settings.memberPortalApiUrl || STATIC_CONFIG.portalBaseUrl;
+    try {
+      await updateCampaignMission(
+        baseUrl,
+        campaign.id,
+        mission.id,
+        {
+          objectives: objectivesDraft
+            .map((o) => ({
+              objective: o.title.trim(),
+              name: o.title.trim(),
+              title: o.title.trim(),
+              points: Math.max(0, Number(o.points) || 0),
+              priority: o.priority,
+              resource_type: o.resource_type || 'command_points',
+              status: o.status || 'pending',
+              completed: o.status === 'completed',
+            }))
+            .filter((o) => o.title.length > 0),
+        },
+        userSession?.accessToken
+      );
+      setIsEditingObjectives(false);
+      await refreshCampaigns();
+    } catch (err) {
+      setInlineError(err instanceof Error ? err.message : 'Unable to save objectives.');
+    } finally {
+      setIsSavingInline(false);
+    }
+  };
+
+  const openEditFreqs = () => {
+    setInlineError(null);
+    setFreqsDraft(
+      (mission.frequencies || []).map((f) => ({
+        name: f.name || '',
+        frequency: f.frequency || '',
+        modulation: f.modulation || 'AM',
+        band: f.band || 'UHF',
+        notes: f.notes || '',
+      }))
+    );
+    setIsEditingFreqs(true);
+  };
+
+  const handleSaveFreqs = async () => {
+    setIsSavingInline(true);
+    setInlineError(null);
+    const baseUrl = settings.memberPortalApiUrl || STATIC_CONFIG.portalBaseUrl;
+    try {
+      await updateCampaignMission(
+        baseUrl,
+        campaign.id,
+        mission.id,
+        {
+          frequencies: freqsDraft
+            .map((f) => ({
+              name: f.name.trim(),
+              frequency: f.frequency.trim(),
+              modulation: f.modulation || 'AM',
+              band: f.band || 'UHF',
+              notes: f.notes?.trim() || null,
+            }))
+            .filter((f) => f.name.length > 0 && f.frequency.length > 0),
+        },
+        userSession?.accessToken
+      );
+      setIsEditingFreqs(false);
+      await refreshCampaigns();
+    } catch (err) {
+      setInlineError(err instanceof Error ? err.message : 'Unable to save frequencies.');
+    } finally {
+      setIsSavingInline(false);
+    }
+  };
+
+  const openNewSortieForm = () => {
+    setEditingSortieId(null);
+    setSortieFormError(null);
+    setSortieForm({
+      name: `Sortie ${sorties.length + 1}`,
+      scheduled_at: '',
+      signup_cutoff_at: '',
+      allow_opfor: false,
+      opfor_slots: '',
+      game_master_slots: '0',
+      jtac_slots: '0',
+      atc_slots: '0',
+      gci_slots: '0',
+      notes: '',
+    });
+    setSortieEditorOpen(true);
+  };
+
+  const openEditSortieForm = (s: CampaignMissionItem['sorties'][number]) => {
+    setEditingSortieId(s.id);
+    setSortieFormError(null);
+    setSortieForm({
+      name: s.name || '',
+      scheduled_at: s.scheduledAt ? s.scheduledAt.slice(0, 16) : '',
+      signup_cutoff_at: '',
+      allow_opfor: Boolean(s.allowOpfor),
+      opfor_slots: s.opforSlots !== null && s.opforSlots !== undefined ? String(s.opforSlots) : '',
+      game_master_slots: String(s.gameMasterSlots ?? 0),
+      jtac_slots: String(s.jtacSlots ?? 0),
+      atc_slots: String(s.atcSlots ?? 0),
+      gci_slots: String(s.gciSlots ?? 0),
+      notes: s.notes || '',
+    });
+    setSortieEditorOpen(true);
+  };
+
+  const handleSaveSortie = async (e: React.FormEvent) => {
+    e.preventDefault();
+    setIsSavingSortie(true);
+    setSortieFormError(null);
+    const baseUrl = settings.memberPortalApiUrl || STATIC_CONFIG.portalBaseUrl;
+    const payload: SortieMutationPayload = {
+      name: sortieForm.name.trim() || undefined,
+      scheduled_at: sortieForm.scheduled_at || null,
+      signup_cutoff_at: sortieForm.signup_cutoff_at || null,
+      allow_opfor: sortieForm.allow_opfor,
+      opfor_slots: sortieForm.opfor_slots.trim() !== '' ? Number(sortieForm.opfor_slots) : null,
+      game_master_slots: Math.max(0, Number(sortieForm.game_master_slots) || 0),
+      jtac_slots: Math.max(0, Number(sortieForm.jtac_slots) || 0),
+      atc_slots: Math.max(0, Number(sortieForm.atc_slots) || 0),
+      gci_slots: Math.max(0, Number(sortieForm.gci_slots) || 0),
+      notes: sortieForm.notes.trim() || null,
+    };
+    try {
+      if (editingSortieId !== null) {
+        await updateMissionSortie(baseUrl, campaign.id, mission.id, editingSortieId, payload, userSession?.accessToken);
+      } else {
+        await createMissionSortie(baseUrl, campaign.id, mission.id, payload, userSession?.accessToken);
+      }
+      setSortieEditorOpen(false);
+      setEditingSortieId(null);
+      await Promise.all([refreshCampaigns(), syncCalendarEvents()]);
+    } catch (err) {
+      setSortieFormError(err instanceof Error ? err.message : 'Unable to save sortie.');
+    } finally {
+      setIsSavingSortie(false);
+    }
+  };
+
+  const handleDeleteSortie = async (sortieId: number, sortieName: string) => {
+    if (!window.confirm(`Delete sortie "${sortieName}"?`)) return;
+    const baseUrl = settings.memberPortalApiUrl || STATIC_CONFIG.portalBaseUrl;
+    try {
+      await deleteMissionSortie(baseUrl, campaign.id, mission.id, sortieId, userSession?.accessToken);
+      await Promise.all([refreshCampaigns(), syncCalendarEvents()]);
+    } catch (err) {
+      window.alert(err instanceof Error ? err.message : 'Unable to delete sortie.');
+    }
+  };
+
+  const canInlineEditMission = Boolean(
+    import.meta.env.DEV && devPermissionOverrides.enabled
+      ? permissions.crud.missions?.can_update
+      : permissions.crud.missions
+        ? permissions.crud.missions.can_update
+        : permissions.is_super_admin || permissions.is_council
+  );
+
+  const startInlineEdit = (
+    key: 'description' | keyof NonNullable<CampaignMissionItem['smeac']>,
+    currentHtml?: string | null
+  ) => {
+    setInlineError(null);
+    setInlineEditKey(key);
+    setInlineDraft(htmlToSimpleMarkdown(currentHtml));
+  };
+
+  const handleSaveInlineBlock = async () => {
+    if (!inlineEditKey) return;
+    setIsSavingInline(true);
+    setInlineError(null);
+    const baseUrl = settings.memberPortalApiUrl || STATIC_CONFIG.portalBaseUrl;
+    try {
+      const payload =
+        inlineEditKey === 'description'
+          ? { description: inlineDraft.trim() || null }
+          : { smeac: { [inlineEditKey]: inlineDraft.trim() || null } };
+      await updateCampaignMission(
+        baseUrl,
+        campaign.id,
+        mission.id,
+        payload,
+        userSession?.accessToken
+      );
+      setInlineEditKey(null);
+      await refreshCampaigns();
+    } catch (err) {
+      setInlineError(err instanceof Error ? err.message : 'Unable to save section.');
+    } finally {
+      setIsSavingInline(false);
+    }
+  };
 
   useEffect(() => {
     setActiveSection(initialSection);
@@ -579,16 +855,80 @@ export const CampaignMissionModal: React.FC<CampaignMissionModalProps> = ({
                 </div>
 
                 {/* General Overview Briefing */}
-                {mission.descriptionHtml && (
-                  <div className="p-5 rounded-2xl bg-stone-950/80 border border-stone-800 space-y-2">
-                    <h3 className="text-xs font-semibold uppercase tracking-wider text-amber-400 flex items-center gap-1.5">
-                      <Note className="w-4 h-4" />
-                      <span>General Overview Briefing</span>
-                    </h3>
-                    <div
-                      className={`${TACTICAL_PROSE_CLASSES} sm:text-sm [&_p]:mb-2 [&_strong]:text-amber-300`}
-                      dangerouslySetInnerHTML={{ __html: mission.descriptionHtml }}
-                    />
+                {(mission.descriptionHtml || canInlineEditMission) && (
+                  <div className="p-5 rounded-2xl bg-stone-950/80 border border-stone-800 space-y-3">
+                    <div className="flex items-center justify-between gap-2">
+                      <h3 className="text-xs font-semibold uppercase tracking-wider text-amber-400 flex items-center gap-1.5">
+                        <Note className="w-4 h-4" />
+                        <span>General Overview Briefing</span>
+                      </h3>
+                      {canInlineEditMission && inlineEditKey !== 'description' && (
+                        <button
+                          type="button"
+                          onClick={() => startInlineEdit('description', mission.descriptionHtml)}
+                          className="px-2.5 py-1 rounded-lg bg-stone-900 hover:bg-stone-800 border border-stone-700 hover:border-amber-500/40 text-[11px] font-medium text-stone-300 hover:text-amber-300 inline-flex items-center gap-1 cursor-pointer transition-colors"
+                        >
+                          {mission.descriptionHtml ? (
+                            <>
+                              <PencilSimple className="w-3 h-3" />
+                              <span>Edit</span>
+                            </>
+                          ) : (
+                            <>
+                              <Plus className="w-3 h-3" />
+                              <span>Add Briefing</span>
+                            </>
+                          )}
+                        </button>
+                      )}
+                    </div>
+
+                    {inlineEditKey === 'description' ? (
+                      <div className="space-y-2.5">
+                        {inlineError && (
+                          <div className="p-2.5 rounded-lg bg-red-500/10 border border-red-500/30 text-xs text-red-200">
+                            {inlineError}
+                          </div>
+                        )}
+                        <MarkdownEditor
+                          value={inlineDraft}
+                          onChange={setInlineDraft}
+                          placeholder="Write mission overview briefing (Markdown)..."
+                          minHeightClass="min-h-[140px]"
+                        />
+                        <div className="flex items-center justify-end gap-2">
+                          <button
+                            type="button"
+                            onClick={() => setInlineEditKey(null)}
+                            className="h-8 px-3 rounded-lg bg-stone-800 hover:bg-stone-700 text-stone-300 text-xs font-medium cursor-pointer"
+                          >
+                            Cancel
+                          </button>
+                          <button
+                            type="button"
+                            disabled={isSavingInline}
+                            onClick={() => void handleSaveInlineBlock()}
+                            className="h-8 px-3.5 rounded-lg bg-amber-500 hover:bg-amber-400 text-stone-950 text-xs font-bold inline-flex items-center gap-1.5 cursor-pointer disabled:opacity-50"
+                          >
+                            {isSavingInline ? (
+                              <CircleNotch className="w-3.5 h-3.5 animate-spin" />
+                            ) : (
+                              <Check className="w-3.5 h-3.5" weight="bold" />
+                            )}
+                            <span>Save Briefing</span>
+                          </button>
+                        </div>
+                      </div>
+                    ) : mission.descriptionHtml ? (
+                      <div
+                        className={`${TACTICAL_PROSE_CLASSES} sm:text-sm [&_p]:mb-2 [&_strong]:text-amber-300`}
+                        dangerouslySetInnerHTML={{ __html: mission.descriptionHtml }}
+                      />
+                    ) : (
+                      <p className="text-xs text-stone-500 italic">
+                        No overview briefing yet. Click &ldquo;Add Briefing&rdquo; to write one in Markdown.
+                      </p>
+                    )}
                   </div>
                 )}
 
@@ -604,7 +944,7 @@ export const CampaignMissionModal: React.FC<CampaignMissionModalProps> = ({
                     </span>
                   </div>
 
-                  {smeacCount === 0 && !mission.descriptionHtml ? (
+                  {smeacCount === 0 && !mission.descriptionHtml && !canInlineEditMission ? (
                     <div className="p-6 rounded-2xl bg-stone-950/60 border border-dashed border-stone-800 text-center text-xs text-stone-400">
                       No detailed SMEAC briefing paragraphs have been published for this mission yet.
                     </div>
@@ -612,19 +952,84 @@ export const CampaignMissionModal: React.FC<CampaignMissionModalProps> = ({
                     <div className="space-y-3">
                       {SMEAC_SECTIONS.map((sec) => {
                         const html = mission.smeac?.[sec.key];
-                        if (!html) return null;
+                        const isEditingThis = inlineEditKey === sec.key;
+                        if (!html && !canInlineEditMission) return null;
                         return (
                           <div
                             key={sec.key}
-                            className="p-4 rounded-2xl bg-stone-950/75 border border-stone-800 space-y-2"
+                            className="p-4 rounded-2xl bg-stone-950/75 border border-stone-800 space-y-2.5"
                           >
-                            <div className="text-xs font-semibold uppercase tracking-wider text-amber-300">
-                              {sec.label}
+                            <div className="flex items-center justify-between gap-2">
+                              <div className="text-xs font-semibold uppercase tracking-wider text-amber-300">
+                                {sec.label}
+                              </div>
+                              {canInlineEditMission && !isEditingThis && (
+                                <button
+                                  type="button"
+                                  onClick={() => startInlineEdit(sec.key, html)}
+                                  className="px-2.5 py-1 rounded-lg bg-stone-900 hover:bg-stone-800 border border-stone-700 hover:border-amber-500/40 text-[11px] font-medium text-stone-300 hover:text-amber-300 inline-flex items-center gap-1 cursor-pointer transition-colors"
+                                >
+                                  {html ? (
+                                    <>
+                                      <PencilSimple className="w-3 h-3" />
+                                      <span>Edit</span>
+                                    </>
+                                  ) : (
+                                    <>
+                                      <Plus className="w-3 h-3" />
+                                      <span>Add</span>
+                                    </>
+                                  )}
+                                </button>
+                              )}
                             </div>
-                            <div
-                              className={`${TACTICAL_PROSE_CLASSES} sm:text-sm [&_p]:mb-2`}
-                              dangerouslySetInnerHTML={{ __html: html }}
-                            />
+
+                            {isEditingThis ? (
+                              <div className="space-y-2.5">
+                                {inlineError && (
+                                  <div className="p-2.5 rounded-lg bg-red-500/10 border border-red-500/30 text-xs text-red-200">
+                                    {inlineError}
+                                  </div>
+                                )}
+                                <MarkdownEditor
+                                  value={inlineDraft}
+                                  onChange={setInlineDraft}
+                                  placeholder={`Write ${sec.label} in Markdown...`}
+                                  minHeightClass="min-h-[120px]"
+                                />
+                                <div className="flex items-center justify-end gap-2">
+                                  <button
+                                    type="button"
+                                    onClick={() => setInlineEditKey(null)}
+                                    className="h-8 px-3 rounded-lg bg-stone-800 hover:bg-stone-700 text-stone-300 text-xs font-medium cursor-pointer"
+                                  >
+                                    Cancel
+                                  </button>
+                                  <button
+                                    type="button"
+                                    disabled={isSavingInline}
+                                    onClick={() => void handleSaveInlineBlock()}
+                                    className="h-8 px-3.5 rounded-lg bg-amber-500 hover:bg-amber-400 text-stone-950 text-xs font-bold inline-flex items-center gap-1.5 cursor-pointer disabled:opacity-50"
+                                  >
+                                    {isSavingInline ? (
+                                      <CircleNotch className="w-3.5 h-3.5 animate-spin" />
+                                    ) : (
+                                      <Check className="w-3.5 h-3.5" weight="bold" />
+                                    )}
+                                    <span>Save</span>
+                                  </button>
+                                </div>
+                              </div>
+                            ) : html ? (
+                              <div
+                                className={`${TACTICAL_PROSE_CLASSES} sm:text-sm [&_p]:mb-2`}
+                                dangerouslySetInnerHTML={{ __html: html }}
+                              />
+                            ) : (
+                              <p className="text-xs text-stone-500 italic">
+                                Not populated yet.
+                              </p>
+                            )}
                           </div>
                         );
                       })}
@@ -755,7 +1160,152 @@ export const CampaignMissionModal: React.FC<CampaignMissionModalProps> = ({
                         {mission.objectivesCount} Complete)
                       </span>
                     </h3>
+                    {canInlineEditMission && !isEditingObjectives && (
+                      <button
+                        type="button"
+                        onClick={openEditObjectives}
+                        className="px-2.5 py-1 rounded-lg bg-stone-900 hover:bg-stone-800 border border-stone-700 hover:border-amber-500/40 text-xs font-medium text-stone-300 hover:text-amber-300 inline-flex items-center gap-1 cursor-pointer transition-colors"
+                      >
+                        <PencilSimple className="w-3.5 h-3.5" />
+                        <span>Edit Objectives</span>
+                      </button>
+                    )}
                   </div>
+
+                  {isEditingObjectives && (
+                    <div className="p-4 rounded-2xl bg-stone-950/90 border border-amber-500/35 space-y-3">
+                      {inlineError && (
+                        <div className="p-2.5 rounded-lg bg-red-500/10 border border-red-500/30 text-xs text-red-200">
+                          {inlineError}
+                        </div>
+                      )}
+                      <div className="flex items-center justify-between">
+                        <span className="text-xs font-semibold text-amber-300">
+                          Editing Tactical Objectives &amp; Points
+                        </span>
+                        <button
+                          type="button"
+                          onClick={() =>
+                            setObjectivesDraft((prev) => [
+                              ...prev,
+                              {
+                                title: '',
+                                points: '25',
+                                priority: 'medium',
+                                resource_type: 'command_points',
+                                status: 'pending',
+                              },
+                            ])
+                          }
+                          className="h-7 px-2.5 rounded-lg bg-stone-800 hover:bg-stone-700 text-amber-300 text-[11px] font-semibold inline-flex items-center gap-1 cursor-pointer"
+                        >
+                          <Plus className="w-3 h-3" />
+                          <span>Add Objective</span>
+                        </button>
+                      </div>
+                      <div className="space-y-2">
+                        {objectivesDraft.map((obj, idx) => (
+                          <div key={idx} className="p-3 rounded-xl bg-stone-900/90 border border-stone-800 space-y-2">
+                            <div className="flex items-center gap-2">
+                              <input
+                                type="text"
+                                value={obj.title}
+                                onChange={(e) =>
+                                  setObjectivesDraft((prev) =>
+                                    prev.map((o, i) => (i === idx ? { ...o, title: e.target.value } : o))
+                                  )
+                                }
+                                placeholder={`Objective #${idx + 1}`}
+                                className="flex-1 h-8 px-2.5 rounded-lg bg-stone-950 border border-stone-800 text-xs text-stone-100"
+                              />
+                              <button
+                                type="button"
+                                onClick={() => setObjectivesDraft((prev) => prev.filter((_, i) => i !== idx))}
+                                className="p-1.5 rounded-lg bg-stone-950 hover:bg-red-500/20 text-stone-400 hover:text-red-300 cursor-pointer"
+                              >
+                                <Trash className="w-3.5 h-3.5" />
+                              </button>
+                            </div>
+                            <div className="grid grid-cols-2 sm:grid-cols-4 gap-2">
+                              <input
+                                type="number"
+                                min={0}
+                                value={obj.points}
+                                onChange={(e) =>
+                                  setObjectivesDraft((prev) =>
+                                    prev.map((o, i) => (i === idx ? { ...o, points: e.target.value } : o))
+                                  )
+                                }
+                                placeholder="Points"
+                                className="h-8 px-2.5 rounded-lg bg-stone-950 border border-stone-800 text-xs text-amber-300 font-mono"
+                              />
+                              <select
+                                value={obj.resource_type}
+                                onChange={(e) =>
+                                  setObjectivesDraft((prev) =>
+                                    prev.map((o, i) => (i === idx ? { ...o, resource_type: e.target.value } : o))
+                                  )
+                                }
+                                className="h-8 px-2 rounded-lg bg-stone-950 border border-stone-800 text-xs text-stone-200"
+                              >
+                                <option value="command_points">Credits</option>
+                                <option value="airframe_credits">Fleet Credits</option>
+                                <option value="isr_credits">ISR Credits</option>
+                                <option value="logistics_points">Logistics Pts</option>
+                              </select>
+                              <select
+                                value={obj.priority}
+                                onChange={(e) =>
+                                  setObjectivesDraft((prev) =>
+                                    prev.map((o, i) =>
+                                      i === idx ? { ...o, priority: e.target.value as 'low' | 'medium' | 'high' } : o
+                                    )
+                                  )
+                                }
+                                className="h-8 px-2 rounded-lg bg-stone-950 border border-stone-800 text-xs text-stone-200"
+                              >
+                                <option value="high">High</option>
+                                <option value="medium">Medium</option>
+                                <option value="low">Low</option>
+                              </select>
+                              <select
+                                value={obj.status}
+                                onChange={(e) =>
+                                  setObjectivesDraft((prev) =>
+                                    prev.map((o, i) => (i === idx ? { ...o, status: e.target.value } : o))
+                                  )
+                                }
+                                className="h-8 px-2 rounded-lg bg-stone-950 border border-stone-800 text-xs text-stone-200"
+                              >
+                                <option value="pending">Pending</option>
+                                <option value="active">Active</option>
+                                <option value="completed">Completed</option>
+                                <option value="failed">Failed</option>
+                              </select>
+                            </div>
+                          </div>
+                        ))}
+                      </div>
+                      <div className="flex items-center justify-end gap-2 pt-1">
+                        <button
+                          type="button"
+                          onClick={() => setIsEditingObjectives(false)}
+                          className="h-8 px-3 rounded-lg bg-stone-800 hover:bg-stone-700 text-stone-300 text-xs font-medium cursor-pointer"
+                        >
+                          Cancel
+                        </button>
+                        <button
+                          type="button"
+                          disabled={isSavingInline}
+                          onClick={() => void handleSaveObjectives()}
+                          className="h-8 px-3.5 rounded-lg bg-amber-500 hover:bg-amber-400 text-stone-950 text-xs font-bold inline-flex items-center gap-1.5 cursor-pointer disabled:opacity-50"
+                        >
+                          {isSavingInline && <CircleNotch className="w-3.5 h-3.5 animate-spin" />}
+                          <span>Save Objectives</span>
+                        </button>
+                      </div>
+                    </div>
+                  )}
 
                   {mission.objectives.length === 0 ? (
                     <div className="p-8 rounded-2xl border border-dashed border-stone-800 bg-stone-950/40 text-center text-xs text-stone-500">
@@ -865,7 +1415,160 @@ export const CampaignMissionModal: React.FC<CampaignMissionModalProps> = ({
                       Inspect confirmed squadron attendance or open any sortie directly inside the Event Calendar to manage your RSVP.
                     </p>
                   </div>
+                  {canInlineEditMission && !sortieEditorOpen && (
+                    <button
+                      type="button"
+                      onClick={openNewSortieForm}
+                      className="h-9 px-3.5 rounded-xl bg-amber-500 hover:bg-amber-400 text-stone-950 text-xs font-bold inline-flex items-center gap-1.5 shadow-sm cursor-pointer"
+                    >
+                      <Plus className="w-3.5 h-3.5" weight="bold" />
+                      <span>Schedule Sortie</span>
+                    </button>
+                  )}
                 </div>
+
+                {sortieEditorOpen && (
+                  <form
+                    onSubmit={handleSaveSortie}
+                    className="p-4 rounded-2xl bg-stone-950/90 border border-amber-500/35 space-y-3"
+                  >
+                    <div className="flex items-center justify-between">
+                      <h4 className="text-xs font-bold uppercase tracking-wider text-amber-300">
+                        {editingSortieId !== null ? 'Edit Sortie' : 'Schedule New Sortie'}
+                      </h4>
+                      <button
+                        type="button"
+                        onClick={() => setSortieEditorOpen(false)}
+                        className="text-stone-400 hover:text-stone-200 cursor-pointer"
+                      >
+                        <X className="w-4 h-4" />
+                      </button>
+                    </div>
+                    {sortieFormError && (
+                      <div className="p-2.5 rounded-lg bg-red-500/10 border border-red-500/30 text-xs text-red-200">
+                        {sortieFormError}
+                      </div>
+                    )}
+                    <div className="grid grid-cols-1 sm:grid-cols-3 gap-2.5">
+                      <div>
+                        <label className="block text-[10px] uppercase text-stone-400 mb-0.5">Sortie Name</label>
+                        <input
+                          type="text"
+                          required
+                          value={sortieForm.name}
+                          onChange={(e) => setSortieForm((p) => ({ ...p, name: e.target.value }))}
+                          className="w-full h-8 px-2.5 rounded-lg bg-stone-900 border border-stone-800 text-xs text-stone-100"
+                        />
+                      </div>
+                      <div>
+                        <label className="block text-[10px] uppercase text-stone-400 mb-0.5">Scheduled At (UTC)</label>
+                        <input
+                          type="datetime-local"
+                          value={sortieForm.scheduled_at}
+                          onChange={(e) => setSortieForm((p) => ({ ...p, scheduled_at: e.target.value }))}
+                          className="w-full h-8 px-2.5 rounded-lg bg-stone-900 border border-stone-800 text-xs text-stone-100"
+                        />
+                      </div>
+                      <div>
+                        <label className="block text-[10px] uppercase text-stone-400 mb-0.5">Signup Cutoff (UTC)</label>
+                        <input
+                          type="datetime-local"
+                          value={sortieForm.signup_cutoff_at}
+                          onChange={(e) => setSortieForm((p) => ({ ...p, signup_cutoff_at: e.target.value }))}
+                          className="w-full h-8 px-2.5 rounded-lg bg-stone-900 border border-stone-800 text-xs text-stone-100"
+                        />
+                      </div>
+                    </div>
+                    <div className="grid grid-cols-2 sm:grid-cols-6 gap-2 items-end">
+                      <label className="flex items-center gap-1.5 text-xs text-stone-200 h-8 cursor-pointer">
+                        <input
+                          type="checkbox"
+                          checked={sortieForm.allow_opfor}
+                          onChange={(e) => setSortieForm((p) => ({ ...p, allow_opfor: e.target.checked }))}
+                        />
+                        <span>OPFOR</span>
+                      </label>
+                      <div>
+                        <label className="block text-[10px] uppercase text-stone-500 mb-0.5">OPFOR Slots</label>
+                        <input
+                          type="number"
+                          min={0}
+                          disabled={!sortieForm.allow_opfor}
+                          value={sortieForm.opfor_slots}
+                          onChange={(e) => setSortieForm((p) => ({ ...p, opfor_slots: e.target.value }))}
+                          className="w-full h-8 px-2 rounded-lg bg-stone-900 border border-stone-800 text-xs text-stone-100 disabled:opacity-40"
+                        />
+                      </div>
+                      <div>
+                        <label className="block text-[10px] uppercase text-stone-500 mb-0.5">GM Slots</label>
+                        <input
+                          type="number"
+                          min={0}
+                          value={sortieForm.game_master_slots}
+                          onChange={(e) => setSortieForm((p) => ({ ...p, game_master_slots: e.target.value }))}
+                          className="w-full h-8 px-2 rounded-lg bg-stone-900 border border-stone-800 text-xs text-stone-100"
+                        />
+                      </div>
+                      <div>
+                        <label className="block text-[10px] uppercase text-stone-500 mb-0.5">JTAC Slots</label>
+                        <input
+                          type="number"
+                          min={0}
+                          value={sortieForm.jtac_slots}
+                          onChange={(e) => setSortieForm((p) => ({ ...p, jtac_slots: e.target.value }))}
+                          className="w-full h-8 px-2 rounded-lg bg-stone-900 border border-stone-800 text-xs text-stone-100"
+                        />
+                      </div>
+                      <div>
+                        <label className="block text-[10px] uppercase text-stone-500 mb-0.5">ATC Slots</label>
+                        <input
+                          type="number"
+                          min={0}
+                          value={sortieForm.atc_slots}
+                          onChange={(e) => setSortieForm((p) => ({ ...p, atc_slots: e.target.value }))}
+                          className="w-full h-8 px-2 rounded-lg bg-stone-900 border border-stone-800 text-xs text-stone-100"
+                        />
+                      </div>
+                      <div>
+                        <label className="block text-[10px] uppercase text-stone-500 mb-0.5">GCI Slots</label>
+                        <input
+                          type="number"
+                          min={0}
+                          value={sortieForm.gci_slots}
+                          onChange={(e) => setSortieForm((p) => ({ ...p, gci_slots: e.target.value }))}
+                          className="w-full h-8 px-2 rounded-lg bg-stone-900 border border-stone-800 text-xs text-stone-100"
+                        />
+                      </div>
+                    </div>
+                    <div>
+                      <label className="block text-[10px] uppercase text-stone-400 mb-0.5">Sortie Notes</label>
+                      <input
+                        type="text"
+                        value={sortieForm.notes}
+                        onChange={(e) => setSortieForm((p) => ({ ...p, notes: e.target.value }))}
+                        placeholder="Optional sortie instructions..."
+                        className="w-full h-8 px-2.5 rounded-lg bg-stone-900 border border-stone-800 text-xs text-stone-100"
+                      />
+                    </div>
+                    <div className="flex items-center justify-end gap-2">
+                      <button
+                        type="button"
+                        onClick={() => setSortieEditorOpen(false)}
+                        className="h-8 px-3 rounded-lg bg-stone-800 hover:bg-stone-700 text-stone-300 text-xs font-medium cursor-pointer"
+                      >
+                        Cancel
+                      </button>
+                      <button
+                        type="submit"
+                        disabled={isSavingSortie}
+                        className="h-8 px-3.5 rounded-lg bg-amber-500 hover:bg-amber-400 text-stone-950 text-xs font-bold inline-flex items-center gap-1.5 cursor-pointer disabled:opacity-50"
+                      >
+                        {isSavingSortie && <CircleNotch className="w-3.5 h-3.5 animate-spin" />}
+                        <span>{editingSortieId !== null ? 'Save Sortie' : 'Schedule Sortie'}</span>
+                      </button>
+                    </div>
+                  </form>
+                )}
 
                 {sorties.length === 0 ? (
                   <div className="p-8 rounded-2xl border border-dashed border-stone-800 bg-stone-950/40 text-center space-y-2">
@@ -916,6 +1619,27 @@ export const CampaignMissionModal: React.FC<CampaignMissionModalProps> = ({
                                   <AirplaneTakeoff weight="duotone" className="w-4 h-4" />
                                   {sortie.name}
                                 </span>
+
+                                {canInlineEditMission && (
+                                  <div className="inline-flex items-center gap-1">
+                                    <button
+                                      type="button"
+                                      onClick={() => openEditSortieForm(sortie)}
+                                      className="p-1 rounded-lg bg-stone-900 hover:bg-stone-800 border border-stone-800 text-stone-400 hover:text-amber-300 cursor-pointer"
+                                      title="Edit Sortie"
+                                    >
+                                      <PencilSimple className="w-3 h-3" />
+                                    </button>
+                                    <button
+                                      type="button"
+                                      onClick={() => void handleDeleteSortie(sortie.id, sortie.name)}
+                                      className="p-1 rounded-lg bg-stone-900 hover:bg-red-500/20 border border-stone-800 text-stone-400 hover:text-red-300 cursor-pointer"
+                                      title="Delete Sortie"
+                                    >
+                                      <Trash className="w-3 h-3" />
+                                    </button>
+                                  </div>
+                                )}
 
                                 {sortie.hasAar ? (
                                   <span className="px-2 py-0.5 rounded text-[11px] font-semibold uppercase tracking-wider bg-emerald-500/20 text-emerald-300 border border-emerald-500/35">
@@ -1447,10 +2171,141 @@ export const CampaignMissionModal: React.FC<CampaignMissionModalProps> = ({
               <div className="space-y-6">
                 {/* Package & Net Frequencies */}
                 <div className="space-y-2.5">
-                  <h3 className="font-display font-bold text-sm sm:text-base text-stone-100 flex items-center gap-2">
-                    <Radio weight="duotone" className="w-4 h-4 text-amber-400" />
-                    <span>Package &amp; Net Frequencies ({mission.frequencies.length})</span>
-                  </h3>
+                  <div className="flex items-center justify-between gap-2">
+                    <h3 className="font-display font-bold text-sm sm:text-base text-stone-100 flex items-center gap-2">
+                      <Radio weight="duotone" className="w-4 h-4 text-amber-400" />
+                      <span>Package &amp; Net Frequencies ({mission.frequencies.length})</span>
+                    </h3>
+                    {canInlineEditMission && !isEditingFreqs && (
+                      <button
+                        type="button"
+                        onClick={openEditFreqs}
+                        className="px-2.5 py-1 rounded-lg bg-stone-900 hover:bg-stone-800 border border-stone-700 hover:border-amber-500/40 text-xs font-medium text-stone-300 hover:text-amber-300 inline-flex items-center gap-1 cursor-pointer transition-colors"
+                      >
+                        <PencilSimple className="w-3.5 h-3.5" />
+                        <span>Edit Frequencies</span>
+                      </button>
+                    )}
+                  </div>
+
+                  {isEditingFreqs && (
+                    <div className="p-4 rounded-2xl bg-stone-950/90 border border-amber-500/35 space-y-3">
+                      {inlineError && (
+                        <div className="p-2.5 rounded-lg bg-red-500/10 border border-red-500/30 text-xs text-red-200">
+                          {inlineError}
+                        </div>
+                      )}
+                      <div className="flex items-center justify-between">
+                        <span className="text-xs font-semibold text-amber-300">
+                          Editing Mission Frequencies
+                        </span>
+                        <button
+                          type="button"
+                          onClick={() =>
+                            setFreqsDraft((prev) => [
+                              ...prev,
+                              { name: '', frequency: '', modulation: 'AM', band: 'UHF', notes: '' },
+                            ])
+                          }
+                          className="h-7 px-2.5 rounded-lg bg-stone-800 hover:bg-stone-700 text-amber-300 text-[11px] font-semibold inline-flex items-center gap-1 cursor-pointer"
+                        >
+                          <Plus className="w-3 h-3" />
+                          <span>Add Frequency</span>
+                        </button>
+                      </div>
+                      <div className="space-y-2">
+                        {freqsDraft.map((freq, idx) => (
+                          <div key={idx} className="p-2.5 rounded-xl bg-stone-900/90 border border-stone-800 space-y-1.5">
+                            <div className="grid grid-cols-1 sm:grid-cols-12 gap-2 items-center">
+                              <input
+                                type="text"
+                                value={freq.name}
+                                onChange={(e) =>
+                                  setFreqsDraft((prev) =>
+                                    prev.map((f, i) => (i === idx ? { ...f, name: e.target.value } : f))
+                                  )
+                                }
+                                placeholder="Net Name"
+                                className="sm:col-span-4 h-8 px-2.5 rounded-lg bg-stone-950 border border-stone-800 text-xs text-stone-100"
+                              />
+                              <input
+                                type="text"
+                                value={freq.frequency}
+                                onChange={(e) =>
+                                  setFreqsDraft((prev) =>
+                                    prev.map((f, i) => (i === idx ? { ...f, frequency: e.target.value } : f))
+                                  )
+                                }
+                                placeholder="305.000"
+                                className="sm:col-span-3 h-8 px-2.5 rounded-lg bg-stone-950 border border-stone-800 text-xs text-amber-300 font-mono"
+                              />
+                              <select
+                                value={freq.modulation || 'AM'}
+                                onChange={(e) =>
+                                  setFreqsDraft((prev) =>
+                                    prev.map((f, i) => (i === idx ? { ...f, modulation: e.target.value } : f))
+                                  )
+                                }
+                                className="sm:col-span-2 h-8 px-2 rounded-lg bg-stone-950 border border-stone-800 text-xs text-stone-200"
+                              >
+                                <option value="AM">AM</option>
+                                <option value="FM">FM</option>
+                              </select>
+                              <select
+                                value={freq.band || 'UHF'}
+                                onChange={(e) =>
+                                  setFreqsDraft((prev) =>
+                                    prev.map((f, i) => (i === idx ? { ...f, band: e.target.value } : f))
+                                  )
+                                }
+                                className="sm:col-span-2 h-8 px-2 rounded-lg bg-stone-950 border border-stone-800 text-xs text-stone-200"
+                              >
+                                <option value="UHF">UHF</option>
+                                <option value="VHF">VHF</option>
+                                <option value="FM">FM</option>
+                              </select>
+                              <button
+                                type="button"
+                                onClick={() => setFreqsDraft((prev) => prev.filter((_, i) => i !== idx))}
+                                className="sm:col-span-1 p-1.5 rounded-lg bg-stone-950 hover:bg-red-500/20 text-stone-400 hover:text-red-300 cursor-pointer justify-self-end"
+                              >
+                                <Trash className="w-3.5 h-3.5" />
+                              </button>
+                            </div>
+                            <input
+                              type="text"
+                              value={freq.notes || ''}
+                              onChange={(e) =>
+                                setFreqsDraft((prev) =>
+                                  prev.map((f, i) => (i === idx ? { ...f, notes: e.target.value } : f))
+                                )
+                              }
+                              placeholder="Notes"
+                              className="w-full h-7 px-2.5 rounded-lg bg-stone-950 border border-stone-800 text-[11px] text-stone-300"
+                            />
+                          </div>
+                        ))}
+                      </div>
+                      <div className="flex items-center justify-end gap-2">
+                        <button
+                          type="button"
+                          onClick={() => setIsEditingFreqs(false)}
+                          className="h-8 px-3 rounded-lg bg-stone-800 hover:bg-stone-700 text-stone-300 text-xs font-medium cursor-pointer"
+                        >
+                          Cancel
+                        </button>
+                        <button
+                          type="button"
+                          disabled={isSavingInline}
+                          onClick={() => void handleSaveFreqs()}
+                          className="h-8 px-3.5 rounded-lg bg-amber-500 hover:bg-amber-400 text-stone-950 text-xs font-bold inline-flex items-center gap-1.5 cursor-pointer disabled:opacity-50"
+                        >
+                          {isSavingInline && <CircleNotch className="w-3.5 h-3.5 animate-spin" />}
+                          <span>Save Frequencies</span>
+                        </button>
+                      </div>
+                    </div>
+                  )}
 
                   {mission.frequencies.length === 0 ? (
                     <div className="p-4 rounded-2xl border border-dashed border-stone-800 bg-stone-950/40 text-xs text-stone-500 text-center">

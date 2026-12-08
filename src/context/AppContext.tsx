@@ -1106,6 +1106,35 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         roster: { ...base.crud.roster },
         hero_images: { ...base.crud.hero_images },
         awards: { ...base.crud.awards },
+        qualifications: base.crud.qualifications
+          ? { ...base.crud.qualifications }
+          : {
+              can_create: Boolean(base.is_super_admin || base.is_council || base.is_squadron_leader),
+              can_update: Boolean(base.is_super_admin || base.is_council || base.is_squadron_leader),
+              can_delete: Boolean(base.is_super_admin || base.is_council || base.is_squadron_leader),
+              can_manage: Boolean(base.is_super_admin || base.is_council || base.is_squadron_leader),
+            },
+        missions: base.crud.missions
+          ? { ...base.crud.missions }
+          : {
+              can_create: Boolean(base.is_super_admin || base.is_council),
+              can_update: Boolean(base.is_super_admin || base.is_council),
+              can_delete: Boolean(base.is_super_admin || base.is_council),
+              can_manage: Boolean(base.is_super_admin || base.is_council),
+            },
+        intel_reports: base.crud.intel_reports
+          ? { ...base.crud.intel_reports }
+          : {
+              can_create: Boolean(base.is_super_admin || base.is_council || base.is_core),
+              can_manage_any: Boolean(base.is_super_admin || base.is_council),
+            },
+        super_admin: base.crud.super_admin
+          ? { ...base.crud.super_admin }
+          : {
+              can_manage_campaign_assets: Boolean(base.is_super_admin),
+              can_manage_airframes: Boolean(base.is_super_admin),
+              can_manage_ranks: Boolean(base.is_super_admin),
+            },
       },
     };
 
@@ -1172,6 +1201,9 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         can_delete: false,
       };
       next.views.awards_manage = false;
+      next.views.admin_campaign_assets = false;
+      next.views.admin_airframes = false;
+      next.views.admin_ranks = false;
       next.crud.awards = {
         can_view: false,
         can_create: false,
@@ -1179,6 +1211,28 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         can_delete: false,
         can_reorder: false,
         can_manage: false,
+      };
+      const isSqLeaderOverride = Boolean(next.is_squadron_leader);
+      next.crud.qualifications = {
+        can_create: isSqLeaderOverride,
+        can_update: isSqLeaderOverride,
+        can_delete: isSqLeaderOverride,
+        can_manage: isSqLeaderOverride,
+      };
+      next.crud.missions = {
+        can_create: false,
+        can_update: false,
+        can_delete: false,
+        can_manage: false,
+      };
+      next.crud.intel_reports = {
+        can_create: Boolean(next.is_core),
+        can_manage_any: false,
+      };
+      next.crud.super_admin = {
+        can_manage_campaign_assets: false,
+        can_manage_airframes: false,
+        can_manage_ranks: false,
       };
     } else if (mp.isCouncil === true || mp.isSuperAdmin === true) {
       next.crud.roster = {
@@ -1207,6 +1261,32 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         can_reorder: true,
         can_manage: true,
       };
+      next.crud.qualifications = {
+        can_create: true,
+        can_update: true,
+        can_delete: true,
+        can_manage: true,
+      };
+      next.crud.missions = {
+        can_create: true,
+        can_update: true,
+        can_delete: true,
+        can_manage: true,
+      };
+      next.crud.intel_reports = {
+        can_create: true,
+        can_manage_any: true,
+      };
+      if (mp.isSuperAdmin === true) {
+        next.views.admin_campaign_assets = true;
+        next.views.admin_airframes = true;
+        next.views.admin_ranks = true;
+        next.crud.super_admin = {
+          can_manage_campaign_assets: true,
+          can_manage_airframes: true,
+          can_manage_ranks: true,
+        };
+      }
     }
 
     const rp = devPermissionOverrides.rosterPermissions || {};

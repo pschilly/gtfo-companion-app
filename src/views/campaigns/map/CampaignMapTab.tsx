@@ -35,6 +35,13 @@ import {
 } from '../../../services/campaignMapService';
 import { fetchFlightPlanDetail } from '../../../services/flightPlanService';
 import {
+  createCampaignMission,
+  fetchCampaignMissionOptions,
+  MissionMutationPayload,
+  MissionOptionsResponse,
+} from '../../../services/campaignCrudService';
+import { CampaignMissionCrudModal } from '../CampaignMissionCrudModal';
+import {
   CampaignItem,
   CampaignMapAirbase,
   CampaignMapPayload,
@@ -156,6 +163,8 @@ export const CampaignMapTab: React.FC<CampaignMapTabProps> = ({
     addNotification,
     setSelectedCampaignMissionId,
     setSelectedCampaignMissionSection,
+    permissions,
+    refreshCampaigns,
     devPermissionOverrides,
     setLiveMapPermissions,
     openSettingsSubTab,
@@ -213,6 +222,32 @@ export const CampaignMapTab: React.FC<CampaignMapTabProps> = ({
   const [openWindows, setOpenWindows] = useState<Record<MapToolKey, boolean>>(DEFAULT_OPEN_WINDOWS);
   const [legendOpen, setLegendOpen] = useState(false);
   const [weatherAirbase, setWeatherAirbase] = useState<CampaignMapAirbase | null>(null);
+
+  // Place Mission from Map Context Menu (Council & Super Admin)
+  const [missionPlaceCoords, setMissionPlaceCoords] = useState<{ lat: number; lng: number } | null>(null);
+  const [missionModalOptions, setMissionModalOptions] = useState<MissionOptionsResponse | null>(null);
+  const [isSavingMapMission, setIsSavingMapMission] = useState(false);
+  const [mapMissionError, setMapMissionError] = useState<string | null>(null);
+
+  const canPlaceMissionOnMap = Boolean(
+    !isTrainingMap &&
+      (permissions.crud.missions
+        ? permissions.crud.missions.can_create
+        : permissions.is_super_admin || permissions.is_council)
+  );
+
+  const handleOpenPlaceMissionAtPoint = useCallback(
+    (lat: number, lng: number) => {
+      setMapMissionError(null);
+      setMissionPlaceCoords({ lat, lng });
+      if (!missionModalOptions) {
+        fetchCampaignMissionOptions(baseUrl, campaign.id, authToken)
+          .then((res) => setMissionModalOptions(res))
+          .catch(() => {});
+      }
+    },
+    [authToken, baseUrl, campaign.id, missionModalOptions]
+  );
   const [warehouseAirbase, setWarehouseAirbase] = useState<CampaignMapAirbase | null>(null);
   const [windowOrder, setWindowOrder] = useState<WindowKey[]>([]);
 
@@ -2741,6 +2776,20 @@ export const CampaignMapTab: React.FC<CampaignMapTabProps> = ({
                   </button>
                 </div>
 
+                {canPlaceMissionOnMap && (
+                  <button
+                    type="button"
+                    onClick={() => {
+                      handleOpenPlaceMissionAtPoint(contextMenu.lat, contextMenu.lng);
+                      setContextMenu(null);
+                    }}
+                    className="w-full px-3 py-1.5 text-left hover:bg-stone-800/80 flex items-center gap-2 text-amber-300 cursor-pointer"
+                  >
+                    <AirplaneTakeoff className="w-3.5 h-3.5 text-amber-400" />
+                    <span>Place Mission Here</span>
+                  </button>
+                )}
+
                 {mapData?.permissions.canManageThreats && (
                   <button
                     type="button"
@@ -3490,6 +3539,31 @@ export const CampaignMapTab: React.FC<CampaignMapTabProps> = ({
         }}
       />
       </div>
+
+      <CampaignMissionCrudModal
+        isOpen={Boolean(missionPlaceCoords)}
+        editingMission={null}
+        initialCoords={missionPlaceCoords}
+        options={missionModalOptions}
+        isSaving={isSavingMapMission}
+        errorMsg={mapMissionError}
+        onClose={() => setMissionPlaceCoords(null)}
+        onSubmit={async (payload: MissionMutationPayload) => {
+          setIsSavingMapMission(true);
+          setMapMissionError(null);
+          try {
+            await createCampaignMission(baseUrl, campaign.id, payload, authToken);
+            setMissionPlaceCoords(null);
+            await Promise.all([refreshCampaigns(), loadMapData(true)]);
+          } catch (err) {
+            setMapMissionError(
+              err instanceof Error ? err.message : 'Unable to create mission.'
+            );
+          } finally {
+            setIsSavingMapMission(false);
+          }
+        }}
+      />
     </>
   );
 };

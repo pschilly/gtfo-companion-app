@@ -1,4 +1,4 @@
-import React, { useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useState } from 'react';
 import {
   AirplaneTakeoff,
   AirplaneTilt,
@@ -8,12 +8,25 @@ import {
   Coins,
   MagnifyingGlass,
   MapTrifold,
+  PencilSimple,
+  Plus,
   Sword,
   Target,
+  Trash,
   Users,
 } from '@phosphor-icons/react';
+import { STATIC_CONFIG } from '../../config/constants';
 import { useApp } from '../../context/AppContext';
+import {
+  createCampaignMission,
+  deleteCampaignMission,
+  fetchCampaignMissionOptions,
+  MissionMutationPayload,
+  MissionOptionsResponse,
+  updateCampaignMission,
+} from '../../services/campaignCrudService';
 import { CampaignItem, CampaignMissionItem } from '../../types';
+import { CampaignMissionCrudModal } from './CampaignMissionCrudModal';
 import { MissionModalSection } from './CampaignMissionModal';
 import {
   formatDateTimeShort,
@@ -35,9 +48,77 @@ export const CampaignMissionsTab: React.FC<CampaignMissionsTabProps> = ({
   onInspectMission,
   onOpenOnMap,
 }) => {
-  const { userSession, upcomingCalendarEvents, openSortieInCalendar } = useApp();
+  const {
+    userSession,
+    settings,
+    permissions,
+    devPermissionOverrides,
+    upcomingCalendarEvents,
+    openSortieInCalendar,
+    refreshCampaigns,
+  } = useApp();
   const [statusFilter, setStatusFilter] = useState<MissionStatusFilter>('all');
   const [searchQuery, setSearchQuery] = useState('');
+
+  // Council / Super Admin Mission CRUD state
+  const [missionOptions, setMissionOptions] = useState<MissionOptionsResponse | null>(null);
+  const [isMissionModalOpen, setIsMissionModalOpen] = useState(false);
+  const [editingMission, setEditingMission] = useState<CampaignMissionItem | null>(null);
+  const [isSavingMission, setIsSavingMission] = useState(false);
+  const [missionFormError, setMissionFormError] = useState<string | null>(null);
+  const [deletingMissionId, setDeletingMissionId] = useState<number | null>(null);
+
+  const effectiveMissionPerms =
+    import.meta.env.DEV && devPermissionOverrides.enabled
+      ? permissions.crud.missions
+      : missionOptions?.permissions || permissions.crud.missions;
+  const canManageMissions = Boolean(
+    effectiveMissionPerms
+      ? effectiveMissionPerms.can_manage
+      : permissions.is_super_admin || permissions.is_council
+  );
+
+  useEffect(() => {
+    if (!canManageMissions) return;
+    const baseUrl = settings.memberPortalApiUrl || STATIC_CONFIG.portalBaseUrl;
+    fetchCampaignMissionOptions(baseUrl, campaign.id, userSession?.accessToken)
+      .then((res) => setMissionOptions(res))
+      .catch(() => {});
+  }, [campaign.id, canManageMissions, settings.memberPortalApiUrl, userSession?.accessToken]);
+
+  const handleSaveMission = async (payload: MissionMutationPayload) => {
+    setIsSavingMission(true);
+    setMissionFormError(null);
+    const baseUrl = settings.memberPortalApiUrl || STATIC_CONFIG.portalBaseUrl;
+    try {
+      if (editingMission) {
+        await updateCampaignMission(baseUrl, campaign.id, editingMission.id, payload, userSession?.accessToken);
+      } else {
+        await createCampaignMission(baseUrl, campaign.id, payload, userSession?.accessToken);
+      }
+      setIsMissionModalOpen(false);
+      setEditingMission(null);
+      await refreshCampaigns();
+    } catch (err) {
+      setMissionFormError(err instanceof Error ? err.message : 'Unable to save mission.');
+    } finally {
+      setIsSavingMission(false);
+    }
+  };
+
+  const handleDeleteMission = async (mission: CampaignMissionItem) => {
+    if (!window.confirm(`Delete mission "${mission.name}"?`)) return;
+    setDeletingMissionId(mission.id);
+    const baseUrl = settings.memberPortalApiUrl || STATIC_CONFIG.portalBaseUrl;
+    try {
+      await deleteCampaignMission(baseUrl, campaign.id, mission.id, userSession?.accessToken);
+      await refreshCampaigns();
+    } catch (err) {
+      window.alert(err instanceof Error ? err.message : 'Unable to delete mission.');
+    } finally {
+      setDeletingMissionId(null);
+    }
+  };
 
   const allMissions = useMemo(() => campaign.missions || [], [campaign.missions]);
 
@@ -167,6 +248,31 @@ export const CampaignMissionsTab: React.FC<CampaignMissionsTabProps> = ({
           </div>
 
           <div className="flex flex-wrap items-center gap-2 shrink-0">
+            {canManageMissions && (
+              <>
+                <button
+                  type="button"
+                  onClick={() => {
+                    setEditingMission(mission);
+                    setMissionFormError(null);
+                    setIsMissionModalOpen(true);
+                  }}
+                  className="p-2 rounded-xl bg-stone-950 hover:bg-stone-800 border border-stone-800 hover:border-amber-500/40 text-stone-300 hover:text-amber-300 transition-colors cursor-pointer"
+                  title="Edit Mission"
+                >
+                  <PencilSimple className="w-3.5 h-3.5" />
+                </button>
+                <button
+                  type="button"
+                  disabled={deletingMissionId === mission.id}
+                  onClick={() => void handleDeleteMission(mission)}
+                  className="p-2 rounded-xl bg-stone-950 hover:bg-red-500/20 border border-stone-800 hover:border-red-500/40 text-stone-400 hover:text-red-300 transition-colors cursor-pointer disabled:opacity-50"
+                  title="Delete Mission"
+                >
+                  <Trash className="w-3.5 h-3.5" />
+                </button>
+              </>
+            )}
             <button
               type="button"
               onClick={() => onInspectMission(mission, 'overview')}
@@ -441,6 +547,21 @@ export const CampaignMissionsTab: React.FC<CampaignMissionsTabProps> = ({
               </p>
             </div>
           </div>
+
+          {canManageMissions && (
+            <button
+              type="button"
+              onClick={() => {
+                setEditingMission(null);
+                setMissionFormError(null);
+                setIsMissionModalOpen(true);
+              }}
+              className="h-9 px-3.5 rounded-xl bg-amber-500 hover:bg-amber-400 text-stone-950 text-xs font-bold inline-flex items-center gap-1.5 transition-colors shadow-sm cursor-pointer self-start md:self-auto"
+            >
+              <Plus className="w-3.5 h-3.5" weight="bold" />
+              <span>New Mission</span>
+            </button>
+          )}
         </div>
 
         <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 pt-2 border-t border-stone-800/80">
@@ -517,6 +638,18 @@ export const CampaignMissionsTab: React.FC<CampaignMissionsTabProps> = ({
       ) : (
         <div className="space-y-4">{filteredMissions.map(renderMissionCard)}</div>
       )}
+      <CampaignMissionCrudModal
+        isOpen={isMissionModalOpen}
+        editingMission={editingMission}
+        options={missionOptions}
+        isSaving={isSavingMission}
+        errorMsg={missionFormError}
+        onClose={() => {
+          setIsMissionModalOpen(false);
+          setEditingMission(null);
+        }}
+        onSubmit={handleSaveMission}
+      />
     </div>
   );
 };

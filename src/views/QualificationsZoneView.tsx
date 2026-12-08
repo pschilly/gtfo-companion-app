@@ -1,4 +1,4 @@
-import React, { useEffect, useMemo, useState } from 'react';
+import React, { useCallback, useEffect, useMemo, useState } from 'react';
 import {
   AirplaneTilt,
   ArrowSquareOut,
@@ -12,19 +12,33 @@ import {
   Funnel,
   GraduationCap,
   MagnifyingGlass,
+  PencilSimple,
   Plus,
   ShieldCheck,
   Sparkle,
   Star,
   Target,
   Trash,
+  UsersThree,
   X,
 } from '@phosphor-icons/react';
 import { STATIC_CONFIG } from '../config/constants';
 import { PageHeader } from '../components/PageHeader';
+import { QualificationCrudModal } from '../components/QualificationCrudModal';
 import { ShareLinkButton } from '../components/ShareLinkButton';
 import { useApp } from '../context/AppContext';
-import { QualificationCourse } from '../types';
+import {
+  createQualification,
+  deleteQualification,
+  fetchQualificationsFull,
+  QualificationMutationPayload,
+  updateQualification,
+} from '../services/qualificationService';
+import {
+  InstructorTopicGroup,
+  QualificationAirframeOption,
+  QualificationCourse,
+} from '../types';
 
 const HtmlRenderer: React.FC<{ html: string; className?: string }> = ({ html, className = '' }) => {
   if (!html) return null;
@@ -43,17 +57,103 @@ export const QualificationsZoneView: React.FC = () => {
     refreshTaskforceData,
     memberProfile,
     settings,
+    userSession,
+    permissions,
+    devPermissionOverrides,
+    setActiveTab: setAppActiveTab,
+    setSelectedRosterMemberId,
     toggleTrackedQualification,
     isQualificationTracked,
     selectedQualificationTarget,
     setSelectedQualificationTarget,
   } = useApp();
 
-  const [activeTab, setActiveTab] = useState<'all' | 'tracked' | 'issued'>('all');
+  const [activeTab, setActiveTab] = useState<'all' | 'tracked' | 'issued' | 'instructors'>('all');
   const [selectedAirframe, setSelectedAirframe] = useState<string>('all');
   const [selectedCategory, setSelectedCategory] = useState<string>('all');
   const [searchQuery, setSearchQuery] = useState('');
   const [expandedCourseIds, setExpandedCourseIds] = useState<Record<number, boolean>>({});
+
+  // Full LMS + Instructors + CRUD state
+  const [liveCourses, setLiveCourses] = useState<QualificationCourse[] | null>(null);
+  const [instructorTopics, setInstructorTopics] = useState<InstructorTopicGroup[]>([]);
+  const [airframeOptions, setAirframeOptions] = useState<QualificationAirframeOption[]>([]);
+  const [serverQualPerms, setServerQualPerms] = useState(permissions.crud.qualifications);
+  const [isCrudOpen, setIsCrudOpen] = useState(false);
+  const [editingCourse, setEditingCourse] = useState<QualificationCourse | null>(null);
+  const [isSavingCrud, setIsSavingCrud] = useState(false);
+  const [crudError, setCrudError] = useState<string | null>(null);
+  const [deletingCourseId, setDeletingCourseId] = useState<number | null>(null);
+
+  const loadFullQualifications = useCallback(async () => {
+    try {
+      const res = await fetchQualificationsFull(
+        settings.memberPortalApiUrl || STATIC_CONFIG.portalBaseUrl,
+        userSession?.accessToken
+      );
+      if (Array.isArray(res.qualifications)) {
+        setLiveCourses(res.qualifications);
+      }
+      if (Array.isArray(res.instructor_topics)) {
+        setInstructorTopics(res.instructor_topics);
+      }
+      if (Array.isArray(res.airframe_options)) {
+        setAirframeOptions(res.airframe_options);
+      }
+      if (res.permissions) {
+        setServerQualPerms(res.permissions);
+      }
+    } catch {
+      // Fall back to context qualificationsCatalog
+    }
+  }, [settings.memberPortalApiUrl, userSession?.accessToken]);
+
+  useEffect(() => {
+    void loadFullQualifications();
+  }, [loadFullQualifications]);
+
+  const effectiveCourses = liveCourses ?? qualificationsCatalog;
+  const effectiveQualPerms =
+    import.meta.env.DEV && devPermissionOverrides.enabled
+      ? permissions.crud.qualifications
+      : serverQualPerms || permissions.crud.qualifications;
+  const canManageQualifications = Boolean(effectiveQualPerms?.can_manage);
+
+  const handleSaveQualification = async (payload: QualificationMutationPayload) => {
+    setIsSavingCrud(true);
+    setCrudError(null);
+    const baseUrl = settings.memberPortalApiUrl || STATIC_CONFIG.portalBaseUrl;
+    try {
+      if (editingCourse) {
+        await updateQualification(baseUrl, editingCourse.id, payload, userSession?.accessToken);
+      } else {
+        await createQualification(baseUrl, payload, userSession?.accessToken);
+      }
+      setIsCrudOpen(false);
+      setEditingCourse(null);
+      await loadFullQualifications();
+      void refreshTaskforceData();
+    } catch (err) {
+      setCrudError(err instanceof Error ? err.message : 'Unable to save qualification.');
+    } finally {
+      setIsSavingCrud(false);
+    }
+  };
+
+  const handleDeleteQualification = async (course: QualificationCourse) => {
+    if (!window.confirm(`Delete qualification "${course.code} — ${course.name}"?`)) return;
+    setDeletingCourseId(course.id);
+    const baseUrl = settings.memberPortalApiUrl || STATIC_CONFIG.portalBaseUrl;
+    try {
+      await deleteQualification(baseUrl, course.id, userSession?.accessToken);
+      await loadFullQualifications();
+      void refreshTaskforceData();
+    } catch (err) {
+      window.alert(err instanceof Error ? err.message : 'Unable to delete qualification.');
+    } finally {
+      setDeletingCourseId(null);
+    }
+  };
 
   useEffect(() => {
     if (!selectedQualificationTarget || qualificationsCatalog.length === 0) return;
@@ -103,28 +203,37 @@ export const QualificationsZoneView: React.FC = () => {
     return false;
   };
 
-  // Derive unique airframes for filtering
+  // Derive unique airframes for filtering (never show "Airframe Agnostic")
   const availableAirframes = useMemo(() => {
+    const isAgnostic = (val?: string | null) =>
+      Boolean(val && val.trim().toLowerCase() === 'airframe agnostic');
     const set = new Set<string>();
-    qualificationsCatalog.forEach((c) => {
-      if (c.airframe) set.add(c.airframe);
-      if (c.airframes) c.airframes.forEach((af) => set.add(af));
+    effectiveCourses.forEach((c) => {
+      if (c.airframe && !isAgnostic(c.airframe)) set.add(c.airframe);
+      if (c.airframes) {
+        c.airframes.forEach((af) => {
+          if (!isAgnostic(af)) set.add(af);
+        });
+      }
+    });
+    instructorTopics.forEach((t) => {
+      if (t.topic && !isAgnostic(t.topic)) set.add(t.topic);
     });
     return Array.from(set).sort();
-  }, [qualificationsCatalog]);
+  }, [effectiveCourses, instructorTopics]);
 
   // Derive unique categories for filtering
   const availableCategories = useMemo(() => {
     const set = new Set<string>();
-    qualificationsCatalog.forEach((c) => {
+    effectiveCourses.forEach((c) => {
       if (c.category) set.add(c.category);
     });
     return Array.from(set).sort();
-  }, [qualificationsCatalog]);
+  }, [effectiveCourses]);
 
   // Filter courses based on activeTab, airframe, category, and search
   const filteredCourses = useMemo(() => {
-    return qualificationsCatalog.filter((course) => {
+    return effectiveCourses.filter((course) => {
       const isIssued = isCourseIssued(course);
       const isTracked = isQualificationTracked(course.id);
 
@@ -191,27 +300,60 @@ export const QualificationsZoneView: React.FC = () => {
     filteredCourses.every((c) => expandedCourseIds[c.id]);
 
   // Calculate LMS readiness stats
-  const totalCoursesCount = qualificationsCatalog.length;
-  const trackedCoursesCount = qualificationsCatalog.filter((c) => isQualificationTracked(c.id)).length;
+  const totalCoursesCount = effectiveCourses.length;
+  const trackedCoursesCount = effectiveCourses.filter((c) => isQualificationTracked(c.id)).length;
   const earnedCredentialsCount = (memberProfile.certificates || []).length;
+  const totalInstructorsCount = useMemo(() => {
+    const ids = new Set<number>();
+    instructorTopics.forEach((t) => t.instructors.forEach((i) => ids.add(i.id)));
+    return ids.size;
+  }, [instructorTopics]);
+
+  const filteredInstructorTopics = useMemo(() => {
+    const q = searchQuery.trim().toLowerCase();
+    return instructorTopics.filter((topic) => {
+      if (selectedAirframe !== 'all' && topic.topic !== selectedAirframe) return false;
+      if (!q) return true;
+      return (
+        topic.topic.toLowerCase().includes(q) ||
+        (topic.squadron || '').toLowerCase().includes(q) ||
+        topic.instructors.some((i) => i.callsign.toLowerCase().includes(q))
+      );
+    });
+  }, [instructorTopics, searchQuery, selectedAirframe]);
 
   return (
     <div className="space-y-6 pb-12 w-full max-w-[2400px] mx-auto">
       {/* Top Banner */}
       <PageHeader
-        ariaLabel="Qualifications Zone breadcrumb"
+        ariaLabel="Qualifications breadcrumb"
         breadcrumbs={[
           { label: 'S3 - Training', icon: <GraduationCap className="w-3.5 h-3.5" /> },
           {
-            label: 'Qualifications Zone',
+            label: 'Qualifications',
             icon: <GraduationCap className="w-3.5 h-3.5" />,
             badge: totalCoursesCount || undefined,
           },
         ]}
-        title="Qualifications Zone & LMS"
-        subtitle="Learning Management System for Task Force check flights, tactical syllabus tracks, and certification requirements."
+        title="Qualifications"
+        subtitle="Task Force check flights, tactical syllabus tracks, certification requirements, and topic instructors."
         actions={
           <>
+            {canManageQualifications && (
+              <button
+                type="button"
+                onClick={() => {
+                  setEditingCourse(null);
+                  setCrudError(null);
+                  setIsCrudOpen(true);
+                }}
+                className="h-10 px-3.5 rounded-xl bg-amber-500 hover:bg-amber-400 text-stone-950 text-xs font-bold flex items-center gap-1.5 transition-colors shadow-sm cursor-pointer"
+              >
+                <Plus className="w-3.5 h-3.5" weight="bold" />
+                <span>New Qualification</span>
+              </button>
+            )}
+
             <ShareLinkButton target={{ type: 'qualifications' }} label="Share" className="h-10" />
 
             <a
@@ -225,12 +367,15 @@ export const QualificationsZoneView: React.FC = () => {
             </a>
 
             <button
-              onClick={() => refreshTaskforceData()}
+              onClick={() => {
+                void loadFullQualifications();
+                refreshTaskforceData();
+              }}
               disabled={isLoadingTaskforce}
               className="h-10 px-3.5 rounded-xl bg-stone-950 hover:bg-stone-800 border border-stone-800 hover:border-amber-500/40 text-stone-300 hover:text-amber-300 text-xs font-medium flex items-center gap-2 transition-colors shrink-0 disabled:opacity-50 cursor-pointer"
             >
               <Compass className={`w-3.5 h-3.5 text-amber-400 ${isLoadingTaskforce ? 'animate-spin' : ''}`} />
-              <span>{isLoadingTaskforce ? 'Refreshing...' : 'Refresh LMS'}</span>
+              <span>{isLoadingTaskforce ? 'Refreshing...' : 'Refresh'}</span>
             </button>
           </>
         }
@@ -323,6 +468,18 @@ export const QualificationsZoneView: React.FC = () => {
             <Certificate className="w-3.5 h-3.5" />
             <span>Earned ({earnedCredentialsCount})</span>
           </button>
+
+          <button
+            onClick={() => setActiveTab('instructors')}
+            className={`px-3 py-1.5 rounded-lg flex items-center gap-1.5 transition-all ${
+              activeTab === 'instructors'
+                ? 'bg-amber-500 text-stone-950 font-bold shadow'
+                : 'text-stone-400 hover:text-stone-200'
+            }`}
+          >
+            <UsersThree className="w-3.5 h-3.5" />
+            <span>Find Instructors ({totalInstructorsCount})</span>
+          </button>
         </div>
 
         {/* Filters and Search */}
@@ -396,7 +553,7 @@ export const QualificationsZoneView: React.FC = () => {
       </div>
 
       {/* Qualifications Course Catalog */}
-      {filteredCourses.length === 0 ? (
+      {activeTab !== 'instructors' && (filteredCourses.length === 0 ? (
         <div className="p-12 rounded-2xl bg-stone-900/60 border border-stone-800 text-center space-y-3">
           <Certificate className="w-10 h-10 text-stone-600 mx-auto" />
           <h3 className="font-display font-semibold text-stone-300">
@@ -514,7 +671,32 @@ export const QualificationsZoneView: React.FC = () => {
                   </div>
 
                   {/* Right: LMS Action & Tracking Controls */}
-                  <div className="flex items-center gap-2 self-start lg:self-center shrink-0">
+                  <div className="flex flex-wrap items-center gap-2 self-start lg:self-center shrink-0">
+                    {canManageQualifications && (
+                      <>
+                        <button
+                          type="button"
+                          onClick={() => {
+                            setEditingCourse(course);
+                            setCrudError(null);
+                            setIsCrudOpen(true);
+                          }}
+                          className="p-2 rounded-xl bg-stone-950 hover:bg-stone-800 border border-stone-800 hover:border-amber-500/40 text-stone-300 hover:text-amber-300 transition-colors cursor-pointer"
+                          title="Edit Qualification"
+                        >
+                          <PencilSimple className="w-3.5 h-3.5" />
+                        </button>
+                        <button
+                          type="button"
+                          disabled={deletingCourseId === course.id}
+                          onClick={() => void handleDeleteQualification(course)}
+                          className="p-2 rounded-xl bg-stone-950 hover:bg-red-500/20 border border-stone-800 hover:border-red-500/40 text-stone-400 hover:text-red-300 transition-colors cursor-pointer disabled:opacity-50"
+                          title="Delete Qualification"
+                        >
+                          <Trash className="w-3.5 h-3.5" />
+                        </button>
+                      </>
+                    )}
                     <button
                       onClick={() => toggleTrackedQualification(course.id)}
                       className={`px-3.5 py-2 rounded-xl text-xs font-bold flex items-center gap-1.5 transition-all shadow-sm ${
@@ -586,6 +768,41 @@ export const QualificationsZoneView: React.FC = () => {
                       </ol>
                     </div>
 
+                    {/* Instructors for this Airframe / Topic */}
+                    {course.instructors && course.instructors.length > 0 && (
+                      <div className="p-4 rounded-xl bg-sky-500/10 border border-sky-500/25 space-y-2.5">
+                        <div className="flex items-center justify-between gap-2">
+                          <div className="flex items-center gap-2">
+                            <UsersThree className="w-4 h-4 text-sky-400 shrink-0" weight="duotone" />
+                            <h4 className="font-display font-bold text-sky-300 text-xs tracking-wide uppercase">
+                              Qualified Instructors ({course.instructors.length})
+                            </h4>
+                          </div>
+                          <span className="text-[11px] text-stone-400">Click an instructor to open their dossier</span>
+                        </div>
+                        <div className="flex flex-wrap gap-2">
+                          {course.instructors.map((inst) => (
+                            <button
+                              key={inst.id}
+                              type="button"
+                              onClick={() => {
+                                setSelectedRosterMemberId(inst.id);
+                                setAppActiveTab('roster');
+                              }}
+                              className="px-3 py-1.5 rounded-xl bg-stone-950/90 hover:bg-stone-900 border border-stone-800 hover:border-sky-500/40 text-xs text-stone-200 inline-flex items-center gap-2 transition-colors cursor-pointer"
+                            >
+                              <span className="font-semibold text-sky-300">{inst.callsign}</span>
+                              {inst.rank && (
+                                <span className="text-[10px] px-1.5 py-0.5 rounded bg-stone-800 text-stone-400">
+                                  {inst.rank}
+                                </span>
+                              )}
+                            </button>
+                          ))}
+                        </div>
+                      </div>
+                    )}
+
                     {/* Syllabus Hops Accordion / Grid */}
                     <div className="space-y-3">
                       <h4 className="text-xs uppercase text-stone-400 font-bold tracking-wider flex items-center gap-2">
@@ -645,7 +862,96 @@ export const QualificationsZoneView: React.FC = () => {
             );
           })}
         </div>
+      ))}
+
+      {/* Dedicated Find Instructors Directory Tab */}
+      {activeTab === 'instructors' && (
+        <div className="space-y-4">
+          {filteredInstructorTopics.length === 0 ? (
+            <div className="p-10 rounded-2xl bg-stone-900/70 border border-stone-800 text-center space-y-2">
+              <UsersThree className="w-10 h-10 text-stone-600 mx-auto" weight="duotone" />
+              <p className="text-sm font-semibold text-stone-200">No instructors matched your filter</p>
+              <p className="text-xs text-stone-400">Try clearing the search or airframe filter.</p>
+            </div>
+          ) : (
+            <div className="grid grid-cols-1 lg:grid-cols-2 gap-4">
+              {filteredInstructorTopics.map((topic) => (
+                <div
+                  key={topic.specialty_key ? `spec-${topic.specialty_key}` : `af-${topic.airframe_id}`}
+                  className="p-5 rounded-2xl bg-stone-900/85 border border-stone-800 space-y-3"
+                >
+                  <div className="flex items-start justify-between gap-3">
+                    <div>
+                      <div className="flex items-center gap-2">
+                        <AirplaneTilt className="w-4 h-4 text-amber-400" weight="duotone" />
+                        <h3 className="font-display font-bold text-stone-100 text-sm">
+                          {topic.topic}
+                        </h3>
+                        {topic.abbreviation && (
+                          <span className="px-2 py-0.5 rounded bg-stone-950 border border-stone-800 text-[10px] font-mono text-stone-400">
+                            {topic.abbreviation}
+                          </span>
+                        )}
+                      </div>
+                      {topic.squadron && (
+                        <p className="text-xs text-stone-400 mt-0.5">{topic.squadron}</p>
+                      )}
+                    </div>
+                    <span className="px-2.5 py-1 rounded-full bg-sky-500/15 border border-sky-500/30 text-sky-300 text-[11px] font-bold tabular-nums shrink-0">
+                      {topic.instructor_count} Instructor{topic.instructor_count === 1 ? '' : 's'}
+                    </span>
+                  </div>
+
+                  {topic.instructors.length === 0 ? (
+                    <p className="text-xs text-stone-500 italic">
+                      No active instructors currently assigned to this platform. Reach out to Squadron Leadership in Discord.
+                    </p>
+                  ) : (
+                    <div className="flex flex-wrap gap-2">
+                      {topic.instructors.map((inst) => (
+                        <button
+                          key={inst.id}
+                          type="button"
+                          onClick={() => {
+                            setSelectedRosterMemberId(inst.id);
+                            setAppActiveTab('roster');
+                          }}
+                          className="px-3 py-2 rounded-xl bg-stone-950 hover:bg-stone-800 border border-stone-800 hover:border-amber-500/40 text-left transition-colors cursor-pointer"
+                        >
+                          <div className="flex items-center gap-2">
+                            <span className="text-xs font-bold text-stone-100">{inst.callsign}</span>
+                            {inst.rank && (
+                              <span className="text-[10px] px-1.5 py-0.5 rounded bg-amber-500/15 text-amber-300 font-semibold">
+                                {inst.rank}
+                              </span>
+                            )}
+                          </div>
+                          {inst.squadron && (
+                            <div className="text-[11px] text-stone-500 mt-0.5">{inst.squadron}</div>
+                          )}
+                        </button>
+                      ))}
+                    </div>
+                  )}
+                </div>
+              ))}
+            </div>
+          )}
+        </div>
       )}
+
+      <QualificationCrudModal
+        isOpen={isCrudOpen}
+        editingCourse={editingCourse}
+        airframeOptions={airframeOptions}
+        isSaving={isSavingCrud}
+        errorMsg={crudError}
+        onClose={() => {
+          setIsCrudOpen(false);
+          setEditingCourse(null);
+        }}
+        onSubmit={handleSaveQualification}
+      />
     </div>
   );
 };

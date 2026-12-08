@@ -39,7 +39,10 @@ export type NavigationTab =
   | 'statistics'
   | 'replays'
   | 'hero_images'
-  | 'awards_manage';
+  | 'awards_manage'
+  | 'admin_campaign_assets'
+  | 'admin_airframes'
+  | 'admin_ranks';
 
 export type StatisticsSubTab = 'overview' | 'lso_board' | 'rso_board';
 
@@ -251,7 +254,10 @@ export type CompanionSectionKey =
   | 'assets'
   | 'core_assets'
   | 'hero_images'
-  | 'awards_manage';
+  | 'awards_manage'
+  | 'admin_campaign_assets'
+  | 'admin_airframes'
+  | 'admin_ranks';
 
 export type CompanionViewPermissions = Record<CompanionSectionKey, boolean>;
 
@@ -339,6 +345,27 @@ export interface CompanionPermissions {
     };
     hero_images: HeroImagesPermissions;
     awards: AwardsManagePermissions;
+    qualifications?: {
+      can_create: boolean;
+      can_update: boolean;
+      can_delete: boolean;
+      can_manage: boolean;
+    };
+    missions?: {
+      can_create: boolean;
+      can_update: boolean;
+      can_delete: boolean;
+      can_manage: boolean;
+    };
+    intel_reports?: {
+      can_create: boolean;
+      can_manage_any: boolean;
+    };
+    super_admin?: {
+      can_manage_campaign_assets: boolean;
+      can_manage_airframes: boolean;
+      can_manage_ranks: boolean;
+    };
   };
 }
 
@@ -1071,6 +1098,7 @@ export interface RosterMemberPermissions {
   can_update_group: boolean;
   can_change_callsign: boolean;
   can_manage_xp: boolean;
+  can_manage_positions?: boolean;
   can_assign_squadron: boolean;
   can_dismiss_squadron: boolean;
   can_override_squadron_qualification: boolean;
@@ -1107,6 +1135,7 @@ export interface RosterManagementOptions {
     value: string;
     label: string;
   }>;
+  available_positions?: string[];
 }
 
 export interface RosterMemberSquadronEntry {
@@ -1211,21 +1240,55 @@ export interface SquadronDetail {
   sortOrder?: number;
 }
 
+export interface QualificationInstructor {
+  id: number;
+  name: string;
+  callsign: string;
+  discord_id?: string | null;
+  avatar_url?: string | null;
+  rank?: string | null;
+  squadron?: string | null;
+  is_primary?: boolean;
+}
+
+export interface InstructorTopicGroup {
+  airframe_id: number;
+  specialty_key?: string | null;
+  topic: string;
+  abbreviation?: string | null;
+  squadron?: string | null;
+  instructors: QualificationInstructor[];
+  instructor_count: number;
+}
+
+export interface QualificationAirframeOption {
+  id: number;
+  name: string;
+  abbreviation?: string | null;
+  squadron?: string | null;
+}
+
 export interface QualificationCourse {
   id: number;
   code: string;
   name: string;
   slug: string;
   category: string;
+  supportSpecialty?: string | null;
   description?: string | null;
+  airframeId?: number | null;
+  airframeIds?: number[];
   airframe?: string | null;
   airframeAbbreviation?: string | null;
   airframes?: string[];
+  awardsCampaignAirframe?: boolean;
   awardedRole?: string | null;
   xpValue: number;
   requirements: CertificateRequirement[];
   totalHops?: number;
   sortOrder?: number;
+  publishedAt?: string | null;
+  instructors?: QualificationInstructor[];
 }
 
 export interface IntegrityCheckResult {
@@ -1719,7 +1782,12 @@ export interface CampaignIntelReportItem {
   sortieId?: number | null;
   sortieName?: string | null;
   reporterName?: string | null;
+  userId?: number | null;
   notes?: string | null;
+  isInvalidated?: boolean;
+  invalidatedAt?: string | null;
+  invalidationReason?: string | null;
+  invalidatedByName?: string | null;
   fileUrls: string[];
   videoUrl?: string | null;
   discordMessageUrl?: string | null;

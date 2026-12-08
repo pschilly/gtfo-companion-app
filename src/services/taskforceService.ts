@@ -719,6 +719,7 @@ export async function fetchRosterManagementOptions(
       squadrons: [],
       certificates: [],
       service_record_types: [],
+      available_positions: [],
     }
   );
 }
@@ -734,6 +735,21 @@ export async function updateMemberRosterGroup(
     `${cleanBase}/roster/${memberId}/group`,
     'POST',
     { group },
+    token
+  );
+}
+
+export async function updateMemberRosterPositions(
+  baseUrl: string,
+  memberId: number,
+  positions: string[],
+  token?: string
+): Promise<MemberActionApiResponse> {
+  const cleanBase = normalizeCompanionBaseUrl(baseUrl);
+  return await sendPortalApiRequest<MemberActionApiResponse>(
+    `${cleanBase}/roster/${memberId}/positions`,
+    'POST',
+    { positions },
     token
   );
 }

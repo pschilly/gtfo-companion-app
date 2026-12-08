@@ -9,7 +9,9 @@ import {
   IdentificationBadge,
   Medal,
   NotePencil,
+  Plus,
   ShieldCheck,
+  Tag,
   Trash,
   TrendDown,
   TrendUp,
@@ -30,6 +32,7 @@ import {
   issueMemberAward,
   issueMemberCertificate,
   updateMemberRosterGroup,
+  updateMemberRosterPositions,
 } from '../../services/taskforceService';
 import {
   RosterManagementOptions,
@@ -41,6 +44,7 @@ import {
 export type MemberManagementModalType =
   | null
   | 'group'
+  | 'positions'
   | 'squadron'
   | 'callsign'
   | 'xp'
@@ -103,6 +107,10 @@ export const MemberManagementControls: React.FC<MemberManagementControlsProps> =
     member.isCore ? 'community' : 'core'
   );
 
+  // Administrative Positions state
+  const [selectedPositions, setSelectedPositions] = useState<string[]>(member.adminPositions ?? []);
+  const [customPositionInput, setCustomPositionInput] = useState('');
+
   // Squadron state
   const [selectedSquadronId, setSelectedSquadronId] = useState<string>('');
   const [overrideQualifications, setOverrideQualifications] = useState(false);
@@ -141,6 +149,7 @@ export const MemberManagementControls: React.FC<MemberManagementControlsProps> =
 
   const hasAnyAction = Boolean(
     permissions.can_update_group ||
+      permissions.can_manage_positions ||
       permissions.can_assign_squadron ||
       permissions.can_change_callsign ||
       permissions.can_manage_xp ||
@@ -163,7 +172,10 @@ export const MemberManagementControls: React.FC<MemberManagementControlsProps> =
   };
 
   useEffect(() => {
-    if (effectiveModal && ['squadron', 'award', 'certificate', 'service_record'].includes(effectiveModal)) {
+    if (
+      effectiveModal &&
+      ['positions', 'squadron', 'award', 'certificate', 'service_record'].includes(effectiveModal)
+    ) {
       void ensureOptionsLoaded();
     }
     if (externalModal === 'award') {
@@ -192,6 +204,9 @@ export const MemberManagementControls: React.FC<MemberManagementControlsProps> =
 
     if (type === 'group') {
       setTargetGroup(member.isCore ? 'community' : 'core');
+    } else if (type === 'positions') {
+      setSelectedPositions(member.adminPositions ?? []);
+      setCustomPositionInput('');
     } else if (type === 'squadron') {
       setSelectedSquadronId(member.squadronId ? String(member.squadronId) : '');
       setOverrideQualifications(false);
@@ -335,6 +350,17 @@ export const MemberManagementControls: React.FC<MemberManagementControlsProps> =
               </button>
             )}
 
+            {(permissions.can_manage_positions || permissions.is_council) && (
+              <button
+                type="button"
+                onClick={() => openModal('positions')}
+                className="px-3 py-1.5 rounded-xl bg-stone-950 hover:bg-stone-800 border border-stone-700 hover:border-amber-500/50 text-xs font-semibold text-stone-200 hover:text-amber-300 inline-flex items-center gap-1.5 transition-colors cursor-pointer"
+              >
+                <Tag className="w-3.5 h-3.5 text-amber-400" />
+                <span>Admin Positions</span>
+              </button>
+            )}
+
             {permissions.can_assign_squadron && (
               <button
                 type="button"
@@ -439,6 +465,8 @@ export const MemberManagementControls: React.FC<MemberManagementControlsProps> =
                 <div>
                   <h3 className="font-display font-bold text-base text-stone-100">
                     {effectiveModal === 'group' && `Transfer Roster Tier — ${member.callsign}`}
+                    {effectiveModal === 'positions' &&
+                      `Administrative Positions — ${member.callsign}`}
                     {effectiveModal === 'squadron' && `Squadron Assignment — ${member.callsign}`}
                     {effectiveModal === 'callsign' && `Change Callsign — ${member.callsign}`}
                     {effectiveModal === 'xp' && `Adjust Experience Points — ${member.callsign}`}
@@ -470,7 +498,7 @@ export const MemberManagementControls: React.FC<MemberManagementControlsProps> =
                 )}
 
                 {isLoadingOptions &&
-                  ['squadron', 'award', 'certificate', 'service_record'].includes(
+                  ['positions', 'squadron', 'award', 'certificate', 'service_record'].includes(
                     effectiveModal
                   ) && (
                     <div className="py-6 text-center text-xs text-stone-400 flex items-center justify-center gap-2">
@@ -512,6 +540,141 @@ export const MemberManagementControls: React.FC<MemberManagementControlsProps> =
                           <div className="text-[11px] text-stone-400 mt-0.5">{opt.desc}</div>
                         </button>
                       ))}
+                    </div>
+                  </div>
+                )}
+
+                {/* 1b. Administrative Positions */}
+                {effectiveModal === 'positions' && !isLoadingOptions && (
+                  <div className="space-y-4">
+                    <p className="text-xs text-stone-300 leading-relaxed">
+                      Assign or remove Administrative Position tags (such as{' '}
+                      <span className="text-amber-300 font-semibold">Specialist: ATC</span>,{' '}
+                      <span className="text-amber-300 font-semibold">Specialist: GCI</span>, or{' '}
+                      <span className="text-amber-300 font-semibold">Specialist: JTAC</span>) for{' '}
+                      <strong className="text-stone-100">{member.callsign}</strong>.
+                    </p>
+
+                    {/* Currently Assigned Tags */}
+                    <div className="space-y-1.5">
+                      <div className="text-[11px] font-bold uppercase tracking-wider text-stone-400">
+                        Assigned Positions ({selectedPositions.length})
+                      </div>
+                      {selectedPositions.length === 0 ? (
+                        <div className="p-3 rounded-xl bg-stone-950 border border-stone-800 text-xs text-stone-500 italic">
+                          No administrative positions assigned.
+                        </div>
+                      ) : (
+                        <div className="flex flex-wrap gap-1.5 p-3 rounded-xl bg-stone-950 border border-stone-800">
+                          {selectedPositions.map((pos) => (
+                            <span
+                              key={pos}
+                              className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg bg-amber-500/15 border border-amber-500/40 text-amber-200 text-xs font-semibold"
+                            >
+                              <span>{pos}</span>
+                              <button
+                                type="button"
+                                onClick={() =>
+                                  setSelectedPositions((prev) =>
+                                    prev.filter((p) => p.toLowerCase() !== pos.toLowerCase())
+                                  )
+                                }
+                                className="text-amber-300/70 hover:text-amber-100 cursor-pointer"
+                                title={`Remove ${pos}`}
+                              >
+                                <X className="w-3 h-3" />
+                              </button>
+                            </span>
+                          ))}
+                        </div>
+                      )}
+                    </div>
+
+                    {/* Quick-Toggle Known Positions */}
+                    <div className="space-y-1.5">
+                      <div className="text-[11px] font-bold uppercase tracking-wider text-stone-400">
+                        Available Positions (Click to Toggle)
+                      </div>
+                      <div className="flex flex-wrap gap-1.5">
+                        {(options?.available_positions ?? []).map((pos) => {
+                          const active = selectedPositions.some(
+                            (p) => p.toLowerCase() === pos.toLowerCase()
+                          );
+                          return (
+                            <button
+                              key={pos}
+                              type="button"
+                              onClick={() => {
+                                setSelectedPositions((prev) =>
+                                  active
+                                    ? prev.filter((p) => p.toLowerCase() !== pos.toLowerCase())
+                                    : [...prev, pos]
+                                );
+                              }}
+                              className={`px-2.5 py-1 rounded-lg border text-xs font-semibold transition-colors cursor-pointer ${
+                                active
+                                  ? 'bg-amber-500/20 border-amber-500/60 text-amber-200'
+                                  : 'bg-stone-950 border-stone-800 text-stone-300 hover:border-stone-600 hover:text-stone-100'
+                              }`}
+                            >
+                              {active ? '✓ ' : '+ '}
+                              {pos}
+                            </button>
+                          );
+                        })}
+                      </div>
+                    </div>
+
+                    {/* Add Custom Position */}
+                    <div className="space-y-1.5">
+                      <label className="block text-[11px] font-bold uppercase tracking-wider text-stone-400">
+                        Add Custom Position Tag
+                      </label>
+                      <div className="flex items-center gap-2">
+                        <input
+                          type="text"
+                          value={customPositionInput}
+                          onChange={(e) => setCustomPositionInput(e.target.value)}
+                          onKeyDown={(e) => {
+                            if (e.key === 'Enter') {
+                              e.preventDefault();
+                              const trimmed = customPositionInput.trim();
+                              if (
+                                trimmed &&
+                                !selectedPositions.some(
+                                  (p) => p.toLowerCase() === trimmed.toLowerCase()
+                                )
+                              ) {
+                                setSelectedPositions((prev) => [...prev, trimmed]);
+                              }
+                              setCustomPositionInput('');
+                            }
+                          }}
+                          maxLength={100}
+                          placeholder="e.g. Specialist: ATC"
+                          className="flex-1 px-3 py-2 rounded-xl bg-stone-950 border border-stone-800 focus:border-amber-500/60 focus:outline-none text-xs text-stone-100"
+                        />
+                        <button
+                          type="button"
+                          onClick={() => {
+                            const trimmed = customPositionInput.trim();
+                            if (
+                              trimmed &&
+                              !selectedPositions.some(
+                                (p) => p.toLowerCase() === trimmed.toLowerCase()
+                              )
+                            ) {
+                              setSelectedPositions((prev) => [...prev, trimmed]);
+                            }
+                            setCustomPositionInput('');
+                          }}
+                          disabled={!customPositionInput.trim()}
+                          className="px-3 py-2 rounded-xl bg-stone-800 hover:bg-stone-700 border border-stone-700 text-xs font-semibold text-stone-200 inline-flex items-center gap-1 cursor-pointer disabled:opacity-40"
+                        >
+                          <Plus className="w-3.5 h-3.5" />
+                          <span>Add</span>
+                        </button>
+                      </div>
                     </div>
                   </div>
                 )}
@@ -1160,6 +1323,29 @@ export const MemberManagementControls: React.FC<MemberManagementControlsProps> =
                   >
                     {isSubmitting && <CircleNotch className="w-3.5 h-3.5 animate-spin" />}
                     <span>Add Entry</span>
+                  </button>
+                )}
+
+                {effectiveModal === 'positions' && (
+                  <button
+                    type="button"
+                    disabled={isSubmitting}
+                    onClick={() =>
+                      void runAction(
+                        () =>
+                          updateMemberRosterPositions(
+                            baseUrl,
+                            member.id,
+                            selectedPositions,
+                            userSession?.accessToken
+                          ),
+                        true
+                      )
+                    }
+                    className="px-4 py-2 rounded-xl bg-amber-500 hover:bg-amber-400 text-stone-950 text-xs font-bold inline-flex items-center gap-1.5 cursor-pointer disabled:opacity-50"
+                  >
+                    {isSubmitting && <CircleNotch className="w-3.5 h-3.5 animate-spin" />}
+                    <span>Save Positions</span>
                   </button>
                 )}
 

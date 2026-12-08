@@ -948,6 +948,9 @@ export function buildDefaultCompanionPermissions(
       core_assets: isCore,
       hero_images: isCouncil,
       awards_manage: isCouncil,
+      admin_campaign_assets: false,
+      admin_airframes: false,
+      admin_ranks: false,
     },
     crud: {
       announcements: {
@@ -1028,6 +1031,27 @@ export function buildDefaultCompanionPermissions(
         can_delete: isCouncil,
         can_reorder: isCouncil,
         can_manage: isCouncil,
+      },
+      qualifications: {
+        can_create: isCouncil,
+        can_update: isCouncil,
+        can_delete: isCouncil,
+        can_manage: isCouncil,
+      },
+      missions: {
+        can_create: isCouncil,
+        can_update: isCouncil,
+        can_delete: isCouncil,
+        can_manage: isCouncil,
+      },
+      intel_reports: {
+        can_create: isCore || isCouncil,
+        can_manage_any: isCouncil,
+      },
+      super_admin: {
+        can_manage_campaign_assets: false,
+        can_manage_airframes: false,
+        can_manage_ranks: false,
       },
     },
   };

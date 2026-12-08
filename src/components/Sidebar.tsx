@@ -402,7 +402,7 @@ export const Sidebar: React.FC = () => {
         {
           id: 'qualifications_zone',
           sectionKey: 'qualifications',
-          label: 'Qualifications Zone',
+          label: 'Qualifications',
           icon: <GraduationCap className="w-[18px] h-[18px]" />,
           badge: (settings.trackedQualificationIds || []).length > 0
             ? `${(settings.trackedQualificationIds || []).length}`
@@ -452,6 +452,24 @@ export const Sidebar: React.FC = () => {
           sectionKey: 'awards_manage',
           label: 'Awards',
           icon: <Medal className="w-[18px] h-[18px]" />,
+        },
+        {
+          id: 'admin_campaign_assets',
+          sectionKey: 'admin_campaign_assets',
+          label: 'Campaign Assets',
+          icon: <Crosshair className="w-[18px] h-[18px]" />,
+        },
+        {
+          id: 'admin_airframes',
+          sectionKey: 'admin_airframes',
+          label: 'Airframes',
+          icon: <AirplaneTilt className="w-[18px] h-[18px]" />,
+        },
+        {
+          id: 'admin_ranks',
+          sectionKey: 'admin_ranks',
+          label: 'Ranks',
+          icon: <Shield className="w-[18px] h-[18px]" />,
         },
       ],
     },

@@ -2,6 +2,19 @@
 
 All notable changes to the GTFO Companion App are documented in this file.
 
+## [0.0.37] - 2026-12-08
+- **Tacview Replays (S3 - Training & Your Dossier)**:
+  - Added **Tacview Replays** under **S3 - Training** and **My Replays** under **Your Dossier**, with pilot/server/date filtering, full and per-flight trimmed `.acmi` downloads, direct local Tacview launch, and automatic replay cache cleanup in Settings.
+- **S3 - Training Qualifications CRUD & Find Instructors**:
+  - Renamed **Qualification Zone** to **Qualifications**, added Squadron Leadership & Council CRUD with rich HTML WYSIWYG editing, and added a **Find Instructors** directory covering operational airframes (excluding Airframe Agnostic) plus **ATC**, **JTAC**, and **GCI** specialists pulled from `Specialist: ATC` / `Specialist: JTAC` / `Specialist: GCI` administrative positions.
+- **S2 - Operations Campaign Missions, Sorties & Intel CRUD**:
+  - Added Council-gated **Missions CRUD** with a two-pane dossier builder, inline Markdown editing for Mission Briefing and SMEAC orders, rich **Objectives** (with points, resource type, priority, and status), **Comms & Frequencies** management, **Sortie** scheduling/management, and right-click **"Place Mission Here"** on the Campaign Map.
+  - Added CORE-member **Intel Report** submission with Discord-compatible Markdown editor/preview, plus Council & Mission Maker **Edit**, **Invalidate**, and **Restore** controls.
+- **S1 - Personnel Administrative Positions Management**:
+  - Added **Admin Positions** management in Roster Member Management so Council and Super Admin can assign/remove `user_positions` tags (including `Specialist: ATC`, `Specialist: GCI`, `Specialist: JTAC`, and custom tags).
+- **S5 - Administration Super Admin Management**:
+  - Added strictly Super Admin-only CRUD views under **S5 - Administration** for **SAM Systems**, **Warehouse Items**, **Theatres**, **Task Types**, **Airframes**, and **Ranks** (including Grade Insignia image upload & management).
+
 ## [0.0.36] - 2026-12-08
 - **Multi-Purpose S4 - Logistics Hero Gallery Hub**:
   - Moved **Hero Gallery** back to **S4 - Logistics** and opened it to all members with three focused views: **Community Gallery** (full searchable/filterable grid of all approved screenshots), **My Submissions** (full-page personal submission management with status summary cards), and permission-gated **Vetting & Management** for Council reviewers.
