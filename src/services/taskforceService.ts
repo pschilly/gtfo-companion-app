@@ -1,4 +1,3 @@
-import { invoke } from '@tauri-apps/api/core';
 import { GTFO_SQUADRONS, normalizePortalCdnUrl } from '../data/portalData';
 import { stripHtml } from '../utils/formatters';
 import {
@@ -13,7 +12,7 @@ import {
   TaskForceMember,
 } from '../types';
 import { normalizeCompanionBaseUrl } from './flightPlanService';
-import { isTauriRuntime, notifyPortalUnauthorized, resolveBrowserAuthToken, sendPortalApiRequest } from './tauriBridge';
+import { sendPortalApiRequest } from './tauriBridge';
 
 export interface FetchRosterOptions {
   tier?: 'core' | 'community' | 'all';
@@ -119,23 +118,7 @@ export async function fetchSquadrons(
   const url = `${portalBaseUrl.replace(/\/+$/, '')}/squadrons`;
 
   try {
-    const headers: Record<string, string> = {
-      Accept: 'application/json',
-    };
-    const effectiveToken = resolveBrowserAuthToken(token);
-    if (effectiveToken) {
-      headers.Authorization = `Bearer ${effectiveToken}`;
-    }
-
-    const res = await fetch(url, { headers, cache: 'no-cache' });
-    if (res.status === 401) {
-      notifyPortalUnauthorized('Squadrons request returned HTTP 401.');
-    }
-    if (!res.ok) {
-      throw new Error(`Failed to fetch squadrons: HTTP ${res.status}`);
-    }
-
-    const data = await res.json();
+    const data = await sendPortalApiRequest<Record<string, unknown>>(url, 'GET', undefined, token);
     if (Array.isArray(data.squadrons)) {
       return data.squadrons.map((sq: Record<string, unknown>) => {
         const parsedAirframes = Array.isArray(sq.airframes)
@@ -264,23 +247,7 @@ export async function fetchTaskForceRoster(
   const url = `${portalBaseUrl.replace(/\/+$/, '')}/roster${queryString ? `?${queryString}` : ''}`;
 
   try {
-    const headers: Record<string, string> = {
-      Accept: 'application/json',
-    };
-    const effectiveToken = resolveBrowserAuthToken(token);
-    if (effectiveToken) {
-      headers.Authorization = `Bearer ${effectiveToken}`;
-    }
-
-    const res = await fetch(url, { headers, cache: 'no-cache' });
-    if (res.status === 401) {
-      notifyPortalUnauthorized('Roster request returned HTTP 401.');
-    }
-    if (!res.ok) {
-      throw new Error(`Failed to fetch task force roster: HTTP ${res.status}`);
-    }
-
-    const data = await res.json();
+    const data = await sendPortalApiRequest<Record<string, unknown>>(url, 'GET', undefined, token);
     if (Array.isArray(data.members)) {
       const members: TaskForceMember[] = data.members.map((u: Record<string, unknown>) => {
         const rawAdmin = Array.isArray(u.adminPositions)
@@ -370,23 +337,7 @@ export async function fetchQualificationsCatalog(
   const url = `${portalBaseUrl.replace(/\/+$/, '')}/qualifications`;
 
   try {
-    const headers: Record<string, string> = {
-      Accept: 'application/json',
-    };
-    const effectiveToken = resolveBrowserAuthToken(token);
-    if (effectiveToken) {
-      headers.Authorization = `Bearer ${effectiveToken}`;
-    }
-
-    const res = await fetch(url, { headers, cache: 'no-cache' });
-    if (res.status === 401) {
-      notifyPortalUnauthorized('Qualifications catalog request returned HTTP 401.');
-    }
-    if (!res.ok) {
-      throw new Error(`Failed to fetch qualifications catalog: HTTP ${res.status}`);
-    }
-
-    const data = await res.json();
+    const data = await sendPortalApiRequest<Record<string, unknown>>(url, 'GET', undefined, token);
     if (Array.isArray(data.qualifications)) {
       return data.qualifications.map((q: Record<string, unknown>) => ({
         id: Number(q.id || 0),
@@ -435,39 +386,7 @@ const DEFAULT_ROSTER_PERMISSIONS: RosterMemberPermissions = {
 };
 
 async function fetchCompanionJson<T>(endpoint: string, token?: string): Promise<T> {
-  if (isTauriRuntime()) {
-    try {
-      const res = await invoke<T>('fetch_portal_api', {
-        endpointUrl: endpoint,
-        accessToken: token || null,
-      });
-      if (res) {
-        return res;
-      }
-    } catch (err) {
-      console.warn('Native fetch_portal_api failed, trying sendPortalApiRequest:', err);
-    }
-  }
-
-  try {
-    return await sendPortalApiRequest<T>(endpoint, 'GET', undefined, token);
-  } catch (err) {
-    console.warn('sendPortalApiRequest failed, trying direct fetch:', err);
-  }
-
-  const headers: Record<string, string> = { Accept: 'application/json' };
-  const effectiveToken = resolveBrowserAuthToken(token);
-  if (effectiveToken) {
-    headers.Authorization = `Bearer ${effectiveToken}`;
-  }
-  const res = await fetch(endpoint, { headers, cache: 'no-cache' });
-  if (!res.ok) {
-    if (res.status === 401) {
-      notifyPortalUnauthorized('Portal member detail request returned HTTP 401.');
-    }
-    throw new Error(`HTTP ${res.status}`);
-  }
-  return (await res.json()) as T;
+  return await sendPortalApiRequest<T>(endpoint, 'GET', undefined, token);
 }
 
 function normalizeRosterMemberDetail(raw: any): RosterMemberDetail {

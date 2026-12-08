@@ -550,51 +550,44 @@ export async function fetchStaticManifest(
   accessToken?: string | null
 ): Promise<AssetManifest> {
   const cleanPortalBase = (portalApiBaseUrl || STATIC_CONFIG.portalBaseUrl).replace(/\/+$/, '');
-  const candidateUrls = Array.from(
-    new Set([`${cleanPortalBase}/manifest`, STATIC_CONFIG.manifestUrl])
-  );
+  const url = `${cleanPortalBase}/manifest`;
 
-  for (const url of candidateUrls) {
-    if (isTauriRuntime()) {
-      try {
-        const rawManifest = await invoke<Record<string, unknown>>('fetch_remote_manifest', {
-          manifestUrl: url,
-          accessToken: accessToken || null,
-        });
-        if (rawManifest && (Array.isArray(rawManifest.assets) || Array.isArray(rawManifest.packages))) {
-          return normalizeRemoteManifest(rawManifest);
-        }
-      } catch (err) {
-        if (isUnauthorizedError(err)) {
-          notifyPortalUnauthorized(String(err));
-          break;
-        }
-        // Fallback to HTTP fetch below if invoke fails
-      }
-    }
-
+  if (isTauriRuntime()) {
     try {
-      const headers: Record<string, string> = {
-        Accept: 'application/json',
-      };
-      const effectiveToken = resolveBrowserAuthToken(accessToken);
-      if (effectiveToken) {
-        headers['Authorization'] = `Bearer ${effectiveToken}`;
+      const rawManifest = await invoke<Record<string, unknown>>('fetch_remote_manifest', {
+        manifestUrl: url,
+        accessToken: accessToken || null,
+      });
+      if (rawManifest && (Array.isArray(rawManifest.assets) || Array.isArray(rawManifest.packages))) {
+        return normalizeRemoteManifest(rawManifest);
       }
-      const resp = await fetch(url, { cache: 'no-store', headers });
-      if (resp.status === 401) {
-        notifyPortalUnauthorized('Manifest request returned HTTP 401.');
-        break;
+    } catch (err) {
+      if (isUnauthorizedError(err)) {
+        notifyPortalUnauthorized(String(err));
       }
-      if (resp.ok) {
-        const rawManifest = (await resp.json()) as Record<string, unknown>;
-        if (rawManifest && (Array.isArray(rawManifest.assets) || Array.isArray(rawManifest.packages))) {
-          return normalizeRemoteManifest(rawManifest);
-        }
-      }
-    } catch {
-      // Try next candidate URL
     }
+    return JSON.parse(JSON.stringify(EMPTY_MANIFEST));
+  }
+
+  try {
+    const headers: Record<string, string> = {
+      Accept: 'application/json',
+    };
+    const effectiveToken = resolveBrowserAuthToken(accessToken);
+    if (effectiveToken) {
+      headers['Authorization'] = `Bearer ${effectiveToken}`;
+    }
+    const resp = await fetch(url, { cache: 'no-store', headers });
+    if (resp.status === 401) {
+      notifyPortalUnauthorized('Manifest request returned HTTP 401.');
+    } else if (resp.ok) {
+      const rawManifest = (await resp.json()) as Record<string, unknown>;
+      if (rawManifest && (Array.isArray(rawManifest.assets) || Array.isArray(rawManifest.packages))) {
+        return normalizeRemoteManifest(rawManifest);
+      }
+    }
+  } catch {
+    // ignore transient network errors
   }
 
   return JSON.parse(JSON.stringify(EMPTY_MANIFEST));
@@ -635,13 +628,12 @@ export async function fetchMemberPortalProfile(
     } catch (err) {
       if (isUnauthorizedError(err)) {
         notifyPortalUnauthorized(String(err));
-        return {
-          profile: buildFallbackMemberProfile(session, effectiveTier),
-          fromLiveApi: false,
-        };
       }
-      // Fallback to browser fetch below if invoke fails
     }
+    return {
+      profile: buildFallbackMemberProfile(session, effectiveTier),
+      fromLiveApi: false,
+    };
   }
 
   try {

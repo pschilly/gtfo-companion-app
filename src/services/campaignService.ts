@@ -787,17 +787,7 @@ export function normalizeCampaignItem(raw: unknown): CampaignItem {
 
 async function fetchPortalEndpoint<T>(endpoint: string, token?: string): Promise<T | null> {
   if (isTauriRuntime()) {
-    try {
-      const res = await invoke<T>('fetch_portal_api', {
-        endpointUrl: endpoint,
-        accessToken: token || null,
-      });
-      if (res) {
-        return res;
-      }
-    } catch (err) {
-      console.warn('Native fetch_portal_api failed, trying sendPortalApiRequest:', err);
-    }
+    return await sendPortalApiRequest<T>(endpoint, 'GET', undefined, token);
   }
 
   try {

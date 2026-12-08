@@ -64,8 +64,12 @@ export async function fetchMemberFlightPlans(
         notifyPortalUnauthorized(String(err));
         throw err;
       }
-      console.warn('Native fetch member flight-plans failed, trying web fallback:', err);
+      console.warn('Native fetch member flight-plans failed:', err);
     }
+    return {
+      total: 0,
+      plans: [],
+    };
   }
 
   // Web fetch fallback
@@ -119,8 +123,12 @@ export async function fetchActiveSortieFlightPlans(
         notifyPortalUnauthorized(String(err));
         throw err;
       }
-      console.warn('Native fetch active sortie flight-plans failed, trying web fallback:', err);
+      console.warn('Native fetch active sortie flight-plans failed:', err);
     }
+    return {
+      active_sortie: null,
+      plans: [],
+    };
   }
 
   // Web fetch fallback
