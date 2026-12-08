@@ -40,6 +40,7 @@ import {
   XCircle,
 } from '@phosphor-icons/react';
 import { PageHeader } from '../../components/PageHeader';
+import { PaginationBar } from '../../components/PaginationBar';
 import { PersonalFlightRecordSection } from '../../components/PersonalFlightRecordSection';
 import { RibbonRack } from '../../components/RibbonRack';
 import { ShareLinkButton } from '../../components/ShareLinkButton';
@@ -197,6 +198,11 @@ export interface RosterMemberDetailViewProps {
   onFilterByAdminPosition: (position: string) => void;
 }
 
+const AIRFRAMES_PER_PAGE = 9;
+const CERTS_PER_PAGE = 9;
+const AWARD_ISSUANCES_PER_PAGE = 4;
+const SERVICE_RECORDS_PER_PAGE = 10;
+
 export const RosterMemberDetailView: React.FC<RosterMemberDetailViewProps> = ({
   memberId,
   summaryMember,
@@ -225,9 +231,12 @@ export const RosterMemberDetailView: React.FC<RosterMemberDetailViewProps> = ({
 
   const [activeSubTab, setActiveSubTab] = useState<MemberDetailSubTab>('overview');
   const [certSearch, setCertSearch] = useState('');
-  const [expandedCertIds, setExpandedCertIds] = useState<Record<number, boolean>>({});
   const [recordFilter, setRecordFilter] = useState<ServiceFilterGroup>('all');
   const [recordSearch, setRecordSearch] = useState('');
+  const [airframesPage, setAirframesPage] = useState(1);
+  const [certsPage, setCertsPage] = useState(1);
+  const [awardsPage, setAwardsPage] = useState(1);
+  const [recordsPage, setRecordsPage] = useState(1);
 
   const loadMemberDetail = useCallback(
     async (silent = false) => {
@@ -417,6 +426,79 @@ export const RosterMemberDetailView: React.FC<RosterMemberDetailViewProps> = ({
       );
     });
   }, [serviceRecords, recordFilter, recordSearch]);
+
+  const sortedAwardIssuances = useMemo(() => {
+    const entries: Array<{
+      key: string;
+      award: (typeof awards)[number];
+      issuedAt: string;
+      issuedBy?: string | null;
+      citation?: string | null;
+    }> = [];
+
+    awards.forEach((aw) => {
+      if (aw.issuances && aw.issuances.length > 0) {
+        aw.issuances.forEach((iss, idx) => {
+          entries.push({
+            key: `${aw.id}-${iss.id ?? idx}`,
+            award: aw,
+            issuedAt: iss.issuedAt || aw.issuedAt || '',
+            issuedBy: iss.issuedBy || aw.issuedBy || null,
+            citation: iss.citation || null,
+          });
+        });
+      } else {
+        entries.push({
+          key: `${aw.id}-single`,
+          award: aw,
+          issuedAt: aw.issuedAt || '',
+          issuedBy: aw.issuedBy || null,
+          citation: aw.citation || null,
+        });
+      }
+    });
+
+    return entries.sort((a, b) => {
+      const ta = a.issuedAt ? Date.parse(a.issuedAt) : 0;
+      const tb = b.issuedAt ? Date.parse(b.issuedAt) : 0;
+      return (Number.isFinite(tb) ? tb : 0) - (Number.isFinite(ta) ? ta : 0);
+    });
+  }, [awards]);
+
+  useEffect(() => {
+    setAirframesPage(1);
+    setCertsPage(1);
+    setAwardsPage(1);
+    setRecordsPage(1);
+  }, [memberId]);
+
+  useEffect(() => {
+    setCertsPage(1);
+  }, [certSearch, filteredCertificates.length]);
+
+  useEffect(() => {
+    setRecordsPage(1);
+  }, [recordFilter, recordSearch, filteredServiceRecords.length]);
+
+  const paginatedAirframes = useMemo(() => {
+    const start = (airframesPage - 1) * AIRFRAMES_PER_PAGE;
+    return qualifiedAirframes.slice(start, start + AIRFRAMES_PER_PAGE);
+  }, [qualifiedAirframes, airframesPage]);
+
+  const paginatedCertificates = useMemo(() => {
+    const start = (certsPage - 1) * CERTS_PER_PAGE;
+    return filteredCertificates.slice(start, start + CERTS_PER_PAGE);
+  }, [filteredCertificates, certsPage]);
+
+  const paginatedAwardIssuances = useMemo(() => {
+    const start = (awardsPage - 1) * AWARD_ISSUANCES_PER_PAGE;
+    return sortedAwardIssuances.slice(start, start + AWARD_ISSUANCES_PER_PAGE);
+  }, [sortedAwardIssuances, awardsPage]);
+
+  const paginatedServiceRecords = useMemo(() => {
+    const start = (recordsPage - 1) * SERVICE_RECORDS_PER_PAGE;
+    return filteredServiceRecords.slice(start, start + SERVICE_RECORDS_PER_PAGE);
+  }, [filteredServiceRecords, recordsPage]);
 
   if (!displayMember) {
     return (
@@ -1188,67 +1270,77 @@ export const RosterMemberDetailView: React.FC<RosterMemberDetailViewProps> = ({
                 No qualified airframes on record.
               </p>
             ) : (
-              <div className="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-3 gap-4">
-                {qualifiedAirframes.map((af) => (
-                  <div
-                    key={af.id}
-                    className={`rounded-xl border p-4 bg-stone-950/80 space-y-3 ${
-                      af.isPrimary ? 'border-emerald-500/45' : 'border-stone-800'
-                    }`}
-                  >
-                    <div className="flex items-center gap-3">
-                      {af.imageUrl ? (
-                        <img
-                          src={af.imageUrl}
-                          alt={af.name}
-                          className="w-16 h-12 rounded-lg object-cover border border-stone-800 shrink-0"
-                        />
-                      ) : (
-                        <div className="w-16 h-12 rounded-lg bg-stone-900 border border-stone-800 flex items-center justify-center shrink-0">
-                          <AirplaneTilt className="w-6 h-6 text-amber-400" />
-                        </div>
-                      )}
-                      <div className="min-w-0 flex-1">
-                        <div className="flex items-center gap-2">
-                          <h4 className="font-display font-bold text-sm text-stone-100 truncate">
-                            {af.name}
-                          </h4>
-                          {af.abbreviation && (
-                            <span className="px-1.5 py-0.2 rounded bg-stone-900 border border-stone-800 text-[10px] font-mono text-amber-300 shrink-0">
-                              {af.abbreviation}
-                            </span>
+              <>
+                <div className="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-3 gap-4">
+                  {paginatedAirframes.map((af) => (
+                    <div
+                      key={af.id}
+                      className={`rounded-xl border p-4 bg-stone-950/80 space-y-3 ${
+                        af.isPrimary ? 'border-emerald-500/45' : 'border-stone-800'
+                      }`}
+                    >
+                      <div className="flex items-center gap-3">
+                        {af.imageUrl ? (
+                          <img
+                            src={af.imageUrl}
+                            alt={af.name}
+                            className="w-16 h-12 rounded-lg object-cover border border-stone-800 shrink-0"
+                          />
+                        ) : (
+                          <div className="w-16 h-12 rounded-lg bg-stone-900 border border-stone-800 flex items-center justify-center shrink-0">
+                            <AirplaneTilt className="w-6 h-6 text-amber-400" />
+                          </div>
+                        )}
+                        <div className="min-w-0 flex-1">
+                          <div className="flex items-center gap-2">
+                            <h4 className="font-display font-bold text-sm text-stone-100 truncate">
+                              {af.name}
+                            </h4>
+                            {af.abbreviation && (
+                              <span className="px-1.5 py-0.2 rounded bg-stone-900 border border-stone-800 text-[10px] font-mono text-amber-300 shrink-0">
+                                {af.abbreviation}
+                              </span>
+                            )}
+                          </div>
+                          {af.squadron && (
+                            <div className="text-xs text-stone-400 truncate mt-0.5">{af.squadron}</div>
                           )}
                         </div>
-                        {af.squadron && (
-                          <div className="text-xs text-stone-400 truncate mt-0.5">{af.squadron}</div>
+                      </div>
+                      <div className="flex flex-wrap gap-1.5 pt-2 border-t border-stone-800/80 text-[11px]">
+                        {af.isPrimary && (
+                          <span className="px-2 py-0.5 rounded bg-emerald-500/20 border border-emerald-500/40 text-emerald-300 font-bold uppercase">
+                            Primary
+                          </span>
+                        )}
+                        {af.isPilot && (
+                          <span className="px-2 py-0.5 rounded bg-sky-500/15 border border-sky-500/35 text-sky-300 font-semibold">
+                            Pilot
+                          </span>
+                        )}
+                        {af.isCrew && (
+                          <span className="px-2 py-0.5 rounded bg-violet-500/15 border border-violet-500/35 text-violet-300 font-semibold">
+                            Crew
+                          </span>
+                        )}
+                        {af.isInstructor && (
+                          <span className="px-2 py-0.5 rounded bg-amber-500/20 border border-amber-500/40 text-amber-300 font-bold">
+                            Instructor
+                          </span>
                         )}
                       </div>
                     </div>
-                    <div className="flex flex-wrap gap-1.5 pt-2 border-t border-stone-800/80 text-[11px]">
-                      {af.isPrimary && (
-                        <span className="px-2 py-0.5 rounded bg-emerald-500/20 border border-emerald-500/40 text-emerald-300 font-bold uppercase">
-                          Primary
-                        </span>
-                      )}
-                      {af.isPilot && (
-                        <span className="px-2 py-0.5 rounded bg-sky-500/15 border border-sky-500/35 text-sky-300 font-semibold">
-                          Pilot
-                        </span>
-                      )}
-                      {af.isCrew && (
-                        <span className="px-2 py-0.5 rounded bg-violet-500/15 border border-violet-500/35 text-violet-300 font-semibold">
-                          Crew
-                        </span>
-                      )}
-                      {af.isInstructor && (
-                        <span className="px-2 py-0.5 rounded bg-amber-500/20 border border-amber-500/40 text-amber-300 font-bold">
-                          Instructor
-                        </span>
-                      )}
-                    </div>
-                  </div>
-                ))}
-              </div>
+                  ))}
+                </div>
+
+                <PaginationBar
+                  currentPage={airframesPage}
+                  totalItems={qualifiedAirframes.length}
+                  pageSize={AIRFRAMES_PER_PAGE}
+                  onPageChange={setAirframesPage}
+                  itemLabel="airframes"
+                />
+              </>
             )}
           </section>
 
@@ -1307,24 +1399,35 @@ export const RosterMemberDetailView: React.FC<RosterMemberDetailViewProps> = ({
                 Certifications &amp; Credentials ({filteredCertificates.length})
               </h3>
             </div>
-            <div className="relative w-full sm:w-72">
-              <MagnifyingGlass className="w-4 h-4 text-stone-500 absolute left-3 top-1/2 -translate-y-1/2" />
-              <input
-                type="text"
-                placeholder="Filter certifications..."
-                value={certSearch}
-                onChange={(e) => setCertSearch(e.target.value)}
-                className="w-full pl-9 pr-8 py-1.5 rounded-xl bg-stone-950 border border-stone-800 text-stone-200 text-xs placeholder:text-stone-500 focus:outline-none focus:border-amber-500/60"
-              />
-              {certSearch && (
-                <button
-                  type="button"
-                  onClick={() => setCertSearch('')}
-                  className="absolute right-2.5 top-1/2 -translate-y-1/2 text-stone-500 hover:text-stone-300"
-                >
-                  <X className="w-3.5 h-3.5" />
-                </button>
-              )}
+            <div className="flex flex-wrap items-center gap-2 w-full sm:w-auto">
+              <div className="relative flex-1 sm:w-64">
+                <MagnifyingGlass className="w-4 h-4 text-stone-500 absolute left-3 top-1/2 -translate-y-1/2" />
+                <input
+                  type="text"
+                  placeholder="Filter certifications..."
+                  value={certSearch}
+                  onChange={(e) => setCertSearch(e.target.value)}
+                  className="w-full pl-9 pr-8 py-1.5 rounded-xl bg-stone-950 border border-stone-800 text-stone-200 text-xs placeholder:text-stone-500 focus:outline-none focus:border-amber-500/60"
+                />
+                {certSearch && (
+                  <button
+                    type="button"
+                    onClick={() => setCertSearch('')}
+                    className="absolute right-2.5 top-1/2 -translate-y-1/2 text-stone-500 hover:text-stone-300"
+                  >
+                    <X className="w-3.5 h-3.5" />
+                  </button>
+                )}
+              </div>
+              <button
+                type="button"
+                onClick={() => setActiveTab('qualifications_zone')}
+                className="px-3 py-1.5 rounded-xl bg-stone-950 hover:bg-stone-800 border border-stone-800 hover:border-amber-500/40 text-amber-300 text-xs font-semibold inline-flex items-center gap-1.5 transition-colors shrink-0 cursor-pointer"
+              >
+                <GraduationCap className="w-3.5 h-3.5" />
+                <span>Qualifications Zone</span>
+                <ArrowRight className="w-3 h-3" />
+              </button>
             </div>
           </div>
 
@@ -1333,105 +1436,76 @@ export const RosterMemberDetailView: React.FC<RosterMemberDetailViewProps> = ({
               No certifications match your filter.
             </p>
           ) : (
-            <div className="space-y-3">
-              {filteredCertificates.map((cert) => {
-                const isExpanded = Boolean(expandedCertIds[cert.id]);
-                return (
+            <>
+              <div className="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-3 gap-4">
+                {paginatedCertificates.map((cert) => (
                   <div
                     key={cert.id}
-                    className="rounded-xl border border-stone-800 bg-stone-950/80 overflow-hidden"
+                    className="rounded-2xl border border-stone-800 bg-stone-950/80 p-4 flex flex-col justify-between gap-3 hover:border-stone-700 transition-colors"
                   >
-                    <button
-                      type="button"
-                      onClick={() =>
-                        setExpandedCertIds((prev) => ({ ...prev, [cert.id]: !prev[cert.id] }))
-                      }
-                      className="w-full p-4 text-left flex flex-col sm:flex-row sm:items-center justify-between gap-3 hover:bg-stone-900/50 transition-colors cursor-pointer"
-                    >
-                      <div className="min-w-0 space-y-1">
-                        <div className="flex flex-wrap items-center gap-2">
-                          <span className="px-2 py-0.5 rounded bg-emerald-500/15 border border-emerald-500/40 text-emerald-300 font-mono text-xs font-bold">
-                            {cert.code}
-                          </span>
-                          <span className="font-display font-bold text-sm text-stone-100">
-                            {cert.name}
-                          </span>
-                          <span
-                            className={`px-2 py-0.5 rounded-full text-[11px] font-semibold border ${
-                              cert.isIssued
-                                ? 'bg-emerald-500/15 border-emerald-500/35 text-emerald-300'
-                                : 'bg-amber-500/15 border-amber-500/35 text-amber-300'
-                            }`}
-                          >
-                            {cert.isIssued
-                              ? 'Issued'
-                              : cert.status === 'in_progress'
-                                ? 'In Progress'
-                                : 'Assigned'}
-                          </span>
-                        </div>
-                        <div className="flex flex-wrap items-center gap-3 text-xs text-stone-400">
-                          {cert.airframes && cert.airframes.length > 0 && (
-                            <span>{cert.airframes.join(' • ')}</span>
-                          )}
-                          {cert.xpValue > 0 && (
-                            <span className="text-amber-400 font-mono">
-                              +{cert.xpValue.toLocaleString()} XP
-                            </span>
-                          )}
-                          {cert.issuedAt && (
-                            <span className="flex items-center gap-1">
-                              <Calendar className="w-3.5 h-3.5 text-stone-500" />
-                              <span>Issued {formatShortDate(cert.issuedAt)}</span>
-                            </span>
-                          )}
-                          {cert.issuedBy && <span>by {cert.issuedBy}</span>}
-                        </div>
+                    <div className="space-y-2">
+                      <div className="flex items-center justify-between gap-2">
+                        <span className="px-2 py-0.5 rounded bg-emerald-500/15 border border-emerald-500/40 text-emerald-300 font-mono text-[11px] font-bold">
+                          {cert.code}
+                        </span>
+                        <span
+                          className={`px-2 py-0.5 rounded-full text-[11px] font-semibold border ${
+                            cert.isIssued
+                              ? 'bg-emerald-500/15 border-emerald-500/35 text-emerald-300'
+                              : 'bg-amber-500/15 border-amber-500/35 text-amber-300'
+                          }`}
+                        >
+                          {cert.isIssued
+                            ? 'Issued'
+                            : cert.status === 'in_progress'
+                              ? 'In Progress'
+                              : 'Assigned'}
+                        </span>
                       </div>
-                      <span className="text-stone-400 shrink-0">
-                        {isExpanded ? (
-                          <CaretUp className="w-4 h-4" />
-                        ) : (
-                          <CaretDown className="w-4 h-4" />
-                        )}
-                      </span>
-                    </button>
 
-                    {isExpanded && (
-                      <div className="px-4 pb-4 pt-2 border-t border-stone-800/80 space-y-3 text-xs text-stone-300">
-                        {cert.description && (
-                          <p className="leading-relaxed text-stone-300">
-                            {stripHtml(cert.description)}
-                          </p>
+                      <h4 className="font-display font-bold text-sm text-stone-100 leading-snug">
+                        {cert.name}
+                      </h4>
+
+                      <div className="flex flex-wrap items-center gap-2 text-xs text-stone-400">
+                        {cert.airframes && cert.airframes.length > 0 && (
+                          <span className="truncate">{cert.airframes.join(' • ')}</span>
                         )}
-                        {cert.requirements && cert.requirements.length > 0 && (
-                          <div className="space-y-1.5">
-                            <div className="text-[11px] uppercase tracking-wider font-semibold text-stone-400">
-                              Syllabus Requirements
-                            </div>
-                            <div className="grid grid-cols-1 md:grid-cols-2 gap-2">
-                              {cert.requirements.map((req, rIdx) => (
-                                <div
-                                  key={rIdx}
-                                  className="p-2.5 rounded-lg bg-stone-900/70 border border-stone-800"
-                                >
-                                  <div className="font-semibold text-amber-300">{req.skill}</div>
-                                  {req.benchmarks && (
-                                    <div className="text-stone-400 mt-0.5">
-                                      {stripHtml(req.benchmarks)}
-                                    </div>
-                                  )}
-                                </div>
-                              ))}
-                            </div>
-                          </div>
+                        {cert.xpValue > 0 && (
+                          <span className="text-amber-400 font-mono font-semibold">
+                            +{cert.xpValue.toLocaleString()} XP
+                          </span>
                         )}
                       </div>
-                    )}
+                    </div>
+
+                    <div className="pt-2.5 border-t border-stone-800/80 flex items-center justify-between gap-2 text-[11px] text-stone-400">
+                      <span className="truncate">
+                        {cert.issuedAt
+                          ? `Issued ${formatShortDate(cert.issuedAt)}${cert.issuedBy ? ` by ${cert.issuedBy}` : ''}`
+                          : 'Pending completion'}
+                      </span>
+                      <button
+                        type="button"
+                        onClick={() => setActiveTab('qualifications_zone')}
+                        className="text-amber-400 hover:text-amber-300 font-semibold inline-flex items-center gap-1 shrink-0 transition-colors cursor-pointer"
+                      >
+                        <span>Syllabus</span>
+                        <ArrowRight className="w-3 h-3" />
+                      </button>
+                    </div>
                   </div>
-                );
-              })}
-            </div>
+                ))}
+              </div>
+
+              <PaginationBar
+                currentPage={certsPage}
+                totalItems={filteredCertificates.length}
+                pageSize={CERTS_PER_PAGE}
+                onPageChange={setCertsPage}
+                itemLabel="certifications"
+              />
+            </>
           )}
         </div>
       )}
@@ -1457,91 +1531,104 @@ export const RosterMemberDetailView: React.FC<RosterMemberDetailViewProps> = ({
             </div>
           )}
 
-          {awards.length === 0 ? (
+          {sortedAwardIssuances.length === 0 ? (
             <div className="rounded-2xl border border-stone-800 bg-stone-900/90 p-8 text-center text-xs text-stone-500">
               No decorations or awards recorded for this member yet.
             </div>
           ) : (
-            <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
-              {awards.map((aw) => (
-                <div
-                  key={aw.id}
-                  className="rounded-2xl border border-stone-800 bg-stone-900/90 p-5 space-y-3 shadow-lg"
-                >
-                  <div className="flex items-start justify-between gap-3">
-                    <div className="flex items-center gap-3 min-w-0">
-                      {aw.medalUrl ? (
-                        <img
-                          src={aw.medalUrl}
-                          alt={aw.name}
-                          className="w-12 h-12 object-contain shrink-0"
-                        />
-                      ) : aw.ribbonUrl ? (
-                        <img
-                          src={aw.ribbonUrl}
-                          alt={aw.name}
-                          className="w-16 h-5 object-fill rounded border border-stone-700 shrink-0"
-                        />
-                      ) : (
-                        <div className="w-10 h-10 rounded-xl bg-amber-500/10 border border-amber-500/30 flex items-center justify-center shrink-0">
-                          <Medal className="w-5 h-5 text-amber-400" />
-                        </div>
-                      )}
-                      <div className="min-w-0">
-                        <h4 className="font-display font-bold text-base text-stone-100 truncate">
-                          {aw.name}
-                        </h4>
-                        <div className="flex items-center gap-2 text-xs text-stone-400">
-                          <span className="capitalize">{aw.category}</span>
-                          {aw.xpValue > 0 && (
-                            <span className="text-amber-400 font-mono">
-                              +{aw.xpValue.toLocaleString()} XP
+            <div className="space-y-4">
+              <div className="flex items-center justify-between">
+                <h3 className="font-display font-bold text-sm uppercase tracking-wider text-stone-300">
+                  Award Issuances &amp; Citations ({sortedAwardIssuances.length})
+                </h3>
+                <span className="text-xs text-stone-400">Most recent first</span>
+              </div>
+
+              <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+                {paginatedAwardIssuances.map((entry) => {
+                  const aw = entry.award;
+                  return (
+                    <div
+                      key={entry.key}
+                      className="rounded-2xl border border-stone-800 bg-stone-900/90 p-5 space-y-3 shadow-lg flex flex-col justify-between"
+                    >
+                      <div className="space-y-3">
+                        <div className="flex items-start justify-between gap-3">
+                          <div className="flex items-center gap-3 min-w-0">
+                            {aw.medalUrl ? (
+                              <img
+                                src={aw.medalUrl}
+                                alt={aw.name}
+                                className="w-12 h-12 object-contain shrink-0"
+                              />
+                            ) : aw.ribbonUrl ? (
+                              <img
+                                src={aw.ribbonUrl}
+                                alt={aw.name}
+                                className="w-16 h-5 object-fill rounded border border-stone-700 shrink-0"
+                              />
+                            ) : (
+                              <div className="w-10 h-10 rounded-xl bg-amber-500/10 border border-amber-500/30 flex items-center justify-center shrink-0">
+                                <Medal className="w-5 h-5 text-amber-400" />
+                              </div>
+                            )}
+                            <div className="min-w-0">
+                              <h4 className="font-display font-bold text-base text-stone-100 truncate">
+                                {aw.name}
+                              </h4>
+                              <div className="flex items-center gap-2 text-xs text-stone-400">
+                                <span className="capitalize">{aw.category}</span>
+                                {aw.xpValue > 0 && (
+                                  <span className="text-amber-400 font-mono">
+                                    +{aw.xpValue.toLocaleString()} XP
+                                  </span>
+                                )}
+                              </div>
+                            </div>
+                          </div>
+                          {aw.issueCount > 1 && (
+                            <span className="px-2 py-0.5 rounded bg-amber-500/15 border border-amber-500/40 text-amber-300 text-xs font-mono font-bold shrink-0">
+                              {aw.issueCount}x
                             </span>
                           )}
                         </div>
+
+                        {aw.description && (
+                          <p className="text-xs text-stone-400 leading-relaxed line-clamp-2">
+                            {aw.description}
+                          </p>
+                        )}
                       </div>
-                    </div>
-                    {aw.issueCount > 1 && (
-                      <span className="px-2 py-0.5 rounded bg-amber-500/15 border border-amber-500/40 text-amber-300 text-xs font-mono font-bold shrink-0">
-                        {aw.issueCount}x
-                      </span>
-                    )}
-                  </div>
 
-                  {aw.description && (
-                    <p className="text-xs text-stone-300 leading-relaxed">{aw.description}</p>
-                  )}
-
-                  {aw.issuances && aw.issuances.length > 0 ? (
-                    <div className="pt-2.5 border-t border-stone-800/80 space-y-1.5">
-                      {aw.issuances.map((iss) => (
-                        <div
-                          key={iss.id}
-                          className="p-2.5 rounded-lg bg-stone-950/80 border border-stone-800/80 text-xs space-y-1"
-                        >
+                      <div className="pt-2.5 border-t border-stone-800/80">
+                        <div className="p-2.5 rounded-lg bg-stone-950/80 border border-stone-800/80 text-xs space-y-1">
                           <div className="flex items-center justify-between gap-2 text-stone-400">
-                            <span>{iss.issuedBy ? `Issued by ${iss.issuedBy}` : 'Awarded'}</span>
-                            <span className="font-mono shrink-0">{formatShortDate(iss.issuedAt)}</span>
+                            <span>{entry.issuedBy ? `Issued by ${entry.issuedBy}` : 'Awarded'}</span>
+                            <span className="font-mono shrink-0">
+                              {formatShortDate(entry.issuedAt)}
+                            </span>
                           </div>
-                          {iss.citation && (
+                          {entry.citation ? (
                             <p className="text-stone-200 italic whitespace-pre-line leading-relaxed">
-                              &ldquo;{iss.citation}&rdquo;
+                              &ldquo;{entry.citation}&rdquo;
                             </p>
+                          ) : (
+                            <p className="text-stone-500 italic">No individual citation recorded.</p>
                           )}
                         </div>
-                      ))}
-                    </div>
-                  ) : aw.citation ? (
-                    <div className="pt-2.5 border-t border-stone-800/80">
-                      <div className="p-2.5 rounded-lg bg-stone-950/80 border border-stone-800/80 text-xs">
-                        <p className="text-stone-200 italic whitespace-pre-line leading-relaxed">
-                          &ldquo;{aw.citation}&rdquo;
-                        </p>
                       </div>
                     </div>
-                  ) : null}
-                </div>
-              ))}
+                  );
+                })}
+              </div>
+
+              <PaginationBar
+                currentPage={awardsPage}
+                totalItems={sortedAwardIssuances.length}
+                pageSize={AWARD_ISSUANCES_PER_PAGE}
+                onPageChange={setAwardsPage}
+                itemLabel="issuances"
+              />
             </div>
           )}
         </div>
@@ -1660,55 +1747,67 @@ export const RosterMemberDetailView: React.FC<RosterMemberDetailViewProps> = ({
                 <p>No service record entries match your filter.</p>
               </div>
             ) : (
-              filteredServiceRecords.map((entry) => {
-                const visuals = getServiceRecordVisuals(entry);
-                return (
-                  <div
-                    key={entry.id}
-                    className="p-3.5 rounded-xl bg-stone-950/80 border border-stone-800/90 flex items-start gap-3.5 text-xs"
-                  >
+              <>
+                {paginatedServiceRecords.map((entry) => {
+                  const visuals = getServiceRecordVisuals(entry);
+                  return (
                     <div
-                      className={`w-9 h-9 rounded-xl border flex items-center justify-center shrink-0 ${visuals.iconBoxClass}`}
+                      key={entry.id}
+                      className="p-3.5 rounded-xl bg-stone-950/80 border border-stone-800/90 flex items-start gap-3.5 text-xs"
                     >
-                      {visuals.icon}
-                    </div>
-                    <div className="min-w-0 flex-1 space-y-1">
-                      <div className="flex items-center justify-between gap-2 flex-wrap">
-                        <div className="flex items-center gap-2 flex-wrap">
-                          <span
-                            className={`px-2 py-0.5 rounded border text-[11px] font-semibold ${visuals.badgeClass}`}
-                          >
-                            {entry.typeLabel}
-                          </span>
-                          {entry.isAugmentee && <AugmenteeBadge />}
-                        </div>
-                        <div className="flex items-center gap-2">
-                          {entry.createdAt && (
-                            <span className="text-[11px] font-mono text-stone-500">
-                              {formatShortDate(entry.createdAt)}
-                            </span>
-                          )}
-                          {effectivePermissions.can_delete_service_record && (
-                            <button
-                              type="button"
-                              onClick={() => {
-                                setPendingDeleteEntry(entry);
-                                setExternalMgmtModal('delete_service_record');
-                              }}
-                              title="Remove Service Record Entry (Super Admin)"
-                              aria-label="Remove service record entry"
-                              className="p-1 rounded-lg bg-stone-900 hover:bg-red-950/80 border border-stone-800 hover:border-red-500/50 text-stone-400 hover:text-red-300 transition-colors cursor-pointer"
-                            >
-                              <Trash className="w-3.5 h-3.5" />
-                            </button>
-                          )}
-                        </div>
+                      <div
+                        className={`w-9 h-9 rounded-xl border flex items-center justify-center shrink-0 ${visuals.iconBoxClass}`}
+                      >
+                        {visuals.icon}
                       </div>
-                      <p className="text-stone-200 leading-relaxed">{entry.details}</p>
+                      <div className="min-w-0 flex-1 space-y-1">
+                        <div className="flex items-center justify-between gap-2 flex-wrap">
+                          <div className="flex items-center gap-2 flex-wrap">
+                            <span
+                              className={`px-2 py-0.5 rounded border text-[11px] font-semibold ${visuals.badgeClass}`}
+                            >
+                              {entry.typeLabel}
+                            </span>
+                            {entry.isAugmentee && <AugmenteeBadge />}
+                          </div>
+                          <div className="flex items-center gap-2">
+                            {entry.createdAt && (
+                              <span className="text-[11px] font-mono text-stone-500">
+                                {formatShortDate(entry.createdAt)}
+                              </span>
+                            )}
+                            {effectivePermissions.can_delete_service_record && (
+                              <button
+                                type="button"
+                                onClick={() => {
+                                  setPendingDeleteEntry(entry);
+                                  setExternalMgmtModal('delete_service_record');
+                                }}
+                                title="Remove Service Record Entry (Super Admin)"
+                                aria-label="Remove service record entry"
+                                className="p-1 rounded-lg bg-stone-900 hover:bg-red-950/80 border border-stone-800 hover:border-red-500/50 text-stone-400 hover:text-red-300 transition-colors cursor-pointer"
+                              >
+                                <Trash className="w-3.5 h-3.5" />
+                              </button>
+                            )}
+                          </div>
+                        </div>
+                        <p className="text-stone-200 leading-relaxed whitespace-pre-line">
+                          {entry.details}
+                        </p>
+                      </div>
                     </div>
-                  </div>
-                );
-              })
+                  );
+                })}
+
+                <PaginationBar
+                  currentPage={recordsPage}
+                  totalItems={filteredServiceRecords.length}
+                  pageSize={SERVICE_RECORDS_PER_PAGE}
+                  onPageChange={setRecordsPage}
+                  itemLabel="records"
+                />
+              </>
             )}
           </div>
         </div>

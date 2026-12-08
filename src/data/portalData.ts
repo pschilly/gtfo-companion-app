@@ -947,6 +947,7 @@ export function buildDefaultCompanionPermissions(
       assets: true,
       core_assets: isCore,
       hero_images: isCouncil,
+      awards_manage: isCouncil,
     },
     crud: {
       announcements: {
@@ -1020,6 +1021,14 @@ export function buildDefaultCompanionPermissions(
         can_update: isCouncil,
         can_delete: isCouncil,
       },
+      awards: {
+        can_view: isCouncil,
+        can_create: isCouncil,
+        can_update: isCouncil,
+        can_delete: isCouncil,
+        can_reorder: isCouncil,
+        can_manage: isCouncil,
+      },
     },
   };
 }
@@ -1078,6 +1087,7 @@ export function normalizeCompanionPermissions(
       statistics: mergeBoolGroup(defaults.crud.statistics, rawCrud.statistics),
       roster: mergeBoolGroup(defaults.crud.roster, rawCrud.roster),
       hero_images: mergeBoolGroup(defaults.crud.hero_images, rawCrud.hero_images),
+      awards: mergeBoolGroup(defaults.crud.awards, rawCrud.awards),
     },
   };
 }

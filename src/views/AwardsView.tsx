@@ -9,6 +9,7 @@ import {
   X,
 } from '@phosphor-icons/react';
 import { PageHeader } from '../components/PageHeader';
+import { PaginationBar } from '../components/PaginationBar';
 import { RibbonRack } from '../components/RibbonRack';
 import { STATIC_CONFIG } from '../config/constants';
 import { useApp } from '../context/AppContext';
@@ -25,9 +26,12 @@ const HtmlRenderer: React.FC<{ html: string; className?: string }> = ({ html, cl
   );
 };
 
+const AWARDS_PER_PAGE = 8;
+
 export const AwardsView: React.FC = () => {
   const { memberProfile, setActiveTab } = useApp();
   const [selectedCategory, setSelectedCategory] = useState<string>('all');
+  const [currentPage, setCurrentPage] = useState<number>(1);
   const [inspectedAward, setInspectedAward] = useState<MemberAward | null>(null);
 
   useEffect(() => {
@@ -71,6 +75,15 @@ export const AwardsView: React.FC = () => {
     if (selectedCategory === 'all') return awards;
     return awards.filter((a) => a.category === selectedCategory);
   }, [awards, selectedCategory]);
+
+  useEffect(() => {
+    setCurrentPage(1);
+  }, [selectedCategory, awards.length]);
+
+  const paginatedAwards = useMemo(() => {
+    const start = (currentPage - 1) * AWARDS_PER_PAGE;
+    return filteredAwards.slice(start, start + AWARDS_PER_PAGE);
+  }, [filteredAwards, currentPage]);
 
   return (
     <div className="space-y-6 pb-8 w-full max-w-[2400px] mx-auto">
@@ -214,8 +227,9 @@ export const AwardsView: React.FC = () => {
           </div>
         </div>
       ) : (
-        <div className="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-3 2xl:grid-cols-4 gap-5">
-          {filteredAwards.map((aw) => (
+        <div className="space-y-5">
+          <div className="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-3 2xl:grid-cols-4 gap-5">
+            {paginatedAwards.map((aw) => (
             <div
               key={aw.id}
               className="p-6 rounded-2xl bg-stone-900/90 border border-stone-800 hover:border-stone-700 transition-all flex flex-col justify-between space-y-4 shadow-xl"
@@ -347,6 +361,15 @@ export const AwardsView: React.FC = () => {
               })()}
             </div>
           ))}
+          </div>
+
+          <PaginationBar
+            currentPage={currentPage}
+            totalItems={filteredAwards.length}
+            pageSize={AWARDS_PER_PAGE}
+            onPageChange={setCurrentPage}
+            itemLabel="awards"
+          />
         </div>
       )}
 

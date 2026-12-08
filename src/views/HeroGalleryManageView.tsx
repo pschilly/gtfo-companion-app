@@ -725,7 +725,7 @@ export const HeroGalleryManageView: React.FC = () => {
       <PageHeader
         ariaLabel="Hero Gallery Management breadcrumb"
         breadcrumbs={[
-          { label: 'S4 - Logistics', icon: <Warehouse className="w-3.5 h-3.5" /> },
+          { label: 'S5 - Administration', icon: <Warehouse className="w-3.5 h-3.5" /> },
           { label: 'Hero Gallery', icon: <Images className="w-3.5 h-3.5" /> },
         ]}
         title="Hero Gallery Management"

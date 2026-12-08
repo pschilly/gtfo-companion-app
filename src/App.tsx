@@ -14,6 +14,7 @@ import { openExternalUrl } from './services/tauriBridge';
 import { CompanionSectionKey, NavigationTab } from './types';
 import { AirframesView } from './views/AirframesView';
 import { AssetManagerView } from './views/AssetManagerView';
+import { AwardsManageView } from './views/AwardsManageView';
 import { AwardsView } from './views/AwardsView';
 import { ChecklistView } from './views/ChecklistView';
 import { DashboardView } from './views/DashboardView';
@@ -52,6 +53,7 @@ const TAB_SECTION_MAP: Partial<Record<NavigationTab, CompanionSectionKey>> = {
   liveries: 'assets',
   mods: 'assets',
   hero_images: 'hero_images',
+  awards_manage: 'awards_manage',
 };
 
 const MainShell: React.FC = () => {
@@ -239,6 +241,7 @@ const MainShell: React.FC = () => {
                 <AssetManagerView searchQuery={searchQuery} />
               )}
               {activeTab === 'hero_images' && <HeroGalleryManageView />}
+              {activeTab === 'awards_manage' && <AwardsManageView />}
               {activeTab === 'settings' && <SettingsView />}
             </>
           )}

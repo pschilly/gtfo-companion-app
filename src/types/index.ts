@@ -36,7 +36,8 @@ export type NavigationTab =
   | 'training_missions'
   | 'training_maps'
   | 'statistics'
-  | 'hero_images';
+  | 'hero_images'
+  | 'awards_manage';
 
 export type StatisticsSubTab = 'overview' | 'lso_board' | 'rso_board';
 
@@ -247,7 +248,8 @@ export type CompanionSectionKey =
   | 'statistics_rso'
   | 'assets'
   | 'core_assets'
-  | 'hero_images';
+  | 'hero_images'
+  | 'awards_manage';
 
 export type CompanionViewPermissions = Record<CompanionSectionKey, boolean>;
 
@@ -257,6 +259,15 @@ export interface HeroImagesPermissions {
   can_approve: boolean;
   can_update: boolean;
   can_delete: boolean;
+}
+
+export interface AwardsManagePermissions {
+  can_view: boolean;
+  can_create: boolean;
+  can_update: boolean;
+  can_delete: boolean;
+  can_reorder: boolean;
+  can_manage: boolean;
 }
 
 export interface CompanionPermissions {
@@ -325,6 +336,7 @@ export interface CompanionPermissions {
       can_process_applicants?: boolean;
     };
     hero_images: HeroImagesPermissions;
+    awards: AwardsManagePermissions;
   };
 }
 
