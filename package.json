@@ -1,7 +1,7 @@
 {
   "name": "gtfo-companion-app",
   "private": true,
-  "version": "0.0.38",
+  "version": "0.0.39",
   "description": "GTFO Companion App",
   "updatePolicy": {
     "minRequiredVersion": null,

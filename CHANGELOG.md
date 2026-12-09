@@ -2,6 +2,16 @@
 
 All notable changes to the GTFO Companion App are documented in this file.
 
+## [0.0.39] - 2026-12-09
+- **Flight Plans Section & Plan Deletion**:
+  - Renamed the **Air Traffic Control** navigation section and workbench labels to **Flight Plans** across the sidebar, page header, home widgets, search, notifications, and mission modals (keeping ATC-filing badges and `SUP-ATC` billet labels intact).
+  - Added policy-gated **Delete Plan** controls (both list-row quick delete and detail-header button with confirmation modal and ATC-filed warning) to **Flight Plans → My Plans**, and synced map Flight Planner deletions back to **My Plans**.
+- **Local System Time Standardization**:
+  - Fixed the **Filed** timestamp badge in **Flight Plans** mislabeling local time with a `Z` suffix and updated hover tooltips to display formatted local date, time, and timezone.
+  - Standardized real-world timestamps and schedule inputs across **Campaigns**, **Event Calendar**, **Training Missions**, **LSO/RSO Pass Details**, and the **Upcoming Sorties** widget to display in each user's local system timezone.
+- **Notification Baselining**:
+  - Seeded baseline seen-notification fingerprints on fresh installs / first sync so new users are not flooded with historical alerts.
+
 ## [0.0.38] - 2026-12-09
 - **S1 - Personnel Transfer Requests**:
   - Added full **Transfer Requests** workflow under **S1 - Personnel** supporting both **Squadron Transfers** and **Group Transfers** (`CORE` / `Community`).
