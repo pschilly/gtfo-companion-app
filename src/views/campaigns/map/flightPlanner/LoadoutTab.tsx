@@ -966,7 +966,18 @@ export const LoadoutTab: React.FC<LoadoutTabProps> = ({
                           <button
                             type="button"
                             onClick={() => {
-                              applyStationsAndCompile({ ...(preset.stations || {}) });
+                              const cleaned = sanitizeF16Stations(afKey, { ...(preset.stations || {}) });
+                              const summary = compileLoadoutSummary(cleaned, loadoutCfg);
+                              onMutatePlan((p) => ({
+                                ...p,
+                                station_loadout: cleaned,
+                                loadout: summary,
+                                formatted_loadout: summary,
+                                ...(preset.gun ? { gun_loadout: preset.gun } : {}),
+                                ...(preset.countermeasures
+                                  ? { countermeasures_loadout: preset.countermeasures }
+                                  : {}),
+                              }));
                               setShowLoadPresetModal(false);
                             }}
                             className="px-2.5 py-1 rounded bg-amber-500 hover:bg-amber-400 text-stone-950 text-xs font-bold cursor-pointer"

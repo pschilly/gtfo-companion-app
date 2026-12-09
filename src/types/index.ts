@@ -612,6 +612,7 @@ export interface FlightPlanDetail extends FlightPlanSummary {
   f14_plot_lines_settings?: Record<string, any> | null;
   jf17_airspace_settings?: Record<string, any> | null;
   overhead_pattern?: Record<string, any> | null;
+  sequence_colors?: Record<number, string> | null;
   comm1?: FlightPlanCommsEntry[];
   comm2?: FlightPlanCommsEntry[];
   comms_ladder_by_radio?: Record<string, FlightPlanCommsEntry[]>;

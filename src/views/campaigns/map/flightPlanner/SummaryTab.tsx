@@ -403,12 +403,23 @@ export const SummaryTab: React.FC<SummaryTabProps> = ({
           <select
             disabled={!canEdit}
             value={plan.tasking_id ?? ''}
-            onChange={(e) =>
+            onChange={(e) => {
+              const nextTaskingId = e.target.value ? Number(e.target.value) : null;
+              const matchedTasking = nextTaskingId
+                ? mapData.taskings.find((t) => Number(t.id) === nextTaskingId) || null
+                : null;
               onMutatePlan((p) => ({
                 ...p,
-                tasking_id: e.target.value ? Number(e.target.value) : null,
-              }))
-            }
+                tasking_id: nextTaskingId,
+                tasking: matchedTasking
+                  ? {
+                      id: matchedTasking.id,
+                      name: matchedTasking.name || matchedTasking.label,
+                      label: matchedTasking.label,
+                    }
+                  : null,
+              }));
+            }}
             className="w-full rounded-md border border-stone-700 bg-stone-900 text-stone-200 text-xs py-1.5 px-2 focus:border-amber-400 focus:outline-none disabled:opacity-60"
           >
             <option value="">— Select Tasking —</option>

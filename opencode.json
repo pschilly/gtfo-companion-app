@@ -1,0 +1,16 @@
+{
+  "$schema": "https://opencode.ai",
+  "references": {
+    "laravel-api": {
+      "path": "E:/Code/globaltaskforceoverlord",
+      "description": "Laravel backend (legacy web views being migrated to Tauri; transitioning to API-only)"
+    }
+  },
+  "permissions": [
+    {
+      "action": "external_directory",
+      "resource": "E:/Code/globaltaskforceoverlord/**",
+      "effect": "allow"
+    }
+  ]
+}

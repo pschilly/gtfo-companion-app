@@ -464,9 +464,9 @@ export const FlightPlannerDrawer: React.FC<FlightPlannerDrawerProps> = ({
         is_opfor: Boolean(plan.is_opfor),
         mission_id: plan.mission_id || null,
         sortie_id: plan.sortie_id || null,
-        tasking: plan.tasking || null,
+        tasking_id: plan.tasking_id ?? null,
         flight_rules: plan.flight_rules || 'AUTO',
-        coordinate_format: plan.coordinate_format || 'LLDM',
+        coordinate_format: plan.coordinate_format || 'LATLON',
         launch_time: plan.launch_time || null,
         fuel_amount: plan.fuel_amount ?? null,
         loadout: plan.loadout || null,
@@ -560,20 +560,32 @@ export const FlightPlannerDrawer: React.FC<FlightPlannerDrawerProps> = ({
         }
 
         // Update summary item in allPlans / myPlans
+        const savedPlan = res.plan;
         const updateSummaryList = (list: typeof allPlans) =>
           list.map((item) =>
             Number(item.id) === Number(targetPlan.id) ||
             Number(item.flight_plan_id) === Number(targetPlan.id)
               ? {
                   ...item,
-                  callsign: targetPlan.callsign || targetPlan.name || item.callsign,
-                  name: targetPlan.name || targetPlan.callsign || item.name,
-                  is_opfor: Boolean(targetPlan.is_opfor),
-                  color: targetPlan.color || item.color,
+                  callsign: savedPlan.callsign || targetPlan.callsign || targetPlan.name || item.callsign,
+                  name: savedPlan.name || targetPlan.name || targetPlan.callsign || item.name,
+                  is_opfor: Boolean(savedPlan.is_opfor ?? targetPlan.is_opfor),
+                  color: savedPlan.color || targetPlan.color || item.color,
                   points_count: (targetPlan.route_points || []).length,
                   has_plan: (targetPlan.route_points || []).length > 0,
-                  airframe_name: selectedAirframe?.name || item.airframe_name,
-                  airframe_abbr: selectedAirframe?.abbreviation || item.airframe_abbr,
+                  airframe_id: savedPlan.airframe_id ?? targetPlan.airframe_id ?? item.airframe_id,
+                  airframe_name: savedPlan.airframe?.name || selectedAirframe?.name || item.airframe_name,
+                  airframe_abbr: savedPlan.airframe?.abbreviation || selectedAirframe?.abbreviation || item.airframe_abbr,
+                  mission_id: savedPlan.mission_id ?? null,
+                  mission_name: savedPlan.mission?.name ?? null,
+                  sortie_id: savedPlan.sortie_id ?? null,
+                  sortie_name: savedPlan.sortie?.name ?? null,
+                  tasking_id: savedPlan.tasking_id ?? null,
+                  tasking_label:
+                    (savedPlan.tasking as any)?.label ||
+                    (savedPlan.tasking as any)?.name ||
+                    null,
+                  updated_at: savedPlan.updated_at || item.updated_at,
                 }
               : item
           );
@@ -771,6 +783,7 @@ export const FlightPlannerDrawer: React.FC<FlightPlannerDrawerProps> = ({
         baseUrl,
         mapData.campaign.id,
         {
+          name: isOpfor ? 'RED DRAFT 1' : 'NEW FLIGHT 1',
           callsign: isOpfor ? 'RED DRAFT 1' : 'NEW FLIGHT 1',
           airframe_id: defaultAf?.id || null,
           is_opfor: isOpfor,
