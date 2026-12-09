@@ -164,6 +164,30 @@ export async function deleteCampaignMission(
   );
 }
 
+export interface PublishMissionDiscordResponse {
+  success: boolean;
+  action: 'published' | 'synced';
+  mission_id: number;
+  discord_thread_id?: string | null;
+  discord_thread_url?: string | null;
+  message?: string;
+}
+
+export async function publishCampaignMissionToDiscord(
+  portalBaseUrl: string,
+  campaignId: number,
+  missionId: number,
+  token?: string
+): Promise<PublishMissionDiscordResponse> {
+  const base = normalizeCompanionBaseUrl(portalBaseUrl);
+  return await sendPortalApiRequest<PublishMissionDiscordResponse>(
+    `${base}/campaigns/${campaignId}/missions/${missionId}/publish-discord`,
+    'POST',
+    undefined,
+    token
+  );
+}
+
 export async function createMissionSortie(
   portalBaseUrl: string,
   campaignId: number,

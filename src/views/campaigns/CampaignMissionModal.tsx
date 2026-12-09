@@ -5,6 +5,7 @@ import {
   AirplaneTilt,
   ArrowDown,
   ArrowSquareOut,
+  ArrowsClockwise,
   ArrowsInSimple,
   ArrowsOutSimple,
   ArrowUp,
@@ -49,6 +50,7 @@ import {
   deleteMissionSortie,
   MissionAorInput,
   MissionFrequencyInput,
+  publishCampaignMissionToDiscord,
   SortieMutationPayload,
   updateCampaignMission,
   updateMissionSortie,
@@ -328,6 +330,8 @@ export const CampaignMissionModal: React.FC<CampaignMissionModalProps> = ({
     refreshCampaigns,
     syncCalendarEvents,
     devPermissionOverrides,
+    addLog,
+    addNotification,
   } = useApp();
   const [activeSection, setActiveSection] = useState<MissionModalSection>(initialSection);
   const [lightboxImage, setLightboxImage] = useState<{ url: string; title: string } | null>(null);
@@ -776,6 +780,44 @@ export const CampaignMissionModal: React.FC<CampaignMissionModalProps> = ({
     setCallsignOverrides({});
   }, [initialSection, mission.id]);
 
+  const [isPublishingDiscord, setIsPublishingDiscord] = useState(false);
+  const [discordStatusNotice, setDiscordStatusNotice] = useState<{
+    level: 'success' | 'error';
+    message: string;
+  } | null>(null);
+
+  const handlePublishMissionDiscord = async () => {
+    setIsPublishingDiscord(true);
+    setDiscordStatusNotice(null);
+    const baseUrl = settings.memberPortalApiUrl || STATIC_CONFIG.portalBaseUrl;
+    try {
+      const res = await publishCampaignMissionToDiscord(
+        baseUrl,
+        campaign.id,
+        mission.id,
+        userSession?.accessToken
+      );
+      await refreshCampaigns();
+      const title = res.action === 'synced' ? 'Discord Thread Synced' : 'Published to Discord';
+      const msg = res.message || `${mission.name} has been synced to Discord.`;
+      addLog('success', 'PORTAL', `${title}: ${mission.name}`);
+      addNotification({
+        title,
+        message: msg,
+        category: 'flight_plan',
+        fingerprint: `mission:discord:${mission.id}:${Date.now()}`,
+      });
+      setDiscordStatusNotice({ level: 'success', message: msg });
+      window.setTimeout(() => setDiscordStatusNotice(null), 4500);
+    } catch (err) {
+      const msg = err instanceof Error ? err.message : 'Unable to publish mission to Discord.';
+      addLog('error', 'PORTAL', `Discord publish failed for "${mission.name}": ${msg}`);
+      setDiscordStatusNotice({ level: 'error', message: msg });
+    } finally {
+      setIsPublishingDiscord(false);
+    }
+  };
+
   const handleAttendeeCallsignSaved = async (attendeeId: number, newCallsign: string) => {
     setCallsignOverrides((prev) => ({
       ...prev,
@@ -997,6 +1039,35 @@ export const CampaignMissionModal: React.FC<CampaignMissionModalProps> = ({
                   </button>
                 )}
 
+                {canInlineEditMission && (
+                  <button
+                    type="button"
+                    disabled={isPublishingDiscord}
+                    onClick={() => void handlePublishMissionDiscord()}
+                    className="px-2.5 py-1.5 rounded-xl bg-indigo-500/20 hover:bg-indigo-500/30 border border-indigo-400/45 text-indigo-200 text-xs font-semibold flex items-center gap-1.5 transition-colors cursor-pointer disabled:opacity-50"
+                    title={
+                      mission.discordThreadUrl
+                        ? 'Sync mission briefing & intel changes to existing Discord thread'
+                        : 'Publish this mission briefing thread to Discord'
+                    }
+                  >
+                    {isPublishingDiscord ? (
+                      <CircleNotch className="w-3.5 h-3.5 animate-spin" />
+                    ) : mission.discordThreadUrl ? (
+                      <ArrowsClockwise className="w-3.5 h-3.5" />
+                    ) : (
+                      <DiscordLogo className="w-4 h-4" weight="fill" />
+                    )}
+                    <span className="hidden sm:inline">
+                      {isPublishingDiscord
+                        ? 'Publishing...'
+                        : mission.discordThreadUrl
+                          ? 'Sync Discord'
+                          : 'Publish to Discord'}
+                    </span>
+                  </button>
+                )}
+
                 {onOpenOnMap && (
                   <button
                     type="button"
@@ -1052,6 +1123,33 @@ export const CampaignMissionModal: React.FC<CampaignMissionModalProps> = ({
             </button>
           </div>
         </div>
+
+        {/* Discord Publish / Sync Status Banner */}
+        {!minimized && discordStatusNotice && (
+          <div
+            className={`px-4 py-2 border-b text-xs flex items-center justify-between gap-2 shrink-0 ${
+              discordStatusNotice.level === 'success'
+                ? 'bg-emerald-950/75 border-emerald-500/35 text-emerald-200'
+                : 'bg-red-950/75 border-red-500/35 text-red-200'
+            }`}
+          >
+            <span className="flex items-center gap-2 min-w-0">
+              {discordStatusNotice.level === 'success' ? (
+                <CheckCircle className="w-4 h-4 text-emerald-400 shrink-0" weight="fill" />
+              ) : (
+                <WarningCircle className="w-4 h-4 text-red-400 shrink-0" weight="fill" />
+              )}
+              <span className="truncate">{discordStatusNotice.message}</span>
+            </span>
+            <button
+              type="button"
+              onClick={() => setDiscordStatusNotice(null)}
+              className="p-0.5 rounded hover:bg-white/10 cursor-pointer shrink-0"
+            >
+              <X className="w-3.5 h-3.5" />
+            </button>
+          </div>
+        )}
 
         {/* ==================== TWO-PANE SIDEBAR + CONTENT BODY ==================== */}
         {!minimized && (

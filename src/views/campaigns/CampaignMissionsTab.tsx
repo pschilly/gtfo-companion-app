@@ -8,6 +8,7 @@ import {
   CircleNotch,
   Clock,
   Coins,
+  DiscordLogo,
   MagnifyingGlass,
   MapTrifold,
   PencilSimple,
@@ -28,6 +29,7 @@ import {
   fetchCampaignMissionOptions,
   MissionMutationPayload,
   MissionOptionsResponse,
+  publishCampaignMissionToDiscord,
   updateCampaignMission,
 } from '../../services/campaignCrudService';
 import { CampaignItem, CampaignMissionItem } from '../../types';
@@ -74,6 +76,7 @@ export const CampaignMissionsTab: React.FC<CampaignMissionsTabProps> = ({
   const [isSavingMission, setIsSavingMission] = useState(false);
   const [missionFormError, setMissionFormError] = useState<string | null>(null);
   const [deletingMissionId, setDeletingMissionId] = useState<number | null>(null);
+  const [publishingDiscordMissionId, setPublishingDiscordMissionId] = useState<number | null>(null);
   const [missionPendingDelete, setMissionPendingDelete] = useState<CampaignMissionItem | null>(null);
   const [deleteError, setDeleteError] = useState<string | null>(null);
 
@@ -171,6 +174,36 @@ export const CampaignMissionsTab: React.FC<CampaignMissionsTabProps> = ({
       setMissionFormError(msg);
     } finally {
       setIsSavingMission(false);
+    }
+  };
+
+  const handlePublishMissionDiscord = async (mission: CampaignMissionItem) => {
+    setPublishingDiscordMissionId(mission.id);
+    const baseUrl = settings.memberPortalApiUrl || STATIC_CONFIG.portalBaseUrl;
+    try {
+      const res = await publishCampaignMissionToDiscord(
+        baseUrl,
+        campaign.id,
+        mission.id,
+        userSession?.accessToken
+      );
+      await refreshCampaigns();
+      const title = res.action === 'synced' ? 'Discord Thread Synced' : 'Published to Discord';
+      const msg = res.message || `"${mission.name}" has been synced to Discord.`;
+      addLog('success', 'PORTAL', `${title}: ${mission.name}`);
+      addNotification({
+        title,
+        message: msg,
+        category: 'flight_plan',
+        fingerprint: `mission:discord:${mission.id}:${Date.now()}`,
+      });
+      showToast('success', title, msg);
+    } catch (err) {
+      const msg = err instanceof Error ? err.message : 'Unable to publish mission to Discord.';
+      addLog('error', 'PORTAL', `Discord publish failed for "${mission.name}": ${msg}`);
+      showToast('error', 'Discord Publish Failed', msg);
+    } finally {
+      setPublishingDiscordMissionId(null);
     }
   };
 
@@ -337,6 +370,23 @@ export const CampaignMissionsTab: React.FC<CampaignMissionsTabProps> = ({
           <div className="flex flex-wrap items-center gap-2 shrink-0">
             {canManageMissions && (
               <>
+                <button
+                  type="button"
+                  disabled={publishingDiscordMissionId === mission.id}
+                  onClick={() => void handlePublishMissionDiscord(mission)}
+                  className="p-2 rounded-xl bg-indigo-500/15 hover:bg-indigo-500/25 border border-indigo-500/35 text-indigo-300 hover:text-indigo-200 transition-colors cursor-pointer disabled:opacity-50"
+                  title={
+                    mission.discordThreadUrl
+                      ? 'Sync Discord Thread'
+                      : 'Publish Mission to Discord'
+                  }
+                >
+                  {publishingDiscordMissionId === mission.id ? (
+                    <CircleNotch className="w-3.5 h-3.5 animate-spin" />
+                  ) : (
+                    <DiscordLogo className="w-3.5 h-3.5" weight="fill" />
+                  )}
+                </button>
                 <button
                   type="button"
                   onClick={() => {
