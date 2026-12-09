@@ -685,7 +685,7 @@ export const TopBar: React.FC<TopBarProps> = ({ searchQuery, onSearchChange }) =
                               </div>
                             </div>
                             <div className="flex items-center gap-1.5 text-xs text-stone-500 group-hover:text-amber-400 shrink-0">
-                              <span className="hidden sm:inline text-xs font-medium">Open in ATC</span>
+                              <span className="hidden sm:inline text-xs font-medium">Open Plan</span>
                               <ArrowRight className="w-3.5 h-3.5" />
                             </div>
                           </div>

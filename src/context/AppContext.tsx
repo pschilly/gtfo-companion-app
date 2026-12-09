@@ -9,6 +9,7 @@ import {
   setLiveSquadronsRegistry,
 } from '../data/portalData';
 import {
+  deleteFlightPlan as deleteFlightPlanApi,
   fetchMemberFlightPlans,
   fetchActiveSortieFlightPlans,
   fetchFlightPlanDetail,
@@ -221,6 +222,7 @@ interface AppContextValue {
   refreshPendingHeroImagesCount: () => Promise<void>;
   fetchFiledPlans: (options?: FetchFiledFlightPlansOptions) => Promise<FlightPlanSummary[]>;
   loadFlightPlanDetail: (idOrIdentifier: string | number) => Promise<FlightPlanDetail>;
+  deleteFlightPlan: (idOrIdentifier: string | number) => Promise<void>;
   saveRouteToDcs: (theatre: string, luaContent: string) => Promise<RoutePresetInstallResult>;
   copyDcsRoutePresetsPathToClipboard: () => Promise<string>;
   saveDtcCartridgeDirect: (fileName: string, content: string, subfolder?: string) => Promise<string>;
@@ -4181,9 +4183,47 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     async (idOrIdentifier: string | number): Promise<FlightPlanDetail> => {
       const baseUrl = settings.memberPortalApiUrl || STATIC_CONFIG.portalBaseUrl;
       const token = userSession?.accessToken;
-      return await fetchFlightPlanDetail(baseUrl, idOrIdentifier, token);
+      const discordId = userSession?.id || memberProfile.discordId || null;
+      return await fetchFlightPlanDetail(baseUrl, idOrIdentifier, token, discordId);
     },
-    [settings.memberPortalApiUrl, userSession?.accessToken]
+    [settings.memberPortalApiUrl, userSession?.accessToken, userSession?.id, memberProfile.discordId]
+  );
+
+  const deleteFlightPlan = useCallback(
+    async (idOrIdentifier: string | number): Promise<void> => {
+      const baseUrl = settings.memberPortalApiUrl || STATIC_CONFIG.portalBaseUrl;
+      const token = userSession?.accessToken;
+      const discordId = userSession?.id || memberProfile.discordId || null;
+
+      await deleteFlightPlanApi(baseUrl, idOrIdentifier, { discordId, token });
+
+      const target = String(idOrIdentifier).toLowerCase();
+      const matchesDeleted = (plan: FlightPlanSummary) =>
+        String(plan.id).toLowerCase() === target ||
+        (Boolean(plan.identifier) && plan.identifier.toLowerCase() === target);
+
+      setMemberFlightPlans((prev) => prev.filter((p) => !matchesDeleted(p)));
+      setFiledFlightPlans((prev) => prev.filter((p) => !matchesDeleted(p)));
+      setActiveSortieFlightPlans((prev) => prev.filter((p) => !matchesDeleted(p)));
+      setMemberFlightPlansMeta((prev) => ({
+        ...prev,
+        total: Math.max(0, prev.total - 1),
+      }));
+      setSelectedFlightPlanId((prev) =>
+        prev !== null && prev !== undefined && String(prev).toLowerCase() === target ? null : prev
+      );
+
+      addLog('info', 'ATC', `Deleted flight plan ${idOrIdentifier}.`);
+      void syncFlightPlans();
+    },
+    [
+      addLog,
+      memberProfile.discordId,
+      settings.memberPortalApiUrl,
+      syncFlightPlans,
+      userSession?.accessToken,
+      userSession?.id,
+    ]
   );
 
   const refreshTaskforceData = useCallback(async () => {
@@ -4630,6 +4670,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         refreshPendingHeroImagesCount,
         fetchFiledPlans,
         loadFlightPlanDetail,
+        deleteFlightPlan,
         saveRouteToDcs,
         copyDcsRoutePresetsPathToClipboard,
         saveDtcCartridgeDirect,

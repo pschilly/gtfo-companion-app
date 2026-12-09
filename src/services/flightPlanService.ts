@@ -267,6 +267,29 @@ export async function updateFlightPlanName(
 }
 
 /**
+ * F. DELETE /api/v1/companion/flight-plans/{id}
+ * Permanently deletes a flight plan (enforced by FlightPlanPolicy::delete).
+ */
+export async function deleteFlightPlan(
+  baseUrl: string,
+  idOrIdentifier: string | number,
+  options: { discordId?: string | null; token?: string | null } = {}
+): Promise<void> {
+  const cleanBase = normalizeCompanionBaseUrl(baseUrl);
+  const qs = options.discordId
+    ? `?discord_id=${encodeURIComponent(options.discordId)}`
+    : '';
+  const endpoint = `${cleanBase}/flight-plans/${encodeURIComponent(String(idOrIdentifier))}${qs}`;
+
+  try {
+    await sendPortalApiRequest(endpoint, 'DELETE', undefined, options.token || undefined);
+  } catch (err: any) {
+    console.error('deleteFlightPlan API error:', err);
+    throw new Error(err?.message || 'Failed to delete flight plan');
+  }
+}
+
+/**
  * C. GET /api/v1/companion/flight-plans/{id_or_identifier}
  */
 export async function fetchFlightPlanDetail(

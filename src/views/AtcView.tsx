@@ -35,6 +35,7 @@ import {
   Sparkle,
   Target,
   Terminal,
+  Trash,
   User,
   WarningCircle,
 } from '@phosphor-icons/react';
@@ -74,7 +75,25 @@ function formatFiledTime(isoString?: string | null): string {
   try {
     const d = new Date(isoString);
     if (isNaN(d.getTime())) return isoString;
-    return d.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit', hour12: false }) + 'Z';
+    return d.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
+  } catch {
+    return isoString;
+  }
+}
+
+function formatFiledDateTime(isoString?: string | null): string {
+  if (!isoString) return '';
+  try {
+    const d = new Date(isoString);
+    if (isNaN(d.getTime())) return isoString;
+    return d.toLocaleString([], {
+      month: 'short',
+      day: 'numeric',
+      year: 'numeric',
+      hour: '2-digit',
+      minute: '2-digit',
+      timeZoneName: 'short',
+    });
   } catch {
     return isoString;
   }
@@ -250,6 +269,7 @@ export const AtcView: React.FC = () => {
     syncFlightPlans,
     fetchFiledPlans,
     loadFlightPlanDetail,
+    deleteFlightPlan,
     saveRouteToDcs,
     copyDcsRoutePresetsPathToClipboard,
     saveDtcCartridgeDirect,
@@ -456,6 +476,9 @@ export const AtcView: React.FC = () => {
   const [hasCopiedLua, setHasCopiedLua] = useState(false);
   const [hasCopiedDtc, setHasCopiedDtc] = useState(false);
   const [copiedWptIdx, setCopiedWptIdx] = useState<number | null>(null);
+  const [planPendingDelete, setPlanPendingDelete] = useState<FlightPlanSummary | FlightPlanDetail | null>(null);
+  const [isDeletingPlan, setIsDeletingPlan] = useState(false);
+  const [deleteError, setDeleteError] = useState<string | null>(null);
 
   // Fetch filed flight plans on mount
   useEffect(() => {
@@ -520,7 +543,10 @@ export const AtcView: React.FC = () => {
 
   // Fetch full details whenever the active selected plan changes
   useEffect(() => {
-    if (!activeSummary) return;
+    if (!activeSummary) {
+      setSelectedDetail(null);
+      return;
+    }
     let isCancelled = false;
 
     const fetchDetail = async () => {
@@ -1324,15 +1350,87 @@ export const AtcView: React.FC = () => {
     setTimeout(() => setCopiedWptIdx(null), 1800);
   };
 
+  const canDeletePlan = useCallback((plan?: FlightPlanSummary | FlightPlanDetail | null): boolean => {
+    if (!plan) return false;
+    if (typeof plan.can_delete === 'boolean') return plan.can_delete;
+    if (typeof (plan as FlightPlanDetail).can_edit === 'boolean') {
+      return (plan as FlightPlanDetail).can_edit === true;
+    }
+    return Boolean(plan.is_creator);
+  }, []);
+
+  const handleRequestDeletePlan = (plan: FlightPlanSummary | FlightPlanDetail) => {
+    setDeleteError(null);
+    setPlanPendingDelete(plan);
+  };
+
+  useEffect(() => {
+    if (!planPendingDelete) return;
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key === 'Escape' && !isDeletingPlan) {
+        setPlanPendingDelete(null);
+      }
+    };
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  }, [planPendingDelete, isDeletingPlan]);
+
+  const handleConfirmDeletePlan = async () => {
+    if (!planPendingDelete || isDeletingPlan) return;
+    const targetPlan = planPendingDelete;
+    const targetKey = targetPlan.id || targetPlan.identifier;
+    const displayLabel = targetPlan.callsign || targetPlan.name || targetPlan.identifier;
+
+    setIsDeletingPlan(true);
+    setDeleteError(null);
+    try {
+      await deleteFlightPlan(targetKey);
+
+      const remaining = filteredPlans.filter(
+        (p) => !isPlanMatch(p, targetPlan.id) && !isPlanMatch(p, targetPlan.identifier)
+      );
+      const deletingSelected =
+        isPlanMatch(targetPlan as FlightPlanSummary, selectedPlanId) ||
+        (activeSummary &&
+          (isPlanMatch(activeSummary, targetPlan.id) || isPlanMatch(activeSummary, targetPlan.identifier)));
+
+      if (deletingSelected) {
+        const nextPlan = remaining[0];
+        if (nextPlan) {
+          setSelectedPlanId(nextPlan.id);
+          setSelectedFlightPlanId(nextPlan.id || nextPlan.identifier);
+        } else {
+          setSelectedPlanId('');
+          setSelectedDetail(null);
+          setSelectedFlightPlanId(null);
+        }
+      }
+
+      setPlanPendingDelete(null);
+      addNotification({
+        title: 'Flight Plan Deleted',
+        message: `Removed ${displayLabel}${targetPlan.identifier ? ` (#${targetPlan.identifier})` : ''}.`,
+        category: 'flight_plan',
+        actionTab: 'atc',
+      });
+    } catch (err: any) {
+      const msg = err?.message || 'Failed to delete flight plan.';
+      setDeleteError(msg);
+      addLog('error', 'ATC', `Failed to delete flight plan ${displayLabel}: ${msg}`);
+    } finally {
+      setIsDeletingPlan(false);
+    }
+  };
+
   return (
     <div className="space-y-6 w-full max-w-[2400px] mx-auto">
       {/* Top Header Banner */}
       <PageHeader
-        ariaLabel="Air Traffic Control breadcrumb"
+        ariaLabel="Flight Plans breadcrumb"
         breadcrumbs={[
           { label: 'S2 - Operations', icon: <Crosshair className="w-3.5 h-3.5" /> },
           {
-            label: 'Air Traffic Control',
+            label: 'Flight Plans',
             icon: <Compass className="w-3.5 h-3.5" />,
           },
           {
@@ -1349,11 +1447,11 @@ export const AtcView: React.FC = () => {
                 : filedFlightPlans.length,
           },
         ]}
-        title="Operational Air Traffic Control"
-        subtitle="Centralized hub for filed flight plans, data cartridges, and route presets."
+        title="Flight Plans"
+        subtitle="Centralized hub for personal, mission, and ATC-filed flight plans, data cartridges, and route presets."
         actions={
           <>
-            <ShareLinkButton target={{ type: 'atc' }} label="Share ATC" className="h-10" />
+            <ShareLinkButton target={{ type: 'atc' }} label="Share Flight Plans" className="h-10" />
 
             <button
               onClick={() => syncFlightPlans()}
@@ -1575,6 +1673,11 @@ export const AtcView: React.FC = () => {
               filteredPlans.map((plan) => {
                 const isSelected = activeSummary?.id === plan.id || activeSummary?.identifier === plan.identifier;
                 const hasColor = plan.color || '#3b82f6';
+                const showRowDelete =
+                  viewMode === 'member' &&
+                  canDeletePlan(
+                    isSelected && selectedDetail && isPlanMatch(plan, selectedDetail.id) ? selectedDetail : plan
+                  );
 
                 return (
                   <div
@@ -1608,7 +1711,7 @@ export const AtcView: React.FC = () => {
                         {plan.is_filed ? (
                           <span
                             className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded bg-emerald-500/15 border border-emerald-500/30 text-emerald-400 text-[11px] font-semibold"
-                            title={`Filed with ATC at ${plan.filed_at || ''}`}
+                            title={plan.filed_at ? `Filed with ATC on ${formatFiledDateTime(plan.filed_at)}` : 'Filed with ATC'}
                           >
                             <span className="w-1.5 h-1.5 rounded-full bg-emerald-400 animate-pulse" />
                             <span>{formatFiledTime(plan.filed_at) ? `Filed ${formatFiledTime(plan.filed_at)}` : 'Filed'}</span>
@@ -1639,6 +1742,20 @@ export const AtcView: React.FC = () => {
                           >
                             <GlobeSimple weight="bold" className="w-3 h-3" />
                           </span>
+                        )}
+                        {showRowDelete && (
+                          <button
+                            type="button"
+                            onClick={(e) => {
+                              e.stopPropagation();
+                              handleRequestDeletePlan(plan);
+                            }}
+                            title="Delete flight plan"
+                            aria-label="Delete flight plan"
+                            className="inline-flex items-center justify-center w-5 h-5 rounded bg-stone-950/80 hover:bg-red-950/80 border border-stone-800 hover:border-red-700/70 text-stone-500 hover:text-red-300 transition-colors cursor-pointer"
+                          >
+                            <Trash weight="bold" className="w-3 h-3" />
+                          </button>
                         )}
                       </div>
                     </div>
@@ -1751,7 +1868,14 @@ export const AtcView: React.FC = () => {
                   <div className="flex flex-col items-end gap-2 shrink-0">
                     {/* Read-Only ATC Filing Badge */}
                     {selectedDetail.is_filed ? (
-                      <span className="px-3 py-1.5 rounded-lg bg-emerald-500/15 border border-emerald-500/30 text-emerald-400 text-xs font-semibold flex items-center gap-1.5 shadow-sm">
+                      <span
+                        className="px-3 py-1.5 rounded-lg bg-emerald-500/15 border border-emerald-500/30 text-emerald-400 text-xs font-semibold flex items-center gap-1.5 shadow-sm"
+                        title={
+                          selectedDetail.filed_at
+                            ? `Filed with ATC on ${formatFiledDateTime(selectedDetail.filed_at)}`
+                            : 'Filed with ATC'
+                        }
+                      >
                         <CheckCircle className="w-4 h-4 text-emerald-400 shrink-0" />
                         <span>Filed with ATC • {formatFiledTime(selectedDetail.filed_at)}</span>
                       </span>
@@ -1803,8 +1927,20 @@ export const AtcView: React.FC = () => {
                       }}
                       label="Share Plan"
                       size="sm"
-                      title="Copy clickable Discord/portal link to open this flight plan in ATC"
+                      title="Copy clickable Discord/portal link to open this flight plan"
                     />
+
+                    {viewMode === 'member' && canDeletePlan(selectedDetail) && (
+                      <button
+                        type="button"
+                        onClick={() => handleRequestDeletePlan(selectedDetail)}
+                        title="Permanently delete this flight plan"
+                        className="px-3 py-1.5 rounded-lg bg-red-950/60 hover:bg-red-900/70 border border-red-800/60 text-red-300 text-xs font-semibold flex items-center gap-1.5 transition-all cursor-pointer"
+                      >
+                        <Trash className="w-4 h-4 shrink-0" weight="bold" />
+                        <span>Delete Plan</span>
+                      </button>
+                    )}
                   </div>
                 </div>
 
@@ -3814,6 +3950,70 @@ export const AtcView: React.FC = () => {
           )}
         </div>
       </div>
+
+      {planPendingDelete && (
+        <div
+          className="fixed inset-0 z-50 bg-stone-950/85 backdrop-blur-sm flex items-center justify-center p-6"
+          onClick={() => {
+            if (!isDeletingPlan) setPlanPendingDelete(null);
+          }}
+        >
+          <div
+            className="bg-stone-900 border border-red-500/40 rounded-xl p-5 shadow-2xl max-w-sm w-full text-center space-y-4"
+            onClick={(e) => e.stopPropagation()}
+          >
+            <div className="size-12 rounded-full bg-red-500/10 border border-red-500/30 flex items-center justify-center mx-auto text-red-400">
+              <Trash className="size-6" weight="duotone" />
+            </div>
+            <div className="space-y-1.5">
+              <h4 className="text-sm font-bold text-white uppercase tracking-wider">
+                Delete Flight Plan
+              </h4>
+              <p className="text-xs text-stone-400">
+                Permanently delete{' '}
+                <strong className="text-stone-200">
+                  {planPendingDelete.callsign || planPendingDelete.name || planPendingDelete.identifier}
+                </strong>
+                {planPendingDelete.identifier ? (
+                  <>
+                    {' '}
+                    <span className="font-mono text-amber-400">#{planPendingDelete.identifier}</span>
+                  </>
+                ) : null}
+                ? This cannot be undone.
+              </p>
+              {planPendingDelete.is_filed && (
+                <p className="text-[11px] text-amber-300/90 bg-amber-500/10 border border-amber-500/30 rounded-lg px-2.5 py-1.5">
+                  This plan is currently filed with ATC and will also be removed from ATC Filed Plans.
+                </p>
+              )}
+              {deleteError && (
+                <p className="text-[11px] text-red-300 bg-red-950/60 border border-red-800/60 rounded-lg px-2.5 py-1.5">
+                  {deleteError}
+                </p>
+              )}
+            </div>
+            <div className="flex items-center justify-center gap-2 pt-1">
+              <button
+                type="button"
+                disabled={isDeletingPlan}
+                onClick={() => setPlanPendingDelete(null)}
+                className="px-3 py-1.5 rounded-lg bg-stone-800 hover:bg-stone-700 text-stone-300 text-xs font-semibold border border-stone-700 disabled:opacity-50 cursor-pointer"
+              >
+                Cancel
+              </button>
+              <button
+                type="button"
+                disabled={isDeletingPlan}
+                onClick={() => void handleConfirmDeletePlan()}
+                className="px-3 py-1.5 rounded-lg bg-red-600 hover:bg-red-500 text-white text-xs font-bold disabled:opacity-50 cursor-pointer"
+              >
+                {isDeletingPlan ? 'Deleting...' : 'Delete Plan'}
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
     </div>
   );
 };

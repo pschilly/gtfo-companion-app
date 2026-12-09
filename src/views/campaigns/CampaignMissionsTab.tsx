@@ -37,7 +37,7 @@ import { CampaignMissionCrudModal } from './CampaignMissionCrudModal';
 import { MissionModalSection } from './CampaignMissionModal';
 import {
   formatDateTimeShort,
-  formatZuluShort,
+  formatLocalDateTimeCompact,
   getMissionStatusBadgeClasses,
   renderResourceIcon,
 } from './utils';
@@ -501,7 +501,7 @@ export const CampaignMissionsTab: React.FC<CampaignMissionsTabProps> = ({
                       <div className="text-xs text-stone-400 flex items-center gap-2 flex-wrap">
                         <span className="flex items-center gap-1 font-mono text-stone-300">
                           <Clock className="w-3 h-3 text-amber-400" />
-                          {sortie.scheduledAt ? formatZuluShort(sortie.scheduledAt) : 'TBD'}
+                          {sortie.scheduledAt ? formatLocalDateTimeCompact(sortie.scheduledAt) : 'TBD'}
                         </span>
                         <span>&bull;</span>
                         <span className="tabular-nums">

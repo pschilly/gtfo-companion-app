@@ -40,7 +40,7 @@ export const HOME_WIDGET_CATALOG: HomeWidgetCatalogEntry[] = [
     title: 'Recently Filed Flight Plans',
     subtitle: 'Active ATC route clearances',
     description:
-      'Flight plans currently filed with ATC, opening directly into the Air Traffic Control workbench.',
+      'Flight plans currently filed with ATC, opening directly into the Flight Plans workbench.',
     defaultColSpan: 6,
     defaultEnabled: true,
   },

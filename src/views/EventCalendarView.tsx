@@ -93,18 +93,7 @@ function formatLocalTime(iso: string | null | undefined): string {
   if (!iso) return 'TBD';
   const d = new Date(iso);
   if (Number.isNaN(d.getTime())) return 'TBD';
-  const hh = String(d.getHours()).padStart(2, '0');
-  const mm = String(d.getMinutes()).padStart(2, '0');
-  return `${hh}:${mm}`;
-}
-
-function formatZuluTime(iso: string | null | undefined): string {
-  if (!iso) return '';
-  const d = new Date(iso);
-  if (Number.isNaN(d.getTime())) return '';
-  const hh = String(d.getUTCHours()).padStart(2, '0');
-  const mm = String(d.getUTCMinutes()).padStart(2, '0');
-  return `${hh}:${mm}Z`;
+  return d.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
 }
 
 function formatFullDateTime(iso: string | null | undefined): string {
@@ -118,6 +107,7 @@ function formatFullDateTime(iso: string | null | undefined): string {
     year: 'numeric',
     hour: '2-digit',
     minute: '2-digit',
+    timeZoneName: 'short',
   });
 }
 
@@ -1688,7 +1678,7 @@ export const EventCalendarView: React.FC = () => {
                         const hoverTooltip = [
                           `[${isCampaign ? 'OP' : 'TRG'}] ${ev.title || ev.name}`,
                           ev.subtitle || '',
-                          `${formatLocalTime(ev.scheduled_at)} (${formatZuluTime(ev.scheduled_at)}) • ${ev.attendee_count} Attending`,
+                          `${formatLocalTime(ev.scheduled_at)} • ${ev.attendee_count} Attending`,
                           ev.is_attending
                             ? `✓ Attending (${ev.my_rsvp?.airframe_name || 'Registered'})`
                             : '',
@@ -1767,7 +1757,7 @@ export const EventCalendarView: React.FC = () => {
               </span>
             </div>
             <span className="text-xs text-stone-500">
-              Times shown in your local timezone (with Zulu/UTC inside event details)
+              Times shown in your local system timezone
             </span>
           </div>
         </div>
@@ -1831,7 +1821,7 @@ export const EventCalendarView: React.FC = () => {
                         <span className="flex items-center gap-1 font-mono text-stone-300">
                           <Clock className="w-3.5 h-3.5 text-amber-400" />
                           <span>
-                            {formatFullDateTime(ev.scheduled_at)} ({formatZuluTime(ev.scheduled_at)})
+                            {formatFullDateTime(ev.scheduled_at)}
                           </span>
                         </span>
                         {ev.theatre && (
@@ -2040,9 +2030,6 @@ export const EventCalendarView: React.FC = () => {
                   </div>
                   <div className="text-xs font-semibold text-stone-100 mt-1">
                     {formatFullDateTime(selectedEvent.scheduled_at)}
-                  </div>
-                  <div className="text-xs font-mono text-amber-400/90 mt-0.5">
-                    Zulu: {formatZuluTime(selectedEvent.scheduled_at)}
                   </div>
                 </div>
 

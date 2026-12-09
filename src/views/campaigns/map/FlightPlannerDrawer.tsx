@@ -196,7 +196,7 @@ export const FlightPlannerDrawer: React.FC<FlightPlannerDrawerProps> = ({
   onClearRoute,
   onNotify,
 }) => {
-  const { settings } = useApp();
+  const { settings, syncFlightPlans } = useApp();
   const resolvedDcsSavedGamesPath = dcsSavedGamesPath || settings?.dcsSavedGamesPath;
   const resolvedDcsWorldRootPath = dcsWorldRootPath || settings?.dcsWorldRootPath;
 
@@ -897,6 +897,7 @@ export const FlightPlannerDrawer: React.FC<FlightPlannerDrawerProps> = ({
       onPlanChange(null);
       onMarkSaved();
       onNotify('success', 'Flight plan deleted.');
+      void syncFlightPlans();
     } catch (err: any) {
       onNotify('error', err?.message || 'Failed to delete flight plan.');
     } finally {

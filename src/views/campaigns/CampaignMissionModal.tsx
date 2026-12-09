@@ -67,10 +67,11 @@ import {
 } from '../../types';
 import {
   formatDateTimeShort,
-  formatZuluShort,
+  fromDatetimeLocalToIso,
   getMissionStatusBadgeClasses,
   renderResourceIcon,
   RESOURCE_STYLE_MAP,
+  toDatetimeLocalValue,
 } from './utils';
 
 export type MissionModalSection =
@@ -675,8 +676,8 @@ export const CampaignMissionModal: React.FC<CampaignMissionModalProps> = ({
     setSortieFormError(null);
     setSortieForm({
       name: s.name || '',
-      scheduled_at: s.scheduledAt ? s.scheduledAt.slice(0, 16) : '',
-      signup_cutoff_at: '',
+      scheduled_at: toDatetimeLocalValue(s.scheduledAt),
+      signup_cutoff_at: toDatetimeLocalValue(s.signupCutoffAt),
       allow_opfor: Boolean(s.allowOpfor),
       opfor_slots: s.opforSlots !== null && s.opforSlots !== undefined ? String(s.opforSlots) : '',
       game_master_slots: String(s.gameMasterSlots ?? 0),
@@ -695,8 +696,8 @@ export const CampaignMissionModal: React.FC<CampaignMissionModalProps> = ({
     const baseUrl = settings.memberPortalApiUrl || STATIC_CONFIG.portalBaseUrl;
     const payload: SortieMutationPayload = {
       name: sortieForm.name.trim() || undefined,
-      scheduled_at: sortieForm.scheduled_at || null,
-      signup_cutoff_at: sortieForm.signup_cutoff_at || null,
+      scheduled_at: fromDatetimeLocalToIso(sortieForm.scheduled_at),
+      signup_cutoff_at: fromDatetimeLocalToIso(sortieForm.signup_cutoff_at),
       allow_opfor: sortieForm.allow_opfor,
       opfor_slots: sortieForm.opfor_slots.trim() !== '' ? Number(sortieForm.opfor_slots) : null,
       game_master_slots: Math.max(0, Number(sortieForm.game_master_slots) || 0),
@@ -1251,11 +1252,6 @@ export const CampaignMissionModal: React.FC<CampaignMissionModalProps> = ({
                           ? formatDateTimeShort(mission.startTime)
                           : 'See Sortie Schedule')}
                     </div>
-                    {mission.startTime && (
-                      <div className="text-xs font-mono text-amber-400/90 mt-0.5">
-                        Zulu: {formatZuluShort(mission.startTime)}
-                      </div>
-                    )}
                   </div>
 
                   <div className="p-3.5 rounded-2xl bg-stone-950/90 border border-stone-800">
@@ -2120,7 +2116,7 @@ export const CampaignMissionModal: React.FC<CampaignMissionModalProps> = ({
                         />
                       </div>
                       <div>
-                        <label className="block text-[10px] uppercase text-stone-400 mb-0.5">Scheduled At (UTC)</label>
+                        <label className="block text-[10px] uppercase text-stone-400 mb-0.5">Scheduled At (Local)</label>
                         <input
                           type="datetime-local"
                           value={sortieForm.scheduled_at}
@@ -2129,7 +2125,7 @@ export const CampaignMissionModal: React.FC<CampaignMissionModalProps> = ({
                         />
                       </div>
                       <div>
-                        <label className="block text-[10px] uppercase text-stone-400 mb-0.5">Signup Cutoff (UTC)</label>
+                        <label className="block text-[10px] uppercase text-stone-400 mb-0.5">Signup Cutoff (Local)</label>
                         <input
                           type="datetime-local"
                           value={sortieForm.signup_cutoff_at}
@@ -2337,9 +2333,7 @@ export const CampaignMissionModal: React.FC<CampaignMissionModalProps> = ({
                                   <Clock className="w-3.5 h-3.5 text-amber-400" />
                                   <span>
                                     {sortie.scheduledAt
-                                      ? `${formatDateTimeShort(sortie.scheduledAt)} (${formatZuluShort(
-                                          sortie.scheduledAt
-                                        )})`
+                                      ? formatDateTimeShort(sortie.scheduledAt)
                                       : 'TBD'}
                                   </span>
                                 </span>
@@ -2662,8 +2656,7 @@ export const CampaignMissionModal: React.FC<CampaignMissionModalProps> = ({
                               </div>
                               {sortie.scheduledAt && (
                                 <p className="text-xs font-mono text-stone-400 mt-0.5">
-                                  Flown: {formatDateTimeShort(sortie.scheduledAt)} (
-                                  {formatZuluShort(sortie.scheduledAt)})
+                                  Flown: {formatDateTimeShort(sortie.scheduledAt)}
                                 </p>
                               )}
                             </div>
@@ -3061,7 +3054,7 @@ export const CampaignMissionModal: React.FC<CampaignMissionModalProps> = ({
                             onClick={() => handleOpenFlightPlanInAtc(plan.id)}
                             className="px-3 py-1.5 rounded-xl bg-amber-500/15 hover:bg-amber-500/25 border border-amber-500/35 text-amber-300 text-xs font-semibold shrink-0 transition-colors"
                           >
-                            Open in ATC &amp; DTC &rarr;
+                            Open Flight Plan &rarr;
                           </button>
                         </div>
                       ))}

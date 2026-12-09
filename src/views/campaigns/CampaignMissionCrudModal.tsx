@@ -33,6 +33,7 @@ import {
 import { CampaignMissionAor, CampaignMissionItem } from '../../types';
 import { AorMapDrawModal, AorMapDrawResult } from './AorMapDrawModal';
 import { fromMgrs, parseAnyCoordinate, toMgrs } from './map/geodesy';
+import { fromDatetimeLocalToIso, toDatetimeLocalValue } from './utils';
 
 interface CampaignMissionCrudModalProps {
   isOpen: boolean;
@@ -805,7 +806,7 @@ export const CampaignMissionCrudModal: React.FC<CampaignMissionCrudModalProps> =
         (sq) => sq.name === editingMission.squadronName
       );
       setSquadronId(matchedSq ? String(matchedSq.id) : '');
-      setStartTime(editingMission.startTime ? editingMission.startTime.slice(0, 16) : '');
+      setStartTime(toDatetimeLocalValue(editingMission.startTime));
       setPoints('0');
       setWeather(editingMission.weather || '');
       setLat(editingMission.lat !== null && editingMission.lat !== undefined ? String(editingMission.lat) : '');
@@ -892,7 +893,7 @@ export const CampaignMissionCrudModal: React.FC<CampaignMissionCrudModalProps> =
       type: type || null,
       status,
       squadron_id: squadronId ? Number(squadronId) : null,
-      start_time: startTime || null,
+      start_time: fromDatetimeLocalToIso(startTime),
       points: Math.round(Math.max(0, Number(points) || 0)),
       weather: weather.trim() || null,
       lat: lat.trim() !== '' ? Number(lat) : null,
@@ -1116,7 +1117,7 @@ export const CampaignMissionCrudModal: React.FC<CampaignMissionCrudModalProps> =
                 <div className="grid grid-cols-1 sm:grid-cols-4 gap-3">
                   <div className="sm:col-span-2">
                     <label className="block text-[11px] font-semibold uppercase tracking-wider text-stone-400 mb-1">
-                      Start Time (UTC)
+                      Start Time (Local)
                     </label>
                     <input
                       type="datetime-local"

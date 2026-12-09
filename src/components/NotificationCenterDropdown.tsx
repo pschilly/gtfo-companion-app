@@ -522,7 +522,7 @@ export const NotificationCenterDropdown: React.FC<NotificationCenterDropdownProp
                         <span className="text-xs text-amber-400 hover:text-amber-300 flex items-center gap-1 font-semibold">
                           <span>
                             {item.category === 'flight_plan'
-                              ? 'View in ATC'
+                              ? 'View Flight Plan'
                               : item.actionTab === 'awards'
                               ? 'View Award'
                               : item.category === 'announcement' &&

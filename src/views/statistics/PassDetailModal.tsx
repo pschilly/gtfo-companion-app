@@ -25,7 +25,7 @@ interface PassDetailModalProps {
   isOpen: boolean;
   board: GradingBoardType;
   pass: GradingPassDetail | null;
-  timezone: string;
+  timezone?: string;
   canManage: boolean;
   isLoading: boolean;
   isMutating: boolean;
@@ -41,7 +41,6 @@ export const PassDetailModal: React.FC<PassDetailModalProps> = ({
   isOpen,
   board,
   pass,
-  timezone,
   canManage,
   isLoading,
   isMutating,
@@ -107,15 +106,14 @@ export const PassDetailModal: React.FC<PassDetailModalProps> = ({
     const d = new Date(pass.pass_timestamp);
     if (Number.isNaN(d.getTime())) return null;
     try {
-      return new Intl.DateTimeFormat('en-GB', {
-        timeZone: timezone || 'UTC',
+      return new Intl.DateTimeFormat(undefined, {
         day: '2-digit',
         month: 'short',
         year: 'numeric',
         hour: '2-digit',
         minute: '2-digit',
         second: '2-digit',
-        hour12: false,
+        timeZoneName: 'short',
       }).format(d);
     } catch {
       return d.toISOString();
@@ -749,8 +747,7 @@ export const PassDetailModal: React.FC<PassDetailModalProps> = ({
               {/* Timestamp Footer */}
               {recordedFormatted && (
                 <div className="text-xs font-mono font-medium text-stone-400 text-center tracking-wide uppercase pt-1">
-                  Recorded on <span className="text-stone-200 font-bold">{recordedFormatted}</span> (
-                  {timezone})
+                  Recorded on <span className="text-stone-200 font-bold">{recordedFormatted}</span>
                 </div>
               )}
             </>

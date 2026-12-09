@@ -93,12 +93,11 @@ export const UpcomingSortiesWidget: React.FC<HomeWidgetProps> = ({ colSpan }) =>
             {eventsSlice.map((ev) => {
               const evDate = new Date(ev.scheduled_at);
               const dateStr = !isNaN(evDate.getTime())
-                ? evDate.toLocaleString('en-US', {
+                ? evDate.toLocaleString([], {
                     month: 'short',
                     day: 'numeric',
                     hour: '2-digit',
                     minute: '2-digit',
-                    hour12: false,
                   })
                 : 'TBD';
 

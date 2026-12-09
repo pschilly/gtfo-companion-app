@@ -110,7 +110,7 @@ export const MyFlightPlansWidget: React.FC<HomeWidgetProps> = ({ colSpan }) => {
           onClick={() => setActiveTab('atc')}
           className="text-amber-400 hover:text-amber-300 font-semibold"
         >
-          Open ATC Workbench &rarr;
+          Open Flight Plans &rarr;
         </button>
       </div>
     </>

@@ -30,7 +30,7 @@ export const FiledFlightPlansWidget: React.FC<HomeWidgetProps> = ({ colSpan }) =
             onClick={() => setActiveTab('atc')}
             className="text-xs font-medium text-sky-400 hover:text-sky-300 flex items-center gap-1 transition"
           >
-            <span>View ATC</span>
+            <span>Flight Plans</span>
             <ArrowRight className="w-3 h-3" />
           </button>
         </div>
@@ -101,7 +101,7 @@ export const FiledFlightPlansWidget: React.FC<HomeWidgetProps> = ({ colSpan }) =
           onClick={() => setActiveTab('atc')}
           className="text-sky-400 hover:text-sky-300 font-semibold"
         >
-          Open Air Traffic &rarr;
+          Open Flight Plans &rarr;
         </button>
       </div>
     </>

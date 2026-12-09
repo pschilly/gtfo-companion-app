@@ -24,7 +24,7 @@ import {
 import { MissionModalSection } from './CampaignMissionModal';
 import {
   formatDateTimeShort,
-  formatZuluShort,
+  formatLocalDateTimeCompact,
   getCampaignAarCount,
   getCampaignTotalIntelCount,
   getMissionStatusBadgeClasses,
@@ -400,14 +400,14 @@ export const CampaignOverviewTab: React.FC<CampaignOverviewTabProps> = ({
                                     <span className="font-sans text-[11px] text-stone-400 font-semibold">
                                       {sortie.name}:
                                     </span>{' '}
-                                    {formatZuluShort(sortie.scheduledAt)}
+                                    {formatLocalDateTimeCompact(sortie.scheduledAt)}
                                   </span>
                                 )
                             )
                           ) : mission.startTime ? (
                             <span className="text-[11px] font-mono text-stone-400 flex items-center gap-1">
                               <Clock weight="duotone" className="w-3 h-3 text-stone-500" />
-                              {formatZuluShort(mission.startTime)}
+                              {formatLocalDateTimeCompact(mission.startTime)}
                             </span>
                           ) : null}
 

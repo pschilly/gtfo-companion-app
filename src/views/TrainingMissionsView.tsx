@@ -123,18 +123,7 @@ function formatLocalTime(iso: string | null | undefined): string {
   if (!iso) return 'TBD';
   const d = new Date(iso);
   if (Number.isNaN(d.getTime())) return 'TBD';
-  const hh = String(d.getHours()).padStart(2, '0');
-  const mm = String(d.getMinutes()).padStart(2, '0');
-  return `${hh}:${mm}`;
-}
-
-function formatZuluTime(iso: string | null | undefined): string {
-  if (!iso) return '';
-  const d = new Date(iso);
-  if (Number.isNaN(d.getTime())) return '';
-  const hh = String(d.getUTCHours()).padStart(2, '0');
-  const mm = String(d.getUTCMinutes()).padStart(2, '0');
-  return `${hh}:${mm}Z`;
+  return d.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
 }
 
 function formatFullDateTime(iso: string | null | undefined): string {
@@ -148,6 +137,7 @@ function formatFullDateTime(iso: string | null | undefined): string {
     year: 'numeric',
     hour: '2-digit',
     minute: '2-digit',
+    timeZoneName: 'short',
   });
 }
 
@@ -1084,7 +1074,6 @@ export const TrainingMissionsView: React.FC = () => {
                         <Clock className="w-3.5 h-3.5 text-amber-400 shrink-0" />
                         <span className="truncate">
                           {formatFullDateTime(sortie.scheduled_at)}
-                          {sortie.scheduled_at ? ` (${formatZuluTime(sortie.scheduled_at)})` : ''}
                         </span>
                       </div>
 
@@ -1463,11 +1452,6 @@ export const TrainingMissionsView: React.FC = () => {
                     <div className="text-xs font-mono text-stone-100">
                       {formatFullDateTime(selectedSortie.scheduled_at)}
                     </div>
-                    {selectedSortie.scheduled_at && (
-                      <div className="text-[11px] font-mono text-amber-400">
-                        {formatZuluTime(selectedSortie.scheduled_at)} (Zulu)
-                      </div>
-                    )}
                   </div>
 
                   <div className="p-3.5 rounded-2xl bg-stone-950/70 border border-stone-800 space-y-1">
@@ -1479,11 +1463,6 @@ export const TrainingMissionsView: React.FC = () => {
                         ? formatFullDateTime(selectedSortie.signup_cutoff_at)
                         : 'No cut-off deadline'}
                     </div>
-                    {selectedSortie.signup_cutoff_at && (
-                      <div className="text-[11px] font-mono text-stone-400">
-                        {formatZuluTime(selectedSortie.signup_cutoff_at)}
-                      </div>
-                    )}
                   </div>
 
                   <div className="p-3.5 rounded-2xl bg-stone-950/70 border border-stone-800 space-y-1">

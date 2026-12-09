@@ -368,7 +368,7 @@ export const Sidebar: React.FC = () => {
         {
           id: 'atc',
           sectionKey: 'atc',
-          label: 'Air Traffic Control',
+          label: 'Flight Plans',
           icon: <Compass className="w-[18px] h-[18px]" />,
           badge: memberFlightPlans?.length || undefined,
           badgeColor: 'bg-amber-500/20 text-amber-300 border border-amber-500/40',
