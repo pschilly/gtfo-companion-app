@@ -133,7 +133,7 @@ import { isTauriRuntime } from '../services/tauriBridge';
 import { listen } from '@tauri-apps/api/event';
 import { getCurrent as getCurrentDeepLinks, onOpenUrl as onOpenDeepLinkUrl } from '@tauri-apps/plugin-deep-link';
 import { parseDeepLinkUrl } from '../utils/deepLinks';
-import { AppNotification } from '../types';
+import { AppNotification, NotificationCategory } from '../types';
 
 export interface MemberProfileOverridePatch {
   rosterTier?: 'CORE' | 'Community';
@@ -315,7 +315,10 @@ interface AppContextValue {
   setIsBugReportModalOpen: (open: boolean) => void;
   notifications: AppNotification[];
   unreadNotificationsCount: number;
-  addNotification: (notification: Omit<AppNotification, 'id' | 'timestamp' | 'read'>) => void;
+  addNotification: (
+    notification: Omit<AppNotification, 'id' | 'timestamp' | 'read'>,
+    options?: { suppressDesktopToast?: boolean }
+  ) => void;
   markNotificationAsRead: (id: string) => void;
   markAllNotificationsAsRead: () => void;
   clearNotification: (id: string) => void;
@@ -427,6 +430,10 @@ const STORAGE_KEYS = {
   NOTIFICATIONS: 'gtfo_notifications_v1',
   DISMISSED_NOTIFICATIONS: 'gtfo_dismissed_notifications_v1',
   SEEN_ANNOUNCEMENTS: 'gtfo_seen_announcements_v1',
+  SEEN_FLIGHT_PLANS: 'gtfo_seen_flight_plans_v1',
+  SEEN_CALENDAR_EVENTS: 'gtfo_seen_calendar_events_v1',
+  SEEN_SERVER_NOTIFICATIONS: 'gtfo_seen_server_notifications_v1',
+  SEEN_ASSET_UPDATES: 'gtfo_seen_asset_updates_v1',
 };
 
 function sanitizeSessionForStorage(session: DiscordUserSession): DiscordUserSession {
@@ -535,12 +542,94 @@ function writeSeenAnnouncementsSnapshot(snapshot: SeenAnnouncementsSnapshot): vo
   }
 }
 
+interface SeenFingerprintSnapshot {
+  userId?: string;
+  initialized: boolean;
+  items: Record<string, string>;
+}
+
+function readSeenFingerprintSnapshot(
+  storageKey: string,
+  expectedUserId?: string
+): SeenFingerprintSnapshot {
+  try {
+    const raw = localStorage.getItem(storageKey);
+    if (!raw) {
+      return { userId: expectedUserId, initialized: false, items: {} };
+    }
+    const parsed = JSON.parse(raw) as Partial<SeenFingerprintSnapshot>;
+    if (
+      parsed &&
+      typeof parsed === 'object' &&
+      parsed.items &&
+      typeof parsed.items === 'object'
+    ) {
+      if (expectedUserId && parsed.userId !== expectedUserId) {
+        return { userId: expectedUserId, initialized: false, items: {} };
+      }
+      return {
+        userId: parsed.userId,
+        initialized: Boolean(parsed.initialized),
+        items: parsed.items,
+      };
+    }
+  } catch {
+    // ignore malformed storage
+  }
+  return { userId: expectedUserId, initialized: false, items: {} };
+}
+
+function writeSeenFingerprintSnapshot(
+  storageKey: string,
+  snapshot: SeenFingerprintSnapshot,
+  maxEntries = 500,
+  keepKeys?: Iterable<string>
+): void {
+  try {
+    const entries = Object.entries(snapshot.items);
+    let itemsToStore: Record<string, string> = snapshot.items;
+
+    if (entries.length > maxEntries) {
+      const keepSet = new Set(keepKeys ?? []);
+      const keptEntries: Array<[string, string]> = [];
+      const otherEntries: Array<[string, string]> = [];
+
+      for (const entry of entries) {
+        if (keepSet.has(entry[0])) {
+          keptEntries.push(entry);
+        } else {
+          otherEntries.push(entry);
+        }
+      }
+
+      const limit = Math.max(maxEntries, keptEntries.length);
+      const remainingSlots = Math.max(0, limit - keptEntries.length);
+      itemsToStore = Object.fromEntries([
+        ...keptEntries,
+        ...otherEntries.slice(-remainingSlots),
+      ]);
+    }
+
+    localStorage.setItem(
+      storageKey,
+      JSON.stringify({
+        userId: snapshot.userId,
+        initialized: snapshot.initialized,
+        items: itemsToStore,
+      })
+    );
+  } catch {
+    // ignore storage quota errors
+  }
+}
+
 export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children }) => {
   const [activeTab, setActiveTab] = useState<NavigationTab>('home');
   const [manifest, setManifest] = useState<AssetManifest>(EMPTY_MANIFEST);
   const [isSyncingManifest, setIsSyncingManifest] = useState(false);
   const [lastSyncedAt, setLastSyncedAt] = useState<string | null>(null);
   const [installedAssets, setInstalledAssets] = useState<Record<string, InstalledAssetRecord>>({});
+  const [hasCompletedAssetScan, setHasCompletedAssetScan] = useState(false);
   const [activeDownloads, setActiveDownloads] = useState<Record<string, DownloadProgressEvent>>({});
   const [dcsEnv, setDcsEnv] = useState<DcsEnvironmentInfo | null>(null);
   const [loginModalOpen, setLoginModalOpen] = useState(false);
@@ -1704,6 +1793,9 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       }
       setInstalledAssets(map);
       persistInstalledMap(map);
+      if (manifest.assets.length > 0) {
+        setHasCompletedAssetScan(true);
+      }
       if (records.length > 0) {
         addLog(
           'info',
@@ -1852,8 +1944,47 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     }
   }, []);
 
+  const shouldDispatchDesktopToast = useCallback(
+    (category: NotificationCategory, fingerprint?: string): boolean => {
+      if (!settings.enableDesktopNotifications) {
+        return false;
+      }
+      if (category === 'app' && !settings.notifyAppUpdates) {
+        return false;
+      }
+      if ((category === 'livery' || category === 'mod') && !settings.notifyAssetUpdates) {
+        return false;
+      }
+      if (category === 'flight_plan' && !settings.notifyFlightPlans) {
+        return false;
+      }
+      if (category === 'calendar' && !settings.notifyCalendarEvents) {
+        return false;
+      }
+      if (
+        category === 'announcement' &&
+        !fingerprint?.startsWith('test_notification:') &&
+        !settings.notifyAnnouncements
+      ) {
+        return false;
+      }
+      return true;
+    },
+    [
+      settings.enableDesktopNotifications,
+      settings.notifyAppUpdates,
+      settings.notifyAssetUpdates,
+      settings.notifyFlightPlans,
+      settings.notifyCalendarEvents,
+      settings.notifyAnnouncements,
+    ]
+  );
+
   const addNotification = useCallback(
-    (item: Omit<AppNotification, 'id' | 'timestamp' | 'read'>) => {
+    (
+      item: Omit<AppNotification, 'id' | 'timestamp' | 'read'>,
+      options?: { suppressDesktopToast?: boolean }
+    ) => {
       const fingerprint = item.fingerprint || `${item.category}:${item.title}:${item.message}`;
 
       // 1. If previously cleared/dismissed by user and the info has not changed, do not re-add
@@ -1890,35 +2021,14 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       });
 
       // Desktop OS Toast check - only dispatched for genuinely new, non-dismissed notifications
-      if (settings.enableDesktopNotifications) {
-        let shouldToast = true;
-        if (item.category === 'app' && !settings.notifyAppUpdates) shouldToast = false;
-        if ((item.category === 'livery' || item.category === 'mod') && !settings.notifyAssetUpdates)
-          shouldToast = false;
-        if (item.category === 'flight_plan' && !settings.notifyFlightPlans) shouldToast = false;
-        if (item.category === 'calendar' && !settings.notifyCalendarEvents) shouldToast = false;
-        if (
-          item.category === 'announcement' &&
-          !item.fingerprint?.startsWith('test_notification:') &&
-          !settings.notifyAnnouncements
-        ) {
-          shouldToast = false;
-        }
-
-        if (shouldToast) {
-          dispatchDesktopToast(`GTFO: ${item.title}`, item.message);
-        }
+      if (!options?.suppressDesktopToast && shouldDispatchDesktopToast(item.category, item.fingerprint)) {
+        dispatchDesktopToast(`GTFO: ${item.title}`, item.message);
       }
     },
     [
       dismissedFingerprints,
       persistNotifications,
-      settings.enableDesktopNotifications,
-      settings.notifyAppUpdates,
-      settings.notifyAssetUpdates,
-      settings.notifyFlightPlans,
-      settings.notifyCalendarEvents,
-      settings.notifyAnnouncements,
+      shouldDispatchDesktopToast,
     ]
   );
 
@@ -2037,32 +2147,36 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     try {
       const serverItems = await fetchServerNotifications(baseUrl, userSession.accessToken, 50);
 
-      setNotifications((prev) => {
-        const prevByServerId = new Map<string, AppNotification>();
-        prev.forEach((item) => {
-          if (item.serverId) {
-            prevByServerId.set(item.serverId, item);
-          }
-        });
+      const scopeUserId = userSession?.id || '';
+      const prevSnapshot = readSeenFingerprintSnapshot(
+        STORAGE_KEYS.SEEN_SERVER_NOTIFICATIONS,
+        scopeUserId || undefined
+      );
+      const nextItems: Record<string, string> = { ...prevSnapshot.items };
+      const currentSids = new Set<string>();
+      const newlyArrivedUnread: AppNotification[] = [];
 
-        const newlyArrivedUnread: AppNotification[] = [];
-        serverItems.forEach((item) => {
-          const sid = item.serverId;
-          if (!sid) return;
-          const alreadyKnown =
-            prevByServerId.has(sid) || seenServerNotificationIdsRef.current.has(sid);
-          seenServerNotificationIdsRef.current.add(sid);
-          if (!alreadyKnown && !item.read) {
-            newlyArrivedUnread.push(item);
-          }
-        });
-
-        if (settings.enableDesktopNotifications && newlyArrivedUnread.length > 0) {
-          newlyArrivedUnread.slice(0, 3).forEach((item) => {
-            void dispatchDesktopToast(`GTFO: ${item.title}`, item.message);
-          });
+      serverItems.forEach((item) => {
+        const sid = item.serverId;
+        if (!sid) return;
+        currentSids.add(sid);
+        const alreadyKnown =
+          Boolean(prevSnapshot.items[sid]) || seenServerNotificationIdsRef.current.has(sid);
+        seenServerNotificationIdsRef.current.add(sid);
+        nextItems[sid] = item.timestamp || 'seen';
+        if (prevSnapshot.initialized && !alreadyKnown && !item.read) {
+          newlyArrivedUnread.push(item);
         }
+      });
 
+      writeSeenFingerprintSnapshot(
+        STORAGE_KEYS.SEEN_SERVER_NOTIFICATIONS,
+        { userId: scopeUserId || undefined, initialized: true, items: nextItems },
+        500,
+        currentSids
+      );
+
+      setNotifications((prev) => {
         const localOnly = prev.filter((item) => !item.serverId);
         const merged = [...serverItems, ...localOnly]
           .sort((a, b) => new Date(b.timestamp).getTime() - new Date(a.timestamp).getTime())
@@ -2077,15 +2191,25 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         persistNotifications(merged);
         return merged;
       });
+
+      if (newlyArrivedUnread.length > 0) {
+        newlyArrivedUnread
+          .filter((item) => shouldDispatchDesktopToast(item.category, item.fingerprint))
+          .slice(0, 3)
+          .forEach((item) => {
+            void dispatchDesktopToast(`GTFO: ${item.title}`, item.message);
+          });
+      }
     } catch {
       // Non-fatal background sync error
     }
   }, [
     persistNotifications,
-    settings.enableDesktopNotifications,
     settings.memberPortalApiUrl,
+    shouldDispatchDesktopToast,
     userSession?.accessToken,
     userSession?.hasPortalToken,
+    userSession?.id,
   ]);
 
   useEffect(() => {
@@ -3017,44 +3141,13 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     }
   }, [manifest.announcement, addNotification]);
 
-  // Notify on new flight plans / ATC packages
-  useEffect(() => {
-    if (settings.notifyFlightPlans && lastSyncedAt) {
-      atcPackages.forEach((pkg) => {
-        const pkgKey = `atc_pkg:${pkg.id}:${pkg.operationName || pkg.missionTitle || ''}:${pkg.theatre || ''}`;
-        addNotification({
-          title: `Flight Plan: ${pkg.operationName || pkg.missionTitle}`,
-          message: `${pkg.aircraft} package at ${pkg.theatre}. Callsign: ${pkg.callsign}.`,
-          category: 'flight_plan',
-          actionTab: 'atc',
-          actionFlightPlanId: pkg.id,
-          fingerprint: pkgKey,
-        });
-      });
-
-      memberFlightPlans.forEach((plan) => {
-        const planKey = `flight_plan:${plan.identifier || plan.id}:${plan.updated_at || plan.filed_at || 'v1'}:${plan.is_filed ? '1' : '0'}:${plan.name || ''}`;
-        const cleanTitle = plan.callsign && plan.name && plan.callsign !== plan.name
-          ? `${plan.callsign} (${plan.name})`
-          : plan.callsign || plan.name || plan.identifier;
-        addNotification({
-          title: cleanTitle,
-          message: `${plan.airframe?.name || 'Aircraft'} — ${plan.departure_airfield || 'DEP'} to ${plan.destination_airfield || 'ARR'}${plan.description ? ` • ${plan.description}` : ''}`,
-          category: 'flight_plan',
-          actionTab: 'atc',
-          actionFlightPlanId: plan.id || plan.identifier,
-          fingerprint: planKey,
-        });
-      });
-    }
-  }, [atcPackages, memberFlightPlans, settings.notifyFlightPlans, addNotification, lastSyncedAt]);
-
   useEffect(() => {
     const activePath = settings.dcsSavedGamesPath || dcsEnv?.activeSavedGamesPath;
     if (activePath && manifest.assets.length > 0) {
       rescanLocalAssets();
     } else if (manifest.assets.length === 0) {
       setInstalledAssets({});
+      setHasCompletedAssetScan(false);
     }
   }, [dcsEnv?.activeSavedGamesPath, settings.dcsSavedGamesPath, manifest.assets, rescanLocalAssets]);
 
@@ -3163,20 +3256,64 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
 
   // Notify when new updates for installed assets become available
   useEffect(() => {
-    if (outdatedAssets.length > 0 && settings.notifyAssetUpdates) {
-      outdatedAssets.forEach((asset) => {
-        const key = `asset_update:${asset.id}:${asset.version}`;
-        addNotification({
-          title: `Update Ready: ${asset.name}`,
-          message: `Version v${asset.version} is now available in the GTFO manifest.`,
-          category: asset.category === 'livery' ? 'livery' : 'mod',
-          actionTab: 'library',
-          actionAssetId: asset.id,
-          fingerprint: key,
-        });
-      });
+    if (!hasCompletedAssetScan || manifest.assets.length === 0) {
+      return;
     }
-  }, [outdatedAssets, settings.notifyAssetUpdates, addNotification]);
+
+    const prevSnapshot = readSeenFingerprintSnapshot(STORAGE_KEYS.SEEN_ASSET_UPDATES);
+    if (!prevSnapshot.initialized) {
+      const seedItems: Record<string, string> = {};
+      outdatedAssets.forEach((asset) => {
+        seedItems[asset.id] = `asset_update:${asset.id}:${asset.version}`;
+      });
+      writeSeenFingerprintSnapshot(
+        STORAGE_KEYS.SEEN_ASSET_UPDATES,
+        { initialized: true, items: seedItems },
+        300,
+        Object.keys(seedItems)
+      );
+      return;
+    }
+
+    const nextItems: Record<string, string> = { ...prevSnapshot.items };
+    const currentIds = new Set<string>();
+    let toastedCount = 0;
+
+    outdatedAssets.forEach((asset) => {
+      const key = `asset_update:${asset.id}:${asset.version}`;
+      currentIds.add(asset.id);
+      const prevKey = prevSnapshot.items[asset.id];
+      nextItems[asset.id] = key;
+
+      if (settings.notifyAssetUpdates && prevKey !== key) {
+        addNotification(
+          {
+            title: `Update Ready: ${asset.name}`,
+            message: `Version v${asset.version} is now available in the GTFO manifest.`,
+            category: asset.category === 'livery' ? 'livery' : 'mod',
+            actionTab: 'library',
+            actionAssetId: asset.id,
+            fingerprint: key,
+          },
+          { suppressDesktopToast: toastedCount >= 3 }
+        );
+        toastedCount++;
+      }
+    });
+
+    writeSeenFingerprintSnapshot(
+      STORAGE_KEYS.SEEN_ASSET_UPDATES,
+      { initialized: true, items: nextItems },
+      300,
+      currentIds
+    );
+  }, [
+    outdatedAssets,
+    settings.notifyAssetUpdates,
+    addNotification,
+    hasCompletedAssetScan,
+    manifest.assets.length,
+  ]);
 
   const missingRequiredAssets = useMemo(() => {
     return manifest.assets.filter(
@@ -3641,6 +3778,70 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         private_count: memberRes.private_count,
       });
 
+      const scopeUserId = userSession?.id || memberProfile.discordId || '';
+      if (scopeUserId && Array.isArray(memberRes.plans)) {
+        const prevSnapshot = readSeenFingerprintSnapshot(
+          STORAGE_KEYS.SEEN_FLIGHT_PLANS,
+          scopeUserId
+        );
+        const buildPlanIdentity = (plan: FlightPlanSummary) => {
+          const itemId = String(plan.identifier || plan.id);
+          const planKey = `flight_plan:${plan.identifier || plan.id}:${plan.updated_at || plan.filed_at || 'v1'}:${plan.is_filed ? '1' : '0'}:${plan.name || ''}`;
+          return { itemId, planKey };
+        };
+
+        if (!prevSnapshot.initialized) {
+          const seedItems: Record<string, string> = {};
+          memberRes.plans.forEach((plan) => {
+            const { itemId, planKey } = buildPlanIdentity(plan);
+            seedItems[itemId] = planKey;
+          });
+          writeSeenFingerprintSnapshot(
+            STORAGE_KEYS.SEEN_FLIGHT_PLANS,
+            { userId: scopeUserId, initialized: true, items: seedItems },
+            500,
+            Object.keys(seedItems)
+          );
+        } else {
+          const nextItems: Record<string, string> = { ...prevSnapshot.items };
+          const currentIds = new Set<string>();
+          let toastedCount = 0;
+
+          memberRes.plans.forEach((plan) => {
+            const { itemId, planKey } = buildPlanIdentity(plan);
+            currentIds.add(itemId);
+            const prevKey = prevSnapshot.items[itemId];
+            nextItems[itemId] = planKey;
+
+            if (settings.notifyFlightPlans && prevKey !== planKey) {
+              const cleanTitle =
+                plan.callsign && plan.name && plan.callsign !== plan.name
+                  ? `${plan.callsign} (${plan.name})`
+                  : plan.callsign || plan.name || plan.identifier;
+              addNotification(
+                {
+                  title: cleanTitle,
+                  message: `${plan.airframe?.name || 'Aircraft'} — ${plan.departure_airfield || 'DEP'} to ${plan.destination_airfield || 'ARR'}${plan.description ? ` • ${plan.description}` : ''}`,
+                  category: 'flight_plan',
+                  actionTab: 'atc',
+                  actionFlightPlanId: plan.id || plan.identifier,
+                  fingerprint: planKey,
+                },
+                { suppressDesktopToast: toastedCount >= 3 }
+              );
+              toastedCount++;
+            }
+          });
+
+          writeSeenFingerprintSnapshot(
+            STORAGE_KEYS.SEEN_FLIGHT_PLANS,
+            { userId: scopeUserId, initialized: true, items: nextItems },
+            500,
+            currentIds
+          );
+        }
+      }
+
       setActiveSortie(sortieRes.active_sortie);
       setActiveSortieFlightPlans(sortieRes.plans);
       if (filedRes && Array.isArray(filedRes.plans)) {
@@ -3657,7 +3858,15 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     } finally {
       setIsLoadingFlightPlans(false);
     }
-  }, [addLog, memberProfile.discordId, settings.memberPortalApiUrl, userSession?.accessToken, userSession?.id]);
+  }, [
+    addLog,
+    addNotification,
+    memberProfile.discordId,
+    settings.memberPortalApiUrl,
+    settings.notifyFlightPlans,
+    userSession?.accessToken,
+    userSession?.id,
+  ]);
 
   const syncCalendarEvents = useCallback(async () => {
     if (!latestPermissionsRef.current.views?.calendar) {
@@ -3698,31 +3907,69 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
 
       setUpcomingCalendarEvents(upcoming);
 
-      if (settings.notifyCalendarEvents) {
+      const scopeUserId = userSession?.id || memberProfile.discordId || '';
+      const prevSnapshot = readSeenFingerprintSnapshot(
+        STORAGE_KEYS.SEEN_CALENDAR_EVENTS,
+        scopeUserId || undefined
+      );
+
+      if (!prevSnapshot.initialized) {
+        const seedItems: Record<string, string> = {};
         upcoming.forEach((ev) => {
-          const dt = ev.scheduled_at ? new Date(ev.scheduled_at) : null;
-          const dateLabel =
-            dt && !Number.isNaN(dt.getTime())
-              ? dt.toLocaleString(undefined, {
-                  month: 'short',
-                  day: 'numeric',
-                  hour: '2-digit',
-                  minute: '2-digit',
-                })
-              : 'TBD';
-
-          const badge = ev.type === 'campaign' ? 'Operation' : 'Training';
-          const eventKey = `calendar_event:${ev.uid}:${ev.scheduled_at || 'tbd'}`;
-
-          addNotification({
-            title: `${badge}: ${ev.name}`,
-            message: `${ev.subtitle ? `${ev.subtitle} • ` : ''}Scheduled for ${dateLabel}`,
-            category: 'calendar',
-            actionTab: 'calendar',
-            actionEventUid: ev.uid,
-            fingerprint: eventKey,
-          });
+          seedItems[ev.uid] = `calendar_event:${ev.uid}:${ev.scheduled_at || 'tbd'}`;
         });
+        writeSeenFingerprintSnapshot(
+          STORAGE_KEYS.SEEN_CALENDAR_EVENTS,
+          { userId: scopeUserId || undefined, initialized: true, items: seedItems },
+          300,
+          Object.keys(seedItems)
+        );
+      } else {
+        const nextItems: Record<string, string> = { ...prevSnapshot.items };
+        const currentUids = new Set<string>();
+        let toastedCount = 0;
+
+        upcoming.forEach((ev) => {
+          const eventKey = `calendar_event:${ev.uid}:${ev.scheduled_at || 'tbd'}`;
+          currentUids.add(ev.uid);
+          const prevKey = prevSnapshot.items[ev.uid];
+          nextItems[ev.uid] = eventKey;
+
+          if (settings.notifyCalendarEvents && prevKey !== eventKey) {
+            const dt = ev.scheduled_at ? new Date(ev.scheduled_at) : null;
+            const dateLabel =
+              dt && !Number.isNaN(dt.getTime())
+                ? dt.toLocaleString(undefined, {
+                    month: 'short',
+                    day: 'numeric',
+                    hour: '2-digit',
+                    minute: '2-digit',
+                  })
+                : 'TBD';
+
+            const badge = ev.type === 'campaign' ? 'Operation' : 'Training';
+
+            addNotification(
+              {
+                title: `${badge}: ${ev.name}`,
+                message: `${ev.subtitle ? `${ev.subtitle} • ` : ''}Scheduled for ${dateLabel}`,
+                category: 'calendar',
+                actionTab: 'calendar',
+                actionEventUid: ev.uid,
+                fingerprint: eventKey,
+              },
+              { suppressDesktopToast: toastedCount >= 3 }
+            );
+            toastedCount++;
+          }
+        });
+
+        writeSeenFingerprintSnapshot(
+          STORAGE_KEYS.SEEN_CALENDAR_EVENTS,
+          { userId: scopeUserId || undefined, initialized: true, items: nextItems },
+          300,
+          currentUids
+        );
       }
     } catch {
       // Non-blocking background sync
@@ -4316,8 +4563,16 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     localStorage.removeItem(STORAGE_KEYS.PORTAL_PROFILE);
     setMemberProfile(buildFallbackMemberProfile(null, 'guest'));
     latestPermissionsRef.current = buildDefaultCompanionPermissions('guest');
+    seenServerNotificationIdsRef.current.clear();
+    setMemberFlightPlans([]);
+    setUpcomingCalendarEvents([]);
+    setNotifications((prev) => {
+      const next = prev.filter((n) => !n.serverId);
+      persistNotifications(next);
+      return next;
+    });
     addLog('info', 'AUTH', 'Signed out of Discord and revoked portal token.');
-  }, [addLog, settings.memberPortalApiUrl]);
+  }, [addLog, persistNotifications, settings.memberPortalApiUrl]);
 
   return (
     <AppContext.Provider
