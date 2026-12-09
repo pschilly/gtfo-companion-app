@@ -1135,6 +1135,17 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
               can_manage_airframes: Boolean(base.is_super_admin),
               can_manage_ranks: Boolean(base.is_super_admin),
             },
+        transfer_requests: base.crud.transfer_requests
+          ? { ...base.crud.transfer_requests }
+          : {
+              can_submit: false,
+              can_approve_departing: false,
+              can_approve_incoming: false,
+              can_process: false,
+              can_reject: false,
+              can_view_queue: false,
+              can_view_all: false,
+            },
       },
     };
 
@@ -1144,13 +1155,20 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       next.views.core_assets = isOverrideCore;
       if (devPermissionOverrides.tierOverride === 'guest') {
         next.crud.hero_images.can_submit = false;
+        next.crud.transfer_requests.can_submit = false;
       }
     }
 
     const mp = devPermissionOverrides.mapPermissions || {};
+    if (typeof mp.isSuperAdmin === 'boolean') {
+      next.is_super_admin = mp.isSuperAdmin;
+    }
     if (typeof mp.isCouncil === 'boolean') {
       next.is_council = mp.isCouncil;
       next.is_strict_council = mp.isCouncil;
+    }
+    if (typeof devPermissionOverrides.isSquadronLeader === 'boolean') {
+      next.is_squadron_leader = devPermissionOverrides.isSquadronLeader;
     }
     if (typeof mp.canViewMap === 'boolean') next.views.campaign_map = mp.canViewMap;
     if (typeof mp.canCreateFlightPlan === 'boolean') next.crud.flight_plans.can_create = mp.canCreateFlightPlan;
@@ -1213,6 +1231,23 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         can_manage: false,
       };
       const isSqLeaderOverride = Boolean(next.is_squadron_leader);
+      next.crud.announcements = {
+        ...next.crud.announcements,
+        canViewDrafts: false,
+        canCreate: false,
+        canUpdate: false,
+        canDelete: false,
+        canPublish: false,
+        canManage: false,
+      };
+      next.crud.elections = {
+        ...next.crud.elections,
+        can_create: false,
+        can_update: false,
+        can_manage_nominations: false,
+        can_manage_phases: false,
+        can_manage_elections: false,
+      };
       next.crud.qualifications = {
         can_create: isSqLeaderOverride,
         can_update: isSqLeaderOverride,
@@ -1233,6 +1268,17 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         can_manage_campaign_assets: false,
         can_manage_airframes: false,
         can_manage_ranks: false,
+      };
+      next.crud.transfer_requests = {
+        can_submit:
+          devPermissionOverrides.tierOverride !== 'guest' &&
+          !devPermissionOverrides.forceRecordsReadOnly,
+        can_approve_departing: isSqLeaderOverride,
+        can_approve_incoming: isSqLeaderOverride,
+        can_process: false,
+        can_reject: false,
+        can_view_queue: isSqLeaderOverride,
+        can_view_all: false,
       };
     } else if (mp.isCouncil === true || mp.isSuperAdmin === true) {
       next.crud.roster = {
@@ -1277,6 +1323,15 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         can_create: true,
         can_manage_any: true,
       };
+      next.crud.transfer_requests = {
+        can_submit: true,
+        can_approve_departing: true,
+        can_approve_incoming: true,
+        can_process: true,
+        can_reject: true,
+        can_view_queue: true,
+        can_view_all: true,
+      };
       if (mp.isSuperAdmin === true) {
         next.views.admin_campaign_assets = true;
         next.views.admin_airframes = true;
@@ -1285,6 +1340,15 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
           can_manage_campaign_assets: true,
           can_manage_airframes: true,
           can_manage_ranks: true,
+        };
+      } else if (mp.isSuperAdmin === false) {
+        next.views.admin_campaign_assets = false;
+        next.views.admin_airframes = false;
+        next.views.admin_ranks = false;
+        next.crud.super_admin = {
+          can_manage_campaign_assets: false,
+          can_manage_airframes: false,
+          can_manage_ranks: false,
         };
       }
     }
@@ -1334,6 +1398,15 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         can_approve: false,
         can_update: false,
         can_delete: false,
+      };
+      next.crud.transfer_requests = {
+        can_submit: false,
+        can_approve_departing: false,
+        can_approve_incoming: false,
+        can_process: false,
+        can_reject: false,
+        can_view_queue: false,
+        can_view_all: false,
       };
     }
 

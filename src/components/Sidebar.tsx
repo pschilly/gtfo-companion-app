@@ -41,6 +41,7 @@ import {
   SignOut,
   Sparkle,
   SquaresFour,
+  Swap,
   UserCheck,
   UserList,
   UsersFour,
@@ -343,6 +344,12 @@ export const Sidebar: React.FC = () => {
             activeElectionSummary?.status === 'voting_open'
               ? 'bg-sky-500/20 text-sky-300 border border-sky-500/40 font-bold'
               : 'bg-amber-500/20 text-amber-300 border border-amber-500/40 font-bold',
+        },
+        {
+          id: 'transfer_requests',
+          sectionKey: 'transfer_requests',
+          label: 'Transfer Requests',
+          icon: <Swap className="w-[18px] h-[18px]" />,
         },
       ],
     },

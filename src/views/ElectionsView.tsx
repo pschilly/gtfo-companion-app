@@ -51,6 +51,7 @@ export const ElectionsView: React.FC = () => {
     settings,
     userSession,
     memberProfile,
+    activeElectionSummary,
     refreshElectionsSummary,
     permissions: portalPermissions,
     devPermissionOverrides,
@@ -796,6 +797,8 @@ export const ElectionsView: React.FC = () => {
     );
   };
 
+  const headerElection = activeElection ?? activeElectionSummary;
+
   return (
     <div className="space-y-6 pb-10 w-full max-w-[2400px] mx-auto">
       {/* Header */}
@@ -803,11 +806,11 @@ export const ElectionsView: React.FC = () => {
         ariaLabel="Elections breadcrumb"
         breadcrumbs={[
           { label: 'S1 - Personnel', icon: <UsersFour className="w-3.5 h-3.5" /> },
-          ...(activeElection
+          ...(headerElection
             ? [
                 { label: 'GTFO Elections' },
                 {
-                  label: `${activeElection.term_year} Election`,
+                  label: `${headerElection.term_year} Election`,
                   icon: <Scales className="w-3.5 h-3.5" />,
                 },
               ]
@@ -819,9 +822,9 @@ export const ElectionsView: React.FC = () => {
               ]),
         ]}
         badges={
-          activeElection ? (
+          headerElection ? (
             <span className="px-2.5 py-0.5 rounded-full bg-amber-500/15 border border-amber-500/30 text-amber-300 text-[11px] font-semibold">
-              {activeElection.status_label}
+              {headerElection.status_label}
             </span>
           ) : undefined
         }

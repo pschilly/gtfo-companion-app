@@ -935,6 +935,7 @@ export function buildDefaultCompanionPermissions(
       squadrons: true,
       roster: true,
       elections: true,
+      transfer_requests: true,
       campaigns: true,
       campaign_map: true,
       atc: true,
@@ -1053,6 +1054,15 @@ export function buildDefaultCompanionPermissions(
         can_manage_airframes: false,
         can_manage_ranks: false,
       },
+      transfer_requests: {
+        can_submit: effectiveTier !== 'guest',
+        can_approve_departing: isCouncil || isSquadronLeader,
+        can_approve_incoming: isCouncil || isSquadronLeader,
+        can_process: isCouncil,
+        can_reject: isCouncil,
+        can_view_queue: isCouncil || isSquadronLeader,
+        can_view_all: isCouncil,
+      },
     },
   };
 }
@@ -1112,6 +1122,10 @@ export function normalizeCompanionPermissions(
       roster: mergeBoolGroup(defaults.crud.roster, rawCrud.roster),
       hero_images: mergeBoolGroup(defaults.crud.hero_images, rawCrud.hero_images),
       awards: mergeBoolGroup(defaults.crud.awards, rawCrud.awards),
+      transfer_requests: mergeBoolGroup(
+        defaults.crud.transfer_requests,
+        rawCrud.transfer_requests
+      ),
     },
   };
 }

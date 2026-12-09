@@ -16,6 +16,7 @@ export type NavigationTab =
   | 'home'
   | 'news'
   | 'dashboard'
+  | 'transfer_requests'
   | 'flight_log'
   | 'dossier_replays'
   | 'checklist'
@@ -242,6 +243,7 @@ export type CompanionSectionKey =
   | 'squadrons'
   | 'roster'
   | 'elections'
+  | 'transfer_requests'
   | 'campaigns'
   | 'campaign_map'
   | 'atc'
@@ -276,6 +278,103 @@ export interface AwardsManagePermissions {
   can_delete: boolean;
   can_reorder: boolean;
   can_manage: boolean;
+}
+
+export interface TransferRequestsPermissions {
+  can_submit: boolean;
+  can_approve_departing: boolean;
+  can_approve_incoming: boolean;
+  can_process: boolean;
+  can_reject: boolean;
+  can_view_queue: boolean;
+  can_view_all: boolean;
+}
+
+export type TransferRequestStatus =
+  | 'pending'
+  | 'approved_by_leadership'
+  | 'processed'
+  | 'rejected'
+  | 'cancelled';
+
+export type TransferRequestType = 'squadron_transfer' | 'group_transfer';
+
+export type TransferRequestApprovalState = 'pending' | 'approved';
+
+export type TransferRequestScope = 'mine' | 'queue' | 'process' | 'all';
+
+export type TransferRequestGroupValue = 'core' | 'community';
+
+export interface TransferRequestSquadronRef {
+  id: number;
+  name: string;
+  slug?: string | null;
+  image_url?: string | null;
+}
+
+export interface TransferRequestUserRef {
+  id: number;
+  name: string;
+  discord_id?: string | null;
+  avatar_url?: string | null;
+}
+
+export interface TransferRequestApproverRef {
+  id: number;
+  name: string;
+}
+
+export interface TransferRequestItem {
+  id: number;
+  type: TransferRequestType;
+  status: TransferRequestStatus;
+  departing_approval: TransferRequestApprovalState;
+  incoming_approval: TransferRequestApprovalState;
+  user_note: string | null;
+  admin_note: string | null;
+  created_at: string | null;
+  updated_at: string | null;
+  processed_at: string | null;
+  requester: TransferRequestUserRef | null;
+  current_squadron: TransferRequestSquadronRef | null;
+  target_squadron: TransferRequestSquadronRef | null;
+  target_group: TransferRequestGroupValue | null;
+  departing_approver: TransferRequestApproverRef | null;
+  incoming_approver: TransferRequestApproverRef | null;
+  can_cancel: boolean;
+  can_approve_departing: boolean;
+  can_approve_incoming: boolean;
+  can_reject: boolean;
+  can_process: boolean;
+}
+
+export interface TransferOptionsResponse {
+  success: boolean;
+  current_squadron: TransferRequestSquadronRef | null;
+  current_group: TransferRequestGroupValue | null;
+  target_squadrons: TransferRequestSquadronRef[];
+  target_groups: Array<{ value: TransferRequestGroupValue; label: string }>;
+  active_requests: {
+    squadron_transfer: boolean;
+    group_transfer: boolean;
+  };
+}
+
+export interface TransferRequestListResponse {
+  success: boolean;
+  requests: TransferRequestItem[];
+  total: number;
+}
+
+export interface TransferRequestDetailResponse {
+  success: boolean;
+  request: TransferRequestItem;
+}
+
+export interface TransferRequestActionResponse {
+  success: boolean;
+  request?: TransferRequestItem;
+  note?: string;
 }
 
 export interface CompanionPermissions {
@@ -366,6 +465,7 @@ export interface CompanionPermissions {
       can_manage_airframes: boolean;
       can_manage_ranks: boolean;
     };
+    transfer_requests: TransferRequestsPermissions;
   };
 }
 
@@ -1997,6 +2097,7 @@ export interface DevPermissionOverrides {
   enabled: boolean;
   presetId: string;
   tierOverride: 'default' | UserTier;
+  isSquadronLeader?: boolean;
   mapPermissions: Partial<CampaignMapPermissions>;
   trainingPermissions: Partial<DevTrainingPermissions>;
   rosterPermissions?: Partial<DevRosterPermissions>;

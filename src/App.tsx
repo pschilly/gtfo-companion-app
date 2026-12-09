@@ -35,6 +35,7 @@ import { TaskForceRosterView } from './views/TaskForceRosterView';
 import { ElectionsView } from './views/ElectionsView';
 import { TrainingMapsView } from './views/TrainingMapsView';
 import { TrainingMissionsView } from './views/TrainingMissionsView';
+import { TransferRequestsView } from './views/TransferRequestsView';
 import { StatisticsCentreView } from './views/StatisticsCentreView';
 import { ReplaysView } from './views/ReplaysView';
 import { HeroGalleryManageView } from './views/HeroGalleryManageView';
@@ -239,6 +240,7 @@ const MainShell: React.FC = () => {
               {activeTab === 'squadrons' && <SquadronsView />}
               {activeTab === 'roster' && <TaskForceRosterView />}
               {activeTab === 'elections' && <ElectionsView />}
+              {activeTab === 'transfer_requests' && <TransferRequestsView />}
               {activeTab === 'awards' && <AwardsView />}
               {activeTab === 'service_record' && <ServiceRecordView />}
               {activeTab === 'campaigns' && <CampaignsView />}
