@@ -1159,6 +1159,10 @@ export function renderMissionsLayer(
 
     // 1. Primary Mission AOR
     if (m.aor && typeof m.aor === 'object' && m.aor.type) {
+      const missionAorColor =
+        typeof (m.aor as any).color === 'string' && (m.aor as any).color.trim()
+          ? (m.aor as any).color.trim()
+          : missionColor;
       let aorLayer: L.Layer | null = null;
       if (
         m.aor.type === 'box' &&
@@ -1173,33 +1177,33 @@ export function renderMissionsLayer(
             [Number(m.aor.north), Number(m.aor.east)],
           ],
           {
-            color: missionColor,
+            color: missionAorColor,
             weight: 2,
             dashArray: '6, 6',
-            fillColor: missionColor,
-            fillOpacity: 0.12,
+            fillColor: missionAorColor,
+            fillOpacity: 0.14,
             pane: 'primaryAorPane',
           }
         );
       } else if (m.aor.type === 'circle' && m.aor.center_lat && m.aor.center_lng) {
         aorLayer = L.circle([Number(m.aor.center_lat), Number(m.aor.center_lng)], {
           radius: (Number(m.aor.radius_nm) || 5) * 1852,
-          color: missionColor,
+          color: missionAorColor,
           weight: 2,
           dashArray: '6, 6',
-          fillColor: missionColor,
-          fillOpacity: 0.12,
+          fillColor: missionAorColor,
+          fillOpacity: 0.14,
           pane: 'primaryAorPane',
         });
       } else if (m.aor.type === 'polygon') {
         const coords = normalizePolygonCoords(m.aor);
         if (coords.length >= 3) {
           aorLayer = L.polygon(coords, {
-            color: missionColor,
+            color: missionAorColor,
             weight: 2,
             dashArray: '6, 6',
-            fillColor: missionColor,
-            fillOpacity: 0.12,
+            fillColor: missionAorColor,
+            fillOpacity: 0.14,
             pane: 'primaryAorPane',
           });
         }
@@ -1236,6 +1240,10 @@ export function renderMissionsLayer(
       const objColor = isDone ? '#10b981' : isAct ? '#f59e0b' : isFail ? '#ef4444' : '#38bdf8';
 
       if (obj.aor && typeof obj.aor === 'object' && obj.aor.type) {
+        const objAorColor =
+          typeof (obj.aor as any).color === 'string' && (obj.aor as any).color.trim()
+            ? (obj.aor as any).color.trim()
+            : objColor;
         let objLayer: L.Layer | null = null;
         if (obj.aor.type === 'box' && obj.aor.north !== undefined) {
           objLayer = L.rectangle(
@@ -1244,33 +1252,33 @@ export function renderMissionsLayer(
               [Number(obj.aor.north), Number(obj.aor.east)],
             ],
             {
-              color: objColor,
+              color: objAorColor,
               weight: 2,
               dashArray: '5, 5',
-              fillColor: objColor,
-              fillOpacity: 0.14,
+              fillColor: objAorColor,
+              fillOpacity: 0.16,
               pane: 'objectiveAorPane',
             }
           );
         } else if (obj.aor.type === 'circle' && obj.aor.center_lat && obj.aor.center_lng) {
           objLayer = L.circle([Number(obj.aor.center_lat), Number(obj.aor.center_lng)], {
             radius: (Number(obj.aor.radius_nm) || 5) * 1852,
-            color: objColor,
+            color: objAorColor,
             weight: 2,
             dashArray: '5, 5',
-            fillColor: objColor,
-            fillOpacity: 0.14,
+            fillColor: objAorColor,
+            fillOpacity: 0.16,
             pane: 'objectiveAorPane',
           });
         } else if (obj.aor.type === 'polygon') {
           const coords = normalizePolygonCoords(obj.aor);
           if (coords.length >= 3) {
             objLayer = L.polygon(coords, {
-              color: objColor,
+              color: objAorColor,
               weight: 2,
               dashArray: '5, 5',
-              fillColor: objColor,
-              fillOpacity: 0.14,
+              fillColor: objAorColor,
+              fillOpacity: 0.16,
               pane: 'objectiveAorPane',
             });
           }

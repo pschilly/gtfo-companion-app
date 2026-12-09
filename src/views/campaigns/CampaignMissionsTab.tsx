@@ -1,9 +1,11 @@
-import React, { useEffect, useMemo, useState } from 'react';
+import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { createPortal } from 'react-dom';
 import {
   AirplaneTakeoff,
   AirplaneTilt,
   CalendarBlank,
   CheckCircle,
+  CircleNotch,
   Clock,
   Coins,
   MagnifyingGlass,
@@ -14,6 +16,9 @@ import {
   Target,
   Trash,
   Users,
+  Warning,
+  WarningCircle,
+  X,
 } from '@phosphor-icons/react';
 import { STATIC_CONFIG } from '../../config/constants';
 import { useApp } from '../../context/AppContext';
@@ -56,6 +61,8 @@ export const CampaignMissionsTab: React.FC<CampaignMissionsTabProps> = ({
     upcomingCalendarEvents,
     openSortieInCalendar,
     refreshCampaigns,
+    addLog,
+    addNotification,
   } = useApp();
   const [statusFilter, setStatusFilter] = useState<MissionStatusFilter>('all');
   const [searchQuery, setSearchQuery] = useState('');
@@ -67,6 +74,46 @@ export const CampaignMissionsTab: React.FC<CampaignMissionsTabProps> = ({
   const [isSavingMission, setIsSavingMission] = useState(false);
   const [missionFormError, setMissionFormError] = useState<string | null>(null);
   const [deletingMissionId, setDeletingMissionId] = useState<number | null>(null);
+  const [missionPendingDelete, setMissionPendingDelete] = useState<CampaignMissionItem | null>(null);
+  const [deleteError, setDeleteError] = useState<string | null>(null);
+
+  // Floating toast feedback for mission CRUD actions
+  const [toast, setToast] = useState<{
+    level: 'success' | 'error';
+    title: string;
+    message: string;
+  } | null>(null);
+  const toastTimerRef = useRef<number | null>(null);
+
+  const showToast = useCallback((level: 'success' | 'error', title: string, message: string) => {
+    setToast({ level, title, message });
+    if (toastTimerRef.current) {
+      window.clearTimeout(toastTimerRef.current);
+    }
+    toastTimerRef.current = window.setTimeout(() => {
+      setToast(null);
+    }, 4500);
+  }, []);
+
+  useEffect(() => {
+    return () => {
+      if (toastTimerRef.current) {
+        window.clearTimeout(toastTimerRef.current);
+      }
+    };
+  }, []);
+
+  useEffect(() => {
+    if (!missionPendingDelete) return;
+    const handleKeyDown = (e: KeyboardEvent) => {
+      if (e.key === 'Escape' && deletingMissionId === null) {
+        setMissionPendingDelete(null);
+        setDeleteError(null);
+      }
+    };
+    window.addEventListener('keydown', handleKeyDown);
+    return () => window.removeEventListener('keydown', handleKeyDown);
+  }, [missionPendingDelete, deletingMissionId]);
 
   const effectiveMissionPerms =
     import.meta.env.DEV && devPermissionOverrides.enabled
@@ -90,6 +137,8 @@ export const CampaignMissionsTab: React.FC<CampaignMissionsTabProps> = ({
     setIsSavingMission(true);
     setMissionFormError(null);
     const baseUrl = settings.memberPortalApiUrl || STATIC_CONFIG.portalBaseUrl;
+    const isEditing = Boolean(editingMission);
+    const missionName = payload.name || editingMission?.name || 'Mission';
     try {
       if (editingMission) {
         await updateCampaignMission(baseUrl, campaign.id, editingMission.id, payload, userSession?.accessToken);
@@ -99,22 +148,60 @@ export const CampaignMissionsTab: React.FC<CampaignMissionsTabProps> = ({
       setIsMissionModalOpen(false);
       setEditingMission(null);
       await refreshCampaigns();
+      const title = isEditing ? 'Mission Updated' : 'Mission Created';
+      const msg = isEditing
+        ? `Saved changes to "${missionName}".`
+        : `"${missionName}" has been added to ${campaign.name}.`;
+      addLog('success', 'PORTAL', `${title}: ${missionName}`);
+      addNotification({
+        title,
+        message: msg,
+        category: 'flight_plan',
+        fingerprint: `mission:${isEditing ? 'updated' : 'created'}:${campaign.id}:${missionName}:${Date.now()}`,
+      });
+      showToast('success', title, msg);
     } catch (err) {
-      setMissionFormError(err instanceof Error ? err.message : 'Unable to save mission.');
+      const msg =
+        err instanceof Error
+          ? err.message
+          : typeof err === 'string' && err.trim()
+            ? err
+            : 'Unable to save mission.';
+      addLog('error', 'PORTAL', `Failed to save mission "${missionName}": ${msg}`);
+      setMissionFormError(msg);
     } finally {
       setIsSavingMission(false);
     }
   };
 
-  const handleDeleteMission = async (mission: CampaignMissionItem) => {
-    if (!window.confirm(`Delete mission "${mission.name}"?`)) return;
+  const handleConfirmDeleteMission = async () => {
+    if (!missionPendingDelete) return;
+    const mission = missionPendingDelete;
     setDeletingMissionId(mission.id);
+    setDeleteError(null);
     const baseUrl = settings.memberPortalApiUrl || STATIC_CONFIG.portalBaseUrl;
     try {
       await deleteCampaignMission(baseUrl, campaign.id, mission.id, userSession?.accessToken);
+      setMissionPendingDelete(null);
       await refreshCampaigns();
+      const msg = `"${mission.name}" has been removed from ${campaign.name}.`;
+      addLog('info', 'PORTAL', `Mission deleted: ${mission.name}`);
+      addNotification({
+        title: 'Mission Deleted',
+        message: msg,
+        category: 'flight_plan',
+        fingerprint: `mission:deleted:${campaign.id}:${mission.id}:${Date.now()}`,
+      });
+      showToast('success', 'Mission Deleted', msg);
     } catch (err) {
-      window.alert(err instanceof Error ? err.message : 'Unable to delete mission.');
+      const msg =
+        err instanceof Error
+          ? err.message
+          : typeof err === 'string' && err.trim()
+            ? err
+            : 'Unable to delete mission.';
+      addLog('error', 'PORTAL', `Failed to delete mission "${mission.name}": ${msg}`);
+      setDeleteError(msg);
     } finally {
       setDeletingMissionId(null);
     }
@@ -265,7 +352,10 @@ export const CampaignMissionsTab: React.FC<CampaignMissionsTabProps> = ({
                 <button
                   type="button"
                   disabled={deletingMissionId === mission.id}
-                  onClick={() => void handleDeleteMission(mission)}
+                  onClick={() => {
+                    setDeleteError(null);
+                    setMissionPendingDelete(mission);
+                  }}
                   className="p-2 rounded-xl bg-stone-950 hover:bg-red-500/20 border border-stone-800 hover:border-red-500/40 text-stone-400 hover:text-red-300 transition-colors cursor-pointer disabled:opacity-50"
                   title="Delete Mission"
                 >
@@ -640,6 +730,8 @@ export const CampaignMissionsTab: React.FC<CampaignMissionsTabProps> = ({
       )}
       <CampaignMissionCrudModal
         isOpen={isMissionModalOpen}
+        campaignId={campaign.id}
+        theatreName={campaign.theatre}
         editingMission={editingMission}
         options={missionOptions}
         isSaving={isSavingMission}
@@ -650,6 +742,162 @@ export const CampaignMissionsTab: React.FC<CampaignMissionsTabProps> = ({
         }}
         onSubmit={handleSaveMission}
       />
+
+      {/* Styled Delete Mission Confirmation Modal */}
+      {missionPendingDelete &&
+        createPortal(
+          <div
+            onClick={() => {
+              if (deletingMissionId === null) {
+                setMissionPendingDelete(null);
+                setDeleteError(null);
+              }
+            }}
+            className="fixed inset-0 z-[110] bg-stone-950/80 backdrop-blur-sm flex items-center justify-center p-4"
+          >
+            <div
+              onClick={(e) => e.stopPropagation()}
+              className="w-full max-w-md rounded-2xl bg-stone-900 border border-stone-800 shadow-2xl overflow-hidden flex flex-col animate-in fade-in zoom-in-95 duration-150"
+            >
+              {/* Header */}
+              <div className="px-5 py-4 bg-stone-950/90 border-b border-stone-800 flex items-center justify-between gap-3">
+                <div className="flex items-center gap-3 min-w-0">
+                  <div className="w-9 h-9 rounded-xl bg-red-500/15 border border-red-500/30 flex items-center justify-center text-red-400 shrink-0">
+                    <Trash className="w-4 h-4" weight="duotone" />
+                  </div>
+                  <div className="min-w-0">
+                    <h3 className="font-display text-base font-bold text-stone-100">
+                      Delete Campaign Mission
+                    </h3>
+                    <p className="text-xs text-stone-400 truncate">
+                      {campaign.name}
+                    </p>
+                  </div>
+                </div>
+
+                <button
+                  type="button"
+                  disabled={deletingMissionId !== null}
+                  onClick={() => {
+                    setMissionPendingDelete(null);
+                    setDeleteError(null);
+                  }}
+                  className="p-1.5 rounded-lg bg-stone-900 hover:bg-stone-800 text-stone-400 hover:text-stone-200 border border-stone-800 transition-colors cursor-pointer disabled:opacity-50"
+                >
+                  <X className="w-4 h-4" />
+                </button>
+              </div>
+
+              {/* Body */}
+              <div className="p-5 space-y-4">
+                <div className="p-3.5 rounded-xl bg-stone-950/80 border border-stone-800/90 space-y-1.5">
+                  <div className="flex items-center gap-2 flex-wrap">
+                    <span
+                      className={`px-2 py-0.5 rounded text-[10px] font-semibold uppercase tracking-wider border ${getMissionStatusBadgeClasses(
+                        missionPendingDelete.status
+                      )}`}
+                    >
+                      {missionPendingDelete.statusLabel}
+                    </span>
+                    <span className="px-2 py-0.5 rounded text-[10px] font-semibold uppercase tracking-wider bg-amber-500/15 text-amber-300 border border-amber-500/25">
+                      {missionPendingDelete.taskingName}
+                    </span>
+                  </div>
+                  <div className="font-display font-bold text-sm text-stone-100 break-words">
+                    {missionPendingDelete.name}
+                  </div>
+                  {missionPendingDelete.objectivesCount > 0 && (
+                    <div className="text-[11px] text-stone-400">
+                      {missionPendingDelete.objectivesCount} objective
+                      {missionPendingDelete.objectivesCount === 1 ? '' : 's'}
+                      {missionPendingDelete.sorties.length > 0
+                        ? ` • ${missionPendingDelete.sorties.length} sortie${
+                            missionPendingDelete.sorties.length === 1 ? '' : 's'
+                          }`
+                        : ''}
+                    </div>
+                  )}
+                </div>
+
+                <div className="flex items-start gap-2.5 text-xs text-stone-300 leading-relaxed bg-red-500/10 border border-red-500/25 p-3 rounded-xl">
+                  <Warning className="w-4 h-4 text-red-400 shrink-0 mt-0.5" weight="fill" />
+                  <p>
+                    Are you sure you want to delete this mission? It will be removed from the
+                    campaign directory and tactical map.
+                  </p>
+                </div>
+
+                {deleteError && (
+                  <div className="flex items-start gap-2 text-xs text-red-200 bg-red-950/70 border border-red-500/35 p-3 rounded-xl">
+                    <WarningCircle className="w-4 h-4 text-red-400 shrink-0 mt-0.5" weight="fill" />
+                    <span>{deleteError}</span>
+                  </div>
+                )}
+              </div>
+
+              {/* Footer */}
+              <div className="px-5 py-3.5 bg-stone-950/90 border-t border-stone-800 flex items-center justify-end gap-2.5">
+                <button
+                  type="button"
+                  disabled={deletingMissionId !== null}
+                  onClick={() => {
+                    setMissionPendingDelete(null);
+                    setDeleteError(null);
+                  }}
+                  className="px-4 py-2 rounded-xl bg-stone-800 hover:bg-stone-700 text-xs font-medium text-stone-300 transition-colors cursor-pointer disabled:opacity-50"
+                >
+                  Cancel
+                </button>
+                <button
+                  type="button"
+                  disabled={deletingMissionId !== null}
+                  onClick={() => void handleConfirmDeleteMission()}
+                  className="px-4 py-2 rounded-xl bg-red-600 hover:bg-red-500 text-white text-xs font-bold inline-flex items-center gap-1.5 shadow-lg shadow-red-950/60 transition-all cursor-pointer disabled:opacity-50"
+                >
+                  {deletingMissionId !== null ? (
+                    <CircleNotch className="w-3.5 h-3.5 animate-spin" />
+                  ) : (
+                    <Trash className="w-3.5 h-3.5" weight="bold" />
+                  )}
+                  <span>{deletingMissionId !== null ? 'Deleting...' : 'Delete Mission'}</span>
+                </button>
+              </div>
+            </div>
+          </div>,
+          document.body
+        )}
+
+      {/* Floating Toast Notification */}
+      {toast &&
+        createPortal(
+          <div className="fixed bottom-5 right-5 z-[120] max-w-sm animate-in fade-in slide-in-from-bottom-3 duration-200">
+            <div
+              className={`flex items-start gap-3 px-4 py-3 rounded-2xl border shadow-2xl backdrop-blur-md ${
+                toast.level === 'success'
+                  ? 'bg-emerald-950/95 border-emerald-500/40 text-emerald-100'
+                  : 'bg-red-950/95 border-red-500/40 text-red-100'
+              }`}
+            >
+              {toast.level === 'success' ? (
+                <CheckCircle className="w-5 h-5 text-emerald-400 shrink-0 mt-0.5" weight="fill" />
+              ) : (
+                <WarningCircle className="w-5 h-5 text-red-400 shrink-0 mt-0.5" weight="fill" />
+              )}
+              <div className="min-w-0 flex-1">
+                <div className="text-xs font-display font-bold">{toast.title}</div>
+                <div className="text-xs opacity-90 mt-0.5 leading-snug">{toast.message}</div>
+              </div>
+              <button
+                type="button"
+                onClick={() => setToast(null)}
+                className="p-1 rounded-lg hover:bg-white/10 text-current opacity-70 hover:opacity-100 transition-opacity cursor-pointer shrink-0"
+              >
+                <X className="w-3.5 h-3.5" />
+              </button>
+            </div>
+          </div>,
+          document.body
+        )}
     </div>
   );
 };

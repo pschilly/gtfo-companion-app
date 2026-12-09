@@ -235,7 +235,11 @@ export async function refreshPortalTokenCommand(
       if (isUnauthorizedError(err)) {
         notifyPortalUnauthorized(String(err));
       }
-      throw err;
+      if (err instanceof Error) {
+        throw err;
+      }
+      const message = typeof err === 'string' && err.trim() ? err : String(err || 'Portal request failed.');
+      throw new Error(message);
     }
   }
 
@@ -1290,7 +1294,11 @@ export async function sendPortalApiRequest<T = any>(
       if (isUnauthorizedError(err)) {
         notifyPortalUnauthorized(String(err));
       }
-      throw err;
+      if (err instanceof Error) {
+        throw err;
+      }
+      const message = typeof err === 'string' && err.trim() ? err : String(err || 'Portal request failed.');
+      throw new Error(message);
     }
   }
 

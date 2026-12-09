@@ -223,6 +223,7 @@ function normalizeAor(raw: unknown): CampaignMissionAor | null {
   return {
     type: String(a.type),
     label: a.label ? String(a.label) : null,
+    color: a.color ? String(a.color) : null,
     center_lat:
       a.center_lat !== undefined && a.center_lat !== null ? Number(a.center_lat) : null,
     center_lng:

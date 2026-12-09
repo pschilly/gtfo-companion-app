@@ -16,6 +16,20 @@ export interface MissionOptionsResponse {
   };
 }
 
+export interface MissionAorInput {
+  type: 'circle' | 'box' | 'polygon';
+  label?: string | null;
+  color?: string | null;
+  center_lat?: number | null;
+  center_lng?: number | null;
+  radius_nm?: number | null;
+  north?: number | null;
+  south?: number | null;
+  east?: number | null;
+  west?: number | null;
+  coordinates?: Array<[number, number]>;
+}
+
 export interface MissionObjectiveInput {
   objective?: string;
   name?: string;
@@ -26,6 +40,9 @@ export interface MissionObjectiveInput {
   resource_type?: string;
   status?: string;
   completed?: boolean;
+  mgrs?: string | null;
+  aor?: MissionAorInput | null;
+  squadron_ids?: number[];
 }
 
 export interface MissionFrequencyInput {
@@ -47,6 +64,7 @@ export interface MissionMutationPayload {
   weather?: string | null;
   lat?: number | null;
   lng?: number | null;
+  aor?: MissionAorInput | null;
   objectives?: MissionObjectiveInput[];
   frequencies?: MissionFrequencyInput[];
   smeac?: {

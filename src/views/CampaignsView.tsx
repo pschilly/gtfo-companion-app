@@ -27,7 +27,7 @@ import { CampaignLoreTab } from './campaigns/CampaignLoreTab';
 import { CampaignMissionModal, MissionModalSection } from './campaigns/CampaignMissionModal';
 import { CampaignMissionsTab } from './campaigns/CampaignMissionsTab';
 import { CampaignOverviewTab } from './campaigns/CampaignOverviewTab';
-import { CampaignMapTab } from './campaigns/map/CampaignMapTab';
+import { CampaignMapTab, MainMapAorDrawRequest } from './campaigns/map/CampaignMapTab';
 import { getCampaignTotalIntelCount, getStatusBadgeClasses } from './campaigns/utils';
 
 export const CampaignsView: React.FC = () => {
@@ -53,6 +53,7 @@ export const CampaignsView: React.FC = () => {
     mapFocusCoords,
     setMapFocusCoords,
   } = useApp();
+  const [pendingMapAorDraw, setPendingMapAorDraw] = useState<MainMapAorDrawRequest | null>(null);
 
   const activeCampaigns = useMemo(
     () => campaignsList.filter((c) => c.isActive),
@@ -721,6 +722,14 @@ export const CampaignsView: React.FC = () => {
                   setMapFocusCoords(null);
                   clearMapFocusFlightPlan();
                 }}
+                pendingAorDraw={pendingMapAorDraw}
+                onCompleteAorDraw={(reopenMissionId, returnSection) => {
+                  setPendingMapAorDraw(null);
+                  if (reopenMissionId) {
+                    setSelectedCampaignMissionId(reopenMissionId);
+                    setSelectedCampaignMissionSection(returnSection || 'overview');
+                  }
+                }}
               />
             )}
             {activeCampaignSubTab === 'lore' && (
@@ -771,12 +780,20 @@ export const CampaignsView: React.FC = () => {
           onOpenExternal={handleOpenExternal}
           onOpenOnMap={(missionId) => {
             if (!canViewCampaignMap) return;
-            setSelectedCampaignMissionId(null);
-            setSelectedCampaignMissionSection('overview');
             setSelectedCampaignId(inspectedMissionContext.campaign.id);
             setMapFocusMissionId(missionId);
             setActiveCampaignSubTab('map');
           }}
+          onDrawAorOnMainMap={
+            canViewCampaignMap
+              ? (req) => {
+                  setSelectedCampaignMissionId(null);
+                  setSelectedCampaignId(inspectedMissionContext.campaign.id);
+                  setPendingMapAorDraw(req);
+                  setActiveCampaignSubTab('map');
+                }
+              : undefined
+          }
         />
       )}
     </div>

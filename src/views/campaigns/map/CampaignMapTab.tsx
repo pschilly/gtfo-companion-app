@@ -5,9 +5,13 @@ import {
   AirplaneLanding,
   AirplaneTakeoff,
   ArrowBendUpRight,
+  ArrowCounterClockwise,
   ArrowsClockwise,
   CaretRight,
+  Check,
   CheckCircle,
+  CircleDashed,
+  CircleNotch,
   Compass,
   Copy,
   Crosshair,
@@ -15,11 +19,14 @@ import {
   Info,
   MapPin,
   Path,
+  Polygon as PolygonIcon,
   Ruler,
   ShareNetwork,
   ShieldWarning,
   SlidersHorizontal,
+  Square,
   Target,
+  Trash,
   Warehouse,
   WarningCircle,
   Wind,
@@ -37,8 +44,10 @@ import { fetchFlightPlanDetail } from '../../../services/flightPlanService';
 import {
   createCampaignMission,
   fetchCampaignMissionOptions,
+  MissionAorInput,
   MissionMutationPayload,
   MissionOptionsResponse,
+  updateCampaignMission,
 } from '../../../services/campaignCrudService';
 import { CampaignMissionCrudModal } from '../CampaignMissionCrudModal';
 import {
@@ -125,6 +134,17 @@ import { AirbaseWeatherDrawer } from './AirbaseWeatherDrawer';
 import { AirbaseWarehouseDrawer } from './AirbaseWarehouseDrawer';
 import { copyShareLinkToClipboard } from '../../../utils/deepLinks';
 
+export interface MainMapAorDrawRequest {
+  missionId: number;
+  missionName: string;
+  targetKind: 'mission' | 'objective';
+  objectiveIndex?: number;
+  objectiveTitle?: string;
+  initialAor?: MissionAorInput | null;
+  missionCoords?: { lat: number; lng: number } | null;
+  returnSection?: 'overview' | 'objectives';
+}
+
 interface CampaignMapTabProps {
   campaign: Pick<CampaignItem, 'id' | 'name' | 'slug' | 'theatre' | 'dcsServer'> & {
     isTraining?: boolean;
@@ -133,6 +153,8 @@ interface CampaignMapTabProps {
   initialMissionId?: number | null;
   initialCoords?: { lat: number; lng: number } | null;
   onConsumedInitialTarget?: () => void;
+  pendingAorDraw?: MainMapAorDrawRequest | null;
+  onCompleteAorDraw?: (reopenMissionId?: number | null, returnSection?: 'overview' | 'objectives') => void;
 }
 
 type WindowKey = MapToolKey | 'legend' | 'weather' | 'warehouse';
@@ -147,6 +169,17 @@ const DEFAULT_OPEN_WINDOWS: Record<MapToolKey, boolean> = {
   converter: false,
 };
 
+const AOR_COLOR_SWATCHES = [
+  { hex: '#38bdf8', name: 'Sky Blue' },
+  { hex: '#f59e0b', name: 'Amber' },
+  { hex: '#ef4444', name: 'Red' },
+  { hex: '#22c55e', name: 'Emerald' },
+  { hex: '#a855f7', name: 'Purple' },
+  { hex: '#f97316', name: 'Orange' },
+  { hex: '#06b6d4', name: 'Cyan' },
+  { hex: '#ec4899', name: 'Magenta' },
+];
+
 const AUTO_REFRESH_SECONDS = 10;
 
 export const CampaignMapTab: React.FC<CampaignMapTabProps> = ({
@@ -155,6 +188,8 @@ export const CampaignMapTab: React.FC<CampaignMapTabProps> = ({
   initialMissionId,
   initialCoords,
   onConsumedInitialTarget,
+  pendingAorDraw = null,
+  onCompleteAorDraw,
 }) => {
   const {
     settings,
@@ -164,6 +199,7 @@ export const CampaignMapTab: React.FC<CampaignMapTabProps> = ({
     setSelectedCampaignMissionId,
     setSelectedCampaignMissionSection,
     permissions,
+    campaignsList,
     refreshCampaigns,
     devPermissionOverrides,
     setLiveMapPermissions,
@@ -228,6 +264,42 @@ export const CampaignMapTab: React.FC<CampaignMapTabProps> = ({
   const [missionModalOptions, setMissionModalOptions] = useState<MissionOptionsResponse | null>(null);
   const [isSavingMapMission, setIsSavingMapMission] = useState(false);
   const [mapMissionError, setMapMissionError] = useState<string | null>(null);
+
+  // Main-Map AOR Drawing Mode (for Mission AOR or Objective AOR with all tactical layers visible)
+  const [aorDrawShape, setAorDrawShape] = useState<'polygon' | 'circle' | 'box'>('polygon');
+  const [aorDrawLabel, setAorDrawLabel] = useState('');
+  const [aorDrawColor, setAorDrawColor] = useState('#38bdf8');
+  const [aorPolyPoints, setAorPolyPoints] = useState<Array<[number, number]>>([]);
+  const [aorPolyClosed, setAorPolyClosed] = useState(false);
+  const [aorCircleCenter, setAorCircleCenter] = useState<[number, number] | null>(null);
+  const [aorCircleRadiusNm, setAorCircleRadiusNm] = useState<number>(5);
+  const [aorBoxCorner1, setAorBoxCorner1] = useState<[number, number] | null>(null);
+  const [aorBoxCorner2, setAorBoxCorner2] = useState<[number, number] | null>(null);
+  const [isSavingAorDraw, setIsSavingAorDraw] = useState(false);
+  const aorDrawGroupRef = useRef<L.LayerGroup | null>(null);
+  const aorPreviewLayerRef = useRef<L.Layer | null>(null);
+  const pendingAorDrawRef = useRef<MainMapAorDrawRequest | null>(pendingAorDraw);
+  pendingAorDrawRef.current = pendingAorDraw;
+  const aorDrawStateRef = useRef({
+    shape: aorDrawShape,
+    color: aorDrawColor,
+    polyPoints: aorPolyPoints,
+    polyClosed: aorPolyClosed,
+    circleCenter: aorCircleCenter,
+    circleRadiusNm: aorCircleRadiusNm,
+    boxCorner1: aorBoxCorner1,
+    boxCorner2: aorBoxCorner2,
+  });
+  aorDrawStateRef.current = {
+    shape: aorDrawShape,
+    color: aorDrawColor,
+    polyPoints: aorPolyPoints,
+    polyClosed: aorPolyClosed,
+    circleCenter: aorCircleCenter,
+    circleRadiusNm: aorCircleRadiusNm,
+    boxCorner1: aorBoxCorner1,
+    boxCorner2: aorBoxCorner2,
+  };
 
   const canPlaceMissionOnMap = Boolean(
     !isTrainingMap &&
@@ -2242,6 +2314,10 @@ export const CampaignMapTab: React.FC<CampaignMapTabProps> = ({
       if (activePlanControllerRef.current?.wasPolylineClickedRecently()) {
         return;
       }
+      if (pendingAorDrawRef.current) {
+        return;
+      }
+
       if (
         tacticalMarkingsControllerRef.current?.wasLayerClickedRecently() ||
         tacticalMarkingsControllerRef.current?.isDrawing()
@@ -2347,6 +2423,451 @@ export const CampaignMapTab: React.FC<CampaignMapTabProps> = ({
     isPickingConverter,
     isPickingThreat,
   ]);
+
+  // Initialize Main-Map AOR Drawing state & pan map to target when pendingAorDraw activates
+  useEffect(() => {
+    const map = mapRef.current;
+    if (!pendingAorDraw) {
+      setAorPolyPoints([]);
+      setAorPolyClosed(false);
+      setAorCircleCenter(null);
+      setAorBoxCorner1(null);
+      setAorBoxCorner2(null);
+      setAorDrawLabel('');
+      if (aorDrawGroupRef.current) {
+        aorDrawGroupRef.current.clearLayers();
+      }
+      if (map && aorPreviewLayerRef.current && map.hasLayer(aorPreviewLayerRef.current)) {
+        map.removeLayer(aorPreviewLayerRef.current);
+        aorPreviewLayerRef.current = null;
+      }
+      return;
+    }
+
+    const init = pendingAorDraw.initialAor;
+    setAorDrawLabel(init?.label || '');
+    setAorDrawColor(init?.color || (pendingAorDraw.targetKind === 'mission' ? '#f59e0b' : '#38bdf8'));
+    if (init?.type === 'polygon' && Array.isArray(init.coordinates) && init.coordinates.length > 0) {
+      setAorDrawShape('polygon');
+      const pts = init.coordinates.map(([la, ln]) => [Number(la), Number(ln)] as [number, number]);
+      setAorPolyPoints(pts);
+      setAorPolyClosed(pts.length >= 3);
+      setAorCircleCenter(null);
+      setAorBoxCorner1(null);
+      setAorBoxCorner2(null);
+      if (map && pts.length >= 3) {
+        const b = L.latLngBounds(pts);
+        if (b.isValid()) map.fitBounds(b, { padding: [80, 80], maxZoom: 12 });
+      }
+    } else if (init?.type === 'circle' && init.center_lat != null && init.center_lng != null) {
+      setAorDrawShape('circle');
+      setAorCircleCenter([Number(init.center_lat), Number(init.center_lng)]);
+      setAorCircleRadiusNm(Number(init.radius_nm) || 5);
+      setAorPolyPoints([]);
+      setAorBoxCorner1(null);
+      setAorBoxCorner2(null);
+      if (map) map.setView([Number(init.center_lat), Number(init.center_lng)], 10);
+    } else if (
+      init?.type === 'box' &&
+      init.north != null &&
+      init.south != null &&
+      init.east != null &&
+      init.west != null
+    ) {
+      setAorDrawShape('box');
+      setAorBoxCorner1([Number(init.north), Number(init.west)]);
+      setAorBoxCorner2([Number(init.south), Number(init.east)]);
+      setAorPolyPoints([]);
+      setAorCircleCenter(null);
+      if (map) {
+        const b = L.latLngBounds([Number(init.south), Number(init.west)], [Number(init.north), Number(init.east)]);
+        if (b.isValid()) map.fitBounds(b, { padding: [80, 80], maxZoom: 12 });
+      }
+    } else {
+      setAorDrawShape('polygon');
+      setAorPolyPoints([]);
+      setAorPolyClosed(false);
+      setAorCircleCenter(null);
+      setAorCircleRadiusNm(pendingAorDraw.targetKind === 'objective' ? 5 : 10);
+      setAorBoxCorner1(null);
+      setAorBoxCorner2(null);
+      if (map && pendingAorDraw.missionCoords) {
+        map.setView([pendingAorDraw.missionCoords.lat, pendingAorDraw.missionCoords.lng], 10);
+      }
+    }
+  }, [pendingAorDraw]);
+
+  // Attach map click / rubber-band preview listeners while Main-Map AOR Draw mode is active
+  useEffect(() => {
+    const map = mapRef.current;
+    if (!map || !pendingAorDraw) return;
+
+    if (!aorDrawGroupRef.current) {
+      aorDrawGroupRef.current = L.layerGroup().addTo(map);
+    }
+
+    const onAorClick = (ev: L.LeafletMouseEvent) => {
+      const lat = Number(ev.latlng.lat.toFixed(6));
+      const lng = Number(ev.latlng.lng.toFixed(6));
+      const cur = aorDrawStateRef.current;
+      if (cur.shape === 'polygon') {
+        if (cur.polyClosed) return;
+        setAorPolyPoints((prev) => [...prev, [lat, lng]]);
+      } else if (cur.shape === 'circle') {
+        if (!cur.circleCenter) {
+          setAorCircleCenter([lat, lng]);
+        } else {
+          const distNm = calculateDistanceNm(cur.circleCenter[0], cur.circleCenter[1], lat, lng);
+          setAorCircleRadiusNm(Math.max(0.5, Number(distNm.toFixed(1))));
+        }
+      } else if (cur.shape === 'box') {
+        if (!cur.boxCorner1 || (cur.boxCorner1 && cur.boxCorner2)) {
+          setAorBoxCorner1([lat, lng]);
+          setAorBoxCorner2(null);
+        } else {
+          setAorBoxCorner2([lat, lng]);
+        }
+      }
+    };
+
+    const onAorDblClick = (ev: L.LeafletMouseEvent) => {
+      const cur = aorDrawStateRef.current;
+      if (cur.shape === 'polygon' && !cur.polyClosed && cur.polyPoints.length >= 3) {
+        L.DomEvent.stop(ev);
+        setAorPolyClosed(true);
+      }
+    };
+
+    const onAorMouseMove = (ev: L.LeafletMouseEvent) => {
+      if (aorPreviewLayerRef.current && map.hasLayer(aorPreviewLayerRef.current)) {
+        map.removeLayer(aorPreviewLayerRef.current);
+        aorPreviewLayerRef.current = null;
+      }
+      const cur = aorDrawStateRef.current;
+      const { lat, lng } = ev.latlng;
+      if (cur.shape === 'polygon' && !cur.polyClosed && cur.polyPoints.length > 0) {
+        const last = cur.polyPoints[cur.polyPoints.length - 1];
+        const coords: L.LatLngExpression[] =
+          cur.polyPoints.length >= 2 ? [last, [lat, lng], cur.polyPoints[0]] : [last, [lat, lng]];
+        aorPreviewLayerRef.current = L.polyline(coords, {
+          color: cur.color || '#38bdf8',
+          weight: 2,
+          dashArray: '5, 6',
+          opacity: 0.8,
+          interactive: false,
+        }).addTo(map);
+      } else if (cur.shape === 'box' && cur.boxCorner1 && !cur.boxCorner2) {
+        aorPreviewLayerRef.current = L.rectangle([cur.boxCorner1, [lat, lng]], {
+          color: cur.color || '#38bdf8',
+          weight: 2,
+          dashArray: '5, 6',
+          fillColor: cur.color || '#38bdf8',
+          fillOpacity: 0.14,
+          interactive: false,
+        }).addTo(map);
+      }
+    };
+
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key === 'Enter' && aorDrawStateRef.current.shape === 'polygon' && !aorDrawStateRef.current.polyClosed && aorDrawStateRef.current.polyPoints.length >= 3) {
+        if ((e.target as HTMLElement)?.tagName !== 'INPUT') {
+          e.preventDefault();
+          setAorPolyClosed(true);
+        }
+      }
+    };
+
+    map.doubleClickZoom.disable();
+    map.on('click', onAorClick);
+    map.on('dblclick', onAorDblClick);
+    map.on('mousemove', onAorMouseMove);
+    window.addEventListener('keydown', onKeyDown);
+    return () => {
+      map.doubleClickZoom.enable();
+      map.off('click', onAorClick);
+      map.off('dblclick', onAorDblClick);
+      map.off('mousemove', onAorMouseMove);
+      window.removeEventListener('keydown', onKeyDown);
+      if (aorPreviewLayerRef.current && map.hasLayer(aorPreviewLayerRef.current)) {
+        map.removeLayer(aorPreviewLayerRef.current);
+        aorPreviewLayerRef.current = null;
+      }
+    };
+  }, [pendingAorDraw]);
+
+  // Render live drawn AOR geometry & draggable vertex handles on the Main Map
+  useEffect(() => {
+    const map = mapRef.current;
+    if (!map || !pendingAorDraw) return;
+    if (!aorDrawGroupRef.current) {
+      aorDrawGroupRef.current = L.layerGroup().addTo(map);
+    }
+    const group = aorDrawGroupRef.current;
+    group.clearLayers();
+
+    const activeColor = aorDrawColor || '#38bdf8';
+    const makeHandleIcon = (txt: string) =>
+      L.divIcon({
+        className: 'aor-main-draw-vertex',
+        html: `<div style="width:20px;height:20px;border-radius:9999px;background:${activeColor};border:2px solid #ffffff;color:#09090b;font-size:10px;font-weight:800;display:flex;align-items:center;justify-content:center;box-shadow:0 2px 6px rgba(0,0,0,0.65);cursor:grab;">${txt}</div>`,
+        iconSize: [20, 20],
+        iconAnchor: [10, 10],
+      });
+
+    if (aorDrawShape === 'polygon') {
+      if (aorPolyPoints.length >= 3) {
+        L.polygon(aorPolyPoints, {
+          color: activeColor,
+          weight: 2.5,
+          fillColor: activeColor,
+          fillOpacity: 0.22,
+        }).addTo(group);
+      } else if (aorPolyPoints.length === 2) {
+        L.polyline(aorPolyPoints, {
+          color: activeColor,
+          weight: 2.5,
+          dashArray: '6, 4',
+        }).addTo(group);
+      }
+      aorPolyPoints.forEach((pt, idx) => {
+        const isFirstClosable = idx === 0 && !aorPolyClosed && aorPolyPoints.length >= 3;
+        const m = L.marker(pt, {
+          draggable: true,
+          icon: isFirstClosable
+            ? L.divIcon({
+                className: 'aor-main-draw-vertex',
+                html: `<div style="width:22px;height:22px;border-radius:9999px;background:#10b981;border:2px solid #ffffff;color:#022c22;font-size:10px;font-weight:800;display:flex;align-items:center;justify-content:center;box-shadow:0 0 0 4px rgba(16,185,129,0.35);cursor:pointer;">1</div>`,
+                iconSize: [22, 22],
+                iconAnchor: [11, 11],
+              })
+            : makeHandleIcon(String(idx + 1)),
+        }).addTo(group);
+        if (isFirstClosable) {
+          m.bindTooltip('Click #1 to finish & close polygon', { direction: 'top', offset: [0, -10] });
+        }
+        m.on('click', (ev) => {
+          L.DomEvent.stopPropagation(ev);
+          if (isFirstClosable) {
+            setAorPolyClosed(true);
+            if (aorPreviewLayerRef.current && map.hasLayer(aorPreviewLayerRef.current)) {
+              map.removeLayer(aorPreviewLayerRef.current);
+              aorPreviewLayerRef.current = null;
+            }
+          }
+        });
+        m.on('dragend', () => {
+          const p = m.getLatLng();
+          setAorPolyPoints((prev) =>
+            prev.map((c, i) => (i === idx ? [Number(p.lat.toFixed(6)), Number(p.lng.toFixed(6))] : c))
+          );
+        });
+        m.on('contextmenu', (ev) => {
+          L.DomEvent.stopPropagation(ev);
+          setAorPolyPoints((prev) => {
+            const next = prev.filter((_, i) => i !== idx);
+            if (next.length < 3) setAorPolyClosed(false);
+            return next;
+          });
+        });
+      });
+    } else if (aorDrawShape === 'circle' && aorCircleCenter) {
+      L.circle(aorCircleCenter, {
+        radius: Math.max(0.5, aorCircleRadiusNm) * 1852,
+        color: activeColor,
+        weight: 2.5,
+        dashArray: '6, 5',
+        fillColor: activeColor,
+        fillOpacity: 0.2,
+      }).addTo(group);
+      const cm = L.marker(aorCircleCenter, { draggable: true, icon: makeHandleIcon('+') }).addTo(group);
+      cm.on('dragend', () => {
+        const p = cm.getLatLng();
+        setAorCircleCenter([Number(p.lat.toFixed(6)), Number(p.lng.toFixed(6))]);
+      });
+    } else if (aorDrawShape === 'box') {
+      if (aorBoxCorner1 && aorBoxCorner2) {
+        L.rectangle([aorBoxCorner1, aorBoxCorner2], {
+          color: activeColor,
+          weight: 2.5,
+          fillColor: activeColor,
+          fillOpacity: 0.2,
+        }).addTo(group);
+      }
+      if (aorBoxCorner1) {
+        const m1 = L.marker(aorBoxCorner1, { draggable: true, icon: makeHandleIcon('1') }).addTo(group);
+        m1.on('dragend', () => {
+          const p = m1.getLatLng();
+          setAorBoxCorner1([Number(p.lat.toFixed(6)), Number(p.lng.toFixed(6))]);
+        });
+      }
+      if (aorBoxCorner2) {
+        const m2 = L.marker(aorBoxCorner2, { draggable: true, icon: makeHandleIcon('2') }).addTo(group);
+        m2.on('dragend', () => {
+          const p = m2.getLatLng();
+          setAorBoxCorner2([Number(p.lat.toFixed(6)), Number(p.lng.toFixed(6))]);
+        });
+      }
+    }
+  }, [pendingAorDraw, aorDrawShape, aorDrawColor, aorPolyPoints, aorPolyClosed, aorCircleCenter, aorCircleRadiusNm, aorBoxCorner1, aorBoxCorner2]);
+
+  const builtMainMapAor = useMemo<{
+    aor: MissionAorInput;
+    centerLat: number;
+    centerLng: number;
+    centerMgrs: string;
+  } | null>(() => {
+    const trimmedLabel = aorDrawLabel.trim() || null;
+    const color = aorDrawColor || null;
+    if (aorDrawShape === 'polygon' && aorPolyPoints.length >= 3) {
+      const avgLat = aorPolyPoints.reduce((acc, p) => acc + p[0], 0) / aorPolyPoints.length;
+      const avgLng = aorPolyPoints.reduce((acc, p) => acc + p[1], 0) / aorPolyPoints.length;
+      return {
+        aor: { type: 'polygon', label: trimmedLabel, color, coordinates: aorPolyPoints },
+        centerLat: Number(avgLat.toFixed(6)),
+        centerLng: Number(avgLng.toFixed(6)),
+        centerMgrs: toMgrs(avgLat, avgLng, 4),
+      };
+    }
+    if (aorDrawShape === 'circle' && aorCircleCenter) {
+      return {
+        aor: {
+          type: 'circle',
+          label: trimmedLabel,
+          color,
+          center_lat: aorCircleCenter[0],
+          center_lng: aorCircleCenter[1],
+          radius_nm: Math.max(0.5, aorCircleRadiusNm),
+        },
+        centerLat: aorCircleCenter[0],
+        centerLng: aorCircleCenter[1],
+        centerMgrs: toMgrs(aorCircleCenter[0], aorCircleCenter[1], 4),
+      };
+    }
+    if (aorDrawShape === 'box' && aorBoxCorner1 && aorBoxCorner2) {
+      const north = Math.max(aorBoxCorner1[0], aorBoxCorner2[0]);
+      const south = Math.min(aorBoxCorner1[0], aorBoxCorner2[0]);
+      const east = Math.max(aorBoxCorner1[1], aorBoxCorner2[1]);
+      const west = Math.min(aorBoxCorner1[1], aorBoxCorner2[1]);
+      const cLat = (north + south) / 2;
+      const cLng = (east + west) / 2;
+      return {
+        aor: {
+          type: 'box',
+          label: trimmedLabel,
+          color,
+          north: Number(north.toFixed(6)),
+          south: Number(south.toFixed(6)),
+          east: Number(east.toFixed(6)),
+          west: Number(west.toFixed(6)),
+        },
+        centerLat: Number(cLat.toFixed(6)),
+        centerLng: Number(cLng.toFixed(6)),
+        centerMgrs: toMgrs(cLat, cLng, 4),
+      };
+    }
+    return null;
+  }, [aorDrawShape, aorDrawLabel, aorDrawColor, aorPolyPoints, aorCircleCenter, aorCircleRadiusNm, aorBoxCorner1, aorBoxCorner2]);
+
+  const handleSaveMainMapAor = useCallback(
+    async (reopenBriefing: boolean) => {
+      if (!pendingAorDraw || !builtMainMapAor) return;
+      setIsSavingAorDraw(true);
+      try {
+        if (pendingAorDraw.targetKind === 'mission') {
+          await updateCampaignMission(
+            baseUrl,
+            campaign.id,
+            pendingAorDraw.missionId,
+            {
+              aor: builtMainMapAor.aor,
+              ...(!pendingAorDraw.missionCoords
+                ? { lat: builtMainMapAor.centerLat, lng: builtMainMapAor.centerLng }
+                : {}),
+            },
+            authToken
+          );
+          handleNotify('success', `Saved Mission AOR for "${pendingAorDraw.missionName}".`);
+        } else {
+          const fullCampaign = campaignsList.find((c) => c.id === campaign.id);
+          const fullMission = fullCampaign?.missions.find((m) => m.id === pendingAorDraw.missionId);
+          const targetIdx = pendingAorDraw.objectiveIndex ?? 0;
+
+          if (!fullMission) {
+            throw new Error('Could not locate mission objectives to update.');
+          }
+
+          const nextObjectives = (fullMission.objectives || []).map((obj, idx) => {
+            const existingAor =
+              obj.aor && (obj.aor.type === 'circle' || obj.aor.type === 'box' || obj.aor.type === 'polygon')
+                ? {
+                    ...obj.aor,
+                    type: obj.aor.type as 'circle' | 'box' | 'polygon',
+                    coordinates: Array.isArray(obj.aor.coordinates)
+                      ? (obj.aor.coordinates as Array<[number, number]>)
+                      : undefined,
+                  }
+                : null;
+            return {
+              objective: obj.objective || obj.name || '',
+              name: obj.name || obj.objective || '',
+              title: obj.name || obj.objective || '',
+              points: Math.max(0, Number(obj.points) || 0),
+              priority: (obj.priority === 'high' || obj.priority === 'low' ? obj.priority : 'medium') as
+                | 'low'
+                | 'medium'
+                | 'high',
+              resource_type: obj.resourceType || 'command_points',
+              status: obj.isCompleted ? 'completed' : obj.status || 'pending',
+              completed: Boolean(obj.isCompleted || obj.status === 'completed'),
+              mgrs:
+                idx === targetIdx
+                  ? obj.mgrs?.trim() || (builtMainMapAor.centerMgrs !== '---' ? builtMainMapAor.centerMgrs : null)
+                  : obj.mgrs || null,
+              aor: idx === targetIdx ? builtMainMapAor.aor : existingAor,
+              squadron_ids: (obj.squadrons || []).map((sq) => sq.id),
+            };
+          });
+
+          await updateCampaignMission(
+            baseUrl,
+            campaign.id,
+            pendingAorDraw.missionId,
+            { objectives: nextObjectives },
+            authToken
+          );
+          handleNotify(
+            'success',
+            `Saved Objective #${targetIdx + 1} AOR for "${pendingAorDraw.missionName}".`
+          );
+        }
+
+        await Promise.all([refreshCampaigns(), loadMapData(true)]);
+        onCompleteAorDraw?.(
+          reopenBriefing ? pendingAorDraw.missionId : null,
+          pendingAorDraw.returnSection || (pendingAorDraw.targetKind === 'objective' ? 'objectives' : 'overview')
+        );
+      } catch (err) {
+        handleNotify(
+          'error',
+          err instanceof Error ? err.message : 'Unable to save AOR.'
+        );
+      } finally {
+        setIsSavingAorDraw(false);
+      }
+    },
+    [
+      pendingAorDraw,
+      builtMainMapAor,
+      baseUrl,
+      campaign.id,
+      authToken,
+      campaignsList,
+      handleNotify,
+      refreshCampaigns,
+      loadMapData,
+      onCompleteAorDraw,
+    ]
+  );
 
   // Keyboard shortcuts matching Member Portal (Alt+F, Alt+C, Alt+M, Alt+U, Alt+Enter, Escape)
   useEffect(() => {
@@ -2548,6 +3069,199 @@ export const CampaignMapTab: React.FC<CampaignMapTabProps> = ({
             >
               Done
             </button>
+          </div>
+        )}
+
+        {/* Main-Map AOR Drawing HUD Bar */}
+        {pendingAorDraw && (
+          <div className="absolute top-14 left-1/2 -translate-x-1/2 z-[1150] w-[calc(100%-24px)] max-w-4xl rounded-2xl bg-stone-950/95 border border-sky-500/50 shadow-2xl backdrop-blur-md px-3.5 py-2.5 space-y-2">
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <div className="flex items-center gap-2 min-w-0">
+                <span className="w-2 h-2 rounded-full bg-sky-400 animate-pulse shrink-0" />
+                <span className="text-xs font-display font-bold text-sky-200 truncate">
+                  {pendingAorDraw.targetKind === 'objective'
+                    ? `Drawing Objective #${(pendingAorDraw.objectiveIndex ?? 0) + 1} AOR — ${
+                        pendingAorDraw.objectiveTitle || pendingAorDraw.missionName
+                      }`
+                    : `Drawing Mission AOR — ${pendingAorDraw.missionName}`}
+                </span>
+              </div>
+              <span className="text-[11px] text-stone-400">
+                {aorDrawShape === 'polygon'
+                  ? aorPolyClosed
+                    ? `Polygon locked (${aorPolyPoints.length} pts) • Drag vertices to adjust or Save`
+                    : aorPolyPoints.length >= 3
+                      ? `Placing points (${aorPolyPoints.length} pts) • Click green #1, double-click, or press Enter to finish`
+                      : `Click map to place vertices (${aorPolyPoints.length}/3 min)`
+                  : aorDrawShape === 'circle'
+                    ? aorCircleCenter
+                      ? `${aorCircleRadiusNm} NM radius • Click map to resize or drag center`
+                      : 'Click map to place circle center'
+                    : aorBoxCorner1 && aorBoxCorner2
+                      ? 'Box ready • Drag corners to adjust'
+                      : 'Click two corners on the map'}
+              </span>
+            </div>
+
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <div className="flex flex-wrap items-center gap-1.5">
+                {(
+                  [
+                    { id: 'polygon', label: 'Polygon', icon: <PolygonIcon className="w-3.5 h-3.5" /> },
+                    { id: 'circle', label: 'Circle', icon: <CircleDashed className="w-3.5 h-3.5" /> },
+                    { id: 'box', label: 'Box', icon: <Square className="w-3.5 h-3.5" /> },
+                  ] as const
+                ).map((opt) => (
+                  <button
+                    key={opt.id}
+                    type="button"
+                    onClick={() => setAorDrawShape(opt.id)}
+                    className={`h-7 px-2.5 rounded-lg border text-[11px] font-semibold inline-flex items-center gap-1 cursor-pointer transition-colors ${
+                      aorDrawShape === opt.id
+                        ? 'bg-sky-500/25 border-sky-400 text-sky-100'
+                        : 'bg-stone-900 border-stone-800 text-stone-400 hover:text-stone-200'
+                    }`}
+                  >
+                    {opt.icon}
+                    <span>{opt.label}</span>
+                  </button>
+                ))}
+
+                <input
+                  type="text"
+                  value={aorDrawLabel}
+                  onChange={(e) => setAorDrawLabel(e.target.value)}
+                  placeholder="AOR Label (optional)"
+                  className="h-7 w-40 px-2 rounded-lg bg-stone-900 border border-stone-800 text-[11px] text-stone-100 placeholder:text-stone-500"
+                />
+
+                <div className="flex items-center gap-1 px-1.5 py-1 rounded-lg bg-stone-900 border border-stone-800" title="AOR Color">
+                  {AOR_COLOR_SWATCHES.map((sw) => (
+                    <button
+                      key={sw.hex}
+                      type="button"
+                      onClick={() => setAorDrawColor(sw.hex)}
+                      title={sw.name}
+                      style={{ backgroundColor: sw.hex }}
+                      className={`w-4 h-4 rounded-full cursor-pointer transition-transform ${
+                        aorDrawColor.toLowerCase() === sw.hex.toLowerCase()
+                          ? 'ring-2 ring-white scale-110'
+                          : 'opacity-70 hover:opacity-100'
+                      }`}
+                    />
+                  ))}
+                </div>
+
+                {aorDrawShape === 'circle' && (
+                  <div className="flex items-center gap-1">
+                    {[3, 5, 10, 15, 20].map((nm) => (
+                      <button
+                        key={nm}
+                        type="button"
+                        onClick={() => setAorCircleRadiusNm(nm)}
+                        className={`h-7 px-1.5 rounded-md text-[10px] font-mono font-semibold border cursor-pointer ${
+                          aorCircleRadiusNm === nm
+                            ? 'bg-sky-500/25 border-sky-400 text-sky-100'
+                            : 'bg-stone-900 border-stone-800 text-stone-400 hover:text-stone-200'
+                        }`}
+                      >
+                        {nm}NM
+                      </button>
+                    ))}
+                  </div>
+                )}
+              </div>
+
+              <div className="flex items-center gap-1.5">
+                {aorDrawShape === 'polygon' && aorPolyPoints.length >= 3 && (
+                  <button
+                    type="button"
+                    onClick={() => setAorPolyClosed((c) => !c)}
+                    className={`h-7 px-2.5 rounded-lg border text-[11px] font-bold inline-flex items-center gap-1 cursor-pointer transition-colors ${
+                      aorPolyClosed
+                        ? 'bg-amber-500/20 border-amber-400/60 text-amber-200 hover:bg-amber-500/30'
+                        : 'bg-emerald-500/20 border-emerald-400/60 text-emerald-200 hover:bg-emerald-500/30'
+                    }`}
+                  >
+                    <Check className="w-3 h-3" weight="bold" />
+                    <span>{aorPolyClosed ? 'Add Points' : 'Finish Shape'}</span>
+                  </button>
+                )}
+                <button
+                  type="button"
+                  onClick={() => {
+                    if (aorDrawShape === 'polygon') {
+                      setAorPolyPoints((p) => {
+                        const next = p.slice(0, -1);
+                        if (next.length < 3) setAorPolyClosed(false);
+                        return next;
+                      });
+                    } else if (aorDrawShape === 'circle') setAorCircleCenter(null);
+                    else if (aorBoxCorner2) setAorBoxCorner2(null);
+                    else setAorBoxCorner1(null);
+                  }}
+                  className="h-7 px-2 rounded-lg bg-stone-900 hover:bg-stone-800 border border-stone-800 text-stone-300 text-[11px] font-medium inline-flex items-center gap-1 cursor-pointer"
+                >
+                  <ArrowCounterClockwise className="w-3 h-3" />
+                  <span>Undo</span>
+                </button>
+                <button
+                  type="button"
+                  onClick={() => {
+                    setAorPolyPoints([]);
+                    setAorPolyClosed(false);
+                    setAorCircleCenter(null);
+                    setAorBoxCorner1(null);
+                    setAorBoxCorner2(null);
+                  }}
+                  className="h-7 px-2 rounded-lg bg-stone-900 hover:bg-red-500/20 border border-stone-800 hover:border-red-500/40 text-stone-300 hover:text-red-300 text-[11px] font-medium inline-flex items-center gap-1 cursor-pointer"
+                >
+                  <Trash className="w-3 h-3" />
+                  <span>Clear</span>
+                </button>
+                <button
+                  type="button"
+                  disabled={isSavingAorDraw}
+                  onClick={() =>
+                    onCompleteAorDraw?.(
+                      pendingAorDraw.missionId,
+                      pendingAorDraw.returnSection ||
+                        (pendingAorDraw.targetKind === 'objective' ? 'objectives' : 'overview')
+                    )
+                  }
+                  className="h-7 px-2.5 rounded-lg bg-stone-800 hover:bg-stone-700 text-stone-300 text-[11px] font-medium cursor-pointer disabled:opacity-50"
+                >
+                  Cancel
+                </button>
+                <button
+                  type="button"
+                  disabled={!builtMainMapAor || isSavingAorDraw}
+                  onClick={() => void handleSaveMainMapAor(false)}
+                  className="h-7 px-3 rounded-lg bg-sky-500/20 hover:bg-sky-500/30 border border-sky-400/60 text-sky-100 text-[11px] font-bold inline-flex items-center gap-1 cursor-pointer disabled:opacity-40"
+                  title="Save AOR and stay on the tactical map"
+                >
+                  {isSavingAorDraw ? (
+                    <CircleNotch className="w-3 h-3 animate-spin" />
+                  ) : (
+                    <Check className="w-3 h-3" weight="bold" />
+                  )}
+                  <span>Save on Map</span>
+                </button>
+                <button
+                  type="button"
+                  disabled={!builtMainMapAor || isSavingAorDraw}
+                  onClick={() => void handleSaveMainMapAor(true)}
+                  className="h-7 px-3 rounded-lg bg-sky-500 hover:bg-sky-400 text-stone-950 text-[11px] font-bold inline-flex items-center gap-1 cursor-pointer disabled:opacity-40"
+                >
+                  {isSavingAorDraw ? (
+                    <CircleNotch className="w-3 h-3 animate-spin" />
+                  ) : (
+                    <Check className="w-3 h-3" weight="bold" />
+                  )}
+                  <span>Save &amp; Return</span>
+                </button>
+              </div>
+            </div>
           </div>
         )}
 
@@ -3542,6 +4256,8 @@ export const CampaignMapTab: React.FC<CampaignMapTabProps> = ({
 
       <CampaignMissionCrudModal
         isOpen={Boolean(missionPlaceCoords)}
+        campaignId={campaign.id}
+        theatreName={campaign.theatre}
         editingMission={null}
         initialCoords={missionPlaceCoords}
         options={missionModalOptions}
@@ -3555,10 +4271,15 @@ export const CampaignMapTab: React.FC<CampaignMapTabProps> = ({
             await createCampaignMission(baseUrl, campaign.id, payload, authToken);
             setMissionPlaceCoords(null);
             await Promise.all([refreshCampaigns(), loadMapData(true)]);
+            handleNotify('success', `Mission "${payload.name}" created.`);
           } catch (err) {
-            setMapMissionError(
-              err instanceof Error ? err.message : 'Unable to create mission.'
-            );
+            const msg =
+              err instanceof Error
+                ? err.message
+                : typeof err === 'string' && err.trim()
+                  ? err
+                  : 'Unable to create mission.';
+            setMapMissionError(msg);
           } finally {
             setIsSavingMapMission(false);
           }

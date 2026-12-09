@@ -1,27 +1,43 @@
-import React, { useEffect, useState } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import {
   AirplaneTakeoff,
+  ArrowDown,
+  ArrowUp,
+  CaretDown,
+  CaretRight,
+  CircleDashed,
   CircleNotch,
   Crosshair,
+  DotsSixVertical,
   FileText,
   MapPin,
+  MapTrifold,
   Plus,
+  Polygon,
   Radio,
+  Square,
   Target,
   Trash,
+  WarningCircle,
   X,
 } from '@phosphor-icons/react';
 import { MarkdownEditor } from '../../components/MarkdownEditor';
+import { useApp } from '../../context/AppContext';
 import {
+  MissionAorInput,
   MissionFrequencyInput,
   MissionMutationPayload,
   MissionOptionsResponse,
 } from '../../services/campaignCrudService';
-import { CampaignMissionItem } from '../../types';
+import { CampaignMissionAor, CampaignMissionItem } from '../../types';
+import { AorMapDrawModal, AorMapDrawResult } from './AorMapDrawModal';
+import { fromMgrs, parseAnyCoordinate, toMgrs } from './map/geodesy';
 
 interface CampaignMissionCrudModalProps {
   isOpen: boolean;
+  campaignId?: number | null;
+  theatreName?: string | null;
   editingMission: CampaignMissionItem | null;
   initialCoords?: { lat: number; lng: number } | null;
   options: MissionOptionsResponse | null;
@@ -63,8 +79,10 @@ const SMEAC_FIELDS: Array<{
 export function htmlToSimpleMarkdown(html?: string | null): string {
   if (!html) return '';
   return html
+    .replace(/<h1[^>]*>(.*?)<\/h1>/gi, '# $1\n\n')
     .replace(/<h2[^>]*>(.*?)<\/h2>/gi, '## $1\n\n')
     .replace(/<h3[^>]*>(.*?)<\/h3>/gi, '### $1\n\n')
+    .replace(/<h4[^>]*>(.*?)<\/h4>/gi, '#### $1\n\n')
     .replace(/<(strong|b)[^>]*>(.*?)<\/\1>/gi, '**$2**')
     .replace(/<(em|i)[^>]*>(.*?)<\/\1>/gi, '*$2*')
     .replace(/<li[^>]*>(.*?)<\/li>/gi, '- $1\n')
@@ -79,8 +97,627 @@ export function htmlToSimpleMarkdown(html?: string | null): string {
     .trim();
 }
 
+const AOR_COLOR_SWATCHES = [
+  { hex: '#38bdf8', name: 'Sky Blue' },
+  { hex: '#f59e0b', name: 'Amber' },
+  { hex: '#ef4444', name: 'Red' },
+  { hex: '#22c55e', name: 'Emerald' },
+  { hex: '#a855f7', name: 'Purple' },
+  { hex: '#f97316', name: 'Orange' },
+  { hex: '#06b6d4', name: 'Cyan' },
+  { hex: '#ec4899', name: 'Magenta' },
+];
+
+interface AorDraft {
+  type: '' | 'circle' | 'box' | 'polygon';
+  label: string;
+  color: string;
+  center_lat: string;
+  center_lng: string;
+  radius_nm: string;
+  north: string;
+  south: string;
+  east: string;
+  west: string;
+  coordinates: Array<{ lat: string; lng: string }>;
+}
+
+const EMPTY_AOR_DRAFT: AorDraft = {
+  type: '',
+  label: '',
+  color: '#38bdf8',
+  center_lat: '',
+  center_lng: '',
+  radius_nm: '10',
+  north: '',
+  south: '',
+  east: '',
+  west: '',
+  coordinates: [],
+};
+
+function aorToDraft(aor?: CampaignMissionAor | null, defaultRadius = '10'): AorDraft {
+  if (!aor || !aor.type) {
+    return { ...EMPTY_AOR_DRAFT, radius_nm: defaultRadius };
+  }
+  const normalizedType =
+    aor.type === 'circle' || aor.type === 'box' || aor.type === 'polygon' ? aor.type : '';
+  const coords: Array<{ lat: string; lng: string }> = Array.isArray(aor.coordinates)
+    ? aor.coordinates
+        .filter((pt): pt is [number, number] => Array.isArray(pt) && pt.length >= 2)
+        .map((pt) => ({ lat: String(pt[0]), lng: String(pt[1]) }))
+    : [];
+
+  return {
+    type: normalizedType,
+    label: aor.label || '',
+    color: aor.color || '#38bdf8',
+    center_lat: aor.center_lat !== null && aor.center_lat !== undefined ? String(aor.center_lat) : '',
+    center_lng: aor.center_lng !== null && aor.center_lng !== undefined ? String(aor.center_lng) : '',
+    radius_nm: aor.radius_nm !== null && aor.radius_nm !== undefined ? String(aor.radius_nm) : defaultRadius,
+    north: aor.north !== null && aor.north !== undefined ? String(aor.north) : '',
+    south: aor.south !== null && aor.south !== undefined ? String(aor.south) : '',
+    east: aor.east !== null && aor.east !== undefined ? String(aor.east) : '',
+    west: aor.west !== null && aor.west !== undefined ? String(aor.west) : '',
+    coordinates: coords,
+  };
+}
+
+function draftToAor(draft: AorDraft): MissionAorInput | null {
+  if (!draft.type) return null;
+  const label = draft.label.trim() || null;
+  const color = draft.color?.trim() || null;
+
+  if (draft.type === 'circle') {
+    const cLat = Number(draft.center_lat);
+    const cLng = Number(draft.center_lng);
+    if (!draft.center_lat.trim() || !draft.center_lng.trim() || !Number.isFinite(cLat) || !Number.isFinite(cLng)) {
+      return null;
+    }
+    const r = Number(draft.radius_nm);
+    return {
+      type: 'circle',
+      label,
+      color,
+      center_lat: Number(cLat.toFixed(6)),
+      center_lng: Number(cLng.toFixed(6)),
+      radius_nm: Number.isFinite(r) && r > 0 ? r : 5,
+    };
+  }
+
+  if (draft.type === 'box') {
+    const north = Number(draft.north);
+    const south = Number(draft.south);
+    const east = Number(draft.east);
+    const west = Number(draft.west);
+    if (
+      !draft.north.trim() ||
+      !draft.south.trim() ||
+      !draft.east.trim() ||
+      !draft.west.trim() ||
+      !Number.isFinite(north) ||
+      !Number.isFinite(south) ||
+      !Number.isFinite(east) ||
+      !Number.isFinite(west)
+    ) {
+      return null;
+    }
+    return {
+      type: 'box',
+      label,
+      color,
+      north: Number(north.toFixed(6)),
+      south: Number(south.toFixed(6)),
+      east: Number(east.toFixed(6)),
+      west: Number(west.toFixed(6)),
+    };
+  }
+
+  if (draft.type === 'polygon') {
+    const coords: Array<[number, number]> = draft.coordinates
+      .map((pt) => [Number(pt.lat), Number(pt.lng)] as [number, number])
+      .filter(([la, ln], i) => draft.coordinates[i].lat.trim() !== '' && draft.coordinates[i].lng.trim() !== '' && Number.isFinite(la) && Number.isFinite(ln))
+      .map(([la, ln]) => [Number(la.toFixed(6)), Number(ln.toFixed(6))]);
+
+    if (coords.length < 3) {
+      return null;
+    }
+    return {
+      type: 'polygon',
+      label,
+      color,
+      coordinates: coords,
+    };
+  }
+
+  return null;
+}
+
+function summarizeAor(draft: AorDraft): string | null {
+  if (!draft.type) return null;
+  if (draft.type === 'circle') {
+    const r = Number(draft.radius_nm);
+    const base = Number.isFinite(r) && r > 0 ? `${r} NM Circle` : 'Circle AOR';
+    return draft.label.trim() ? `${base} — ${draft.label.trim()}` : base;
+  }
+  if (draft.type === 'box') {
+    return draft.label.trim() ? `Box — ${draft.label.trim()}` : 'Bounding Box AOR';
+  }
+  if (draft.type === 'polygon') {
+    const pts = draft.coordinates.filter((p) => p.lat.trim() && p.lng.trim()).length;
+    const base = `Polygon (${pts} pts)`;
+    return draft.label.trim() ? `${base} — ${draft.label.trim()}` : base;
+  }
+  return null;
+}
+
+interface AorEditorPanelProps {
+  value: AorDraft;
+  onChange: (next: AorDraft) => void;
+  missionLat: string;
+  missionLng: string;
+  objectiveMgrs?: string;
+  radiusPresets: number[];
+  defaultRadius: string;
+  onDrawOnMap?: () => void;
+}
+
+const AorEditorPanel: React.FC<AorEditorPanelProps> = ({
+  value,
+  onChange,
+  missionLat,
+  missionLng,
+  objectiveMgrs,
+  radiusPresets,
+  defaultRadius,
+  onDrawOnMap,
+}) => {
+  const [quickCoordInput, setQuickCoordInput] = useState('');
+  const [quickCoordError, setQuickCoordError] = useState<string | null>(null);
+
+  const hasMissionCoords =
+    missionLat.trim() !== '' &&
+    missionLng.trim() !== '' &&
+    Number.isFinite(Number(missionLat)) &&
+    Number.isFinite(Number(missionLng));
+
+  const handleSelectType = (nextType: AorDraft['type']) => {
+    if (nextType === '') {
+      onChange({ ...EMPTY_AOR_DRAFT, radius_nm: defaultRadius });
+      return;
+    }
+    if (nextType === 'circle') {
+      let cLat = value.center_lat;
+      let cLng = value.center_lng;
+      if (!cLat && !cLng) {
+        if (objectiveMgrs?.trim()) {
+          const decoded = fromMgrs(objectiveMgrs.trim());
+          if (decoded) {
+            cLat = decoded.lat.toFixed(6);
+            cLng = decoded.lng.toFixed(6);
+          }
+        }
+        if (!cLat && !cLng && hasMissionCoords) {
+          cLat = Number(missionLat).toFixed(6);
+          cLng = Number(missionLng).toFixed(6);
+        }
+      }
+      onChange({
+        ...value,
+        type: 'circle',
+        center_lat: cLat,
+        center_lng: cLng,
+        radius_nm: value.radius_nm || defaultRadius,
+      });
+      return;
+    }
+    if (nextType === 'polygon') {
+      const existingCoords =
+        value.coordinates.length >= 3
+          ? value.coordinates
+          : [
+              ...value.coordinates,
+              ...Array.from({ length: Math.max(0, 3 - value.coordinates.length) }, () => ({
+                lat: '',
+                lng: '',
+              })),
+            ];
+      onChange({ ...value, type: 'polygon', coordinates: existingCoords });
+      return;
+    }
+    onChange({ ...value, type: nextType });
+  };
+
+  const applyQuickCenter = () => {
+    setQuickCoordError(null);
+    const parsed = parseAnyCoordinate(quickCoordInput.trim());
+    if (!parsed) {
+      setQuickCoordError('Could not parse coordinate (try MGRS e.g. 37T EE 1234 5678 or Lat, Lng).');
+      return;
+    }
+    onChange({
+      ...value,
+      type: 'circle',
+      center_lat: parsed.lat.toFixed(6),
+      center_lng: parsed.lng.toFixed(6),
+      radius_nm: value.radius_nm || defaultRadius,
+    });
+    setQuickCoordInput('');
+  };
+
+  const circleAreaSqNm =
+    value.type === 'circle' && Number(value.radius_nm) > 0
+      ? (Math.PI * Math.pow(Number(value.radius_nm), 2)).toFixed(1)
+      : null;
+
+  return (
+    <div className="space-y-3">
+      {/* Geometry Type Selector */}
+      <div className="flex flex-wrap items-center justify-between gap-2">
+        <div className="flex flex-wrap items-center gap-1.5">
+          {(
+            [
+              { id: '', label: 'None', icon: null },
+              { id: 'circle', label: 'Circle / Orbit', icon: <CircleDashed className="w-3.5 h-3.5" /> },
+              { id: 'box', label: 'Box (N/S/E/W)', icon: <Square className="w-3.5 h-3.5" /> },
+              { id: 'polygon', label: 'Polygon', icon: <Polygon className="w-3.5 h-3.5" /> },
+            ] as const
+          ).map((opt) => (
+            <button
+              key={opt.id || 'none'}
+              type="button"
+              onClick={() => handleSelectType(opt.id)}
+              className={`px-2.5 py-1.5 rounded-lg border text-[11px] font-semibold inline-flex items-center gap-1.5 transition-colors cursor-pointer ${
+                value.type === opt.id
+                  ? 'bg-sky-500/20 border-sky-500/50 text-sky-200'
+                  : 'bg-stone-900 border-stone-800 text-stone-400 hover:text-stone-200 hover:border-stone-700'
+              }`}
+            >
+              {opt.icon}
+              <span>{opt.label}</span>
+            </button>
+          ))}
+        </div>
+
+        <div className="flex items-center gap-2">
+          {onDrawOnMap && (
+            <button
+              type="button"
+              onClick={onDrawOnMap}
+              className="px-2.5 py-1.5 rounded-lg bg-sky-500/20 hover:bg-sky-500/30 border border-sky-500/45 text-sky-200 text-[11px] font-bold inline-flex items-center gap-1.5 cursor-pointer transition-colors"
+            >
+              <MapTrifold className="w-3.5 h-3.5" weight="duotone" />
+              <span>Draw on Map</span>
+            </button>
+          )}
+          {value.type !== '' && (
+            <button
+              type="button"
+              onClick={() => handleSelectType('')}
+              className="text-[11px] font-medium text-red-400 hover:text-red-300 cursor-pointer"
+            >
+              Clear AOR
+            </button>
+          )}
+        </div>
+      </div>
+
+      {value.type !== '' && (
+        <div className="space-y-3 pt-1">
+          <div className="flex flex-col sm:flex-row sm:items-end gap-2">
+            <div className="flex-1">
+              <label className="block text-[10px] font-semibold uppercase tracking-wider text-stone-500 mb-1">
+                AOR Label / Sector Callout
+              </label>
+              <input
+                type="text"
+                value={value.label}
+                onChange={(e) => onChange({ ...value, label: e.target.value })}
+                placeholder="e.g. CAP STATION EAST, RECCE BOX ALPHA, SA-10 WEZ"
+                className="w-full h-8 px-2.5 rounded-lg bg-stone-900 border border-stone-800 text-xs text-stone-100"
+              />
+            </div>
+            <div>
+              <label className="block text-[10px] font-semibold uppercase tracking-wider text-stone-500 mb-1">
+                AOR Color
+              </label>
+              <div className="h-8 px-2 rounded-lg bg-stone-900 border border-stone-800 flex items-center gap-1.5">
+                {AOR_COLOR_SWATCHES.map((sw) => (
+                  <button
+                    key={sw.hex}
+                    type="button"
+                    onClick={() => onChange({ ...value, color: sw.hex })}
+                    title={sw.name}
+                    style={{ backgroundColor: sw.hex }}
+                    className={`w-4 h-4 rounded-full cursor-pointer transition-transform ${
+                      (value.color || '#38bdf8').toLowerCase() === sw.hex.toLowerCase()
+                        ? 'ring-2 ring-white scale-110'
+                        : 'opacity-70 hover:opacity-100'
+                    }`}
+                  />
+                ))}
+              </div>
+            </div>
+          </div>
+
+          {value.type === 'circle' && (
+            <div className="space-y-2.5">
+              {/* Quick center fill actions */}
+              <div className="flex flex-wrap items-center gap-1.5">
+                {objectiveMgrs?.trim() && (
+                  <button
+                    type="button"
+                    onClick={() => {
+                      const decoded = fromMgrs(objectiveMgrs.trim());
+                      if (decoded) {
+                        onChange({
+                          ...value,
+                          center_lat: decoded.lat.toFixed(6),
+                          center_lng: decoded.lng.toFixed(6),
+                        });
+                        setQuickCoordError(null);
+                      } else {
+                        setQuickCoordError('Objective MGRS could not be decoded.');
+                      }
+                    }}
+                    className="px-2 py-1 rounded-md bg-sky-500/15 hover:bg-sky-500/25 border border-sky-500/30 text-sky-300 text-[10px] font-semibold cursor-pointer"
+                  >
+                    Center from Objective MGRS
+                  </button>
+                )}
+                {hasMissionCoords && (
+                  <button
+                    type="button"
+                    onClick={() => {
+                      onChange({
+                        ...value,
+                        center_lat: Number(missionLat).toFixed(6),
+                        center_lng: Number(missionLng).toFixed(6),
+                      });
+                      setQuickCoordError(null);
+                    }}
+                    className="px-2 py-1 rounded-md bg-amber-500/15 hover:bg-amber-500/25 border border-amber-500/30 text-amber-300 text-[10px] font-semibold cursor-pointer"
+                  >
+                    Use Mission Lat/Lng
+                  </button>
+                )}
+                <div className="flex items-center gap-1 flex-1 min-w-[200px]">
+                  <input
+                    type="text"
+                    value={quickCoordInput}
+                    onChange={(e) => {
+                      setQuickCoordInput(e.target.value);
+                      setQuickCoordError(null);
+                    }}
+                    onKeyDown={(e) => {
+                      if (e.key === 'Enter') {
+                        e.preventDefault();
+                        applyQuickCenter();
+                      }
+                    }}
+                    placeholder="Paste MGRS / DDM / Lat,Lng to set center..."
+                    className="flex-1 h-7 px-2 rounded-md bg-stone-900 border border-stone-800 text-[11px] font-mono text-stone-200 placeholder:text-stone-500"
+                  />
+                  <button
+                    type="button"
+                    onClick={applyQuickCenter}
+                    disabled={!quickCoordInput.trim()}
+                    className="h-7 px-2 rounded-md bg-stone-800 hover:bg-stone-700 text-stone-200 text-[10px] font-semibold cursor-pointer disabled:opacity-40"
+                  >
+                    Set
+                  </button>
+                </div>
+              </div>
+              {quickCoordError && (
+                <p className="text-[11px] text-amber-300">{quickCoordError}</p>
+              )}
+
+              <div className="grid grid-cols-1 sm:grid-cols-3 gap-2">
+                <div>
+                  <label className="block text-[10px] uppercase text-stone-500 mb-0.5">
+                    Center Lat (DD)
+                  </label>
+                  <input
+                    type="number"
+                    step="any"
+                    value={value.center_lat}
+                    onChange={(e) => onChange({ ...value, center_lat: e.target.value })}
+                    placeholder="35.123456"
+                    className="w-full h-8 px-2.5 rounded-lg bg-stone-900 border border-stone-800 text-xs font-mono text-stone-100"
+                  />
+                </div>
+                <div>
+                  <label className="block text-[10px] uppercase text-stone-500 mb-0.5">
+                    Center Lng (DD)
+                  </label>
+                  <input
+                    type="number"
+                    step="any"
+                    value={value.center_lng}
+                    onChange={(e) => onChange({ ...value, center_lng: e.target.value })}
+                    placeholder="37.654321"
+                    className="w-full h-8 px-2.5 rounded-lg bg-stone-900 border border-stone-800 text-xs font-mono text-stone-100"
+                  />
+                </div>
+                <div>
+                  <label className="block text-[10px] uppercase text-stone-500 mb-0.5">
+                    Radius (NM) {circleAreaSqNm ? `• ~${circleAreaSqNm} NM²` : ''}
+                  </label>
+                  <input
+                    type="number"
+                    step="0.5"
+                    min="0.1"
+                    value={value.radius_nm}
+                    onChange={(e) => onChange({ ...value, radius_nm: e.target.value })}
+                    placeholder="10"
+                    className="w-full h-8 px-2.5 rounded-lg bg-stone-900 border border-stone-800 text-xs font-mono text-sky-300"
+                  />
+                </div>
+              </div>
+
+              <div className="flex flex-wrap items-center gap-1.5">
+                <span className="text-[10px] uppercase tracking-wider text-stone-500 mr-1">
+                  Presets:
+                </span>
+                {radiusPresets.map((nm) => (
+                  <button
+                    key={nm}
+                    type="button"
+                    onClick={() => onChange({ ...value, radius_nm: String(nm) })}
+                    className={`px-2 py-0.5 rounded-md text-[10px] font-mono font-semibold border cursor-pointer transition-colors ${
+                      Number(value.radius_nm) === nm
+                        ? 'bg-sky-500/20 border-sky-500/50 text-sky-200'
+                        : 'bg-stone-900 border-stone-800 text-stone-400 hover:text-stone-200'
+                    }`}
+                  >
+                    {nm} NM
+                  </button>
+                ))}
+              </div>
+            </div>
+          )}
+
+          {value.type === 'box' && (
+            <div className="grid grid-cols-2 sm:grid-cols-4 gap-2">
+              <div>
+                <label className="block text-[10px] uppercase text-stone-500 mb-0.5">
+                  North Lat (Max)
+                </label>
+                <input
+                  type="number"
+                  step="any"
+                  value={value.north}
+                  onChange={(e) => onChange({ ...value, north: e.target.value })}
+                  placeholder="35.5000"
+                  className="w-full h-8 px-2.5 rounded-lg bg-stone-900 border border-stone-800 text-xs font-mono text-stone-100"
+                />
+              </div>
+              <div>
+                <label className="block text-[10px] uppercase text-stone-500 mb-0.5">
+                  South Lat (Min)
+                </label>
+                <input
+                  type="number"
+                  step="any"
+                  value={value.south}
+                  onChange={(e) => onChange({ ...value, south: e.target.value })}
+                  placeholder="35.0000"
+                  className="w-full h-8 px-2.5 rounded-lg bg-stone-900 border border-stone-800 text-xs font-mono text-stone-100"
+                />
+              </div>
+              <div>
+                <label className="block text-[10px] uppercase text-stone-500 mb-0.5">
+                  East Lng (Max)
+                </label>
+                <input
+                  type="number"
+                  step="any"
+                  value={value.east}
+                  onChange={(e) => onChange({ ...value, east: e.target.value })}
+                  placeholder="38.0000"
+                  className="w-full h-8 px-2.5 rounded-lg bg-stone-900 border border-stone-800 text-xs font-mono text-stone-100"
+                />
+              </div>
+              <div>
+                <label className="block text-[10px] uppercase text-stone-500 mb-0.5">
+                  West Lng (Min)
+                </label>
+                <input
+                  type="number"
+                  step="any"
+                  value={value.west}
+                  onChange={(e) => onChange({ ...value, west: e.target.value })}
+                  placeholder="37.2000"
+                  className="w-full h-8 px-2.5 rounded-lg bg-stone-900 border border-stone-800 text-xs font-mono text-stone-100"
+                />
+              </div>
+            </div>
+          )}
+
+          {value.type === 'polygon' && (
+            <div className="space-y-2">
+              <div className="flex items-center justify-between">
+                <span className="text-[11px] text-stone-400">
+                  Polygon vertices (min 3 points — Lat / Lng decimal degrees)
+                </span>
+                <button
+                  type="button"
+                  onClick={() =>
+                    onChange({
+                      ...value,
+                      coordinates: [...value.coordinates, { lat: '', lng: '' }],
+                    })
+                  }
+                  className="px-2 py-1 rounded-md bg-sky-500/15 hover:bg-sky-500/25 border border-sky-500/30 text-sky-300 text-[10px] font-semibold inline-flex items-center gap-1 cursor-pointer"
+                >
+                  <Plus className="w-3 h-3" />
+                  <span>Add Vertex</span>
+                </button>
+              </div>
+              <div className="space-y-1.5 max-h-40 overflow-y-auto pr-1">
+                {value.coordinates.map((pt, pIdx) => (
+                  <div key={pIdx} className="flex items-center gap-2">
+                    <span className="text-[10px] font-mono text-stone-500 w-5 shrink-0">
+                      #{pIdx + 1}
+                    </span>
+                    <input
+                      type="number"
+                      step="any"
+                      value={pt.lat}
+                      onChange={(e) =>
+                        onChange({
+                          ...value,
+                          coordinates: value.coordinates.map((c, ci) =>
+                            ci === pIdx ? { ...c, lat: e.target.value } : c
+                          ),
+                        })
+                      }
+                      placeholder="Latitude"
+                      className="flex-1 h-7 px-2 rounded-md bg-stone-900 border border-stone-800 text-xs font-mono text-stone-100"
+                    />
+                    <input
+                      type="number"
+                      step="any"
+                      value={pt.lng}
+                      onChange={(e) =>
+                        onChange({
+                          ...value,
+                          coordinates: value.coordinates.map((c, ci) =>
+                            ci === pIdx ? { ...c, lng: e.target.value } : c
+                          ),
+                        })
+                      }
+                      placeholder="Longitude"
+                      className="flex-1 h-7 px-2 rounded-md bg-stone-900 border border-stone-800 text-xs font-mono text-stone-100"
+                    />
+                    <button
+                      type="button"
+                      onClick={() =>
+                        onChange({
+                          ...value,
+                          coordinates: value.coordinates.filter((_, ci) => ci !== pIdx),
+                        })
+                      }
+                      className="p-1 rounded-md bg-stone-900 hover:bg-red-500/20 text-stone-400 hover:text-red-300 cursor-pointer"
+                      title="Remove vertex"
+                    >
+                      <Trash className="w-3 h-3" />
+                    </button>
+                  </div>
+                ))}
+              </div>
+            </div>
+          )}
+        </div>
+      )}
+    </div>
+  );
+};
+
 export const CampaignMissionCrudModal: React.FC<CampaignMissionCrudModalProps> = ({
   isOpen,
+  campaignId = null,
+  theatreName = null,
   editingMission,
   initialCoords = null,
   options,
@@ -89,6 +726,7 @@ export const CampaignMissionCrudModal: React.FC<CampaignMissionCrudModalProps> =
   onClose,
   onSubmit,
 }) => {
+  const { squadronsList } = useApp();
   const [activeSection, setActiveSection] = useState<EditorSection>('overview');
   const [name, setName] = useState('');
   const [type, setType] = useState('');
@@ -99,6 +737,8 @@ export const CampaignMissionCrudModal: React.FC<CampaignMissionCrudModalProps> =
   const [weather, setWeather] = useState('');
   const [lat, setLat] = useState('');
   const [lng, setLng] = useState('');
+  const [missionAor, setMissionAor] = useState<AorDraft>(EMPTY_AOR_DRAFT);
+  const [missionAorOpen, setMissionAorOpen] = useState(false);
   const [description, setDescription] = useState('');
   const [smeac, setSmeac] = useState<Record<string, string>>({
     situation: '',
@@ -114,13 +754,49 @@ export const CampaignMissionCrudModal: React.FC<CampaignMissionCrudModalProps> =
       priority: 'low' | 'medium' | 'high';
       resource_type: string;
       status: string;
+      mgrs: string;
+      aor: AorDraft;
+      aorOpen: boolean;
+      squadron_ids: number[];
     }>
   >([]);
   const [frequencies, setFrequencies] = useState<MissionFrequencyInput[]>([]);
+  const [localError, setLocalError] = useState<string | null>(null);
+  const [draggingObjIdx, setDraggingObjIdx] = useState<number | null>(null);
+  const [dragOverObjIdx, setDragOverObjIdx] = useState<number | null>(null);
+  const [mapDrawTarget, setMapDrawTarget] = useState<
+    { kind: 'mission' } | { kind: 'objective'; index: number } | null
+  >(null);
+
+  const moveObjective = (fromIdx: number, toIdx: number) => {
+    if (toIdx < 0 || toIdx >= objectives.length || fromIdx === toIdx) return;
+    setObjectives((prev) => {
+      const next = [...prev];
+      const [moved] = next.splice(fromIdx, 1);
+      next.splice(toIdx, 0, moved);
+      return next;
+    });
+  };
+  const initializedKeyRef = useRef<string | null>(null);
 
   useEffect(() => {
-    if (!isOpen) return;
+    if (!isOpen) {
+      initializedKeyRef.current = null;
+      setLocalError(null);
+      return;
+    }
+
+    const initKey = editingMission
+      ? `edit:${editingMission.id}`
+      : `create:${initialCoords ? `${initialCoords.lat.toFixed(6)},${initialCoords.lng.toFixed(6)}` : 'none'}`;
+
+    if (initializedKeyRef.current === initKey) {
+      return;
+    }
+    initializedKeyRef.current = initKey;
+
     setActiveSection('overview');
+    setLocalError(null);
     if (editingMission) {
       setName(editingMission.name || '');
       setType(editingMission.type || '');
@@ -134,6 +810,9 @@ export const CampaignMissionCrudModal: React.FC<CampaignMissionCrudModalProps> =
       setWeather(editingMission.weather || '');
       setLat(editingMission.lat !== null && editingMission.lat !== undefined ? String(editingMission.lat) : '');
       setLng(editingMission.lng !== null && editingMission.lng !== undefined ? String(editingMission.lng) : '');
+      const parsedMissionAor = aorToDraft(editingMission.aor, '10');
+      setMissionAor(parsedMissionAor);
+      setMissionAorOpen(Boolean(parsedMissionAor.type));
       setDescription(htmlToSimpleMarkdown(editingMission.descriptionHtml));
       setSmeac({
         situation: htmlToSimpleMarkdown(editingMission.smeac?.situation),
@@ -143,14 +822,21 @@ export const CampaignMissionCrudModal: React.FC<CampaignMissionCrudModalProps> =
         command_signals: htmlToSimpleMarkdown(editingMission.smeac?.command_signals),
       });
       setObjectives(
-        (editingMission.objectives || []).map((obj) => ({
-          title: obj.name || obj.objective || '',
-          points: String(obj.points ?? 0),
-          priority:
-            obj.priority === 'high' || obj.priority === 'low' ? obj.priority : 'medium',
-          resource_type: obj.resourceType || 'command_points',
-          status: obj.isCompleted ? 'completed' : obj.status || 'pending',
-        }))
+        (editingMission.objectives || []).map((obj) => {
+          const objAorDraft = aorToDraft(obj.aor, '5');
+          return {
+            title: obj.name || obj.objective || '',
+            points: String(obj.points ?? 0),
+            priority:
+              obj.priority === 'high' || obj.priority === 'low' ? obj.priority : 'medium',
+            resource_type: obj.resourceType || 'command_points',
+            status: obj.isCompleted ? 'completed' : obj.status || 'pending',
+            mgrs: obj.mgrs || '',
+            aor: objAorDraft,
+            aorOpen: false,
+            squadron_ids: (obj.squadrons || []).map((sq) => sq.id),
+          };
+        })
       );
       setFrequencies(
         (editingMission.frequencies || []).map((f) => ({
@@ -171,6 +857,8 @@ export const CampaignMissionCrudModal: React.FC<CampaignMissionCrudModalProps> =
       setWeather('');
       setLat(initialCoords ? String(Number(initialCoords.lat.toFixed(6))) : '');
       setLng(initialCoords ? String(Number(initialCoords.lng.toFixed(6))) : '');
+      setMissionAor({ ...EMPTY_AOR_DRAFT, radius_nm: '10' });
+      setMissionAorOpen(false);
       setDescription('');
       setSmeac({
         situation: '',
@@ -188,11 +876,14 @@ export const CampaignMissionCrudModal: React.FC<CampaignMissionCrudModalProps> =
 
   const statuses = options?.statuses?.length ? options.statuses : FALLBACK_STATUSES;
   const filledSmeacCount = SMEAC_FIELDS.filter((f) => Boolean(smeac[f.key]?.trim())).length;
+  const displayedError = localError || errorMsg;
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
+    setLocalError(null);
     if (!name.trim()) {
       setActiveSection('overview');
+      setLocalError('Mission Name is required before saving.');
       return;
     }
 
@@ -202,10 +893,11 @@ export const CampaignMissionCrudModal: React.FC<CampaignMissionCrudModalProps> =
       status,
       squadron_id: squadronId ? Number(squadronId) : null,
       start_time: startTime || null,
-      points: Math.max(0, Number(points) || 0),
+      points: Math.round(Math.max(0, Number(points) || 0)),
       weather: weather.trim() || null,
       lat: lat.trim() !== '' ? Number(lat) : null,
       lng: lng.trim() !== '' ? Number(lng) : null,
+      aor: draftToAor(missionAor),
       description: description.trim() || null,
       smeac: {
         situation: smeac.situation?.trim() || null,
@@ -224,6 +916,9 @@ export const CampaignMissionCrudModal: React.FC<CampaignMissionCrudModalProps> =
           resource_type: o.resource_type || 'command_points',
           status: o.status || 'pending',
           completed: o.status === 'completed',
+          mgrs: o.mgrs.trim() || null,
+          aor: draftToAor(o.aor),
+          squadron_ids: o.squadron_ids,
         }))
         .filter((o) => o.title.length > 0),
       frequencies: frequencies
@@ -276,6 +971,7 @@ export const CampaignMissionCrudModal: React.FC<CampaignMissionCrudModalProps> =
     >
       <form
         onSubmit={handleSubmit}
+        noValidate
         className="w-full max-w-5xl h-[88vh] rounded-3xl bg-stone-900 border border-stone-700/80 shadow-2xl flex flex-col overflow-hidden"
         onClick={(e) => e.stopPropagation()}
       >
@@ -345,12 +1041,6 @@ export const CampaignMissionCrudModal: React.FC<CampaignMissionCrudModalProps> =
 
           {/* Right Pane Content */}
           <div className="flex-1 overflow-y-auto p-5 sm:p-6 space-y-5">
-            {errorMsg && (
-              <div className="p-3 rounded-xl bg-red-500/10 border border-red-500/30 text-xs text-red-200">
-                {errorMsg}
-              </div>
-            )}
-
             {activeSection === 'overview' && (
               <div className="space-y-4">
                 <div>
@@ -463,6 +1153,57 @@ export const CampaignMissionCrudModal: React.FC<CampaignMissionCrudModalProps> =
                   </div>
                 </div>
 
+                {/* Mission Area of Responsibility (AOR) */}
+                <div className="rounded-2xl bg-stone-950/60 border border-stone-800 overflow-hidden">
+                  <div className="px-4 py-3 flex items-center justify-between gap-2">
+                    <button
+                      type="button"
+                      onClick={() => setMissionAorOpen((prev) => !prev)}
+                      className="flex-1 flex items-center gap-2 min-w-0 text-left hover:text-sky-200 transition-colors cursor-pointer"
+                    >
+                      {missionAorOpen ? (
+                        <CaretDown className="w-3.5 h-3.5 text-stone-400 shrink-0" />
+                      ) : (
+                        <CaretRight className="w-3.5 h-3.5 text-stone-400 shrink-0" />
+                      )}
+                      <CircleDashed className="w-4 h-4 text-sky-400 shrink-0" weight="duotone" />
+                      <span className="text-xs font-semibold uppercase tracking-wider text-stone-200">
+                        Mission Area of Responsibility (AOR)
+                      </span>
+                      {summarizeAor(missionAor) ? (
+                        <span className="px-2 py-0.5 rounded-full bg-sky-500/15 border border-sky-500/35 text-sky-300 text-[10px] font-mono font-semibold truncate max-w-[220px]">
+                          {summarizeAor(missionAor)}
+                        </span>
+                      ) : (
+                        <span className="text-[11px] text-stone-500">Optional</span>
+                      )}
+                    </button>
+
+                    <button
+                      type="button"
+                      onClick={() => setMapDrawTarget({ kind: 'mission' })}
+                      className="h-7 px-2.5 rounded-lg bg-sky-500/20 hover:bg-sky-500/30 border border-sky-500/45 text-sky-200 text-[11px] font-bold inline-flex items-center gap-1.5 cursor-pointer shrink-0 transition-colors"
+                    >
+                      <MapTrifold className="w-3.5 h-3.5" weight="duotone" />
+                      <span>Draw on Map</span>
+                    </button>
+                  </div>
+
+                  {missionAorOpen && (
+                    <div className="px-4 pb-4 pt-2 border-t border-stone-800/80">
+                      <AorEditorPanel
+                        value={missionAor}
+                        onChange={setMissionAor}
+                        missionLat={lat}
+                        missionLng={lng}
+                        radiusPresets={[5, 10, 15, 20, 30]}
+                        defaultRadius="10"
+                        onDrawOnMap={() => setMapDrawTarget({ kind: 'mission' })}
+                      />
+                    </div>
+                  )}
+                </div>
+
                 <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
                   <div className="sm:col-span-2">
                     <label className="block text-[11px] font-semibold uppercase tracking-wider text-stone-400 mb-1">
@@ -549,6 +1290,10 @@ export const CampaignMissionCrudModal: React.FC<CampaignMissionCrudModalProps> =
                           priority: 'medium',
                           resource_type: 'command_points',
                           status: 'pending',
+                          mgrs: '',
+                          aor: { ...EMPTY_AOR_DRAFT, radius_nm: '5' },
+                          aorOpen: false,
+                          squadron_ids: [],
                         },
                       ])
                     }
@@ -568,9 +1313,40 @@ export const CampaignMissionCrudModal: React.FC<CampaignMissionCrudModalProps> =
                     {objectives.map((obj, idx) => (
                       <div
                         key={idx}
-                        className="p-3.5 rounded-xl bg-stone-950/80 border border-stone-800 space-y-2.5"
+                        draggable
+                        onDragStart={() => setDraggingObjIdx(idx)}
+                        onDragOver={(e) => {
+                          e.preventDefault();
+                          if (dragOverObjIdx !== idx) setDragOverObjIdx(idx);
+                        }}
+                        onDrop={(e) => {
+                          e.preventDefault();
+                          if (draggingObjIdx !== null && draggingObjIdx !== idx) {
+                            moveObjective(draggingObjIdx, idx);
+                          }
+                          setDraggingObjIdx(null);
+                          setDragOverObjIdx(null);
+                        }}
+                        onDragEnd={() => {
+                          setDraggingObjIdx(null);
+                          setDragOverObjIdx(null);
+                        }}
+                        className={`p-3.5 rounded-xl bg-stone-950/80 border space-y-2.5 transition-colors ${
+                          dragOverObjIdx === idx && draggingObjIdx !== idx
+                            ? 'border-amber-400 bg-amber-500/5'
+                            : 'border-stone-800'
+                        }`}
                       >
-                        <div className="flex items-center gap-2">
+                        <div className="flex items-center gap-1.5">
+                          <span
+                            className="p-1 text-stone-500 hover:text-stone-300 cursor-grab active:cursor-grabbing shrink-0"
+                            title="Drag to reorder objective"
+                          >
+                            <DotsSixVertical className="w-4 h-4" weight="bold" />
+                          </span>
+                          <span className="text-[10px] font-mono font-bold text-stone-500 w-6 text-center shrink-0">
+                            #{idx + 1}
+                          </span>
                           <input
                             type="text"
                             value={obj.title}
@@ -586,10 +1362,29 @@ export const CampaignMissionCrudModal: React.FC<CampaignMissionCrudModalProps> =
                           />
                           <button
                             type="button"
+                            disabled={idx === 0}
+                            onClick={() => moveObjective(idx, idx - 1)}
+                            title="Move up"
+                            className="p-2 rounded-lg bg-stone-900 hover:bg-stone-800 text-stone-400 hover:text-stone-100 cursor-pointer disabled:opacity-30 disabled:cursor-not-allowed"
+                          >
+                            <ArrowUp className="w-3.5 h-3.5" />
+                          </button>
+                          <button
+                            type="button"
+                            disabled={idx === objectives.length - 1}
+                            onClick={() => moveObjective(idx, idx + 1)}
+                            title="Move down"
+                            className="p-2 rounded-lg bg-stone-900 hover:bg-stone-800 text-stone-400 hover:text-stone-100 cursor-pointer disabled:opacity-30 disabled:cursor-not-allowed"
+                          >
+                            <ArrowDown className="w-3.5 h-3.5" />
+                          </button>
+                          <button
+                            type="button"
                             onClick={() =>
                               setObjectives((prev) => prev.filter((_, i) => i !== idx))
                             }
                             className="p-2 rounded-lg bg-stone-900 hover:bg-red-500/20 text-stone-400 hover:text-red-300 cursor-pointer"
+                            title="Remove objective"
                           >
                             <Trash className="w-3.5 h-3.5" />
                           </button>
@@ -670,6 +1465,182 @@ export const CampaignMissionCrudModal: React.FC<CampaignMissionCrudModalProps> =
                               <option value="failed">Failed</option>
                             </select>
                           </div>
+                        </div>
+
+                        {/* Tasked Squadrons multi-select pills */}
+                        {((options?.squadrons && options.squadrons.length > 0) || squadronsList.length > 0) && (
+                          <div className="pt-2 border-t border-stone-800/70 space-y-1.5">
+                            <div className="flex items-center justify-between">
+                              <label className="block text-[10px] uppercase text-stone-500">
+                                Tasked Squadrons {obj.squadron_ids.length === 0 ? '(Any / Joint)' : `(${obj.squadron_ids.length} selected)`}
+                              </label>
+                              {obj.squadron_ids.length > 0 && (
+                                <button
+                                  type="button"
+                                  onClick={() =>
+                                    setObjectives((prev) =>
+                                      prev.map((o, i) => (i === idx ? { ...o, squadron_ids: [] } : o))
+                                    )
+                                  }
+                                  className="text-[10px] text-stone-400 hover:text-stone-200 cursor-pointer"
+                                >
+                                  Clear
+                                </button>
+                              )}
+                            </div>
+                            <div className="flex flex-wrap gap-1.5">
+                              {(options?.squadrons?.length ? options.squadrons : squadronsList).map((sq) => {
+                                const isSelected = obj.squadron_ids.includes(sq.id);
+                                const detail = squadronsList.find((s) => s.id === sq.id);
+                                return (
+                                  <button
+                                    key={sq.id}
+                                    type="button"
+                                    onClick={() =>
+                                      setObjectives((prev) =>
+                                        prev.map((o, i) =>
+                                          i === idx
+                                            ? {
+                                                ...o,
+                                                squadron_ids: isSelected
+                                                  ? o.squadron_ids.filter((id) => id !== sq.id)
+                                                  : [...o.squadron_ids, sq.id],
+                                              }
+                                            : o
+                                        )
+                                      )
+                                    }
+                                    className={`px-2 py-1 rounded-lg border text-[11px] font-medium inline-flex items-center gap-1.5 cursor-pointer transition-colors ${
+                                      isSelected
+                                        ? 'bg-amber-500/20 border-amber-500/50 text-amber-200 font-semibold'
+                                        : 'bg-stone-900 border-stone-800 text-stone-400 hover:text-stone-200 hover:border-stone-700'
+                                    }`}
+                                    title={sq.name}
+                                  >
+                                    {detail?.emblemUrl && (
+                                      <img
+                                        src={detail.emblemUrl}
+                                        alt={sq.abbreviation || sq.name}
+                                        className="w-3.5 h-3.5 object-contain shrink-0"
+                                      />
+                                    )}
+                                    <span>{sq.abbreviation || sq.name}</span>
+                                  </button>
+                                );
+                              })}
+                            </div>
+                          </div>
+                        )}
+
+                        {/* Objective Target MGRS & Individual AOR */}
+                        <div className="pt-2 border-t border-stone-800/70 space-y-2">
+                          <div className="flex flex-col sm:flex-row sm:items-end gap-2">
+                            <div className="flex-1">
+                              <label className="block text-[10px] uppercase text-stone-500 mb-0.5">
+                                Target MGRS Grid (Optional)
+                              </label>
+                              <div className="flex items-center gap-1.5">
+                                <input
+                                  type="text"
+                                  value={obj.mgrs}
+                                  onChange={(e) =>
+                                    setObjectives((prev) =>
+                                      prev.map((o, i) =>
+                                        i === idx ? { ...o, mgrs: e.target.value } : o
+                                      )
+                                    )
+                                  }
+                                  placeholder="e.g. 37T EE 1234 5678"
+                                  className="flex-1 h-8 px-2.5 rounded-lg bg-stone-900 border border-stone-800 text-xs font-mono text-stone-200 placeholder:text-stone-500"
+                                />
+                                {lat.trim() !== '' &&
+                                  lng.trim() !== '' &&
+                                  Number.isFinite(Number(lat)) &&
+                                  Number.isFinite(Number(lng)) && (
+                                    <button
+                                      type="button"
+                                      onClick={() => {
+                                        const computed = toMgrs(Number(lat), Number(lng), 4);
+                                        if (computed && computed !== '---') {
+                                          setObjectives((prev) =>
+                                            prev.map((o, i) =>
+                                              i === idx ? { ...o, mgrs: computed } : o
+                                            )
+                                          );
+                                        }
+                                      }}
+                                      title="Fill MGRS from primary Mission Lat/Lng"
+                                      className="h-8 px-2.5 rounded-lg bg-stone-900 hover:bg-stone-800 border border-stone-800 text-[10px] font-semibold text-amber-300 whitespace-nowrap cursor-pointer"
+                                    >
+                                      From Mission
+                                    </button>
+                                  )}
+                              </div>
+                            </div>
+
+                            <div className="flex items-center gap-1.5 shrink-0">
+                              <button
+                                type="button"
+                                onClick={() =>
+                                  setMapDrawTarget({ kind: 'objective', index: idx })
+                                }
+                                className="h-8 px-3 rounded-lg bg-sky-500/20 hover:bg-sky-500/30 border border-sky-500/45 text-sky-200 text-xs font-bold inline-flex items-center gap-1.5 whitespace-nowrap cursor-pointer transition-colors"
+                                title="Click on the tactical map to draw Polygon, Circle, or Box AOR"
+                              >
+                                <MapTrifold className="w-3.5 h-3.5" weight="duotone" />
+                                <span>Draw on Map</span>
+                              </button>
+
+                              <button
+                                type="button"
+                                onClick={() =>
+                                  setObjectives((prev) =>
+                                    prev.map((o, i) =>
+                                      i === idx ? { ...o, aorOpen: !o.aorOpen } : o
+                                    )
+                                  )
+                                }
+                                className={`h-8 px-3 rounded-lg border text-xs font-semibold inline-flex items-center gap-1.5 whitespace-nowrap cursor-pointer transition-colors ${
+                                  obj.aor.type
+                                    ? 'bg-sky-500/15 border-sky-500/40 text-sky-300 hover:bg-sky-500/25'
+                                    : 'bg-stone-900 border-stone-800 text-stone-300 hover:border-sky-500/40 hover:text-sky-300'
+                                }`}
+                              >
+                                <CircleDashed className="w-3.5 h-3.5" />
+                                <span>
+                                  {summarizeAor(obj.aor) || 'AOR Details'}
+                                </span>
+                                {obj.aorOpen ? (
+                                  <CaretDown className="w-3 h-3" />
+                                ) : (
+                                  <CaretRight className="w-3 h-3" />
+                                )}
+                              </button>
+                            </div>
+                          </div>
+
+                          {obj.aorOpen && (
+                            <div className="p-3 rounded-xl bg-stone-900/70 border border-stone-800">
+                              <AorEditorPanel
+                                value={obj.aor}
+                                onChange={(nextAor) =>
+                                  setObjectives((prev) =>
+                                    prev.map((o, i) =>
+                                      i === idx ? { ...o, aor: nextAor } : o
+                                    )
+                                  )
+                                }
+                                missionLat={lat}
+                                missionLng={lng}
+                                objectiveMgrs={obj.mgrs}
+                                radiusPresets={[3, 5, 10, 15]}
+                                defaultRadius="5"
+                                onDrawOnMap={() =>
+                                  setMapDrawTarget({ kind: 'objective', index: idx })
+                                }
+                              />
+                            </div>
+                          )}
                         </div>
                       </div>
                     ))}
@@ -791,6 +1762,14 @@ export const CampaignMissionCrudModal: React.FC<CampaignMissionCrudModalProps> =
           </div>
         </div>
 
+        {/* Pinned Error Banner (always visible regardless of scroll/tab) */}
+        {displayedError && (
+          <div className="px-6 py-2.5 border-t border-red-500/30 bg-red-950/60 flex items-center gap-2.5 text-xs text-red-200 shrink-0">
+            <WarningCircle className="w-4 h-4 text-red-400 shrink-0" weight="fill" />
+            <span className="leading-snug">{displayedError}</span>
+          </div>
+        )}
+
         {/* Footer */}
         <div className="px-6 py-3.5 border-t border-stone-800 bg-stone-950/70 flex items-center justify-end gap-2 shrink-0">
           <button
@@ -810,6 +1789,64 @@ export const CampaignMissionCrudModal: React.FC<CampaignMissionCrudModalProps> =
           </button>
         </div>
       </form>
+
+      <AorMapDrawModal
+        isOpen={Boolean(mapDrawTarget)}
+        title={
+          mapDrawTarget?.kind === 'objective'
+            ? `Draw Objective #${mapDrawTarget.index + 1} AOR`
+            : 'Draw Mission Area of Responsibility (AOR)'
+        }
+        subtitle={
+          mapDrawTarget?.kind === 'objective'
+            ? objectives[mapDrawTarget.index]?.title?.trim() ||
+              'Click vertices on the map to define the objective AOR polygon, circle, or box'
+            : name.trim() || 'Click vertices on the map to define the mission AOR polygon, circle, or box'
+        }
+        campaignId={campaignId}
+        theatreName={theatreName}
+        initialAor={
+          mapDrawTarget?.kind === 'objective'
+            ? draftToAor(objectives[mapDrawTarget.index]?.aor || EMPTY_AOR_DRAFT)
+            : draftToAor(missionAor)
+        }
+        defaultShape="polygon"
+        missionCoords={
+          lat.trim() !== '' &&
+          lng.trim() !== '' &&
+          Number.isFinite(Number(lat)) &&
+          Number.isFinite(Number(lng))
+            ? { lat: Number(lat), lng: Number(lng) }
+            : null
+        }
+        missionAor={mapDrawTarget?.kind === 'objective' ? draftToAor(missionAor) : null}
+        onClose={() => setMapDrawTarget(null)}
+        onApply={(result: AorMapDrawResult) => {
+          if (!mapDrawTarget) return;
+          if (mapDrawTarget.kind === 'mission') {
+            setMissionAor(aorToDraft(result.aor, '10'));
+            setMissionAorOpen(true);
+            if (!lat.trim() && !lng.trim()) {
+              setLat(String(result.centerLat));
+              setLng(String(result.centerLng));
+            }
+          } else {
+            const targetIdx = mapDrawTarget.index;
+            setObjectives((prev) =>
+              prev.map((o, i) =>
+                i === targetIdx
+                  ? {
+                      ...o,
+                      aor: aorToDraft(result.aor, '5'),
+                      mgrs: o.mgrs.trim() ? o.mgrs : result.centerMgrs !== '---' ? result.centerMgrs : o.mgrs,
+                      aorOpen: true,
+                    }
+                  : o
+              )
+            );
+          }
+        }}
+      />
     </div>,
     document.body
   );

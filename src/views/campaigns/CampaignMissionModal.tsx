@@ -1,9 +1,13 @@
-import React, { useEffect, useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import {
   AirplaneTakeoff,
   AirplaneTilt,
+  ArrowDown,
   ArrowSquareOut,
+  ArrowsInSimple,
+  ArrowsOutSimple,
+  ArrowUp,
   Binoculars,
   CalendarBlank,
   Check,
@@ -13,12 +17,14 @@ import {
   Coins,
   Crosshair,
   DiscordLogo,
+  DotsSixVertical,
   FileText,
   GlobeHemisphereWest,
   Image as ImageIcon,
   Lock,
   MapPin,
   MapTrifold,
+  Minus,
   Note,
   PencilSimple,
   Plus,
@@ -41,12 +47,15 @@ import { STATIC_CONFIG } from '../../config/constants';
 import {
   createMissionSortie,
   deleteMissionSortie,
+  MissionAorInput,
   MissionFrequencyInput,
   SortieMutationPayload,
   updateCampaignMission,
   updateMissionSortie,
 } from '../../services/campaignCrudService';
+import { AorMapDrawModal, AorMapDrawResult } from './AorMapDrawModal';
 import { htmlToSimpleMarkdown } from './CampaignMissionCrudModal';
+import type { MainMapAorDrawRequest } from './map/CampaignMapTab';
 import { compareFlightCallsigns } from '../../utils/sortieCallsigns';
 import {
   CampaignItem,
@@ -76,6 +85,7 @@ interface CampaignMissionModalProps {
   onClose: () => void;
   onOpenExternal: (url?: string | null, fallbackPath?: string) => void;
   onOpenOnMap?: (missionId: number) => void;
+  onDrawAorOnMainMap?: (req: MainMapAorDrawRequest) => void;
 }
 
 const SMEAC_SECTIONS: Array<{
@@ -90,7 +100,94 @@ const SMEAC_SECTIONS: Array<{
 ];
 
 const TACTICAL_PROSE_CLASSES =
-  'prose prose-invert prose-stone max-w-none text-xs text-stone-300 leading-relaxed [&_p]:mb-1.5 [&_p:last-child]:mb-0 [&_ul]:list-disc [&_ul]:list-outside [&_ul]:pl-5 [&_ul]:my-1.5 [&_ul]:space-y-1 [&_ol]:list-decimal [&_ol]:list-outside [&_ol]:pl-5 [&_ol]:my-1.5 [&_ol]:space-y-1 [&_li]:pl-0.5 [&_li>p]:mb-0 [&_strong]:text-amber-200';
+  'max-w-none text-xs text-stone-300 leading-relaxed [&_h1]:font-display [&_h1]:text-lg [&_h1]:sm:text-xl [&_h1]:font-bold [&_h1]:text-stone-100 [&_h1]:tracking-tight [&_h1]:mt-4 [&_h1]:mb-2 [&_h1:first-child]:mt-0 [&_h1]:pb-1 [&_h1]:border-b [&_h1]:border-stone-800 [&_h2]:font-display [&_h2]:text-base [&_h2]:sm:text-lg [&_h2]:font-bold [&_h2]:text-amber-300 [&_h2]:tracking-tight [&_h2]:mt-4 [&_h2]:mb-1.5 [&_h2:first-child]:mt-0 [&_h3]:font-display [&_h3]:text-sm [&_h3]:sm:text-base [&_h3]:font-bold [&_h3]:text-stone-100 [&_h3]:mt-3 [&_h3]:mb-1 [&_h3:first-child]:mt-0 [&_h4]:font-display [&_h4]:text-xs [&_h4]:sm:text-sm [&_h4]:font-semibold [&_h4]:uppercase [&_h4]:tracking-wider [&_h4]:text-stone-200 [&_h4]:mt-2.5 [&_h4]:mb-1 [&_h4:first-child]:mt-0 [&_p]:mb-1.5 [&_p:last-child]:mb-0 [&_ul]:list-disc [&_ul]:list-outside [&_ul]:pl-5 [&_ul]:my-1.5 [&_ul]:space-y-1 [&_ol]:list-decimal [&_ol]:list-outside [&_ol]:pl-5 [&_ol]:my-1.5 [&_ol]:space-y-1 [&_li]:pl-0.5 [&_li>p]:mb-0 [&_strong]:text-amber-200 [&_blockquote]:border-l-2 [&_blockquote]:border-amber-500/50 [&_blockquote]:pl-3 [&_blockquote]:py-0.5 [&_blockquote]:my-2 [&_blockquote]:text-stone-400 [&_blockquote]:italic [&_hr]:my-3 [&_hr]:border-stone-800 [&_code]:px-1 [&_code]:py-0.5 [&_code]:rounded [&_code]:bg-stone-950 [&_code]:border [&_code]:border-stone-800 [&_code]:font-mono [&_code]:text-[11px] [&_code]:text-amber-300';
+
+/**
+ * Convert inline markdown (**bold**, *italic*, `code`) only in text segments
+ * outside of HTML tags so tag attributes and URLs are never corrupted.
+ */
+function renderInlineMarkdownInHtml(html: string): string {
+  return html
+    .split(/(<[^>]+>)/g)
+    .map((part) => {
+      if (part.startsWith('<')) return part;
+      return part
+        .replace(/\*\*([^*\n]+?)\*\*/g, '<strong>$1</strong>')
+        .replace(/__([^_\n]+?)__/g, '<strong>$1</strong>')
+        .replace(/(^|[^\w*])\*([^*\n]+?)\*(?!\*)/g, '$1<em>$2</em>')
+        .replace(/`([^`\n]+?)`/g, '<code>$1</code>');
+    })
+    .join('');
+}
+
+/**
+ * Normalize raw HTML from TipTap/Markdown so any literal markdown syntax
+ * (H1-H4 headings, bold/italic/code, bullet/numbered lists, blockquotes, HRs)
+ * stored inside <p> tags or plain text renders as proper styled HTML.
+ */
+function normalizeTacticalHtml(html?: string | null): string {
+  if (!html) return '';
+
+  // 1. If the content has no HTML block tags at all, wrap lines into <p> tags first
+  let out = /<(p|div|h[1-6]|ul|ol|li|blockquote|pre|table)\b/i.test(html)
+    ? html
+    : html
+        .split(/\r?\n\s*\r?\n/)
+        .map((block) => `<p>${block.trim().replace(/\r?\n/g, '<br />')}</p>`)
+        .join('');
+
+  // 2. Split <p> blocks that contain <br>-separated markdown block markers
+  out = out.replace(/<p[^>]*>([\s\S]*?)<\/p>/gi, (full, inner: string) => {
+    if (!/<br\s*\/?>/i.test(inner)) return full;
+    const lines = inner.split(/<br\s*\/?>/i);
+    const hasBlockMarkdown = lines.some((l) => {
+      const t = l.replace(/<\/?(?:strong|b|em|i)>/gi, '').trim();
+      return /^(#{1,4}\s+|[-*•]\s+|\d+\.\s+|&gt;\s+|---+$|\*\*\*+$|___+$)/.test(t);
+    });
+    if (!hasBlockMarkdown) return full;
+    return lines
+      .map((l) => l.trim())
+      .filter(Boolean)
+      .map((l) => `<p>${l}</p>`)
+      .join('');
+  });
+
+  // 3. Promote literal markdown headings inside <p> (including bold-wrapped headings)
+  out = out.replace(
+    /<p[^>]*>\s*(?:<(?:strong|b)[^>]*>)?\s*(#{1,4})\s+([\s\S]*?)\s*(?:<\/(?:strong|b)>)?\s*<\/p>/gi,
+    (_m, hashes: string, inner: string) => {
+      const level = Math.min(4, Math.max(1, hashes.length));
+      return `<h${level}>${inner.trim()}</h${level}>`;
+    }
+  );
+
+  // 4. Promote horizontal rules
+  out = out.replace(/<p[^>]*>\s*(?:---+|\*\*\*+|___+)\s*<\/p>/gi, '<hr />');
+
+  // 5. Promote literal blockquotes (<p>&gt; ...</p>)
+  out = out.replace(/<p[^>]*>\s*&gt;\s+([\s\S]*?)<\/p>/gi, '<blockquote><p>$1</p></blockquote>');
+
+  // 6. Group consecutive literal bullet list paragraphs (<p>- item</p> or <p>* item</p>) into <ul>
+  out = out.replace(
+    /(?:<p[^>]*>\s*[-*•]\s+[\s\S]*?<\/p>\s*)+/gi,
+    (block) => {
+      const items = block.replace(/<p[^>]*>\s*[-*•]\s+([\s\S]*?)<\/p>/gi, '<li>$1</li>');
+      return `<ul>${items}</ul>`;
+    }
+  );
+
+  // 7. Group consecutive literal numbered list paragraphs (<p>1. item</p>) into <ol>
+  out = out.replace(
+    /(?:<p[^>]*>\s*\d+\.\s+[\s\S]*?<\/p>\s*)+/gi,
+    (block) => {
+      const items = block.replace(/<p[^>]*>\s*\d+\.\s+([\s\S]*?)<\/p>/gi, '<li>$1</li>');
+      return `<ol>${items}</ol>`;
+    }
+  );
+
+  // 8. Convert any remaining literal inline markdown (**bold**, *italic*, `code`)
+  return renderInlineMarkdownInHtml(out);
+}
 
 function getPriorityBadge(priority?: string): { label: string; classes: string } {
   switch ((priority || 'low').toLowerCase()) {
@@ -217,11 +314,13 @@ export const CampaignMissionModal: React.FC<CampaignMissionModalProps> = ({
   onClose,
   onOpenExternal,
   onOpenOnMap,
+  onDrawAorOnMainMap,
 }) => {
   const {
     userSession,
     settings,
     permissions,
+    squadronsList,
     openSortieInCalendar,
     setSelectedFlightPlanId,
     setActiveTab,
@@ -234,6 +333,65 @@ export const CampaignMissionModal: React.FC<CampaignMissionModalProps> = ({
   const [lightboxImage, setLightboxImage] = useState<{ url: string; title: string } | null>(null);
   const [callsignOverrides, setCallsignOverrides] = useState<Record<number, string>>({});
 
+  // Floating draggable / collapsible window state (matching FloatingToolWindow)
+  const [minimized, setMinimized] = useState(false);
+  const [compactSize, setCompactSize] = useState(false);
+  const [pos, setPos] = useState<{ x: number; y: number }>(() => {
+    if (typeof window === 'undefined') return { x: 48, y: 56 };
+    const defaultW = Math.min(1080, window.innerWidth - 32);
+    const defaultH = Math.min(Math.round(window.innerHeight * 0.86), 860);
+    return {
+      x: Math.max(16, Math.round((window.innerWidth - defaultW) / 2)),
+      y: Math.max(16, Math.round((window.innerHeight - defaultH) / 2)),
+    };
+  });
+  const winRef = useRef<HTMLDivElement | null>(null);
+  const dragStateRef = useRef<{ active: boolean; offsetX: number; offsetY: number }>({
+    active: false,
+    offsetX: 0,
+    offsetY: 0,
+  });
+
+  useEffect(() => {
+    const clampToViewport = () => {
+      const winWidth = winRef.current?.offsetWidth || 420;
+      const maxX = Math.max(8, window.innerWidth - Math.min(winWidth, 260));
+      const maxY = Math.max(8, window.innerHeight - 56);
+      setPos((prev) => {
+        const clampedX = Math.max(8, Math.min(maxX, prev.x));
+        const clampedY = Math.max(8, Math.min(maxY, prev.y));
+        if (clampedX === prev.x && clampedY === prev.y) return prev;
+        return { x: clampedX, y: clampedY };
+      });
+    };
+
+    const rafId = window.requestAnimationFrame(clampToViewport);
+
+    const handleMove = (e: MouseEvent) => {
+      if (!dragStateRef.current.active) return;
+      const winWidth = winRef.current?.offsetWidth || 420;
+      const maxX = Math.max(8, window.innerWidth - Math.min(winWidth, 260));
+      const maxY = Math.max(8, window.innerHeight - 56);
+      const nextX = Math.max(8, Math.min(maxX, e.clientX - dragStateRef.current.offsetX));
+      const nextY = Math.max(8, Math.min(maxY, e.clientY - dragStateRef.current.offsetY));
+      setPos({ x: nextX, y: nextY });
+    };
+
+    const handleUp = () => {
+      dragStateRef.current.active = false;
+    };
+
+    window.addEventListener('mousemove', handleMove);
+    window.addEventListener('mouseup', handleUp);
+    window.addEventListener('resize', clampToViewport);
+    return () => {
+      window.cancelAnimationFrame(rafId);
+      window.removeEventListener('mousemove', handleMove);
+      window.removeEventListener('mouseup', handleUp);
+      window.removeEventListener('resize', clampToViewport);
+    };
+  }, [minimized, compactSize]);
+
   // Inline Markdown Editing State (Council & Super Admin)
   const [inlineEditKey, setInlineEditKey] = useState<
     null | 'description' | keyof NonNullable<CampaignMissionItem['smeac']>
@@ -244,6 +402,8 @@ export const CampaignMissionModal: React.FC<CampaignMissionModalProps> = ({
 
   // Inline Objectives editing state
   const [isEditingObjectives, setIsEditingObjectives] = useState(false);
+  const [draggingDraftObjIdx, setDraggingDraftObjIdx] = useState<number | null>(null);
+  const [dragOverDraftObjIdx, setDragOverDraftObjIdx] = useState<number | null>(null);
   const [objectivesDraft, setObjectivesDraft] = useState<
     Array<{
       title: string;
@@ -251,8 +411,21 @@ export const CampaignMissionModal: React.FC<CampaignMissionModalProps> = ({
       priority: 'low' | 'medium' | 'high';
       resource_type: string;
       status: string;
+      mgrs?: string | null;
+      aor?: CampaignMissionItem['objectives'][number]['aor'];
+      squadron_ids: number[];
     }>
   >([]);
+
+  const moveObjectiveDraft = (fromIdx: number, toIdx: number) => {
+    if (toIdx < 0 || toIdx >= objectivesDraft.length || fromIdx === toIdx) return;
+    setObjectivesDraft((prev) => {
+      const next = [...prev];
+      const [moved] = next.splice(fromIdx, 1);
+      next.splice(toIdx, 0, moved);
+      return next;
+    });
+  };
 
   // Inline Frequencies editing state
   const [isEditingFreqs, setIsEditingFreqs] = useState(false);
@@ -261,6 +434,98 @@ export const CampaignMissionModal: React.FC<CampaignMissionModalProps> = ({
   // Inline Sortie schedule / edit state
   const [sortieEditorOpen, setSortieEditorOpen] = useState(false);
   const [editingSortieId, setEditingSortieId] = useState<number | null>(null);
+  const [aorDrawTarget, setAorDrawTarget] = useState<
+    | { kind: 'mission' }
+    | { kind: 'objective_direct'; index: number }
+    | { kind: 'objective_draft'; index: number }
+    | null
+  >(null);
+
+  const toAorInput = (aor?: CampaignMissionAor | null): MissionAorInput | null => {
+    if (!aor || (aor.type !== 'circle' && aor.type !== 'box' && aor.type !== 'polygon')) {
+      return null;
+    }
+    return {
+      ...aor,
+      type: aor.type as 'circle' | 'box' | 'polygon',
+      coordinates: Array.isArray(aor.coordinates)
+        ? (aor.coordinates as Array<[number, number]>)
+        : undefined,
+    };
+  };
+
+  const handleApplyDrawnAor = async (result: AorMapDrawResult) => {
+    if (!aorDrawTarget) return;
+    if (aorDrawTarget.kind === 'objective_draft') {
+      const idx = aorDrawTarget.index;
+      setObjectivesDraft((prev) =>
+        prev.map((o, i) =>
+          i === idx
+            ? {
+                ...o,
+                aor: result.aor,
+                mgrs: o.mgrs?.trim() ? o.mgrs : result.centerMgrs !== '---' ? result.centerMgrs : o.mgrs,
+              }
+            : o
+        )
+      );
+      return;
+    }
+
+    setIsSavingInline(true);
+    setInlineError(null);
+    const baseUrl = settings.memberPortalApiUrl || STATIC_CONFIG.portalBaseUrl;
+    try {
+      if (aorDrawTarget.kind === 'mission') {
+        await updateCampaignMission(
+          baseUrl,
+          campaign.id,
+          mission.id,
+          {
+            aor: result.aor,
+            ...(mission.lat == null && mission.lng == null
+              ? { lat: result.centerLat, lng: result.centerLng }
+              : {}),
+          },
+          userSession?.accessToken
+        );
+      } else {
+        const targetIdx = aorDrawTarget.index;
+        const nextObjectives = (mission.objectives || []).map((obj, idx) => ({
+          objective: obj.objective || obj.name || '',
+          name: obj.name || obj.objective || '',
+          title: obj.name || obj.objective || '',
+          points: Math.max(0, Number(obj.points) || 0),
+          priority: (obj.priority === 'high' || obj.priority === 'low' ? obj.priority : 'medium') as
+            | 'low'
+            | 'medium'
+            | 'high',
+          resource_type: obj.resourceType || 'command_points',
+          status: obj.isCompleted ? 'completed' : obj.status || 'pending',
+          completed: Boolean(obj.isCompleted || obj.status === 'completed'),
+          mgrs:
+            idx === targetIdx
+              ? obj.mgrs?.trim() || (result.centerMgrs !== '---' ? result.centerMgrs : null)
+              : obj.mgrs || null,
+          aor: idx === targetIdx ? result.aor : toAorInput(obj.aor),
+          squadron_ids: (obj.squadrons || []).map((sq) => sq.id),
+        }));
+
+        await updateCampaignMission(
+          baseUrl,
+          campaign.id,
+          mission.id,
+          { objectives: nextObjectives },
+          userSession?.accessToken
+        );
+      }
+      await refreshCampaigns();
+    } catch (err) {
+      setInlineError(err instanceof Error ? err.message : 'Unable to save AOR.');
+    } finally {
+      setIsSavingInline(false);
+    }
+  };
   const [sortieForm, setSortieForm] = useState({
     name: '',
     scheduled_at: '',
@@ -285,6 +550,9 @@ export const CampaignMissionModal: React.FC<CampaignMissionModalProps> = ({
         priority: obj.priority === 'high' || obj.priority === 'low' ? obj.priority : 'medium',
         resource_type: obj.resourceType || 'command_points',
         status: obj.isCompleted ? 'completed' : obj.status || 'pending',
+        mgrs: obj.mgrs || null,
+        aor: obj.aor || null,
+        squadron_ids: (obj.squadrons || []).map((sq) => sq.id),
       }))
     );
     setIsEditingObjectives(true);
@@ -310,6 +578,17 @@ export const CampaignMissionModal: React.FC<CampaignMissionModalProps> = ({
               resource_type: o.resource_type || 'command_points',
               status: o.status || 'pending',
               completed: o.status === 'completed',
+              mgrs: o.mgrs || null,
+              aor: o.aor && (o.aor.type === 'circle' || o.aor.type === 'box' || o.aor.type === 'polygon')
+                ? {
+                    ...o.aor,
+                    type: o.aor.type as 'circle' | 'box' | 'polygon',
+                    coordinates: Array.isArray(o.aor.coordinates)
+                      ? (o.aor.coordinates as Array<[number, number]>)
+                      : undefined,
+                  }
+                : null,
+              squadron_ids: o.squadron_ids || [],
             }))
             .filter((o) => o.title.length > 0),
         },
@@ -590,123 +869,192 @@ export const CampaignMissionModal: React.FC<CampaignMissionModalProps> = ({
   };
 
   return createPortal(
-    <div
-      className="fixed inset-0 !m-0 w-screen h-screen z-[1400] flex items-center justify-center p-3 sm:p-5 bg-stone-950/45 backdrop-blur-md animate-in fade-in duration-150"
-      onClick={onClose}
-    >
+    <>
       <div
-        className="w-full max-w-6xl h-[88vh] max-h-[900px] flex flex-col rounded-3xl bg-stone-900 border border-stone-800 shadow-2xl overflow-hidden"
-        onClick={(e) => e.stopPropagation()}
+        ref={winRef}
+        style={{ left: pos.x, top: pos.y, zIndex: 1400 }}
+        className={`fixed flex flex-col bg-stone-900/95 backdrop-blur-md border border-stone-700/90 shadow-[0_24px_70px_rgba(0,0,0,0.85)] overflow-hidden transition-[width,height,border-radius] duration-150 ${
+          minimized
+            ? 'w-[440px] max-w-[92vw] rounded-2xl'
+            : compactSize
+              ? 'w-[720px] max-w-[94vw] h-[74vh] max-h-[760px] rounded-2xl'
+              : 'w-[1080px] max-w-[95vw] h-[86vh] max-h-[880px] rounded-3xl'
+        }`}
       >
-        {/* ==================== MODAL HEADER ==================== */}
-        <div className="p-4 sm:p-5 bg-stone-950/95 border-b border-stone-800 flex flex-col lg:flex-row lg:items-start justify-between gap-4 shrink-0">
-          <div className="space-y-1.5 min-w-0 flex-1">
-            <div className="flex flex-wrap items-center gap-2">
-              <span
-                className={`px-2 py-0.5 rounded text-[11px] font-semibold uppercase tracking-wider border ${getMissionStatusBadgeClasses(
-                  mission.status
-                )}`}
-              >
-                {mission.statusLabel}
-              </span>
-              <span className="px-2 py-0.5 rounded text-[11px] font-semibold uppercase tracking-wider bg-amber-500/15 text-amber-300 border border-amber-500/30">
-                {mission.taskingName}
-              </span>
-              {mission.squadronName && (
-                <span className="px-2 py-0.5 rounded text-[11px] font-medium bg-stone-900 text-stone-300 border border-stone-800 flex items-center gap-1">
-                  <ShieldChevron className="w-3 h-3 text-amber-400" />
-                  {mission.squadronName}
+        {/* ==================== DRAGGABLE WINDOW HEADER ==================== */}
+        <div
+          onMouseDown={(e) => {
+            if ((e.target as HTMLElement).closest('button, a, input')) return;
+            dragStateRef.current = {
+              active: true,
+              offsetX: e.clientX - pos.x,
+              offsetY: e.clientY - pos.y,
+            };
+          }}
+          onDoubleClick={(e) => {
+            if ((e.target as HTMLElement).closest('button, a, input')) return;
+            setMinimized((m) => !m);
+          }}
+          className={`${
+            minimized ? 'px-3.5 py-2.5' : 'p-4 sm:p-5 border-b border-stone-800'
+          } bg-stone-950/95 flex items-center justify-between gap-3 shrink-0 cursor-move select-none`}
+          title="Drag to move • Double-click to collapse/expand"
+        >
+          <div className="flex items-start gap-2.5 min-w-0 flex-1">
+            <DotsSixVertical
+              className={`w-4 h-4 text-stone-500 shrink-0 ${minimized ? 'mt-0.5' : 'mt-1.5'}`}
+              weight="bold"
+            />
+            <div className="space-y-1 min-w-0 flex-1">
+              <div className="flex flex-wrap items-center gap-1.5">
+                <span
+                  className={`px-2 py-0.5 rounded text-[10px] font-semibold uppercase tracking-wider border ${getMissionStatusBadgeClasses(
+                    mission.status
+                  )}`}
+                >
+                  {mission.statusLabel}
                 </span>
-              )}
-              {sortiesWithAar.length > 0 && (
-                <span className="px-2 py-0.5 rounded text-[11px] font-semibold uppercase tracking-wider bg-cyan-500/15 text-cyan-300 border border-cyan-500/30">
-                  {sortiesWithAar.length} AAR Filed
+                <span className="px-2 py-0.5 rounded text-[10px] font-semibold uppercase tracking-wider bg-amber-500/15 text-amber-300 border border-amber-500/30">
+                  {mission.taskingName}
                 </span>
-              )}
-              {isUserAttendingAny && (
-                <span className="px-2 py-0.5 rounded text-[11px] font-semibold uppercase tracking-wider bg-emerald-500/20 text-emerald-300 border border-emerald-500/35">
-                  ✓ Attending Sortie
-                </span>
-              )}
-            </div>
-
-            <h2 className="font-display text-xl sm:text-2xl font-bold text-stone-100 leading-tight">
-              {mission.name}
-            </h2>
-
-            <div className="flex flex-wrap items-center gap-x-3 gap-y-1 text-xs text-stone-400">
-              <span className="text-amber-300 font-semibold">{campaign.name}</span>
-              {campaign.theatre && (
-                <>
-                  <span>•</span>
-                  <span>{campaign.theatre}</span>
-                </>
-              )}
-              {mission.planningUserName && (
-                <>
-                  <span>•</span>
-                  <span>
-                    Planner: <strong className="text-stone-200">{mission.planningUserName}</strong>
+                {!minimized && mission.squadronName && (
+                  <span className="px-2 py-0.5 rounded text-[10px] font-medium bg-stone-900 text-stone-300 border border-stone-800 flex items-center gap-1">
+                    <ShieldChevron className="w-3 h-3 text-amber-400" />
+                    {mission.squadronName}
                   </span>
-                </>
-              )}
-              {mission.missionTime && (
-                <>
-                  <span>•</span>
-                  <span className="font-mono text-sky-300">{mission.missionTime}</span>
-                </>
+                )}
+                {!minimized && sortiesWithAar.length > 0 && (
+                  <span className="px-2 py-0.5 rounded text-[10px] font-semibold uppercase tracking-wider bg-cyan-500/15 text-cyan-300 border border-cyan-500/30">
+                    {sortiesWithAar.length} AAR Filed
+                  </span>
+                )}
+                {!minimized && isUserAttendingAny && (
+                  <span className="px-2 py-0.5 rounded text-[10px] font-semibold uppercase tracking-wider bg-emerald-500/20 text-emerald-300 border border-emerald-500/35">
+                    ✓ Attending Sortie
+                  </span>
+                )}
+              </div>
+
+              <h2
+                className={`font-display font-bold text-stone-100 leading-tight truncate ${
+                  minimized ? 'text-sm' : 'text-lg sm:text-xl'
+                }`}
+              >
+                {mission.name}
+              </h2>
+
+              {!minimized && (
+                <div className="flex flex-wrap items-center gap-x-2.5 gap-y-0.5 text-xs text-stone-400">
+                  <span className="text-amber-300 font-semibold">{campaign.name}</span>
+                  {campaign.theatre && (
+                    <>
+                      <span>•</span>
+                      <span>{campaign.theatre}</span>
+                    </>
+                  )}
+                  {mission.planningUserName && (
+                    <>
+                      <span>•</span>
+                      <span>
+                        Planner: <strong className="text-stone-200">{mission.planningUserName}</strong>
+                      </span>
+                    </>
+                  )}
+                  {mission.missionTime && (
+                    <>
+                      <span>•</span>
+                      <span className="font-mono text-sky-300">{mission.missionTime}</span>
+                    </>
+                  )}
+                </div>
               )}
             </div>
           </div>
 
-          <div className="flex flex-wrap items-center gap-2 shrink-0">
-            <ShareLinkButton
-              target={{
-                type: 'campaigns',
-                campaignId: campaign.id,
-                subTab: 'missions',
-                missionId: mission.id,
-                missionSection: activeSection,
-              }}
-              label="Share"
-              size="sm"
-            />
-            {mission.discordThreadUrl && (
-              <button
-                type="button"
-                onClick={() => onOpenExternal(mission.discordThreadUrl)}
-                className="px-3 py-1.5 rounded-xl bg-indigo-500/15 hover:bg-indigo-500/25 border border-indigo-500/30 text-indigo-300 text-xs font-medium flex items-center gap-1.5 transition-colors"
-              >
-                <DiscordLogo className="w-4 h-4" />
-                <span>Briefing Thread</span>
-                <ArrowSquareOut className="w-3.5 h-3.5" />
-              </button>
-            )}
+          <div className="flex items-center gap-1.5 shrink-0">
+            {!minimized && (
+              <>
+                <ShareLinkButton
+                  target={{
+                    type: 'campaigns',
+                    campaignId: campaign.id,
+                    subTab: 'missions',
+                    missionId: mission.id,
+                    missionSection: activeSection,
+                  }}
+                  label="Share"
+                  size="sm"
+                />
+                {mission.discordThreadUrl && (
+                  <button
+                    type="button"
+                    onClick={() => onOpenExternal(mission.discordThreadUrl)}
+                    className="px-2.5 py-1.5 rounded-xl bg-indigo-500/15 hover:bg-indigo-500/25 border border-indigo-500/30 text-indigo-300 text-xs font-medium flex items-center gap-1.5 transition-colors cursor-pointer"
+                  >
+                    <DiscordLogo className="w-4 h-4" />
+                    <span className="hidden sm:inline">Briefing Thread</span>
+                    <ArrowSquareOut className="w-3.5 h-3.5" />
+                  </button>
+                )}
 
-            {onOpenOnMap && (
-              <button
-                type="button"
-                onClick={() => onOpenOnMap(mission.id)}
-                className="px-3 py-1.5 rounded-xl bg-sky-500/15 hover:bg-sky-500/25 border border-sky-500/35 text-sky-300 text-xs font-semibold flex items-center gap-1.5 transition-colors"
-              >
-                <MapTrifold weight="duotone" className="w-4 h-4" />
-                <span>Open on Map</span>
-              </button>
+                {onOpenOnMap && (
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setMinimized(true);
+                      setPos({ x: 24, y: 68 });
+                      onOpenOnMap(mission.id);
+                    }}
+                    className="px-2.5 py-1.5 rounded-xl bg-sky-500/15 hover:bg-sky-500/25 border border-sky-500/35 text-sky-300 text-xs font-semibold flex items-center gap-1.5 transition-colors cursor-pointer"
+                    title="Focus mission on tactical map & dock briefing bar"
+                  >
+                    <MapTrifold weight="duotone" className="w-4 h-4" />
+                    <span className="hidden sm:inline">Open on Map</span>
+                  </button>
+                )}
+
+                <button
+                  type="button"
+                  onClick={() => setCompactSize((c) => !c)}
+                  className="p-2 rounded-xl bg-stone-900 hover:bg-stone-800 border border-stone-800 text-stone-400 hover:text-stone-100 transition-colors cursor-pointer"
+                  title={compactSize ? 'Expand to Wide View' : 'Compact Reference Size'}
+                >
+                  {compactSize ? (
+                    <ArrowsOutSimple className="w-4 h-4" />
+                  ) : (
+                    <ArrowsInSimple className="w-4 h-4" />
+                  )}
+                </button>
+              </>
             )}
 
             <button
               type="button"
+              onClick={() => setMinimized((m) => !m)}
+              className="p-2 rounded-xl bg-stone-900 hover:bg-stone-800 border border-stone-800 text-stone-300 hover:text-amber-300 transition-colors cursor-pointer"
+              title={minimized ? 'Expand Mission Dossier' : 'Collapse to Header Bar'}
+            >
+              {minimized ? (
+                <ArrowsOutSimple className="w-4 h-4" />
+              ) : (
+                <Minus className="w-4 h-4" weight="bold" />
+              )}
+            </button>
+
+            <button
+              type="button"
               onClick={onClose}
-              className="p-2 rounded-xl bg-stone-900 hover:bg-stone-800 text-stone-400 hover:text-stone-100 border border-stone-800 transition-colors"
+              className="p-2 rounded-xl bg-stone-900 hover:bg-stone-800 text-stone-400 hover:text-rose-400 border border-stone-800 transition-colors cursor-pointer"
               title="Close Mission Modal (ESC)"
               aria-label="Close Mission Modal"
             >
-              <X className="w-5 h-5" />
+              <X className="w-4 h-4" />
             </button>
           </div>
         </div>
 
         {/* ==================== TWO-PANE SIDEBAR + CONTENT BODY ==================== */}
+        {!minimized && (
         <div className="flex-1 min-h-0 flex flex-col md:flex-row overflow-hidden">
           {/* Left Navigation Sidebar */}
           <aside className="w-full md:w-64 lg:w-72 shrink-0 bg-stone-950/90 border-b md:border-b-0 md:border-r border-stone-800 flex flex-col justify-between p-3 sm:p-4 overflow-y-auto">
@@ -825,22 +1173,51 @@ export const CampaignMissionModal: React.FC<CampaignMissionModalProps> = ({
                     </div>
                   </div>
 
-                  <div className="p-3.5 rounded-2xl bg-stone-950/90 border border-stone-800">
-                    <div className="text-[11px] font-semibold uppercase tracking-wider text-stone-400 flex items-center gap-1.5">
-                      <MapPin className="w-3.5 h-3.5 text-emerald-400" />
-                      <span>Area of Responsibility</span>
+                  <div className="p-3.5 rounded-2xl bg-stone-950/90 border border-stone-800 flex flex-col justify-between gap-2">
+                    <div>
+                      <div className="text-[11px] font-semibold uppercase tracking-wider text-stone-400 flex items-center gap-1.5">
+                        <MapPin className="w-3.5 h-3.5 text-emerald-400 shrink-0" />
+                        <span className="truncate">Area of Responsibility</span>
+                      </div>
+                      <div className="text-xs font-semibold text-stone-100 mt-1 truncate">
+                        {formatAorSummary(mission.aor) || 'Primary Target Point'}
+                      </div>
+                      <div className="text-xs font-mono text-stone-400 mt-0.5 truncate">
+                        {mission.lat !== null &&
+                        mission.lat !== undefined &&
+                        mission.lng !== null &&
+                        mission.lng !== undefined
+                          ? `${mission.lat.toFixed(4)}°, ${mission.lng.toFixed(4)}°`
+                          : 'See Tactical Map'}
+                      </div>
                     </div>
-                    <div className="text-xs font-semibold text-stone-100 mt-1 truncate">
-                      {formatAorSummary(mission.aor) || 'Primary Target Point'}
-                    </div>
-                    <div className="text-xs font-mono text-stone-400 mt-0.5">
-                      {mission.lat !== null &&
-                      mission.lat !== undefined &&
-                      mission.lng !== null &&
-                      mission.lng !== undefined
-                        ? `${mission.lat.toFixed(4)}°, ${mission.lng.toFixed(4)}°`
-                        : 'See Tactical Map'}
-                    </div>
+                    {canInlineEditMission && (
+                      <button
+                        type="button"
+                        onClick={() => {
+                          if (onDrawAorOnMainMap) {
+                            onDrawAorOnMainMap({
+                              missionId: mission.id,
+                              missionName: mission.name,
+                              targetKind: 'mission',
+                              initialAor: toAorInput(mission.aor),
+                              missionCoords:
+                                mission.lat != null && mission.lng != null
+                                  ? { lat: mission.lat, lng: mission.lng }
+                                  : null,
+                              returnSection: 'overview',
+                            });
+                          } else {
+                            setAorDrawTarget({ kind: 'mission' });
+                          }
+                        }}
+                        className="self-start px-2.5 py-1 rounded-lg bg-sky-500/15 hover:bg-sky-500/25 border border-sky-500/35 text-sky-300 text-[11px] font-semibold inline-flex items-center gap-1.5 whitespace-nowrap cursor-pointer transition-colors"
+                        title="Draw or edit Mission AOR on tactical map"
+                      >
+                        <MapTrifold className="w-3.5 h-3.5 shrink-0" weight="duotone" />
+                        <span>{mission.aor?.type ? 'Edit AOR on Map' : 'Draw AOR on Map'}</span>
+                      </button>
+                    )}
                   </div>
 
                   <div className="p-3.5 rounded-2xl bg-stone-950/90 border border-stone-800">
@@ -922,7 +1299,7 @@ export const CampaignMissionModal: React.FC<CampaignMissionModalProps> = ({
                     ) : mission.descriptionHtml ? (
                       <div
                         className={`${TACTICAL_PROSE_CLASSES} sm:text-sm [&_p]:mb-2 [&_strong]:text-amber-300`}
-                        dangerouslySetInnerHTML={{ __html: mission.descriptionHtml }}
+                        dangerouslySetInnerHTML={{ __html: normalizeTacticalHtml(mission.descriptionHtml) }}
                       />
                     ) : (
                       <p className="text-xs text-stone-500 italic">
@@ -1023,7 +1400,7 @@ export const CampaignMissionModal: React.FC<CampaignMissionModalProps> = ({
                             ) : html ? (
                               <div
                                 className={`${TACTICAL_PROSE_CLASSES} sm:text-sm [&_p]:mb-2`}
-                                dangerouslySetInnerHTML={{ __html: html }}
+                                dangerouslySetInnerHTML={{ __html: normalizeTacticalHtml(html) }}
                               />
                             ) : (
                               <p className="text-xs text-stone-500 italic">
@@ -1194,6 +1571,7 @@ export const CampaignMissionModal: React.FC<CampaignMissionModalProps> = ({
                                 priority: 'medium',
                                 resource_type: 'command_points',
                                 status: 'pending',
+                                squadron_ids: [],
                               },
                             ])
                           }
@@ -1205,8 +1583,42 @@ export const CampaignMissionModal: React.FC<CampaignMissionModalProps> = ({
                       </div>
                       <div className="space-y-2">
                         {objectivesDraft.map((obj, idx) => (
-                          <div key={idx} className="p-3 rounded-xl bg-stone-900/90 border border-stone-800 space-y-2">
-                            <div className="flex items-center gap-2">
+                          <div
+                            key={idx}
+                            draggable
+                            onDragStart={() => setDraggingDraftObjIdx(idx)}
+                            onDragOver={(e) => {
+                              e.preventDefault();
+                              if (dragOverDraftObjIdx !== idx) setDragOverDraftObjIdx(idx);
+                            }}
+                            onDrop={(e) => {
+                              e.preventDefault();
+                              if (draggingDraftObjIdx !== null && draggingDraftObjIdx !== idx) {
+                                moveObjectiveDraft(draggingDraftObjIdx, idx);
+                              }
+                              setDraggingDraftObjIdx(null);
+                              setDragOverDraftObjIdx(null);
+                            }}
+                            onDragEnd={() => {
+                              setDraggingDraftObjIdx(null);
+                              setDragOverDraftObjIdx(null);
+                            }}
+                            className={`p-3 rounded-xl bg-stone-900/90 border space-y-2 transition-colors ${
+                              dragOverDraftObjIdx === idx && draggingDraftObjIdx !== idx
+                                ? 'border-amber-400 bg-amber-500/5'
+                                : 'border-stone-800'
+                            }`}
+                          >
+                            <div className="flex items-center gap-1.5">
+                              <span
+                                className="p-0.5 text-stone-500 hover:text-stone-300 cursor-grab active:cursor-grabbing shrink-0"
+                                title="Drag to reorder objective"
+                              >
+                                <DotsSixVertical className="w-4 h-4" weight="bold" />
+                              </span>
+                              <span className="text-[10px] font-mono font-bold text-stone-500 w-5 text-center shrink-0">
+                                #{idx + 1}
+                              </span>
                               <input
                                 type="text"
                                 value={obj.title}
@@ -1220,8 +1632,27 @@ export const CampaignMissionModal: React.FC<CampaignMissionModalProps> = ({
                               />
                               <button
                                 type="button"
+                                disabled={idx === 0}
+                                onClick={() => moveObjectiveDraft(idx, idx - 1)}
+                                title="Move up"
+                                className="p-1.5 rounded-lg bg-stone-950 hover:bg-stone-800 text-stone-400 hover:text-stone-100 cursor-pointer disabled:opacity-30 disabled:cursor-not-allowed"
+                              >
+                                <ArrowUp className="w-3.5 h-3.5" />
+                              </button>
+                              <button
+                                type="button"
+                                disabled={idx === objectivesDraft.length - 1}
+                                onClick={() => moveObjectiveDraft(idx, idx + 1)}
+                                title="Move down"
+                                className="p-1.5 rounded-lg bg-stone-950 hover:bg-stone-800 text-stone-400 hover:text-stone-100 cursor-pointer disabled:opacity-30 disabled:cursor-not-allowed"
+                              >
+                                <ArrowDown className="w-3.5 h-3.5" />
+                              </button>
+                              <button
+                                type="button"
                                 onClick={() => setObjectivesDraft((prev) => prev.filter((_, i) => i !== idx))}
                                 className="p-1.5 rounded-lg bg-stone-950 hover:bg-red-500/20 text-stone-400 hover:text-red-300 cursor-pointer"
+                                title="Remove objective"
                               >
                                 <Trash className="w-3.5 h-3.5" />
                               </button>
@@ -1283,6 +1714,105 @@ export const CampaignMissionModal: React.FC<CampaignMissionModalProps> = ({
                                 <option value="failed">Failed</option>
                               </select>
                             </div>
+                            <div className="flex flex-wrap items-center gap-2 pt-1 border-t border-stone-800/70">
+                              <input
+                                type="text"
+                                value={obj.mgrs || ''}
+                                onChange={(e) =>
+                                  setObjectivesDraft((prev) =>
+                                    prev.map((o, i) => (i === idx ? { ...o, mgrs: e.target.value } : o))
+                                  )
+                                }
+                                placeholder="Target MGRS (e.g. 37T EE 1234 5678)"
+                                className="flex-1 min-w-[180px] h-7 px-2.5 rounded-lg bg-stone-950 border border-stone-800 text-[11px] font-mono text-stone-200 placeholder:text-stone-500"
+                              />
+                              <button
+                                type="button"
+                                onClick={() => setAorDrawTarget({ kind: 'objective_draft', index: idx })}
+                                className="h-7 px-2.5 rounded-lg bg-sky-500/20 hover:bg-sky-500/30 border border-sky-500/45 text-sky-200 text-[11px] font-bold inline-flex items-center gap-1 cursor-pointer transition-colors"
+                              >
+                                <MapTrifold className="w-3.5 h-3.5" weight="duotone" />
+                                <span>{formatAorSummary(obj.aor) || 'Draw AOR on Map'}</span>
+                              </button>
+                              {obj.aor && (
+                                <button
+                                  type="button"
+                                  onClick={() =>
+                                    setObjectivesDraft((prev) =>
+                                      prev.map((o, i) => (i === idx ? { ...o, aor: null } : o))
+                                    )
+                                  }
+                                  className="text-[11px] text-red-400 hover:text-red-300 cursor-pointer"
+                                >
+                                  Clear AOR
+                                </button>
+                              )}
+                            </div>
+                            {squadronsList.length > 0 && (
+                              <div className="pt-1.5 border-t border-stone-800/70 space-y-1">
+                                <div className="flex items-center justify-between">
+                                  <span className="text-[10px] uppercase tracking-wider text-stone-500">
+                                    Tasked Squadrons{' '}
+                                    {obj.squadron_ids.length === 0
+                                      ? '(Any / Joint)'
+                                      : `(${obj.squadron_ids.length} selected)`}
+                                  </span>
+                                  {obj.squadron_ids.length > 0 && (
+                                    <button
+                                      type="button"
+                                      onClick={() =>
+                                        setObjectivesDraft((prev) =>
+                                          prev.map((o, i) => (i === idx ? { ...o, squadron_ids: [] } : o))
+                                        )
+                                      }
+                                      className="text-[10px] text-stone-400 hover:text-stone-200 cursor-pointer"
+                                    >
+                                      Clear
+                                    </button>
+                                  )}
+                                </div>
+                                <div className="flex flex-wrap gap-1.5">
+                                  {squadronsList.map((sq) => {
+                                    const isSelected = obj.squadron_ids.includes(sq.id);
+                                    return (
+                                      <button
+                                        key={sq.id}
+                                        type="button"
+                                        onClick={() =>
+                                          setObjectivesDraft((prev) =>
+                                            prev.map((o, i) =>
+                                              i === idx
+                                                ? {
+                                                    ...o,
+                                                    squadron_ids: isSelected
+                                                      ? o.squadron_ids.filter((id) => id !== sq.id)
+                                                      : [...o.squadron_ids, sq.id],
+                                                  }
+                                                : o
+                                            )
+                                          )
+                                        }
+                                        className={`px-2 py-0.5 rounded-lg border text-[11px] font-medium inline-flex items-center gap-1.5 cursor-pointer transition-colors ${
+                                          isSelected
+                                            ? 'bg-amber-500/20 border-amber-500/50 text-amber-200 font-semibold'
+                                            : 'bg-stone-950 border-stone-800 text-stone-400 hover:text-stone-200 hover:border-stone-700'
+                                        }`}
+                                        title={sq.name}
+                                      >
+                                        {sq.emblemUrl && (
+                                          <img
+                                            src={sq.emblemUrl}
+                                            alt={sq.abbreviation || sq.name}
+                                            className="w-3.5 h-3.5 object-contain shrink-0"
+                                          />
+                                        )}
+                                        <span>{sq.abbreviation || sq.name}</span>
+                                      </button>
+                                    );
+                                  })}
+                                </div>
+                              </div>
+                            )}
                           </div>
                         ))}
                       </div>
@@ -1359,6 +1889,37 @@ export const CampaignMissionModal: React.FC<CampaignMissionModalProps> = ({
                                   {obj.objective || obj.name}
                                 </h4>
                               </div>
+
+                              {canInlineEditMission && !isEditingObjectives && (
+                                <button
+                                  type="button"
+                                  disabled={isSavingInline}
+                                  onClick={() => {
+                                    if (onDrawAorOnMainMap) {
+                                      onDrawAorOnMainMap({
+                                        missionId: mission.id,
+                                        missionName: mission.name,
+                                        targetKind: 'objective',
+                                        objectiveIndex: idx,
+                                        objectiveTitle: obj.objective || obj.name,
+                                        initialAor: toAorInput(obj.aor),
+                                        missionCoords:
+                                          mission.lat != null && mission.lng != null
+                                            ? { lat: mission.lat, lng: mission.lng }
+                                            : null,
+                                        returnSection: 'objectives',
+                                      });
+                                    } else {
+                                      setAorDrawTarget({ kind: 'objective_direct', index: idx });
+                                    }
+                                  }}
+                                  className="h-7 px-2.5 rounded-lg bg-sky-500/20 hover:bg-sky-500/30 border border-sky-500/45 text-sky-200 text-[11px] font-bold inline-flex items-center gap-1.5 cursor-pointer shrink-0 transition-colors disabled:opacity-50"
+                                  title="Click on the tactical map to draw Polygon, Circle, or Box AOR for this objective"
+                                >
+                                  <MapTrifold className="w-3.5 h-3.5" weight="duotone" />
+                                  <span>{objAor ? 'Edit AOR on Map' : 'Draw AOR on Map'}</span>
+                                </button>
+                              )}
                             </div>
 
                             {(obj.mgrs ||
@@ -1775,7 +2336,7 @@ export const CampaignMissionModal: React.FC<CampaignMissionModalProps> = ({
                             <div className="bg-stone-900/70 px-4 py-3 rounded-xl border border-stone-800/80 overflow-hidden">
                               <div
                                 className={TACTICAL_PROSE_CLASSES}
-                                dangerouslySetInnerHTML={{ __html: sortie.notesHtml }}
+                                dangerouslySetInnerHTML={{ __html: normalizeTacticalHtml(sortie.notesHtml) }}
                               />
                             </div>
                           ) : sortie.notes ? (
@@ -2531,6 +3092,7 @@ export const CampaignMissionModal: React.FC<CampaignMissionModalProps> = ({
             )}
           </div>
         </div>
+        )}
       </div>
 
       {/* ==================== MEDIA LIGHTBOX OVERLAY ==================== */}
@@ -2564,7 +3126,49 @@ export const CampaignMissionModal: React.FC<CampaignMissionModalProps> = ({
           </div>
         </div>
       )}
-    </div>,
+
+      <AorMapDrawModal
+        isOpen={Boolean(aorDrawTarget)}
+        title={
+          aorDrawTarget?.kind === 'mission'
+            ? 'Draw Mission Area of Responsibility (AOR)'
+            : aorDrawTarget
+              ? `Draw Objective #${aorDrawTarget.index + 1} AOR`
+              : 'Draw AOR'
+        }
+        subtitle={
+          aorDrawTarget?.kind === 'mission'
+            ? mission.name
+            : aorDrawTarget?.kind === 'objective_draft'
+              ? objectivesDraft[aorDrawTarget.index]?.title || mission.name
+              : aorDrawTarget?.kind === 'objective_direct'
+                ? mission.objectives[aorDrawTarget.index]?.objective ||
+                  mission.objectives[aorDrawTarget.index]?.name ||
+                  mission.name
+                : undefined
+        }
+        campaignId={campaign.id}
+        theatreName={campaign.theatre}
+        initialAor={
+          aorDrawTarget?.kind === 'mission'
+            ? toAorInput(mission.aor)
+            : aorDrawTarget?.kind === 'objective_draft'
+              ? toAorInput(objectivesDraft[aorDrawTarget.index]?.aor)
+              : aorDrawTarget?.kind === 'objective_direct'
+                ? toAorInput(mission.objectives[aorDrawTarget.index]?.aor)
+                : null
+        }
+        defaultShape="polygon"
+        missionCoords={
+          mission.lat != null && mission.lng != null
+            ? { lat: mission.lat, lng: mission.lng }
+            : null
+        }
+        missionAor={aorDrawTarget?.kind !== 'mission' ? toAorInput(mission.aor) : null}
+        onClose={() => setAorDrawTarget(null)}
+        onApply={(result) => void handleApplyDrawnAor(result)}
+      />
+    </>,
     document.body
   );
 };

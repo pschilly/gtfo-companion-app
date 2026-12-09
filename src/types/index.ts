@@ -1642,6 +1642,7 @@ export interface CampaignMissionObjectiveSquadron {
 export interface CampaignMissionAor {
   type: string;
   label?: string | null;
+  color?: string | null;
   center_lat?: number | null;
   center_lng?: number | null;
   radius_nm?: number | null;
