@@ -2,6 +2,19 @@
 
 All notable changes to the GTFO Companion App are documented in this file.
 
+## [0.0.38] - 2026-12-09
+- **S1 - Personnel Transfer Requests**:
+  - Added full **Transfer Requests** workflow under **S1 - Personnel** supporting both **Squadron Transfers** and **Group Transfers** (`CORE` / `Community`).
+  - Added a visual **Target Squadron** logo radio selector with subdued unselected emblems and full-color scaled selection states, plus tabbed **My Transfers**, **Leadership Queue** (CO/XO departing & incoming approvals), and **Council Queue** (process, reject with note, and all-requests view) panels.
+  - Added visual Departing / Incoming approval status trackers and pills across member history cards and leadership queue tables.
+- **S2 - Operations Mission CRUD, Main-Map AOR Drawing & Floating Briefing**:
+  - Expanded Campaign Mission CRUD with dedicated mission modals, interactive **AOR polygon drawing** on the campaign map, improved **SMEAC Markdown** editing, and a **floating briefing window**.
+- **Flight Planner CRUD Fixes**:
+  - Fixed several Flight Planner loadout and summary fields not persisting changes properly when saving.
+- **UI & Dev Tooling Polish**:
+  - Fixed a header breadcrumb flash on initial mount in **GTFO Elections** by falling back to the cached `activeElectionSummary`.
+  - Streamlined the development **Role Switcher** into one-click role presets (`Member`, `CORE`, `Specialist`, `Squadron Leadership`, `Council Member`, `Super Admin`).
+
 ## [0.0.37] - 2026-12-08
 - **Tacview Replays (S3 - Training & Your Dossier)**:
   - Added **Tacview Replays** under **S3 - Training** and **My Replays** under **Your Dossier**, with pilot/server/date filtering, full and per-flight trimmed `.acmi` downloads, direct local Tacview launch, and automatic replay cache cleanup in Settings.
