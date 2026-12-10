@@ -2,6 +2,17 @@
 
 All notable changes to the GTFO Companion App are documented in this file.
 
+## [0.0.40] - 2026-12-10
+- **Task Force Servers Browser**:
+  - Added the **Task Force Servers** page in navigation under **Task Force News** with live DCSServerBot cluster telemetry, theatre/map labels, active missions, pilot counts, active linked campaigns & training maps, SRS addresses, deep linking (`gtfo://servers`), and **S5 Administration → DCS Servers** management.
+  - Strictly enforced **CORE Members Only** access gating so non-CORE members cannot reveal passwords or connect to CORE-restricted servers.
+- **One-Click Launch DCS & Connect**:
+  - Added automated DCS GUI hook management (`GTFO-Companion-Connect.lua`) and launcher bypass (`--no-launcher` + `options.lua` safeguard), loading the pilot's active callsign from `nicknames.lua` after pre-launch callsign verification and emitting live connection progress updates.
+- **Live Server Telemetry Details**:
+  - Added a real-time **Scheduled Restart** countdown ticker on server cards and details modals, plus live **Weather / METAR**, **Active Pilots**, **Server Extensions**, and **Integrity Check** indicators.
+- **Avatar, Qualification & UI Polish**:
+  - Fixed member avatar display handling, qualification UI fixes, and refined **Council Elections** header titles.
+
 ## [0.0.39] - 2026-12-09
 - **Flight Plans Section & Plan Deletion**:
   - Renamed the **Air Traffic Control** navigation section and workbench labels to **Flight Plans** across the sidebar, page header, home widgets, search, notifications, and mission modals (keeping ATC-filing badges and `SUP-ATC` billet labels intact).
