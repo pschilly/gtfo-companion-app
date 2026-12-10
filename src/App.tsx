@@ -39,9 +39,11 @@ import { TransferRequestsView } from './views/TransferRequestsView';
 import { StatisticsCentreView } from './views/StatisticsCentreView';
 import { ReplaysView } from './views/ReplaysView';
 import { HeroGalleryManageView } from './views/HeroGalleryManageView';
+import { ServersView } from './views/ServersView';
 
 const TAB_SECTION_MAP: Partial<Record<NavigationTab, CompanionSectionKey>> = {
   news: 'news',
+  servers: 'servers',
   calendar: 'calendar',
   qualifications_zone: 'qualifications',
   training_missions: 'training_missions',
@@ -59,6 +61,7 @@ const TAB_SECTION_MAP: Partial<Record<NavigationTab, CompanionSectionKey>> = {
   admin_campaign_assets: 'admin_campaign_assets',
   admin_airframes: 'admin_airframes',
   admin_ranks: 'admin_ranks',
+  admin_dcs_servers: 'admin_dcs_servers',
 };
 
 const MainShell: React.FC = () => {
@@ -225,6 +228,7 @@ const MainShell: React.FC = () => {
             <>
               {activeTab === 'home' && <HomeView />}
               {activeTab === 'news' && <NewsView />}
+              {activeTab === 'servers' && <ServersView />}
               {activeTab === 'calendar' && <EventCalendarView />}
               {activeTab === 'dashboard' && <DashboardView />}
               {activeTab === 'flight_log' && <FlightLogView />}
@@ -255,6 +259,9 @@ const MainShell: React.FC = () => {
               )}
               {activeTab === 'admin_airframes' && <SuperAdminManageView section="airframes" />}
               {activeTab === 'admin_ranks' && <SuperAdminManageView section="ranks" />}
+              {activeTab === 'admin_dcs_servers' && (
+                <SuperAdminManageView section="dcs_servers" />
+              )}
               {activeTab === 'settings' && <SettingsView />}
             </>
           )}

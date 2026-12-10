@@ -808,7 +808,7 @@ export const ElectionsView: React.FC = () => {
           { label: 'S1 - Personnel', icon: <UsersFour className="w-3.5 h-3.5" /> },
           ...(headerElection
             ? [
-                { label: 'GTFO Elections' },
+                { label: 'Elections' },
                 {
                   label: `${headerElection.term_year} Election`,
                   icon: <Scales className="w-3.5 h-3.5" />,
@@ -816,7 +816,7 @@ export const ElectionsView: React.FC = () => {
               ]
             : [
                 {
-                  label: 'GTFO Elections',
+                  label: 'Elections',
                   icon: <Scales className="w-3.5 h-3.5" />,
                 },
               ]),
@@ -828,7 +828,7 @@ export const ElectionsView: React.FC = () => {
             </span>
           ) : undefined
         }
-        title="GTFO Council Elections"
+        title="Council Elections"
         subtitle="Annual elections for elected seats of the GTFO Council."
         actions={
           <>

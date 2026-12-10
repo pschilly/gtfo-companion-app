@@ -15,6 +15,7 @@ export type RequirementLevel = 'required_all' | 'required_core' | 'optional';
 export type NavigationTab =
   | 'home'
   | 'news'
+  | 'servers'
   | 'dashboard'
   | 'transfer_requests'
   | 'flight_log'
@@ -43,7 +44,8 @@ export type NavigationTab =
   | 'awards_manage'
   | 'admin_campaign_assets'
   | 'admin_airframes'
-  | 'admin_ranks';
+  | 'admin_ranks'
+  | 'admin_dcs_servers';
 
 export type StatisticsSubTab = 'overview' | 'lso_board' | 'rso_board';
 
@@ -239,6 +241,7 @@ export interface MemberPortalProfile {
 
 export type CompanionSectionKey =
   | 'news'
+  | 'servers'
   | 'calendar'
   | 'squadrons'
   | 'roster'
@@ -259,7 +262,8 @@ export type CompanionSectionKey =
   | 'awards_manage'
   | 'admin_campaign_assets'
   | 'admin_airframes'
-  | 'admin_ranks';
+  | 'admin_ranks'
+  | 'admin_dcs_servers';
 
 export type CompanionViewPermissions = Record<CompanionSectionKey, boolean>;
 
@@ -464,6 +468,7 @@ export interface CompanionPermissions {
       can_manage_campaign_assets: boolean;
       can_manage_airframes: boolean;
       can_manage_ranks: boolean;
+      can_manage_dcs_servers?: boolean;
     };
     transfer_requests: TransferRequestsPermissions;
   };
@@ -3411,5 +3416,201 @@ export interface InvalidatedPassRecord {
   invalidated_at?: string | null;
   invalidated_by_name?: string | null;
   invalidation_reason?: string | null;
+}
+
+export interface DcsExecutableInfo {
+  found: boolean;
+  executablePath: string | null;
+  resolvedRoot: string;
+}
+
+export interface DcsLaunchResult {
+  executablePath: string;
+  serverAddress: string;
+  usedPassword: boolean;
+  pid: number | null;
+  mode?: 'launched' | 'connected_running' | string;
+  hookPath?: string;
+  launcherBypassedInOptions?: boolean;
+}
+
+export interface DcsLaunchStatusEvent {
+  serverName?: string | null;
+  serverAddress: string;
+  stage:
+    | 'installing_hook'
+    | 'launching'
+    | 'waiting_for_dcs'
+    | 'warming_up'
+    | 'connecting'
+    | 'connected'
+    | 'error'
+    | string;
+  message: string;
+  pid?: number | null;
+}
+
+export interface DcsServerLinkedOperation {
+  id: number;
+  name: string;
+  slug: string;
+  status: string;
+  is_active: boolean;
+  is_training: boolean;
+  theatre_name?: string | null;
+}
+
+export interface DcsServerIntegrityCheck {
+  require_pure_clients?: boolean | null;
+  require_pure_models?: boolean | null;
+  require_pure_scripts?: boolean | null;
+  require_pure_textures?: boolean | null;
+}
+
+export interface DcsServerEntry {
+  id?: number | null;
+  server_name: string;
+  display_name: string;
+  is_configured: boolean;
+  node?: string | null;
+  status: string;
+  mission?: string | null;
+  map?: string | null;
+  players_online: number;
+  max_players?: number | null;
+  host?: string | null;
+  port: number;
+  connect_address?: string | null;
+  has_password: boolean;
+  password?: string | null;
+  srs_address?: string | null;
+  access_tier: 'community' | 'core';
+  access_locked: boolean;
+  can_connect: boolean;
+  category?: string | null;
+  description?: string | null;
+  sort_order: number;
+  restart_in?: number | null;
+  restart_at?: string | null;
+  integrity_check?: DcsServerIntegrityCheck | null;
+  linked_campaigns: DcsServerLinkedOperation[];
+  linked_training_maps: DcsServerLinkedOperation[];
+}
+
+export interface DcsServerBrowserSummary {
+  total_servers: number;
+  online_servers: number;
+  running_servers: number;
+  paused_servers: number;
+  offline_servers: number;
+  total_players_online: number;
+  bot_online: boolean;
+  bot_error?: string | null;
+  fetched_at: string;
+}
+
+export interface DcsServerBrowserResponse {
+  success: boolean;
+  servers: DcsServerEntry[];
+  summary: DcsServerBrowserSummary;
+}
+
+export interface DcsServerMissionPlayer {
+  name: string;
+  side?: string | null;
+  unit_type?: string | null;
+  unit_name?: string | null;
+  group?: string | null;
+  slot?: string | null;
+  ping?: number | null;
+  ucid?: string | null;
+}
+
+export interface DcsServerMissionDetail {
+  name?: string | null;
+  filename?: string | null;
+  map?: string | null;
+  start_time?: unknown;
+  mission_time?: unknown;
+  uptime_seconds?: number | null;
+  date?: string | null;
+  description?: string | null;
+  players: DcsServerMissionPlayer[];
+  raw?: Record<string, unknown>;
+}
+
+export interface DcsServerWeatherWind {
+  speed: number | null;
+  dir: number | null;
+}
+
+export interface DcsServerWeather {
+  temperature_c?: number | null;
+  qnh_mmhg?: number | null;
+  qnh_inhg?: number | null;
+  qnh_hpa?: number | null;
+  wind_ground?: DcsServerWeatherWind | null;
+  wind_2000?: DcsServerWeatherWind | null;
+  wind_8000?: DcsServerWeatherWind | null;
+  clouds_preset?: string | null;
+  clouds_base_m?: number | null;
+  clouds_thickness_m?: number | null;
+  clouds_density?: number | null;
+  fog_enabled: boolean;
+  fog_visibility_m?: number | null;
+  visibility_m?: number | null;
+  turbulence?: number | null;
+  metar?: string | null;
+  raw?: Record<string, unknown>;
+}
+
+export interface DcsServerRotationItem {
+  index: number;
+  name: string;
+  filename?: string | null;
+  is_active: boolean;
+}
+
+export interface DcsServerStats {
+  total_players?: number | null;
+  active_players?: number | null;
+  total_sorties?: number | null;
+  total_playtime_hours?: number | null;
+  avg_playtime_hours?: number | null;
+  kills?: number | null;
+  deaths?: number | null;
+  raw?: Record<string, unknown>;
+}
+
+export interface DcsServerTopAircraft {
+  name: string;
+  playtime_hours?: number | null;
+  sorties?: number | null;
+  kills?: number | null;
+}
+
+export interface DcsServerExtension {
+  name: string;
+  version?: string | null;
+  value?: string | null;
+  status?: string | null;
+  enabled?: boolean | null;
+  running?: boolean | null;
+}
+
+export interface DcsServerDetailResponse {
+  success: boolean;
+  server: DcsServerEntry;
+  mission_detail?: DcsServerMissionDetail | null;
+  weather?: DcsServerWeather | null;
+  mission_rotation?: {
+    active_index?: number | null;
+    missions: DcsServerRotationItem[];
+  } | null;
+  stats?: DcsServerStats | null;
+  top_aircraft?: DcsServerTopAircraft[];
+  players?: DcsServerMissionPlayer[];
+  extensions?: DcsServerExtension[];
+  fetched_at: string;
 }
 

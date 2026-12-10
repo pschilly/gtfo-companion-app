@@ -84,13 +84,38 @@ export interface AdminRank {
   users_count?: number;
 }
 
+export interface AdminDcsServer {
+  id: number;
+  server_name: string;
+  display_name?: string | null;
+  host?: string | null;
+  port: number;
+  password?: string | null;
+  srs_address?: string | null;
+  access_tier: 'community' | 'core';
+  category?: string | null;
+  description?: string | null;
+  max_players?: number | null;
+  is_enabled: boolean;
+  sort_order: number;
+}
+
+export interface AdminBotServerCandidate {
+  name: string;
+  node?: string | null;
+  status?: string | null;
+  map?: string | null;
+  mission?: string | null;
+}
+
 export type AdminResourceSlug =
   | 'sam-systems'
   | 'warehouse-items'
   | 'theatres'
   | 'taskings'
   | 'airframes'
-  | 'ranks';
+  | 'ranks'
+  | 'dcs-servers';
 
 export async function fetchAdminList<T, Extra = Record<string, unknown>>(
   portalBaseUrl: string,

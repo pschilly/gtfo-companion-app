@@ -910,6 +910,7 @@ export function buildDefaultCompanionPermissions(
     is_core: isCore,
     views: {
       news: true,
+      servers: true,
       calendar: true,
       squadrons: true,
       roster: true,
@@ -931,6 +932,7 @@ export function buildDefaultCompanionPermissions(
       admin_campaign_assets: false,
       admin_airframes: false,
       admin_ranks: false,
+      admin_dcs_servers: false,
     },
     crud: {
       announcements: {
@@ -1032,6 +1034,7 @@ export function buildDefaultCompanionPermissions(
         can_manage_campaign_assets: false,
         can_manage_airframes: false,
         can_manage_ranks: false,
+        can_manage_dcs_servers: false,
       },
       transfer_requests: {
         can_submit: effectiveTier !== 'guest',
@@ -1101,6 +1104,7 @@ export function normalizeCompanionPermissions(
       roster: mergeBoolGroup(defaults.crud.roster, rawCrud.roster),
       hero_images: mergeBoolGroup(defaults.crud.hero_images, rawCrud.hero_images),
       awards: mergeBoolGroup(defaults.crud.awards, rawCrud.awards),
+      super_admin: mergeBoolGroup(defaults.crud.super_admin!, rawCrud.super_admin),
       transfer_requests: mergeBoolGroup(
         defaults.crud.transfer_requests,
         rawCrud.transfer_requests

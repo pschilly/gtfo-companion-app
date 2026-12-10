@@ -22,6 +22,7 @@ import {
   Gear,
   GraduationCap,
   HardDrive,
+  HardDrives,
   House,
   Images,
   ListChecks,
@@ -332,7 +333,7 @@ export const Sidebar: React.FC = () => {
         {
           id: 'elections',
           sectionKey: 'elections',
-          label: 'GTFO Elections',
+          label: 'Elections',
           icon: <Scales className="w-[18px] h-[18px]" />,
           badge:
             activeElectionSummary &&
@@ -479,6 +480,12 @@ export const Sidebar: React.FC = () => {
           sectionKey: 'admin_ranks',
           label: 'Ranks',
           icon: <Shield className="w-[18px] h-[18px]" />,
+        },
+        {
+          id: 'admin_dcs_servers',
+          sectionKey: 'admin_dcs_servers',
+          label: 'DCS Servers',
+          icon: <HardDrives className="w-[18px] h-[18px]" />,
         },
       ],
     },
@@ -627,6 +634,21 @@ export const Sidebar: React.FC = () => {
                     }`}
                   >
                     <Newspaper className="w-4 h-4" />
+                  </button>
+                )}
+
+                {canViewSection('servers') && (
+                  <button
+                    onClick={() => setActiveTab('servers')}
+                    title="Task Force Servers"
+                    aria-label="Task Force Servers"
+                    className={`w-10 h-10 mx-auto rounded-xl flex items-center justify-center relative transition-all duration-150 ${
+                      activeTab === 'servers'
+                        ? 'bg-amber-500/15 text-amber-400 border border-amber-500/40 shadow-sm'
+                        : 'text-stone-400 hover:text-stone-200 hover:bg-stone-900/70'
+                    }`}
+                  >
+                    <HardDrives className="w-4 h-4" />
                   </button>
                 )}
               </div>
@@ -931,6 +953,24 @@ export const Sidebar: React.FC = () => {
                         <Newspaper className="w-[18px] h-[18px]" />
                       </span>
                       <span className="font-display text-[15px] truncate">Task Force News</span>
+                    </div>
+                  </button>
+                )}
+
+                {canViewSection('servers') && (
+                  <button
+                    onClick={() => setActiveTab('servers')}
+                    className={`w-full flex items-center justify-between px-3 py-2 rounded-lg text-[15px] transition-all duration-150 relative ${
+                      activeTab === 'servers'
+                        ? 'font-semibold text-amber-400 bg-amber-500/10 shadow-sm'
+                        : 'text-stone-400 hover:text-stone-200 hover:bg-stone-900/70'
+                    }`}
+                  >
+                    <div className="flex items-center gap-2.5 min-w-0">
+                      <span className={`shrink-0 ${activeTab === 'servers' ? 'text-amber-400' : 'text-stone-400'}`}>
+                        <HardDrives className="w-[18px] h-[18px]" />
+                      </span>
+                      <span className="font-display text-[15px] truncate">Task Force Servers</span>
                     </div>
                   </button>
                 )}

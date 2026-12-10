@@ -5,7 +5,10 @@ import {
   ArrowsClockwise,
   CircleNotch,
   Crosshair,
+  Eye,
+  EyeSlash,
   GlobeHemisphereWest,
+  HardDrives,
   ListChecks,
   MagnifyingGlass,
   Medal,
@@ -24,6 +27,8 @@ import { STATIC_CONFIG } from '../config/constants';
 import { useApp } from '../context/AppContext';
 import {
   AdminAirframe,
+  AdminBotServerCandidate,
+  AdminDcsServer,
   AdminRank,
   AdminResourceSlug,
   AdminSamSystem,
@@ -37,7 +42,7 @@ import {
 } from '../services/superAdminService';
 
 interface SuperAdminManageViewProps {
-  section: 'campaign_assets' | 'airframes' | 'ranks';
+  section: 'campaign_assets' | 'airframes' | 'ranks' | 'dcs_servers';
 }
 
 type CampaignAssetSubTab = 'sam-systems' | 'warehouse-items' | 'theatres' | 'taskings';
@@ -69,7 +74,13 @@ export const SuperAdminManageView: React.FC<SuperAdminManageViewProps> = ({ sect
 
   const [assetTab, setAssetTab] = useState<CampaignAssetSubTab>('sam-systems');
   const activeResource: AdminResourceSlug =
-    section === 'campaign_assets' ? assetTab : section === 'airframes' ? 'airframes' : 'ranks';
+    section === 'campaign_assets'
+      ? assetTab
+      : section === 'airframes'
+        ? 'airframes'
+        : section === 'dcs_servers'
+          ? 'dcs-servers'
+          : 'ranks';
 
   const [items, setItems] = useState<Record<string, unknown>[]>([]);
   const [samOptions, setSamOptions] = useState({
@@ -78,6 +89,8 @@ export const SuperAdminManageView: React.FC<SuperAdminManageViewProps> = ({ sect
     effectiveness: SAM_EFFECTIVENESS_FALLBACK,
   });
   const [squadrons, setSquadrons] = useState<Array<{ id: number; name: string }>>([]);
+  const [botServers, setBotServers] = useState<AdminBotServerCandidate[]>([]);
+  const [showDcsPassword, setShowDcsPassword] = useState(false);
   const [searchQuery, setSearchQuery] = useState('');
   const [isLoading, setIsLoading] = useState(true);
   const [isRefreshing, setIsRefreshing] = useState(false);
@@ -106,6 +119,7 @@ export const SuperAdminManageView: React.FC<SuperAdminManageViewProps> = ({ sect
           {
             options?: { guidance?: string[]; type?: string[]; effectiveness?: string[] };
             squadrons?: Array<{ id: number; name: string }>;
+            bot_servers?: AdminBotServerCandidate[];
           }
         >(baseUrl, activeResource, userSession?.accessToken);
 
@@ -119,6 +133,11 @@ export const SuperAdminManageView: React.FC<SuperAdminManageViewProps> = ({ sect
         }
         if (Array.isArray(res.squadrons)) {
           setSquadrons(res.squadrons);
+        }
+        if (Array.isArray(res.bot_servers)) {
+          setBotServers(res.bot_servers);
+        } else if (activeResource === 'dcs-servers') {
+          setBotServers([]);
         }
       } catch (err) {
         setErrorMsg(err instanceof Error ? err.message : 'Unable to load S5 Administration records.');
@@ -209,6 +228,22 @@ export const SuperAdminManageView: React.FC<SuperAdminManageViewProps> = ({ sect
         sort_order: '0',
         description: '',
       });
+    } else if (activeResource === 'dcs-servers') {
+      setShowDcsPassword(false);
+      setFormState({
+        server_name: '',
+        display_name: '',
+        host: '',
+        port: '10308',
+        password: '',
+        srs_address: '',
+        access_tier: 'community',
+        category: 'training',
+        max_players: '',
+        sort_order: '0',
+        is_enabled: 'true',
+        description: '',
+      });
     } else {
       setFormState({
         name: '',
@@ -249,6 +284,7 @@ export const SuperAdminManageView: React.FC<SuperAdminManageViewProps> = ({ sect
       setRankImageDataUrl(null);
       setRemoveRankImage(false);
     }
+    setShowDcsPassword(false);
     setIsModalOpen(true);
   };
 
@@ -326,6 +362,23 @@ export const SuperAdminManageView: React.FC<SuperAdminManageViewProps> = ({ sect
         cost_usd: numOrNull(formState.cost_usd),
         credit_cost: numOrNull(formState.credit_cost),
         sort_order: Number(formState.sort_order || 0),
+        description: formState.description?.trim() || null,
+      };
+    }
+
+    if (activeResource === 'dcs-servers') {
+      return {
+        server_name: formState.server_name?.trim() || '',
+        display_name: formState.display_name?.trim() || null,
+        host: formState.host?.trim() || null,
+        port: Math.max(1, Math.min(65535, Number(formState.port || 10308))),
+        password: formState.password?.trim() ? formState.password : null,
+        srs_address: formState.srs_address?.trim() || null,
+        access_tier: formState.access_tier === 'core' ? 'core' : 'community',
+        category: formState.category?.trim() || null,
+        max_players: numOrNull(formState.max_players),
+        sort_order: Number(formState.sort_order || 0),
+        is_enabled: formState.is_enabled !== 'false',
         description: formState.description?.trim() || null,
       };
     }
@@ -416,11 +469,17 @@ export const SuperAdminManageView: React.FC<SuperAdminManageViewProps> = ({ sect
             subtitle: 'Manage DCS airframes, squadron assignments, DCS entities, and logistics costs.',
             crumb: 'Airframes',
           }
-        : {
-            title: 'Ranks Administration',
-            subtitle: 'Manage Task Force service grades, XP thresholds, Discord roles, and rank perks.',
-            crumb: 'Ranks',
-          };
+        : section === 'dcs_servers'
+          ? {
+              title: 'DCS Servers Administration',
+              subtitle: 'Configure connection endpoints, passwords, SRS addresses, and access tiers for Task Force Servers.',
+              crumb: 'DCS Servers',
+            }
+          : {
+              title: 'Ranks Administration',
+              subtitle: 'Manage Task Force service grades, XP thresholds, Discord roles, and rank perks.',
+              crumb: 'Ranks',
+            };
 
   const resourceLabelMap: Record<AdminResourceSlug, string> = {
     'sam-systems': 'SAM System',
@@ -429,6 +488,7 @@ export const SuperAdminManageView: React.FC<SuperAdminManageViewProps> = ({ sect
     taskings: 'Task Type',
     airframes: 'Airframe',
     ranks: 'Rank',
+    'dcs-servers': 'DCS Server',
   };
 
   return (
@@ -536,7 +596,7 @@ export const SuperAdminManageView: React.FC<SuperAdminManageViewProps> = ({ sect
         ) : (
           filteredItems.map((raw) => {
             const id = Number(raw.id);
-            const displayLabel = String(raw.name || raw.label || `#${id}`);
+            const displayLabel = String(raw.display_name || raw.server_name || raw.name || raw.label || `#${id}`);
 
             return (
               <div
@@ -692,6 +752,48 @@ export const SuperAdminManageView: React.FC<SuperAdminManageViewProps> = ({ sect
                           </p>
                         </div>
                       </div>
+                    );
+                  })()}
+
+                  {activeResource === 'dcs-servers' && (() => {
+                    const srv = raw as unknown as AdminDcsServer;
+                    return (
+                      <>
+                        <div className="flex flex-wrap items-center gap-2">
+                          <HardDrives className="w-4 h-4 text-amber-400" />
+                          <span className="text-sm font-bold text-stone-100">
+                            {srv.display_name || srv.server_name}
+                          </span>
+                          <span className="px-2 py-0.5 rounded bg-stone-950 border border-stone-800 text-stone-300 text-[11px] font-mono">
+                            {srv.server_name}
+                          </span>
+                          <span
+                            className={`px-2 py-0.5 rounded text-[11px] font-bold uppercase ${
+                              srv.access_tier === 'core'
+                                ? 'bg-amber-500/15 border border-amber-500/30 text-amber-300'
+                                : 'bg-sky-500/15 border border-sky-500/30 text-sky-300'
+                            }`}
+                          >
+                            {srv.access_tier === 'core' ? 'CORE Only' : 'Community'}
+                          </span>
+                          {srv.category && (
+                            <span className="px-2 py-0.5 rounded bg-stone-800 text-stone-300 text-[11px] capitalize">
+                              {srv.category}
+                            </span>
+                          )}
+                          {!srv.is_enabled && (
+                            <span className="px-2 py-0.5 rounded bg-red-500/15 border border-red-500/30 text-red-300 text-[11px] font-semibold">
+                              Disabled
+                            </span>
+                          )}
+                        </div>
+                        <p className="text-xs text-stone-400 font-mono">
+                          {srv.host ? `${srv.host}:${srv.port}` : 'No host configured'}
+                          {srv.srs_address ? ` • SRS: ${srv.srs_address}` : ''}
+                          {srv.max_players ? ` • Max ${srv.max_players} players` : ''}
+                          {` • Order: ${srv.sort_order}`}
+                        </p>
+                      </>
                     );
                   })()}
                 </div>
@@ -1090,6 +1192,197 @@ export const SuperAdminManageView: React.FC<SuperAdminManageViewProps> = ({ sect
                           <button type="button" onClick={() => setPerksList((prev) => prev.filter((_, i) => i !== idx))} className="p-1.5 rounded-lg bg-stone-950 hover:bg-red-500/20 text-stone-400 hover:text-red-300 cursor-pointer"><Trash className="w-3.5 h-3.5" /></button>
                         </div>
                       ))}
+                    </div>
+                  </>
+                )}
+
+                {activeResource === 'dcs-servers' && (
+                  <>
+                    {botServers.length > 0 && (
+                      <div className="p-3 rounded-xl bg-stone-950/80 border border-stone-800 space-y-1.5">
+                        <label className="block text-[11px] font-semibold uppercase text-stone-400">
+                          Quick-Fill from Live DCSServerBot
+                        </label>
+                        <select
+                          value=""
+                          onChange={(e) => {
+                            if (e.target.value) {
+                              setField('server_name', e.target.value);
+                            }
+                          }}
+                          className="w-full h-9 px-3 rounded-xl bg-stone-900 border border-stone-700 text-xs text-stone-100"
+                        >
+                          <option value="">Select a live bot server name...</option>
+                          {botServers.map((bs) => (
+                            <option key={bs.name} value={bs.name}>
+                              {bs.name} {bs.status ? `(${bs.status})` : ''} {bs.map ? `— ${bs.map}` : ''}
+                            </option>
+                          ))}
+                        </select>
+                      </div>
+                    )}
+                    <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                      <div>
+                        <label className="block text-[11px] font-semibold uppercase text-stone-400 mb-1">
+                          DCSServerBot Server Name *
+                        </label>
+                        <input
+                          required
+                          value={formState.server_name || ''}
+                          onChange={(e) => setField('server_name', e.target.value)}
+                          placeholder="GTFO | CN1"
+                          className="w-full h-9 px-3 rounded-xl bg-stone-950 border border-stone-800 text-xs text-stone-100 font-mono"
+                        />
+                      </div>
+                      <div>
+                        <label className="block text-[11px] font-semibold uppercase text-stone-400 mb-1">
+                          Display Name
+                        </label>
+                        <input
+                          value={formState.display_name || ''}
+                          onChange={(e) => setField('display_name', e.target.value)}
+                          placeholder="Campaign Node 1 (Persian Gulf)"
+                          className="w-full h-9 px-3 rounded-xl bg-stone-950 border border-stone-800 text-xs text-stone-100"
+                        />
+                      </div>
+                      <div>
+                        <label className="block text-[11px] font-semibold uppercase text-stone-400 mb-1">
+                          Host / IP Address
+                        </label>
+                        <input
+                          value={formState.host || ''}
+                          onChange={(e) => setField('host', e.target.value)}
+                          placeholder="123.45.67.89 or dcs.globaltaskforceoverlord.org"
+                          className="w-full h-9 px-3 rounded-xl bg-stone-950 border border-stone-800 text-xs text-stone-100 font-mono"
+                        />
+                      </div>
+                      <div>
+                        <label className="block text-[11px] font-semibold uppercase text-stone-400 mb-1">
+                          Port *
+                        </label>
+                        <input
+                          type="number"
+                          min={1}
+                          max={65535}
+                          required
+                          value={formState.port || '10308'}
+                          onChange={(e) => setField('port', e.target.value)}
+                          className="w-full h-9 px-3 rounded-xl bg-stone-950 border border-stone-800 text-xs text-stone-100 font-mono"
+                        />
+                      </div>
+                      <div>
+                        <label className="block text-[11px] font-semibold uppercase text-stone-400 mb-1">
+                          Server Password
+                        </label>
+                        <div className="relative">
+                          <input
+                            type={showDcsPassword ? 'text' : 'password'}
+                            value={formState.password || ''}
+                            onChange={(e) => setField('password', e.target.value)}
+                            placeholder="Optional server password"
+                            className="w-full h-9 pl-3 pr-9 rounded-xl bg-stone-950 border border-stone-800 text-xs text-stone-100 font-mono"
+                          />
+                          <button
+                            type="button"
+                            onClick={() => setShowDcsPassword((p) => !p)}
+                            className="absolute right-2.5 top-1/2 -translate-y-1/2 text-stone-400 hover:text-amber-300 cursor-pointer"
+                            title={showDcsPassword ? 'Hide password' : 'Show password'}
+                          >
+                            {showDcsPassword ? <EyeSlash className="w-4 h-4" /> : <Eye className="w-4 h-4" />}
+                          </button>
+                        </div>
+                      </div>
+                      <div>
+                        <label className="block text-[11px] font-semibold uppercase text-stone-400 mb-1">
+                          SRS Address
+                        </label>
+                        <input
+                          value={formState.srs_address || ''}
+                          onChange={(e) => setField('srs_address', e.target.value)}
+                          placeholder="srs.globaltaskforceoverlord.org:5002"
+                          className="w-full h-9 px-3 rounded-xl bg-stone-950 border border-stone-800 text-xs text-stone-100 font-mono"
+                        />
+                      </div>
+                    </div>
+                    <div className="grid grid-cols-2 sm:grid-cols-4 gap-3">
+                      <div>
+                        <label className="block text-[11px] font-semibold uppercase text-stone-400 mb-1">
+                          Access Tier *
+                        </label>
+                        <select
+                          required
+                          value={formState.access_tier || 'community'}
+                          onChange={(e) => setField('access_tier', e.target.value)}
+                          className="w-full h-9 px-3 rounded-xl bg-stone-950 border border-stone-800 text-xs text-stone-100"
+                        >
+                          <option value="community">Community &amp; CORE</option>
+                          <option value="core">CORE Only</option>
+                        </select>
+                      </div>
+                      <div>
+                        <label className="block text-[11px] font-semibold uppercase text-stone-400 mb-1">
+                          Category
+                        </label>
+                        <select
+                          value={formState.category || ''}
+                          onChange={(e) => setField('category', e.target.value)}
+                          className="w-full h-9 px-3 rounded-xl bg-stone-950 border border-stone-800 text-xs text-stone-100"
+                        >
+                          <option value="">None</option>
+                          <option value="campaign">Campaign</option>
+                          <option value="training">Training</option>
+                          <option value="community">Community</option>
+                          <option value="event">Event</option>
+                        </select>
+                      </div>
+                      <div>
+                        <label className="block text-[11px] font-semibold uppercase text-stone-400 mb-1">
+                          Max Players
+                        </label>
+                        <input
+                          type="number"
+                          min={1}
+                          max={512}
+                          value={formState.max_players || ''}
+                          onChange={(e) => setField('max_players', e.target.value)}
+                          placeholder="48"
+                          className="w-full h-9 px-3 rounded-xl bg-stone-950 border border-stone-800 text-xs text-stone-100"
+                        />
+                      </div>
+                      <div>
+                        <label className="block text-[11px] font-semibold uppercase text-stone-400 mb-1">
+                          Sort Order
+                        </label>
+                        <input
+                          type="number"
+                          value={formState.sort_order || '0'}
+                          onChange={(e) => setField('sort_order', e.target.value)}
+                          className="w-full h-9 px-3 rounded-xl bg-stone-950 border border-stone-800 text-xs text-stone-100"
+                        />
+                      </div>
+                    </div>
+                    <label className="flex items-center gap-2.5 p-3 rounded-xl bg-stone-950/70 border border-stone-800 cursor-pointer">
+                      <input
+                        type="checkbox"
+                        checked={formState.is_enabled !== 'false'}
+                        onChange={(e) => setField('is_enabled', e.target.checked ? 'true' : 'false')}
+                        className="rounded border-stone-700 bg-stone-900 text-amber-500 focus:ring-amber-500"
+                      />
+                      <span className="text-xs font-medium text-stone-200">
+                        Enabled in Task Force Server Browser
+                      </span>
+                    </label>
+                    <div>
+                      <label className="block text-[11px] font-semibold uppercase text-stone-400 mb-1">
+                        Description / Notes
+                      </label>
+                      <textarea
+                        rows={3}
+                        value={formState.description || ''}
+                        onChange={(e) => setField('description', e.target.value)}
+                        placeholder="Optional server notes, mission briefing, or connection instructions..."
+                        className="w-full p-2.5 rounded-xl bg-stone-950 border border-stone-800 text-xs text-stone-100"
+                      />
                     </div>
                   </>
                 )}

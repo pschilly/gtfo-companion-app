@@ -7,7 +7,9 @@ use sha2::{Digest, Sha256};
 use std::fs::{self, File, OpenOptions};
 use std::io::{self, Read, Seek, SeekFrom, Write};
 use std::path::{Path, PathBuf};
+use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Mutex, OnceLock};
+use std::time::{Duration, Instant};
 use tauri::{
     menu::{Menu, MenuItem},
     tray::{MouseButton, MouseButtonState, TrayIconBuilder, TrayIconEvent},
@@ -5539,6 +5541,943 @@ fn update_dcs_nickname(
     })
 }
 
+const DCS_CONNECT_HOOK_PORT: u16 = 12348;
+const DCS_CONNECT_HOOK_FILENAME: &str = "GTFO-Companion-Connect.lua";
+static DCS_LAUNCH_GENERATION: AtomicU64 = AtomicU64::new(0);
+
+#[derive(Debug, Serialize, Deserialize, Clone)]
+#[serde(rename_all = "camelCase")]
+pub struct DcsExecutableInfo {
+    pub found: bool,
+    pub executable_path: Option<String>,
+    pub resolved_root: String,
+}
+
+#[derive(Debug, Serialize, Deserialize, Clone)]
+#[serde(rename_all = "camelCase")]
+pub struct DcsLaunchResult {
+    pub executable_path: String,
+    pub server_address: String,
+    pub used_password: bool,
+    pub pid: Option<u32>,
+    pub mode: String,
+    pub hook_path: String,
+    pub launcher_bypassed_in_options: bool,
+}
+
+#[derive(Debug, Serialize, Deserialize, Clone)]
+#[serde(rename_all = "camelCase")]
+pub struct DcsLaunchStatusEvent {
+    pub server_name: Option<String>,
+    pub server_address: String,
+    pub stage: String,
+    pub message: String,
+    pub pid: Option<u32>,
+}
+
+fn emit_dcs_launch_status(
+    app: &AppHandle,
+    server_name: Option<&str>,
+    server_address: &str,
+    stage: &str,
+    message: impl Into<String>,
+    pid: Option<u32>,
+) {
+    let _ = app.emit(
+        "dcs-launch-status",
+        DcsLaunchStatusEvent {
+            server_name: server_name.map(|s| s.to_string()),
+            server_address: server_address.to_string(),
+            stage: stage.to_string(),
+            message: message.into(),
+            pid,
+        },
+    );
+}
+
+fn build_dcs_connect_hook_lua() -> &'static str {
+    r#"-- ==============================================================================
+-- GTFO-Companion-Connect.lua
+-- Auto-managed by GTFO Companion App. Do not edit manually.
+-- Listens on localhost UDP 12348 inside the DCS GUI environment to trigger
+-- net.start_client(addr, pass).
+-- ==============================================================================
+
+package.path  = package.path .. ";.\\LuaSocket\\?.lua;.\\Scripts\\?.lua"
+package.cpath = package.cpath .. ";.\\LuaSocket\\?.dll"
+
+local socket = nil
+pcall(function()
+    socket = require("socket")
+end)
+
+local UpdateManager = nil
+pcall(function()
+    UpdateManager = require("UpdateManager")
+end)
+
+local lfs = nil
+pcall(function()
+    lfs = require("lfs")
+end)
+
+local hookSocket = nil
+local lastRequestId = nil
+local hook = {}
+
+local function loadConfiguredNickname()
+    if not lfs or not lfs.writedir then
+        return nil
+    end
+    local candidates = {
+        lfs.writedir() .. "Config/nicknames.lua",
+        lfs.writedir() .. "MissionEditor/nicknames.lua",
+    }
+    for _, path in ipairs(candidates) do
+        local attr = lfs.attributes(path)
+        if attr and attr.mode == "file" then
+            local chunk = loadfile(path)
+            if chunk then
+                local env = {}
+                setfenv(chunk, env)
+                local ok = pcall(chunk)
+                if ok and type(env.nicknames) == "table" and type(env.nicknames[1]) == "string" and env.nicknames[1] ~= "" then
+                    return env.nicknames[1]
+                end
+            end
+        end
+    end
+    return nil
+end
+
+local function initSocket()
+    if not socket then
+        pcall(function()
+            socket = require("socket")
+        end)
+    end
+
+    if socket and not hookSocket then
+        pcall(function()
+            local s = socket.udp()
+            local ok, err = s:setsockname("127.0.0.1", 12348)
+            if ok then
+                s:settimeout(0)
+                hookSocket = s
+                log.write('GTFO-Companion', log.INFO, 'UDP Connect Hook Listener started on 127.0.0.1:12348')
+            else
+                pcall(function() s:close() end)
+                log.write('GTFO-Companion', log.WARNING, 'Failed to bind UDP Connect Hook on 127.0.0.1:12348: ' .. tostring(err))
+            end
+        end)
+    end
+end
+
+local function parseConnectPayload(data)
+    local payload = {
+        id = "",
+        addr = "",
+        pass = ""
+    }
+    local firstLine = true
+    for line in (data .. "\n"):gmatch("([^\r\n]*)\r?\n") do
+        if firstLine then
+            firstLine = false
+            if line ~= "CONNECT_V1" then
+                return nil
+            end
+        elseif line ~= "" then
+            local k, v = line:match("^([^=]+)=(.*)$")
+            if k then
+                payload[k] = v or ""
+            end
+        end
+    end
+    if payload.addr == "" then
+        return nil
+    end
+    return payload
+end
+
+local function handlePacket(data, ip, port)
+    if ip ~= "127.0.0.1" then
+        return
+    end
+
+    if data == "PING" then
+        if hookSocket and port then
+            pcall(function()
+                hookSocket:sendto("PONG:GTFO-COMPANION", ip, port)
+            end)
+        end
+        return
+    end
+
+    if data:sub(1, 10) == "CONNECT_V1" then
+        local payload = parseConnectPayload(data)
+        if not payload then
+            log.write('GTFO-Companion', log.WARNING, 'Ignored malformed CONNECT_V1 packet.')
+            return
+        end
+
+        local reqId = payload.id or ""
+        if hookSocket and port then
+            pcall(function()
+                hookSocket:sendto("ACK:" .. reqId, ip, port)
+            end)
+        end
+
+        if reqId ~= "" and reqId == lastRequestId then
+            return
+        end
+        if reqId ~= "" then
+            lastRequestId = reqId
+        end
+
+        local ok, err = pcall(function()
+            local configuredNick = loadConfiguredNickname()
+            if configuredNick and net and net.set_name then
+                net.set_name(configuredNick)
+                log.write('GTFO-Companion', log.INFO, 'Loaded nickname from nicknames.lua: ' .. tostring(configuredNick))
+            end
+            log.write('GTFO-Companion', log.INFO, 'Connecting to multiplayer server: ' .. tostring(payload.addr))
+            if net and net.start_client then
+                net.start_client(payload.addr, payload.pass or "")
+            else
+                error('net.start_client is unavailable in current Lua state')
+            end
+        end)
+
+        if not ok then
+            log.write('GTFO-Companion', log.ERROR, 'Failed to execute connect command: ' .. tostring(err))
+        end
+    end
+end
+
+local function processCommands()
+    if not hookSocket then
+        initSocket()
+    end
+
+    if hookSocket then
+        for _ = 1, 8 do
+            local data, ip, port = hookSocket:receivefrom()
+            if not data then
+                break
+            end
+            handlePacket(data, ip, port)
+        end
+    end
+    return false
+end
+
+if UpdateManager and UpdateManager.add then
+    UpdateManager.add(processCommands)
+end
+
+function hook.onMissionLoadEnd()
+    initSocket()
+end
+
+function hook.onSimulationStart()
+    initSocket()
+end
+
+function hook.onSimulationFrame()
+    processCommands()
+end
+
+function hook.onSimulationStop()
+    initSocket()
+end
+
+initSocket()
+if DCS and DCS.setUserCallbacks then
+    DCS.setUserCallbacks(hook)
+    log.write('GTFO-Companion', log.INFO, 'GTFO Companion Connect Hook registered with DCS.setUserCallbacks.')
+end
+"#
+}
+
+fn install_dcs_connect_hook_in_dir(saved_games_dir: &Path) -> Result<PathBuf, String> {
+    let hooks_dir = saved_games_dir.join("Scripts").join("Hooks");
+    fs::create_dir_all(&hooks_dir).map_err(|e| {
+        format!(
+            "Failed to create DCS Scripts\\Hooks directory '{}': {}",
+            hooks_dir.display(),
+            e
+        )
+    })?;
+
+    let hook_path = hooks_dir.join(DCS_CONNECT_HOOK_FILENAME);
+    let expected = build_dcs_connect_hook_lua();
+
+    let needs_write = match fs::read_to_string(&hook_path) {
+        Ok(existing) => existing != expected,
+        Err(_) => true,
+    };
+
+    if needs_write {
+        fs::write(&hook_path, expected.as_bytes()).map_err(|e| {
+            format!(
+                "Failed to write DCS connect hook '{}': {}",
+                hook_path.display(),
+                e
+            )
+        })?;
+    }
+
+    Ok(hook_path)
+}
+
+fn resolve_dcs_saved_games_dirs(
+    custom_saved_games_path: Option<String>,
+) -> Result<(PathBuf, Vec<PathBuf>), String> {
+    let env_info = detect_dcs_paths(custom_saved_games_path.clone(), None)?;
+    let primary = if let Some(custom) = custom_saved_games_path {
+        let trimmed = custom.trim();
+        if !trimmed.is_empty() {
+            PathBuf::from(trimmed)
+        } else {
+            PathBuf::from(&env_info.active_saved_games_path)
+        }
+    } else {
+        PathBuf::from(&env_info.active_saved_games_path)
+    };
+
+    let mut dirs = vec![primary.clone()];
+    for cand in env_info.detected_candidates {
+        if cand.exists {
+            let cand_path = PathBuf::from(&cand.path);
+            let already = dirs.iter().any(|existing| {
+                existing
+                    .to_string_lossy()
+                    .eq_ignore_ascii_case(&cand_path.to_string_lossy())
+            });
+            if !already {
+                dirs.push(cand_path);
+            }
+        }
+    }
+
+    Ok((primary, dirs))
+}
+
+fn format_dcs_connect_payload(
+    request_id: &str,
+    server_address: &str,
+    password: Option<&str>,
+) -> Result<String, String> {
+    let addr = server_address.trim();
+    if addr.is_empty() {
+        return Err("Server address cannot be empty.".to_string());
+    }
+    if addr.contains('\r') || addr.contains('\n') || addr.contains('\0') {
+        return Err("Server address contains invalid control characters.".to_string());
+    }
+
+    let clean_pass = match password {
+        Some(raw) => {
+            if raw.contains('\r') || raw.contains('\n') || raw.contains('\0') {
+                return Err("Server password contains invalid control characters.".to_string());
+            }
+            if raw.trim().is_empty() {
+                ""
+            } else {
+                raw
+            }
+        }
+        None => "",
+    };
+
+    Ok(format!(
+        "CONNECT_V1\nid={}\naddr={}\npass={}",
+        request_id, addr, clean_pass
+    ))
+}
+
+fn set_dcs_options_launcher_disabled(content: &str) -> Option<String> {
+    let line_ending = if content.contains("\r\n") { "\r\n" } else { "\n" };
+    let has_trailing_newline = content.ends_with('\n');
+    let mut lines: Vec<String> = content.lines().map(|l| l.to_string()).collect();
+
+    for line in &mut lines {
+        let trimmed = line.trim_start();
+        if trimmed.starts_with("[\"launcher\"]") {
+            if let Some(eq_idx) = line.find('=') {
+                let after_eq = line[eq_idx + 1..].trim();
+                let val_token = after_eq.trim_end_matches(',').trim();
+                if val_token == "false" {
+                    return None;
+                }
+                if val_token == "true" {
+                    let prefix = &line[..eq_idx + 1];
+                    let has_comma = after_eq.ends_with(',');
+                    *line = if has_comma {
+                        format!("{} false,", prefix)
+                    } else {
+                        format!("{} false", prefix)
+                    };
+                    let mut out = lines.join(line_ending);
+                    if has_trailing_newline {
+                        out.push_str(line_ending);
+                    }
+                    return Some(out);
+                }
+            }
+        }
+    }
+
+    let mut misc_idx: Option<usize> = None;
+    for (idx, line) in lines.iter().enumerate() {
+        let trimmed = line.trim_start();
+        if trimmed.starts_with("[\"miscellaneous\"]") {
+            misc_idx = Some(idx);
+            break;
+        }
+    }
+
+    let start_idx = misc_idx?;
+    let mut brace_line_idx: Option<usize> = None;
+    for idx in start_idx..lines.len().min(start_idx + 4) {
+        let line = &lines[idx];
+        if line.contains('{') && !line.contains('}') {
+            brace_line_idx = Some(idx);
+            break;
+        }
+    }
+
+    let insert_after = brace_line_idx?;
+    lines.insert(insert_after + 1, "\t\t[\"launcher\"] = false,".to_string());
+    let mut out = lines.join(line_ending);
+    if has_trailing_newline {
+        out.push_str(line_ending);
+    }
+    Some(out)
+}
+
+struct OptionsLauncherGuard {
+    path: PathBuf,
+    original: String,
+    modified: String,
+}
+
+impl OptionsLauncherGuard {
+    fn apply(saved_games_dir: &Path) -> Option<Self> {
+        let options_path = saved_games_dir.join("Config").join("options.lua");
+        let original = fs::read_to_string(&options_path).ok()?;
+        let modified = set_dcs_options_launcher_disabled(&original)?;
+        fs::write(&options_path, modified.as_bytes()).ok()?;
+        Some(Self {
+            path: options_path,
+            original,
+            modified,
+        })
+    }
+
+    fn restore(&self) {
+        if let Ok(current) = fs::read_to_string(&self.path) {
+            if current == self.modified {
+                let _ = fs::write(&self.path, self.original.as_bytes());
+            }
+        }
+    }
+}
+
+fn is_dcs_process_running() -> bool {
+    #[cfg(target_os = "windows")]
+    {
+        use std::os::windows::process::CommandExt;
+        const CREATE_NO_WINDOW: u32 = 0x0800_0000;
+        if let Ok(output) = std::process::Command::new("tasklist")
+            .args(["/FI", "IMAGENAME eq DCS.exe", "/NH"])
+            .creation_flags(CREATE_NO_WINDOW)
+            .output()
+        {
+            let stdout = String::from_utf8_lossy(&output.stdout).to_ascii_lowercase();
+            return stdout.contains("dcs.exe");
+        }
+        false
+    }
+    #[cfg(not(target_os = "windows"))]
+    {
+        false
+    }
+}
+
+async fn udp_ping_dcs_hook(timeout_ms: u64) -> bool {
+    let Ok(sock) = tokio::net::UdpSocket::bind("127.0.0.1:0").await else {
+        return false;
+    };
+    if sock
+        .send_to(b"PING", ("127.0.0.1", DCS_CONNECT_HOOK_PORT))
+        .await
+        .is_err()
+    {
+        return false;
+    }
+
+    let mut buf = [0u8; 128];
+    match tokio::time::timeout(Duration::from_millis(timeout_ms), sock.recv_from(&mut buf)).await
+    {
+        Ok(Ok((len, _))) => {
+            let reply = String::from_utf8_lossy(&buf[..len]);
+            reply.starts_with("PONG:GTFO-COMPANION")
+        }
+        _ => false,
+    }
+}
+
+async fn udp_send_connect_with_ack(
+    request_id: &str,
+    payload: &str,
+    attempts: usize,
+) -> Result<(), String> {
+    let sock = tokio::net::UdpSocket::bind("127.0.0.1:0")
+        .await
+        .map_err(|e| format!("Failed to bind local UDP socket: {}", e))?;
+    let expected_ack = format!("ACK:{}", request_id);
+    let mut buf = [0u8; 256];
+
+    for attempt in 1..=attempts {
+        if let Err(e) = sock
+            .send_to(payload.as_bytes(), ("127.0.0.1", DCS_CONNECT_HOOK_PORT))
+            .await
+        {
+            if attempt == attempts {
+                return Err(format!("Failed sending UDP connect command: {}", e));
+            }
+            tokio::time::sleep(Duration::from_millis(750)).await;
+            continue;
+        }
+
+        if let Ok(Ok((len, _))) =
+            tokio::time::timeout(Duration::from_millis(750), sock.recv_from(&mut buf)).await
+        {
+            let reply = String::from_utf8_lossy(&buf[..len]);
+            if reply.trim() == expected_ack {
+                return Ok(());
+            }
+        }
+
+        if attempt < attempts {
+            tokio::time::sleep(Duration::from_millis(750)).await;
+        }
+    }
+
+    Err("Timed out waiting for DCS auto-connect hook acknowledgment on UDP 127.0.0.1:12348.".to_string())
+}
+
+fn read_new_dcs_log_chunk(log_path: &Path, cursor: &mut u64) -> String {
+    let Ok(mut file) = fs::File::open(log_path) else {
+        return String::new();
+    };
+    let Ok(meta) = file.metadata() else {
+        return String::new();
+    };
+    let len = meta.len();
+    if len < *cursor {
+        *cursor = 0;
+    }
+    if len == *cursor {
+        return String::new();
+    }
+    if file.seek(SeekFrom::Start(*cursor)).is_err() {
+        return String::new();
+    }
+    let mut buf = Vec::new();
+    if file.read_to_end(&mut buf).is_ok() {
+        *cursor += buf.len() as u64;
+        String::from_utf8_lossy(&buf).to_string()
+    } else {
+        String::new()
+    }
+}
+
+fn resolve_dcs_exe_path_from_root(root: &Path) -> Option<PathBuf> {
+    if root.is_file() {
+        if let Some(file_name) = root.file_name().and_then(|n| n.to_str()) {
+            if file_name.eq_ignore_ascii_case("DCS.exe") {
+                return Some(root.to_path_buf());
+            }
+        }
+    }
+
+    let bin_exe = root.join("bin").join("DCS.exe");
+    if bin_exe.is_file() {
+        return Some(bin_exe);
+    }
+
+    let bin_mt_exe = root.join("bin-mt").join("DCS.exe");
+    if bin_mt_exe.is_file() {
+        return Some(bin_mt_exe);
+    }
+
+    None
+}
+
+fn resolve_effective_dcs_world_root(dcs_world_root_path: Option<String>) -> Result<PathBuf, String> {
+    if let Some(custom) = dcs_world_root_path {
+        let trimmed = custom.trim();
+        if !trimmed.is_empty() {
+            return Ok(PathBuf::from(trimmed));
+        }
+    }
+
+    let env_info = detect_dcs_paths(None, None)?;
+    Ok(PathBuf::from(env_info.active_world_root_path))
+}
+
+#[tauri::command]
+fn resolve_dcs_executable(dcs_world_root_path: Option<String>) -> Result<DcsExecutableInfo, String> {
+    let root = resolve_effective_dcs_world_root(dcs_world_root_path)?;
+    let exe_path = resolve_dcs_exe_path_from_root(&root);
+
+    Ok(DcsExecutableInfo {
+        found: exe_path.is_some(),
+        executable_path: exe_path.map(|p| p.to_string_lossy().to_string()),
+        resolved_root: root.to_string_lossy().to_string(),
+    })
+}
+
+#[tauri::command]
+async fn launch_dcs_and_connect(
+    app: AppHandle,
+    dcs_world_root_path: Option<String>,
+    dcs_saved_games_path: Option<String>,
+    server_address: String,
+    password: Option<String>,
+    server_name: Option<String>,
+) -> Result<DcsLaunchResult, String> {
+    let my_gen = DCS_LAUNCH_GENERATION.fetch_add(1, Ordering::SeqCst) + 1;
+    let now_nanos = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map(|d| d.as_nanos())
+        .unwrap_or(0);
+    let request_id = format!("{}-{}", now_nanos, my_gen);
+
+    let payload = format_dcs_connect_payload(&request_id, &server_address, password.as_deref())?;
+    let clean_addr = server_address.trim().to_string();
+    let used_password = password
+        .as_deref()
+        .map(|p| !p.trim().is_empty())
+        .unwrap_or(false);
+    let server_label = server_name
+        .as_deref()
+        .map(|s| s.trim())
+        .filter(|s| !s.is_empty())
+        .unwrap_or(&clean_addr)
+        .to_string();
+
+    let root = resolve_effective_dcs_world_root(dcs_world_root_path)?;
+    let exe_path = resolve_dcs_exe_path_from_root(&root).ok_or_else(|| {
+        format!(
+            "Could not locate DCS.exe under '{}'. Please configure your DCS World Core Installation Directory in Settings -> DCS Paths.",
+            root.display()
+        )
+    })?;
+    let exe_display = exe_path.to_string_lossy().to_string();
+
+    emit_dcs_launch_status(
+        &app,
+        server_name.as_deref(),
+        &clean_addr,
+        "installing_hook",
+        format!("Preparing DCS auto-connect hook for {}...", server_label),
+        None,
+    );
+
+    let (primary_saved_games, all_saved_games) =
+        resolve_dcs_saved_games_dirs(dcs_saved_games_path)?;
+    let primary_hook_path = install_dcs_connect_hook_in_dir(&primary_saved_games)?;
+    for extra_dir in all_saved_games.iter().skip(1) {
+        let _ = install_dcs_connect_hook_in_dir(extra_dir);
+    }
+    let hook_display = primary_hook_path.to_string_lossy().to_string();
+
+    if udp_ping_dcs_hook(350).await {
+        emit_dcs_launch_status(
+            &app,
+            server_name.as_deref(),
+            &clean_addr,
+            "connecting",
+            format!(
+                "DCS World is already running — sending connect command to {} ({})...",
+                server_label, clean_addr
+            ),
+            None,
+        );
+
+        udp_send_connect_with_ack(&request_id, &payload, 4).await?;
+
+        let msg = format!(
+            "Connect command sent to running DCS World instance. Joining {} ({}).",
+            server_label, clean_addr
+        );
+        emit_dcs_launch_status(
+            &app,
+            server_name.as_deref(),
+            &clean_addr,
+            "connected",
+            msg,
+            None,
+        );
+        let _ = write_app_log_line(
+            "INFO",
+            "DCS",
+            &format!(
+                "Sent UDP connect command to running DCS World for {} ({}, password: {})",
+                server_label, clean_addr, used_password
+            ),
+        );
+
+        return Ok(DcsLaunchResult {
+            executable_path: exe_display,
+            server_address: clean_addr,
+            used_password,
+            pid: None,
+            mode: "connected_running".to_string(),
+            hook_path: hook_display,
+            launcher_bypassed_in_options: false,
+        });
+    }
+
+    if is_dcs_process_running() {
+        return Err("DCS World is already running, but the GTFO Companion auto-connect hook was just installed and requires a DCS restart to load. Please close DCS World and click Launch DCS & Connect again.".to_string());
+    }
+
+    let options_guard = OptionsLauncherGuard::apply(&primary_saved_games);
+    let launcher_bypassed_in_options = options_guard.is_some();
+
+    let dcs_log_path = primary_saved_games.join("Logs").join("dcs.log");
+    let initial_log_cursor = fs::metadata(&dcs_log_path).map(|m| m.len()).unwrap_or(0);
+
+    let working_dir = exe_path
+        .parent()
+        .and_then(|parent| {
+            let dir_name = parent.file_name().and_then(|n| n.to_str()).unwrap_or("");
+            if dir_name.eq_ignore_ascii_case("bin") || dir_name.eq_ignore_ascii_case("bin-mt") {
+                parent.parent().or(Some(parent))
+            } else {
+                Some(parent)
+            }
+        })
+        .unwrap_or_else(|| root.as_path());
+
+    emit_dcs_launch_status(
+        &app,
+        server_name.as_deref(),
+        &clean_addr,
+        "launching",
+        format!("Launching DCS World for {}...", server_label),
+        None,
+    );
+
+    let mut cmd = std::process::Command::new(&exe_path);
+    cmd.arg("--no-launcher").current_dir(working_dir);
+
+    let child = match cmd.spawn() {
+        Ok(c) => c,
+        Err(e) => {
+            if let Some(guard) = &options_guard {
+                guard.restore();
+            }
+            return Err(format!("Failed to launch DCS.exe ({}): {}", exe_path.display(), e));
+        }
+    };
+
+    let pid = child.id();
+    let _ = write_app_log_line(
+        "INFO",
+        "DCS",
+        &format!(
+            "Launched DCS.exe ({}) for {} ({}, password: {}, options_launcher_bypass: {}) [pid={}]",
+            exe_display, server_label, clean_addr, used_password, launcher_bypassed_in_options, pid
+        ),
+    );
+
+    emit_dcs_launch_status(
+        &app,
+        server_name.as_deref(),
+        &clean_addr,
+        "waiting_for_dcs",
+        format!(
+            "DCS World launched [PID {}] — waiting for DCS main menu before connecting to {}...",
+            pid, server_label
+        ),
+        Some(pid),
+    );
+
+    let app_bg = app.clone();
+    let addr_bg = clean_addr.clone();
+    let server_name_bg = server_name.clone();
+    let label_bg = server_label.clone();
+
+    tokio::spawn(async move {
+        let mut child = child;
+        let mut log_cursor = initial_log_cursor;
+        let mut gui_init_done = false;
+        let mut hook_ready = false;
+        let mut first_pong_at: Option<Instant> = None;
+        let deadline = Instant::now() + Duration::from_secs(180);
+
+        while Instant::now() < deadline {
+            if DCS_LAUNCH_GENERATION.load(Ordering::SeqCst) != my_gen {
+                if let Some(guard) = &options_guard {
+                    guard.restore();
+                }
+                return;
+            }
+
+            if let Ok(Some(status)) = child.try_wait() {
+                if let Some(guard) = &options_guard {
+                    guard.restore();
+                }
+                let err_msg = format!(
+                    "DCS World exited before reaching the main menu ({}).",
+                    status
+                );
+                emit_dcs_launch_status(
+                    &app_bg,
+                    server_name_bg.as_deref(),
+                    &addr_bg,
+                    "error",
+                    err_msg.clone(),
+                    Some(pid),
+                );
+                let _ = write_app_log_line("WARN", "DCS", &err_msg);
+                return;
+            }
+
+            let chunk = read_new_dcs_log_chunk(&dcs_log_path, &mut log_cursor);
+            if !chunk.is_empty() && chunk.contains("END OF INIT") {
+                gui_init_done = true;
+            }
+
+            if udp_ping_dcs_hook(250).await {
+                hook_ready = true;
+                if first_pong_at.is_none() {
+                    first_pong_at = Some(Instant::now());
+                }
+            }
+
+            if hook_ready
+                && (gui_init_done
+                    || first_pong_at
+                        .map(|t| t.elapsed() >= Duration::from_secs(8))
+                        .unwrap_or(false))
+            {
+                break;
+            }
+
+            tokio::time::sleep(Duration::from_secs(1)).await;
+        }
+
+        if let Some(guard) = &options_guard {
+            guard.restore();
+        }
+
+        if DCS_LAUNCH_GENERATION.load(Ordering::SeqCst) != my_gen {
+            return;
+        }
+
+        if !hook_ready {
+            let err_msg = "Timed out waiting for DCS World GUI & auto-connect hook. Verify DCS launched past the splash screen and check Saved Games\\DCS\\Logs\\dcs.log.".to_string();
+            emit_dcs_launch_status(
+                &app_bg,
+                server_name_bg.as_deref(),
+                &addr_bg,
+                "error",
+                err_msg.clone(),
+                Some(pid),
+            );
+            let _ = write_app_log_line("WARN", "DCS", &err_msg);
+            return;
+        }
+
+        emit_dcs_launch_status(
+            &app_bg,
+            server_name_bg.as_deref(),
+            &addr_bg,
+            "warming_up",
+            format!(
+                "DCS World main menu ready — waiting 3s before connecting to {}...",
+                label_bg
+            ),
+            Some(pid),
+        );
+
+        for _ in 0..3 {
+            tokio::time::sleep(Duration::from_secs(1)).await;
+            if DCS_LAUNCH_GENERATION.load(Ordering::SeqCst) != my_gen {
+                return;
+            }
+            if let Ok(Some(status)) = child.try_wait() {
+                let err_msg = format!("DCS World exited before connecting ({}).", status);
+                emit_dcs_launch_status(
+                    &app_bg,
+                    server_name_bg.as_deref(),
+                    &addr_bg,
+                    "error",
+                    err_msg.clone(),
+                    Some(pid),
+                );
+                let _ = write_app_log_line("WARN", "DCS", &err_msg);
+                return;
+            }
+        }
+
+        emit_dcs_launch_status(
+            &app_bg,
+            server_name_bg.as_deref(),
+            &addr_bg,
+            "connecting",
+            format!("Sending server connection command to DCS World ({})...", addr_bg),
+            Some(pid),
+        );
+
+        match udp_send_connect_with_ack(&request_id, &payload, 6).await {
+            Ok(()) => {
+                let ok_msg = format!(
+                    "DCS World accepted the connect command and is joining {} ({}).",
+                    label_bg, addr_bg
+                );
+                emit_dcs_launch_status(
+                    &app_bg,
+                    server_name_bg.as_deref(),
+                    &addr_bg,
+                    "connected",
+                    ok_msg.clone(),
+                    Some(pid),
+                );
+                let _ = write_app_log_line("INFO", "DCS", &ok_msg);
+            }
+            Err(e) => {
+                let err_msg = format!("DCS World launched, but auto-connect failed: {}", e);
+                emit_dcs_launch_status(
+                    &app_bg,
+                    server_name_bg.as_deref(),
+                    &addr_bg,
+                    "error",
+                    err_msg.clone(),
+                    Some(pid),
+                );
+                let _ = write_app_log_line("WARN", "DCS", &err_msg);
+            }
+        }
+    });
+
+    Ok(DcsLaunchResult {
+        executable_path: exe_display,
+        server_address: clean_addr,
+        used_password,
+        pid: Some(pid),
+        mode: "launched".to_string(),
+        hook_path: hook_display,
+        launcher_bypassed_in_options,
+    })
+}
+
 #[derive(Debug, Serialize, Deserialize, Clone)]
 #[serde(rename_all = "camelCase", default)]
 pub struct WindowPreferences {
@@ -5994,6 +6933,8 @@ pub fn run() {
             clear_replay_cache,
             get_dcs_nickname,
             update_dcs_nickname,
+            resolve_dcs_executable,
+            launch_dcs_and_connect,
             get_window_preferences,
             set_window_preferences,
             show_main_window,
@@ -6261,5 +7202,118 @@ nicknames =
             normalize_windows_shell_target("https://example.com/path/to/file.pdf"),
             "https://example.com/path/to/file.pdf"
         );
+    }
+
+    #[test]
+    fn test_resolve_dcs_exe_path_from_root_prefers_bin_over_bin_mt() {
+        let base = std::env::temp_dir().join(format!(
+            "gtfo_dcs_exe_test_{}",
+            std::time::SystemTime::now()
+                .duration_since(std::time::UNIX_EPOCH)
+                .unwrap()
+                .as_nanos()
+        ));
+        let bin_dir = base.join("bin");
+        let bin_mt_dir = base.join("bin-mt");
+        fs::create_dir_all(&bin_dir).unwrap();
+        fs::create_dir_all(&bin_mt_dir).unwrap();
+
+        let bin_mt_exe = bin_mt_dir.join("DCS.exe");
+        fs::write(&bin_mt_exe, b"mt").unwrap();
+        assert_eq!(resolve_dcs_exe_path_from_root(&base), Some(bin_mt_exe.clone()));
+
+        let bin_exe = bin_dir.join("DCS.exe");
+        fs::write(&bin_exe, b"bin").unwrap();
+        assert_eq!(resolve_dcs_exe_path_from_root(&base), Some(bin_exe.clone()));
+        assert_eq!(resolve_dcs_exe_path_from_root(&bin_exe), Some(bin_exe));
+
+        let _ = fs::remove_dir_all(&base);
+    }
+
+    #[test]
+    fn test_format_dcs_connect_payload_and_validation() {
+        let no_pw = format_dcs_connect_payload(
+            "req-1",
+            " 123.45.67.89:10308 ",
+            None,
+        )
+        .unwrap();
+        assert_eq!(
+            no_pw,
+            "CONNECT_V1\nid=req-1\naddr=123.45.67.89:10308\npass="
+        );
+
+        let blank_pw = format_dcs_connect_payload(
+            "req-2",
+            "123.45.67.89:10308",
+            Some("   "),
+        )
+        .unwrap();
+        assert_eq!(
+            blank_pw,
+            "CONNECT_V1\nid=req-2\naddr=123.45.67.89:10308\npass="
+        );
+
+        let special_pw = format_dcs_connect_payload(
+            "req-3",
+            "123.45.67.89:10308",
+            Some("My,Pass=\"123\"!@#$%"),
+        )
+        .unwrap();
+        assert_eq!(
+            special_pw,
+            "CONNECT_V1\nid=req-3\naddr=123.45.67.89:10308\npass=My,Pass=\"123\"!@#$%"
+        );
+
+        assert!(format_dcs_connect_payload("req-4", "   ", None).is_err());
+        assert!(format_dcs_connect_payload("req-5", "127.0.0.1:10308\n--bad", None).is_err());
+        assert!(format_dcs_connect_payload("req-6", "127.0.0.1:10308", Some("bad\rpw")).is_err());
+    }
+
+    #[test]
+    fn test_set_dcs_options_launcher_disabled() {
+        let with_true = "options = {\r\n\t[\"miscellaneous\"] = {\r\n\t\t[\"launcher\"] = true,\r\n\t},\r\n}\r\n";
+        let updated_true = set_dcs_options_launcher_disabled(with_true).unwrap();
+        assert!(updated_true.contains("[\"launcher\"] = false,\r\n"));
+        assert!(!updated_true.contains("[\"launcher\"] = true"));
+
+        let with_false = "options = {\n\t[\"miscellaneous\"] = {\n\t\t[\"launcher\"] = false,\n\t},\n}\n";
+        assert!(set_dcs_options_launcher_disabled(with_false).is_none());
+
+        let missing_launcher = "options = \r\n{\r\n\t[\"miscellaneous\"] = \r\n\t{\r\n\t\t[\"headmove\"] = false,\r\n\t},\r\n}\r\n";
+        let inserted = set_dcs_options_launcher_disabled(missing_launcher).unwrap();
+        assert!(inserted.contains("\t{\r\n\t\t[\"launcher\"] = false,\r\n\t\t[\"headmove\"] = false,"));
+    }
+
+    #[test]
+    fn test_install_dcs_connect_hook_in_dir() {
+        let base = std::env::temp_dir().join(format!(
+            "gtfo_dcs_hook_test_{}",
+            std::time::SystemTime::now()
+                .duration_since(std::time::UNIX_EPOCH)
+                .unwrap()
+                .as_nanos()
+        ));
+        let _ = fs::remove_dir_all(&base);
+        fs::create_dir_all(&base).unwrap();
+
+        let hook_path = install_dcs_connect_hook_in_dir(&base).unwrap();
+        assert!(hook_path.exists());
+        assert!(hook_path.ends_with(Path::new("Scripts").join("Hooks").join(DCS_CONNECT_HOOK_FILENAME)));
+
+        let content = fs::read_to_string(&hook_path).unwrap();
+        assert!(content.contains("12348"));
+        assert!(content.contains("CONNECT_V1"));
+        assert!(content.contains("Config/nicknames.lua"));
+        assert!(content.contains("loadConfiguredNickname"));
+        assert!(content.contains("net.set_name"));
+        assert!(content.contains("net.start_client"));
+        assert!(!content.contains("payload.name"));
+
+        // Second call is idempotent
+        let hook_path_2 = install_dcs_connect_hook_in_dir(&base).unwrap();
+        assert_eq!(hook_path, hook_path_2);
+
+        let _ = fs::remove_dir_all(&base);
     }
 }

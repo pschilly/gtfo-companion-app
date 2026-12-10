@@ -16,6 +16,9 @@ import {
   CompanionPermissions,
   DcsDtcData,
   DcsEnvironmentInfo,
+  DcsExecutableInfo,
+  DcsLaunchResult,
+  DcsLaunchStatusEvent,
   DcsNicknameInfo,
   ClearReplayCacheResult,
   DetectedPdfViewer,
@@ -1431,6 +1434,73 @@ export async function getReplayCacheStatsCommand(): Promise<ReplayCacheStats | n
 
 export async function clearReplayCacheCommand(): Promise<ClearReplayCacheResult> {
   return await invoke<ClearReplayCacheResult>('clear_replay_cache');
+}
+
+export async function resolveDcsExecutableCommand(
+  dcsWorldRootPath?: string | null
+): Promise<DcsExecutableInfo> {
+  if (isTauriRuntime()) {
+    return await invoke<DcsExecutableInfo>('resolve_dcs_executable', {
+      dcsWorldRootPath: dcsWorldRootPath?.trim() || null,
+    });
+  }
+
+  const fallbackRoot =
+    dcsWorldRootPath?.trim() || 'C:\\Program Files\\Eagle Dynamics\\DCS World';
+  return {
+    found: true,
+    executablePath: `${fallbackRoot}\\bin\\DCS.exe`,
+    resolvedRoot: fallbackRoot,
+  };
+}
+
+export async function launchDcsAndConnectCommand(options: {
+  dcsWorldRootPath?: string | null;
+  dcsSavedGamesPath?: string | null;
+  serverAddress: string;
+  password?: string | null;
+  serverName?: string | null;
+}): Promise<DcsLaunchResult> {
+  if (isTauriRuntime()) {
+    return await invoke<DcsLaunchResult>('launch_dcs_and_connect', {
+      dcsWorldRootPath: options.dcsWorldRootPath?.trim() || null,
+      dcsSavedGamesPath: options.dcsSavedGamesPath?.trim() || null,
+      serverAddress: options.serverAddress,
+      password: options.password?.trim() ? options.password : null,
+      serverName: options.serverName?.trim() ? options.serverName.trim() : null,
+    });
+  }
+
+  const fallbackRoot =
+    options.dcsWorldRootPath?.trim() || 'C:\\Program Files\\Eagle Dynamics\\DCS World';
+  const fallbackSavedGames =
+    options.dcsSavedGamesPath?.trim() || 'C:\\Users\\Pilot\\Saved Games\\DCS';
+  const exePath = `${fallbackRoot}\\bin\\DCS.exe`;
+  const hookPath = `${fallbackSavedGames}\\Scripts\\Hooks\\GTFO-Companion-Connect.lua`;
+  const hasPw = Boolean(options.password && options.password.trim());
+  console.info(
+    `[Browser Preview] Would launch "${exePath}" --no-launcher and send UDP hook command to "${options.serverAddress}"${hasPw ? ' (with password)' : ''}`
+  );
+  return {
+    executablePath: exePath,
+    serverAddress: options.serverAddress,
+    usedPassword: hasPw,
+    pid: null,
+    mode: 'launched',
+    hookPath,
+    launcherBypassedInOptions: false,
+  };
+}
+
+export async function onDcsLaunchStatus(
+  handler: (event: DcsLaunchStatusEvent) => void
+): Promise<UnlistenFn> {
+  if (!isTauriRuntime()) {
+    return () => {};
+  }
+  return await listen<DcsLaunchStatusEvent>('dcs-launch-status', (event) => {
+    handler(event.payload);
+  });
 }
 
 
