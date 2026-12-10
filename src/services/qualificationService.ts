@@ -89,3 +89,25 @@ export async function deleteQualification(
     token
   );
 }
+
+export interface ToggleQualificationTrainingResponse {
+  success: boolean;
+  pinned: boolean;
+  status: string | null;
+  certificate_id: number;
+  message?: string;
+}
+
+export async function toggleQualificationTraining(
+  portalBaseUrl: string,
+  certificateId: number,
+  token?: string
+): Promise<ToggleQualificationTrainingResponse> {
+  const base = normalizeCompanionBaseUrl(portalBaseUrl);
+  return await sendPortalApiRequest<ToggleQualificationTrainingResponse>(
+    `${base}/qualifications/${certificateId}/toggle-training`,
+    'POST',
+    undefined,
+    token
+  );
+}

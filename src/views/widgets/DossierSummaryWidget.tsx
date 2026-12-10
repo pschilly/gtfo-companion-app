@@ -2,6 +2,7 @@ import React, { useMemo } from 'react';
 import { AirplaneTilt, ArrowRight, SquaresFour } from '@phosphor-icons/react';
 import { useApp } from '../../context/AppContext';
 import { GTFO_GRADE_META } from '../../data/portalData';
+import { partitionMemberCertificates } from '../../utils/qualifications';
 import { getWidgetListLayout, HomeWidgetProps } from './types';
 
 export const DossierSummaryWidget: React.FC<HomeWidgetProps> = ({ colSpan }) => {
@@ -23,7 +24,7 @@ export const DossierSummaryWidget: React.FC<HomeWidgetProps> = ({ colSpan }) => 
   }, [memberProfile]);
 
   const sq = memberProfile.squadronAssignment;
-  const certsCount = memberProfile.certificates?.length || 0;
+  const certsCount = partitionMemberCertificates(memberProfile.certificates).issued.length;
   const awardsCount = memberProfile.awardsCount ?? memberProfile.awards?.length ?? 0;
   const attendanceRate = memberProfile.serviceRecordStats?.rateFormatted || 'N/A';
 

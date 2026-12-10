@@ -13,6 +13,7 @@ import {
   UserTier,
 } from '../types';
 import { normalizeHomeLayout } from '../services/homeLayoutService';
+import { normalizeMemberCertificate } from '../utils/qualifications';
 
 export const GTFO_GRADE_META: Record<
   MemberGradeLevel,
@@ -745,31 +746,9 @@ export function normalizeMemberPortalProfile(
         })
       : [],
     certificates: Array.isArray(raw.certificates)
-      ? raw.certificates.map((cert: any, idx: number) => ({
-          id: Number(cert.id || idx + 1),
-          code: String(cert.code || ''),
-          name: String(cert.name || 'Certificate'),
-          slug: String(cert.slug || ''),
-          description: String(cert.description || ''),
-          requirements: Array.isArray(cert.requirements)
-            ? cert.requirements.map((r: any) => ({
-                skill: String(r.skill || ''),
-                benchmarks: String(r.benchmarks || ''),
-              }))
-            : [],
-          xpValue: Number(cert.xpValue || cert.xp_value || 0),
-          airframe: String(cert.airframe || ''),
-          airframeAbbreviation: cert.airframeAbbreviation || cert.airframe_abbreviation,
-          airframes: Array.isArray(cert.airframes) ? cert.airframes : cert.airframe ? [cert.airframe] : [],
-          awardedRole: cert.awardedRole || cert.awarded_role,
-          status: String(cert.status || 'issued'),
-          isIssued: Boolean(cert.isIssued ?? cert.is_issued ?? true),
-          progress: cert.progress ?? null,
-          startedAt: cert.startedAt || cert.started_at,
-          completedAt: cert.completedAt || cert.completed_at,
-          issuedAt: cert.issuedAt || cert.issued_at,
-          issuedBy: cert.issuedBy || cert.issued_by,
-        }))
+      ? raw.certificates.map((cert: any, idx: number) =>
+          normalizeMemberCertificate((cert || {}) as Record<string, unknown>, idx)
+        )
       : [],
     awards: Array.isArray(raw.awards)
       ? raw.awards.map((aw: any, idx: number) => ({

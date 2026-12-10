@@ -2,13 +2,13 @@ import React, { useCallback, useEffect, useMemo, useState } from 'react';
 import {
   AirplaneTilt,
   ArrowSquareOut,
+  ArrowsClockwise,
   BookmarkSimple,
   CaretDown,
   CaretUp,
   Certificate,
   CheckCircle,
   Clock,
-  Compass,
   Funnel,
   GraduationCap,
   MagnifyingGlass,
@@ -32,8 +32,10 @@ import {
   deleteQualification,
   fetchQualificationsFull,
   QualificationMutationPayload,
+  toggleQualificationTraining,
   updateQualification,
 } from '../services/qualificationService';
+import { partitionMemberCertificates } from '../utils/qualifications';
 import {
   InstructorTopicGroup,
   QualificationAirframeOption,
@@ -56,6 +58,7 @@ export const QualificationsZoneView: React.FC = () => {
     isLoadingTaskforce,
     refreshTaskforceData,
     memberProfile,
+    syncMemberPortal,
     settings,
     userSession,
     permissions,
@@ -84,6 +87,8 @@ export const QualificationsZoneView: React.FC = () => {
   const [isSavingCrud, setIsSavingCrud] = useState(false);
   const [crudError, setCrudError] = useState<string | null>(null);
   const [deletingCourseId, setDeletingCourseId] = useState<number | null>(null);
+  const [togglingCourseId, setTogglingCourseId] = useState<number | null>(null);
+  const [isRefreshing, setIsRefreshing] = useState(false);
 
   const loadFullQualifications = useCallback(async () => {
     try {
@@ -185,22 +190,102 @@ export const QualificationsZoneView: React.FC = () => {
 
   const trackedIds = settings.trackedQualificationIds || [];
 
-  // Issued cert codes/slugs for cross-checking
+  const { issued: issuedCertificates, inTraining: serverInTrainingCertificates } = useMemo(
+    () => partitionMemberCertificates(memberProfile.certificates),
+    [memberProfile.certificates]
+  );
+
+  // Issued cert codes/slugs ONLY (never include unissued / pinned / in-training rows)
   const issuedCertCodes = useMemo(() => {
     const set = new Set<string>();
-    (memberProfile.certificates || []).forEach((c) => {
+    issuedCertificates.forEach((c) => {
       if (c.code) set.add(c.code.toUpperCase());
       if (c.slug) set.add(c.slug.toLowerCase());
       if (c.id) set.add(String(c.id));
     });
     return set;
-  }, [memberProfile.certificates]);
+  }, [issuedCertificates]);
 
-  const isCourseIssued = (course: QualificationCourse): boolean => {
-    if (issuedCertCodes.has(String(course.id))) return true;
-    if (course.code && issuedCertCodes.has(course.code.toUpperCase())) return true;
-    if (course.slug && issuedCertCodes.has(course.slug.toLowerCase())) return true;
-    return false;
+  const serverInTrainingCodes = useMemo(() => {
+    const set = new Set<string>();
+    serverInTrainingCertificates.forEach((c) => {
+      if (c.code) set.add(c.code.toUpperCase());
+      if (c.slug) set.add(c.slug.toLowerCase());
+      if (c.id) set.add(String(c.id));
+    });
+    return set;
+  }, [serverInTrainingCertificates]);
+
+  const isCourseIssued = useCallback(
+    (course: QualificationCourse): boolean => {
+      if (issuedCertCodes.has(String(course.id))) return true;
+      if (course.code && issuedCertCodes.has(course.code.toUpperCase())) return true;
+      if (course.slug && issuedCertCodes.has(course.slug.toLowerCase())) return true;
+      return false;
+    },
+    [issuedCertCodes]
+  );
+
+  const isCourseInTrainingOnServer = useCallback(
+    (course: QualificationCourse): boolean => {
+      if (serverInTrainingCodes.has(String(course.id))) return true;
+      if (course.code && serverInTrainingCodes.has(course.code.toUpperCase())) return true;
+      if (course.slug && serverInTrainingCodes.has(course.slug.toLowerCase())) return true;
+      return false;
+    },
+    [serverInTrainingCodes]
+  );
+
+  const isCourseInTraining = useCallback(
+    (course: QualificationCourse): boolean => {
+      if (isCourseIssued(course)) return false;
+      return isCourseInTrainingOnServer(course) || isQualificationTracked(course.id);
+    },
+    [isCourseIssued, isCourseInTrainingOnServer, isQualificationTracked]
+  );
+
+  const handleRefresh = useCallback(async () => {
+    if (isRefreshing) return;
+    setIsRefreshing(true);
+    try {
+      await Promise.all([
+        loadFullQualifications(),
+        syncMemberPortal(),
+        refreshTaskforceData(),
+      ]);
+    } finally {
+      setIsRefreshing(false);
+    }
+  }, [isRefreshing, loadFullQualifications, syncMemberPortal, refreshTaskforceData]);
+
+  const handleToggleTraining = async (course: QualificationCourse) => {
+    if (isCourseIssued(course) || togglingCourseId === course.id) return;
+
+    if (!isCourseInTrainingOnServer(course) && isQualificationTracked(course.id)) {
+      toggleTrackedQualification(course.id);
+      return;
+    }
+
+    const baseUrl = settings.memberPortalApiUrl || STATIC_CONFIG.portalBaseUrl;
+    const hasAuth = Boolean(userSession?.hasPortalToken || userSession?.accessToken);
+
+    if (!hasAuth) {
+      toggleTrackedQualification(course.id);
+      return;
+    }
+
+    setTogglingCourseId(course.id);
+    try {
+      const res = await toggleQualificationTraining(baseUrl, course.id, userSession?.accessToken);
+      if (!res.pinned && isQualificationTracked(course.id)) {
+        toggleTrackedQualification(course.id);
+      }
+      await syncMemberPortal();
+    } catch {
+      toggleTrackedQualification(course.id);
+    } finally {
+      setTogglingCourseId(null);
+    }
   };
 
   // Derive unique airframes for filtering (never show "Airframe Agnostic")
@@ -235,9 +320,9 @@ export const QualificationsZoneView: React.FC = () => {
   const filteredCourses = useMemo(() => {
     return effectiveCourses.filter((course) => {
       const isIssued = isCourseIssued(course);
-      const isTracked = isQualificationTracked(course.id);
+      const isInTraining = isCourseInTraining(course);
 
-      if (activeTab === 'tracked' && !isTracked) return false;
+      if (activeTab === 'tracked' && !isInTraining) return false;
       if (activeTab === 'issued' && !isIssued) return false;
 
       if (selectedAirframe !== 'all') {
@@ -267,12 +352,13 @@ export const QualificationsZoneView: React.FC = () => {
       );
     });
   }, [
-    qualificationsCatalog,
+    effectiveCourses,
     activeTab,
     selectedAirframe,
     selectedCategory,
     searchQuery,
-    issuedCertCodes,
+    isCourseIssued,
+    isCourseInTraining,
     trackedIds,
   ]);
 
@@ -301,8 +387,8 @@ export const QualificationsZoneView: React.FC = () => {
 
   // Calculate LMS readiness stats
   const totalCoursesCount = effectiveCourses.length;
-  const trackedCoursesCount = effectiveCourses.filter((c) => isQualificationTracked(c.id)).length;
-  const earnedCredentialsCount = (memberProfile.certificates || []).length;
+  const inTrainingCoursesCount = effectiveCourses.filter((c) => isCourseInTraining(c)).length;
+  const earnedCredentialsCount = issuedCertificates.length;
   const totalInstructorsCount = useMemo(() => {
     const ids = new Set<number>();
     instructorTopics.forEach((t) => t.instructors.forEach((i) => ids.add(i.id)));
@@ -367,15 +453,17 @@ export const QualificationsZoneView: React.FC = () => {
             </a>
 
             <button
-              onClick={() => {
-                void loadFullQualifications();
-                refreshTaskforceData();
-              }}
-              disabled={isLoadingTaskforce}
+              type="button"
+              onClick={() => void handleRefresh()}
+              disabled={isRefreshing || isLoadingTaskforce}
               className="h-10 px-3.5 rounded-xl bg-stone-950 hover:bg-stone-800 border border-stone-800 hover:border-amber-500/40 text-stone-300 hover:text-amber-300 text-xs font-medium flex items-center gap-2 transition-colors shrink-0 disabled:opacity-50 cursor-pointer"
             >
-              <Compass className={`w-3.5 h-3.5 text-amber-400 ${isLoadingTaskforce ? 'animate-spin' : ''}`} />
-              <span>{isLoadingTaskforce ? 'Refreshing...' : 'Refresh'}</span>
+              <ArrowsClockwise
+                className={`w-3.5 h-3.5 text-amber-400 ${
+                  isRefreshing || isLoadingTaskforce ? 'animate-spin' : ''
+                }`}
+              />
+              <span>{isRefreshing || isLoadingTaskforce ? 'Refreshing...' : 'Refresh'}</span>
             </button>
           </>
         }
@@ -400,12 +488,12 @@ export const QualificationsZoneView: React.FC = () => {
 
         <div className="p-4 rounded-xl bg-stone-900/90 border border-stone-800 flex items-center justify-between shadow-md">
           <div>
-            <p className="text-xs font-semibold uppercase tracking-wide text-stone-400">Tracked in Progress</p>
+            <p className="text-xs font-semibold uppercase tracking-wide text-stone-400">In Training / Pinned</p>
             <p className="text-2xl font-bold font-display tabular-nums text-sky-400 mt-0.5">
-              {trackedCoursesCount}
+              {inTrainingCoursesCount}
             </p>
             <p className="text-xs text-stone-400 mt-0.5">
-              Active in your training queue
+              Goals in progress — not yet qualified
             </p>
           </div>
           <div className="w-10 h-10 rounded-xl bg-sky-500/10 border border-sky-500/30 flex items-center justify-center shrink-0">
@@ -415,7 +503,7 @@ export const QualificationsZoneView: React.FC = () => {
 
         <div className="p-4 rounded-xl bg-stone-900/90 border border-stone-800 flex items-center justify-between shadow-md">
           <div>
-            <p className="text-xs font-semibold uppercase tracking-wide text-stone-400">Issued Credentials</p>
+            <p className="text-xs font-semibold uppercase tracking-wide text-stone-400">Qualified / Issued</p>
             <p className="text-2xl font-bold font-display tabular-nums text-emerald-400 mt-0.5">
               {earnedCredentialsCount}
             </p>
@@ -449,24 +537,24 @@ export const QualificationsZoneView: React.FC = () => {
             onClick={() => setActiveTab('tracked')}
             className={`px-3 py-1.5 rounded-lg flex items-center gap-1.5 transition-all ${
               activeTab === 'tracked'
-                ? 'bg-amber-500 text-stone-950 font-bold shadow'
+                ? 'bg-sky-500 text-stone-950 font-bold shadow'
                 : 'text-stone-400 hover:text-stone-200'
             }`}
           >
             <BookmarkSimple className="w-3.5 h-3.5" />
-            <span>Tracked ({trackedCoursesCount})</span>
+            <span>In Training / Pinned ({inTrainingCoursesCount})</span>
           </button>
 
           <button
             onClick={() => setActiveTab('issued')}
             className={`px-3 py-1.5 rounded-lg flex items-center gap-1.5 transition-all ${
               activeTab === 'issued'
-                ? 'bg-amber-500 text-stone-950 font-bold shadow'
+                ? 'bg-emerald-500 text-stone-950 font-bold shadow'
                 : 'text-stone-400 hover:text-stone-200'
             }`}
           >
             <Certificate className="w-3.5 h-3.5" />
-            <span>Earned ({earnedCredentialsCount})</span>
+            <span>Qualified ({earnedCredentialsCount})</span>
           </button>
 
           <button
@@ -558,12 +646,12 @@ export const QualificationsZoneView: React.FC = () => {
           <Certificate className="w-10 h-10 text-stone-600 mx-auto" />
           <h3 className="font-display font-semibold text-stone-300">
             {activeTab === 'tracked'
-              ? 'No Tracked Qualifications Yet'
+              ? 'No Qualifications In Training Yet'
               : 'No Qualifications Match Filter'}
           </h3>
           <p className="text-xs text-stone-500 max-w-md mx-auto">
             {activeTab === 'tracked'
-              ? 'Click "+ Add to Tracked List" on any qualification from the course catalog to bookmark courses you are preparing for.'
+              ? 'Click "Pin to In Training" on any qualification from the course catalog to track courses you are preparing for (without marking them qualified).'
               : 'Try clearing your search query or adjusting your filters.'}
           </p>
           {activeTab === 'tracked' && (
@@ -579,7 +667,7 @@ export const QualificationsZoneView: React.FC = () => {
         <div className="space-y-4">
           {filteredCourses.map((course) => {
             const isIssued = isCourseIssued(course);
-            const isTracked = isQualificationTracked(course.id);
+            const isInTraining = isCourseInTraining(course);
             const isExpanded = Boolean(expandedCourseIds[course.id]);
 
             return (
@@ -589,8 +677,8 @@ export const QualificationsZoneView: React.FC = () => {
                 className={`rounded-2xl bg-stone-900/90 border transition-all overflow-hidden shadow-lg ${
                   isIssued
                     ? 'border-emerald-500/40 bg-gradient-to-br from-stone-900 via-stone-900 to-emerald-950/20'
-                    : isTracked
-                    ? 'border-amber-500/50 bg-gradient-to-br from-stone-900 via-stone-900 to-amber-950/20 ring-1 ring-amber-500/30'
+                    : isInTraining
+                    ? 'border-sky-500/45 border-dashed bg-gradient-to-br from-stone-900 via-stone-900 to-sky-950/25'
                     : 'border-stone-800 hover:border-stone-700'
                 }`}
               >
@@ -605,14 +693,14 @@ export const QualificationsZoneView: React.FC = () => {
                       className={`w-14 h-14 rounded-2xl flex items-center justify-center shrink-0 border shadow-inner transition-transform group-hover:scale-105 ${
                         isIssued
                           ? 'bg-emerald-500/20 border-emerald-500/40 text-emerald-400'
-                          : isTracked
-                          ? 'bg-amber-500/20 border-amber-500/40 text-amber-400'
+                          : isInTraining
+                          ? 'bg-sky-500/15 border-sky-500/40 text-sky-400'
                           : 'bg-stone-950 border-stone-800 text-stone-400'
                       }`}
                     >
                       {isIssued ? (
                         <CheckCircle className="w-7 h-7" weight="fill" />
-                      ) : isTracked ? (
+                      ) : isInTraining ? (
                         <BookmarkSimple className="w-7 h-7" weight="fill" />
                       ) : (
                         <Certificate className="w-7 h-7" />
@@ -631,14 +719,14 @@ export const QualificationsZoneView: React.FC = () => {
                         {isIssued && (
                           <span className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full bg-emerald-500/15 border border-emerald-500/40 text-emerald-300 text-[11px] font-bold uppercase tracking-wider">
                             <CheckCircle className="w-3 h-3 text-emerald-400" />
-                            <span>ISSUED // CHECKRIDE PASSED</span>
+                            <span>QUALIFIED // ISSUED</span>
                           </span>
                         )}
 
-                        {isTracked && !isIssued && (
-                          <span className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full bg-amber-500/15 border border-amber-500/40 text-amber-300 text-[11px] font-bold uppercase tracking-wider">
-                            <BookmarkSimple className="w-3 h-3 text-amber-400" />
-                            <span>ACTIVE IN TRAINING QUEUE</span>
+                        {isInTraining && !isIssued && (
+                          <span className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full bg-sky-500/15 border border-sky-500/40 text-sky-300 text-[11px] font-bold uppercase tracking-wider">
+                            <BookmarkSimple className="w-3 h-3 text-sky-400" weight="fill" />
+                            <span>IN TRAINING — NOT QUALIFIED</span>
                           </span>
                         )}
                       </div>
@@ -659,9 +747,17 @@ export const QualificationsZoneView: React.FC = () => {
                             Role: <strong className="text-stone-300">{course.awardedRole}</strong>
                           </span>
                         )}
-                        <span className="text-emerald-400 font-mono font-bold flex items-center gap-1">
+                        <span
+                          className={`font-mono font-bold flex items-center gap-1 ${
+                            isIssued ? 'text-emerald-400' : 'text-stone-300'
+                          }`}
+                        >
                           <Sparkle className="w-3.5 h-3.5" />
-                          <span>+{course.xpValue.toLocaleString()} XP</span>
+                          <span>
+                            {isIssued
+                              ? `+${course.xpValue.toLocaleString()} XP`
+                              : `Target: +${course.xpValue.toLocaleString()} XP`}
+                          </span>
                         </span>
                         <span className="text-stone-500 tabular-nums">
                           {course.requirements.length} Syllabus Modules
@@ -697,26 +793,38 @@ export const QualificationsZoneView: React.FC = () => {
                         </button>
                       </>
                     )}
-                    <button
-                      onClick={() => toggleTrackedQualification(course.id)}
-                      className={`px-3.5 py-2 rounded-xl text-xs font-bold flex items-center gap-1.5 transition-all shadow-sm ${
-                        isTracked
-                          ? 'bg-amber-500/20 hover:bg-amber-500/30 border border-amber-500/40 text-amber-300'
-                          : 'bg-stone-950 hover:bg-stone-800 border border-stone-700 text-stone-300 hover:text-amber-300'
-                      }`}
-                    >
-                      {isTracked ? (
-                        <>
-                          <BookmarkSimple className="w-3.5 h-3.5 text-amber-400" weight="fill" />
-                          <span>Tracked (In Queue)</span>
-                        </>
-                      ) : (
-                        <>
-                          <Plus className="w-3.5 h-3.5 text-amber-400" />
-                          <span>Add to Tracked List</span>
-                        </>
-                      )}
-                    </button>
+                    {!isIssued && (
+                      <button
+                        type="button"
+                        disabled={togglingCourseId === course.id}
+                        onClick={() => void handleToggleTraining(course)}
+                        className={`px-3.5 py-2 rounded-xl text-xs font-bold flex items-center gap-1.5 transition-all shadow-sm disabled:opacity-50 cursor-pointer ${
+                          isInTraining
+                            ? 'bg-sky-500/20 hover:bg-sky-500/30 border border-sky-500/40 text-sky-300'
+                            : 'bg-stone-950 hover:bg-stone-800 border border-stone-700 text-stone-300 hover:text-sky-300'
+                        }`}
+                      >
+                        {isInTraining ? (
+                          <>
+                            <BookmarkSimple className="w-3.5 h-3.5 text-sky-400" weight="fill" />
+                            <span>
+                              {togglingCourseId === course.id
+                                ? 'Updating...'
+                                : 'Remove from In Training'}
+                            </span>
+                          </>
+                        ) : (
+                          <>
+                            <Plus className="w-3.5 h-3.5 text-sky-400" />
+                            <span>
+                              {togglingCourseId === course.id
+                                ? 'Updating...'
+                                : 'Pin to In Training'}
+                            </span>
+                          </>
+                        )}
+                      </button>
+                    )}
 
                     <button
                       onClick={() => toggleCourseExpand(course.id)}

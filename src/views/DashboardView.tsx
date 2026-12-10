@@ -27,6 +27,7 @@ import { useApp } from '../context/AppContext';
 import { GTFO_GRADE_META } from '../data/portalData';
 import { fetchStatisticsOverview } from '../services/statisticsService';
 import { MemberGradeLevel, StatisticsOverviewResponse } from '../types';
+import { partitionMemberCertificates } from '../utils/qualifications';
 
 export const DashboardView: React.FC = () => {
   const {
@@ -97,7 +98,9 @@ export const DashboardView: React.FC = () => {
     null;
   const assignedDisplayAirframe =
     primaryAirframe?.name || memberProfile.squadronAssignment?.primaryAirframe || '';
-  const certificates = memberProfile.certificates || [];
+  const { issued: certificates, inTraining: inTrainingCertificates } = partitionMemberCertificates(
+    memberProfile.certificates
+  );
   const awards = memberProfile.awards || [];
   const totalCertXp = certificates.reduce((sum, c) => sum + (c.xpValue || 0), 0);
   const totalAwardXp = awards.reduce((sum, a) => sum + (a.xpValue || 0), 0);
@@ -631,6 +634,9 @@ export const DashboardView: React.FC = () => {
                 </h3>
                 <p className="text-xs text-stone-400 truncate">
                   Earned Flight Credentials
+                  {inTrainingCertificates.length > 0
+                    ? ` • ${inTrainingCertificates.length} in training`
+                    : ''}
                 </p>
               </div>
             </div>

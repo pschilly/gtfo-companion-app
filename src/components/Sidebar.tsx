@@ -50,6 +50,7 @@ import {
 import { STATIC_CONFIG } from '../config/constants';
 import { useApp } from '../context/AppContext';
 import { CampaignSubTab, CompanionSectionKey, NavigationTab, StatisticsSubTab } from '../types';
+import { partitionMemberCertificates } from '../utils/qualifications';
 import { getCampaignTotalIntelCount } from '../views/campaigns/utils';
 import { AvatarImage } from './AvatarImage';
 import { LogoutConfirmModal } from './LogoutConfirmModal';
@@ -296,7 +297,7 @@ export const Sidebar: React.FC = () => {
           id: 'qualifications',
           label: 'Certifications',
           icon: <Certificate className="w-[18px] h-[18px]" />,
-          badge: memberProfile.certificates?.length || undefined,
+          badge: partitionMemberCertificates(memberProfile.certificates).issued.length || undefined,
         },
         {
           id: 'awards',

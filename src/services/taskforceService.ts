@@ -1,5 +1,6 @@
 import { GTFO_SQUADRONS, normalizePortalCdnUrl } from '../data/portalData';
 import { stripHtml } from '../utils/formatters';
+import { normalizeMemberCertificate } from '../utils/qualifications';
 import {
   EnlistmentApplicant,
   QualificationCourse,
@@ -520,7 +521,11 @@ function normalizeRosterMemberDetail(raw: any): RosterMemberDetail {
           squadron: af.squadron ? String(af.squadron) : undefined,
         }))
       : [],
-    certificates: Array.isArray(raw.certificates) ? raw.certificates : [],
+    certificates: Array.isArray(raw.certificates)
+      ? raw.certificates.map((cert: any, idx: number) =>
+          normalizeMemberCertificate((cert || {}) as Record<string, unknown>, idx)
+        )
+      : [],
     awards: Array.isArray(raw.awards)
       ? raw.awards.map((aw: any) => ({
           ...aw,

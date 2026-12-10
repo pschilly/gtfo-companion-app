@@ -58,6 +58,7 @@ import {
   TaskForceMember,
 } from '../../types';
 import { formatShortDate, stripHtml } from '../../utils/formatters';
+import { partitionMemberCertificates } from '../../utils/qualifications';
 import {
   MemberManagementControls,
   MemberManagementModalType,
@@ -396,21 +397,37 @@ export const RosterMemberDetailView: React.FC<RosterMemberDetailViewProps> = ({
     primaryAirframe?.name || displayMember?.primaryAirframe || '';
 
   const certificates = detail?.certificates || [];
+  const { issued: issuedCertificates, inTraining: inTrainingCertificates } = useMemo(
+    () => partitionMemberCertificates(certificates),
+    [certificates]
+  );
   const awards = detail?.awards || [];
   const serviceRecords = detail?.serviceRecords || [];
   const serviceStats = detail?.serviceRecordStats;
 
-  const filteredCertificates = useMemo(() => {
-    if (!certSearch.trim()) return certificates;
+  const filteredIssuedCertificates = useMemo(() => {
+    if (!certSearch.trim()) return issuedCertificates;
     const q = certSearch.toLowerCase();
-    return certificates.filter(
+    return issuedCertificates.filter(
       (c) =>
         c.code.toLowerCase().includes(q) ||
         c.name.toLowerCase().includes(q) ||
         (c.airframe && c.airframe.toLowerCase().includes(q)) ||
         (c.description && c.description.toLowerCase().includes(q))
     );
-  }, [certificates, certSearch]);
+  }, [issuedCertificates, certSearch]);
+
+  const filteredInTrainingCertificates = useMemo(() => {
+    if (!certSearch.trim()) return inTrainingCertificates;
+    const q = certSearch.toLowerCase();
+    return inTrainingCertificates.filter(
+      (c) =>
+        c.code.toLowerCase().includes(q) ||
+        c.name.toLowerCase().includes(q) ||
+        (c.airframe && c.airframe.toLowerCase().includes(q)) ||
+        (c.description && c.description.toLowerCase().includes(q))
+    );
+  }, [inTrainingCertificates, certSearch]);
 
   const filteredServiceRecords = useMemo(() => {
     return serviceRecords.filter((entry) => {
@@ -474,7 +491,7 @@ export const RosterMemberDetailView: React.FC<RosterMemberDetailViewProps> = ({
 
   useEffect(() => {
     setCertsPage(1);
-  }, [certSearch, filteredCertificates.length]);
+  }, [certSearch, filteredIssuedCertificates.length]);
 
   useEffect(() => {
     setRecordsPage(1);
@@ -487,8 +504,8 @@ export const RosterMemberDetailView: React.FC<RosterMemberDetailViewProps> = ({
 
   const paginatedCertificates = useMemo(() => {
     const start = (certsPage - 1) * CERTS_PER_PAGE;
-    return filteredCertificates.slice(start, start + CERTS_PER_PAGE);
-  }, [filteredCertificates, certsPage]);
+    return filteredIssuedCertificates.slice(start, start + CERTS_PER_PAGE);
+  }, [filteredIssuedCertificates, certsPage]);
 
   const paginatedAwardIssuances = useMemo(() => {
     const start = (awardsPage - 1) * AWARD_ISSUANCES_PER_PAGE;
@@ -567,7 +584,7 @@ export const RosterMemberDetailView: React.FC<RosterMemberDetailViewProps> = ({
       id: 'certificates',
       label: 'Certifications',
       icon: <Certificate className="w-4 h-4" />,
-      count: certificates.length || displayMember.certificatesCount || 0,
+      count: detail ? issuedCertificates.length : displayMember.certificatesCount || 0,
     },
     {
       id: 'awards',
@@ -1135,20 +1152,20 @@ export const RosterMemberDetailView: React.FC<RosterMemberDetailViewProps> = ({
                     onClick={() => setActiveSubTab('certificates')}
                     className="text-xs font-semibold text-amber-400 hover:text-amber-300 flex items-center gap-1 cursor-pointer"
                   >
-                    <span>View All ({certificates.length})</span>
+                    <span>View All ({issuedCertificates.length})</span>
                     <ArrowRight className="w-3.5 h-3.5" />
                   </button>
                 </div>
 
                 {isLoading && !detail ? (
                   <p className="text-xs text-stone-400 py-4 text-center">Loading certifications...</p>
-                ) : certificates.length === 0 ? (
+                ) : issuedCertificates.length === 0 ? (
                   <p className="text-xs text-stone-500 py-4 text-center">
-                    No certifications on file yet.
+                    No qualified certifications on file yet.
                   </p>
                 ) : (
                   <div className="space-y-2.5">
-                    {certificates.slice(0, 4).map((cert) => (
+                    {issuedCertificates.slice(0, 4).map((cert) => (
                       <div
                         key={cert.id}
                         className="p-3 rounded-xl bg-stone-950/80 border border-stone-800/90 flex items-center justify-between gap-3 text-xs"
@@ -1168,15 +1185,39 @@ export const RosterMemberDetailView: React.FC<RosterMemberDetailViewProps> = ({
                             </div>
                           )}
                         </div>
-                        <span className="text-[11px] font-mono text-stone-400 shrink-0">
-                          {cert.issuedAt
-                            ? formatShortDate(cert.issuedAt)
-                            : cert.status === 'in_progress'
-                              ? 'In Progress'
-                              : 'Assigned'}
+                        <span className="text-[11px] font-mono text-emerald-300 shrink-0">
+                          {cert.issuedAt ? formatShortDate(cert.issuedAt) : 'Qualified'}
                         </span>
                       </div>
                     ))}
+                  </div>
+                )}
+
+                {inTrainingCertificates.length > 0 && (
+                  <div className="pt-3 border-t border-stone-800/80 space-y-2">
+                    <div className="text-[11px] font-semibold uppercase tracking-wider text-sky-300">
+                      In Training / Pinned (Not Yet Qualified)
+                    </div>
+                    <div className="space-y-2">
+                      {inTrainingCertificates.slice(0, 3).map((cert) => (
+                        <div
+                          key={`training-${cert.id}`}
+                          className="p-2.5 rounded-xl bg-sky-950/15 border border-dashed border-sky-500/30 flex items-center justify-between gap-3 text-xs"
+                        >
+                          <div className="flex items-center gap-2 min-w-0">
+                            <span className="px-1.5 py-0.5 rounded bg-sky-500/15 border border-sky-500/35 text-sky-300 font-mono text-[11px] font-bold shrink-0">
+                              {cert.code}
+                            </span>
+                            <span className="font-medium text-stone-200 truncate">
+                              {cert.name}
+                            </span>
+                          </div>
+                          <span className="px-2 py-0.5 rounded-full bg-sky-500/15 border border-sky-500/35 text-sky-300 text-[10px] font-bold uppercase shrink-0">
+                            IN TRAINING
+                          </span>
+                        </div>
+                      ))}
+                    </div>
                   </div>
                 )}
               </div>
@@ -1392,12 +1433,12 @@ export const RosterMemberDetailView: React.FC<RosterMemberDetailViewProps> = ({
       )}
 
       {activeSubTab === 'certificates' && (
-        <div className="rounded-2xl border border-stone-800 bg-stone-900/90 p-5 space-y-4 shadow-lg">
+        <div className="rounded-2xl border border-stone-800 bg-stone-900/90 p-5 space-y-6 shadow-lg">
           <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 pb-3 border-b border-stone-800/80">
             <div className="flex items-center gap-2">
-              <Certificate className="w-5 h-5 text-amber-400" weight="duotone" />
+              <Certificate className="w-5 h-5 text-emerald-400" weight="duotone" />
               <h3 className="font-display font-bold text-base text-stone-100">
-                Certifications &amp; Credentials ({filteredCertificates.length})
+                Qualified Certifications ({filteredIssuedCertificates.length})
               </h3>
             </div>
             <div className="flex flex-wrap items-center gap-2 w-full sm:w-auto">
@@ -1432,9 +1473,11 @@ export const RosterMemberDetailView: React.FC<RosterMemberDetailViewProps> = ({
             </div>
           </div>
 
-          {filteredCertificates.length === 0 ? (
-            <p className="text-xs text-stone-500 py-8 text-center">
-              No certifications match your filter.
+          {filteredIssuedCertificates.length === 0 ? (
+            <p className="text-xs text-stone-500 py-6 text-center">
+              {issuedCertificates.length === 0
+                ? 'No qualified certifications recorded yet.'
+                : 'No qualified certifications match your filter.'}
             </p>
           ) : (
             <>
@@ -1442,25 +1485,15 @@ export const RosterMemberDetailView: React.FC<RosterMemberDetailViewProps> = ({
                 {paginatedCertificates.map((cert) => (
                   <div
                     key={cert.id}
-                    className="rounded-2xl border border-stone-800 bg-stone-950/80 p-4 flex flex-col justify-between gap-3 hover:border-stone-700 transition-colors"
+                    className="rounded-2xl border border-emerald-500/30 bg-stone-950/80 p-4 flex flex-col justify-between gap-3 hover:border-emerald-500/50 transition-colors"
                   >
                     <div className="space-y-2">
                       <div className="flex items-center justify-between gap-2">
                         <span className="px-2 py-0.5 rounded bg-emerald-500/15 border border-emerald-500/40 text-emerald-300 font-mono text-[11px] font-bold">
                           {cert.code}
                         </span>
-                        <span
-                          className={`px-2 py-0.5 rounded-full text-[11px] font-semibold border ${
-                            cert.isIssued
-                              ? 'bg-emerald-500/15 border-emerald-500/35 text-emerald-300'
-                              : 'bg-amber-500/15 border-amber-500/35 text-amber-300'
-                          }`}
-                        >
-                          {cert.isIssued
-                            ? 'Issued'
-                            : cert.status === 'in_progress'
-                              ? 'In Progress'
-                              : 'Assigned'}
+                        <span className="px-2 py-0.5 rounded-full text-[11px] font-semibold border bg-emerald-500/15 border-emerald-500/35 text-emerald-300">
+                          QUALIFIED
                         </span>
                       </div>
 
@@ -1473,7 +1506,7 @@ export const RosterMemberDetailView: React.FC<RosterMemberDetailViewProps> = ({
                           <span className="truncate">{cert.airframes.join(' • ')}</span>
                         )}
                         {cert.xpValue > 0 && (
-                          <span className="text-amber-400 font-mono font-semibold">
+                          <span className="text-emerald-400 font-mono font-semibold">
                             +{cert.xpValue.toLocaleString()} XP
                           </span>
                         )}
@@ -1484,7 +1517,7 @@ export const RosterMemberDetailView: React.FC<RosterMemberDetailViewProps> = ({
                       <span className="truncate">
                         {cert.issuedAt
                           ? `Issued ${formatShortDate(cert.issuedAt)}${cert.issuedBy ? ` by ${cert.issuedBy}` : ''}`
-                          : 'Pending completion'}
+                          : 'Issued'}
                       </span>
                       <button
                         type="button"
@@ -1501,12 +1534,86 @@ export const RosterMemberDetailView: React.FC<RosterMemberDetailViewProps> = ({
 
               <PaginationBar
                 currentPage={certsPage}
-                totalItems={filteredCertificates.length}
+                totalItems={filteredIssuedCertificates.length}
                 pageSize={CERTS_PER_PAGE}
                 onPageChange={setCertsPage}
                 itemLabel="certifications"
               />
             </>
+          )}
+
+          {inTrainingCertificates.length > 0 && (
+            <div className="pt-4 border-t border-stone-800/80 space-y-4">
+              <div className="flex flex-wrap items-center gap-2">
+                <GraduationCap className="w-4 h-4 text-sky-400" />
+                <h4 className="font-display font-bold text-sm text-stone-100 uppercase tracking-wide">
+                  In Training &amp; Pinned
+                </h4>
+                <span className="px-2 py-0.5 rounded-full bg-sky-500/15 border border-sky-500/35 text-sky-300 text-[11px] font-mono font-bold tabular-nums">
+                  {filteredInTrainingCertificates.length}
+                </span>
+                <span className="text-xs text-stone-400">
+                  Active training goals — not yet qualified
+                </span>
+              </div>
+
+              {filteredInTrainingCertificates.length === 0 ? (
+                <p className="text-xs text-stone-500 py-4 text-center">
+                  No in-training goals match your filter.
+                </p>
+              ) : (
+                <div className="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-3 gap-4">
+                  {filteredInTrainingCertificates.map((cert) => (
+                    <div
+                      key={`training-${cert.id}`}
+                      className="rounded-2xl border border-dashed border-sky-500/35 bg-sky-950/15 p-4 flex flex-col justify-between gap-3 hover:border-sky-500/55 transition-colors"
+                    >
+                      <div className="space-y-2">
+                        <div className="flex items-center justify-between gap-2">
+                          <span className="px-2 py-0.5 rounded bg-sky-500/15 border border-sky-500/35 text-sky-300 font-mono text-[11px] font-bold">
+                            {cert.code}
+                          </span>
+                          <span className="px-2 py-0.5 rounded-full text-[11px] font-semibold border bg-sky-500/15 border-sky-500/35 text-sky-300">
+                            IN TRAINING
+                          </span>
+                        </div>
+
+                        <h4 className="font-display font-bold text-sm text-stone-100 leading-snug">
+                          {cert.name}
+                        </h4>
+
+                        <div className="flex flex-wrap items-center gap-2 text-xs text-stone-400">
+                          {cert.airframes && cert.airframes.length > 0 && (
+                            <span className="truncate">{cert.airframes.join(' • ')}</span>
+                          )}
+                          {cert.xpValue > 0 && (
+                            <span className="text-stone-300 font-mono">
+                              Target: +{cert.xpValue.toLocaleString()} XP
+                            </span>
+                          )}
+                        </div>
+                      </div>
+
+                      <div className="pt-2.5 border-t border-sky-500/20 flex items-center justify-between gap-2 text-[11px] text-stone-400">
+                        <span className="truncate text-sky-300/90">
+                          {cert.startedAt
+                            ? `Started ${formatShortDate(cert.startedAt)} • Not yet qualified`
+                            : 'Pinned goal • Not yet qualified'}
+                        </span>
+                        <button
+                          type="button"
+                          onClick={() => setActiveTab('qualifications_zone')}
+                          className="text-sky-400 hover:text-sky-300 font-semibold inline-flex items-center gap-1 shrink-0 transition-colors cursor-pointer"
+                        >
+                          <span>Syllabus</span>
+                          <ArrowRight className="w-3 h-3" />
+                        </button>
+                      </div>
+                    </div>
+                  ))}
+                </div>
+              )}
+            </div>
           )}
         </div>
       )}

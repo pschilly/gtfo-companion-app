@@ -25,6 +25,7 @@ import {
   X,
 } from '@phosphor-icons/react';
 import { useApp } from '../context/AppContext';
+import { isCertificateIssued } from '../utils/qualifications';
 import { DevPermissionsDropdown } from './DevPermissionsDropdown';
 import { NotificationCenterDropdown } from './NotificationCenterDropdown';
 import {
@@ -704,42 +705,59 @@ export const TopBar: React.FC<TopBarProps> = ({ searchQuery, onSearchChange }) =
                           </span>
                           <span className="text-stone-500 tabular-nums">{matchingCertificates.length} match{matchingCertificates.length === 1 ? '' : 'es'}</span>
                         </div>
-                        {matchingCertificates.map((cert) => (
-                          <div
-                            key={cert.id}
-                            onClick={() => handleSelectCertificate(cert)}
-                            className="group p-2.5 rounded-xl hover:bg-stone-900/90 cursor-pointer transition-all flex items-center justify-between gap-3 border border-transparent hover:border-amber-500/30"
-                          >
-                            <div className="flex items-center gap-3 min-w-0">
-                              <div className="w-9 h-9 rounded-xl bg-amber-500/10 border border-amber-500/30 flex items-center justify-center shrink-0 text-amber-400 group-hover:scale-105 transition-transform">
-                                <Certificate className="w-5 h-5" />
-                              </div>
-                              <div className="min-w-0">
-                                <div className="flex items-center gap-2">
-                                  <span className="font-mono text-xs font-bold text-amber-300 bg-stone-900 px-1.5 py-0.5 rounded border border-stone-800">
-                                    {cert.code}
-                                  </span>
-                                  <h4 className="text-sm font-semibold text-stone-100 truncate group-hover:text-amber-300 transition-colors">
-                                    {cert.name}
-                                  </h4>
-                                  {cert.isIssued && (
-                                    <span className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded-full text-[11px] font-bold bg-emerald-500/20 text-emerald-400 border border-emerald-500/30">
-                                      <CheckCircle className="w-3 h-3" />
-                                      <span>ISSUED</span>
-                                    </span>
-                                  )}
+                        {matchingCertificates.map((cert) => {
+                          const issued = isCertificateIssued(cert);
+                          return (
+                            <div
+                              key={cert.id}
+                              onClick={() => handleSelectCertificate(cert)}
+                              className="group p-2.5 rounded-xl hover:bg-stone-900/90 cursor-pointer transition-all flex items-center justify-between gap-3 border border-transparent hover:border-amber-500/30"
+                            >
+                              <div className="flex items-center gap-3 min-w-0">
+                                <div
+                                  className={`w-9 h-9 rounded-xl border flex items-center justify-center shrink-0 group-hover:scale-105 transition-transform ${
+                                    issued
+                                      ? 'bg-emerald-500/10 border-emerald-500/30 text-emerald-400'
+                                      : 'bg-sky-500/10 border-sky-500/30 text-sky-400'
+                                  }`}
+                                >
+                                  <Certificate className="w-5 h-5" />
                                 </div>
-                                <p className="text-xs text-stone-400 truncate mt-0.5">
-                                  {cert.airframe} • +{cert.xpValue || 0} XP {cert.awardedRole ? `• Role: ${cert.awardedRole}` : ''}
-                                </p>
+                                <div className="min-w-0">
+                                  <div className="flex items-center gap-2">
+                                    <span className="font-mono text-xs font-bold text-amber-300 bg-stone-900 px-1.5 py-0.5 rounded border border-stone-800">
+                                      {cert.code}
+                                    </span>
+                                    <h4 className="text-sm font-semibold text-stone-100 truncate group-hover:text-amber-300 transition-colors">
+                                      {cert.name}
+                                    </h4>
+                                    {issued ? (
+                                      <span className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded-full text-[11px] font-bold bg-emerald-500/20 text-emerald-400 border border-emerald-500/30">
+                                        <CheckCircle className="w-3 h-3" />
+                                        <span>QUALIFIED</span>
+                                      </span>
+                                    ) : (
+                                      <span className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded-full text-[11px] font-bold bg-sky-500/15 text-sky-300 border border-sky-500/30">
+                                        <span>IN TRAINING</span>
+                                      </span>
+                                    )}
+                                  </div>
+                                  <p className="text-xs text-stone-400 truncate mt-0.5">
+                                    {cert.airframe} •{' '}
+                                    {issued
+                                      ? `+${cert.xpValue || 0} XP`
+                                      : `Target: +${cert.xpValue || 0} XP (Not yet qualified)`}{' '}
+                                    {cert.awardedRole ? `• Role: ${cert.awardedRole}` : ''}
+                                  </p>
+                                </div>
+                              </div>
+                              <div className="flex items-center gap-1.5 text-xs text-stone-500 group-hover:text-amber-400 shrink-0">
+                                <span className="hidden sm:inline text-xs font-medium">View Dossier</span>
+                                <ArrowRight className="w-3.5 h-3.5" />
                               </div>
                             </div>
-                            <div className="flex items-center gap-1.5 text-xs text-stone-500 group-hover:text-amber-400 shrink-0">
-                              <span className="hidden sm:inline text-xs font-medium">View Dossier</span>
-                              <ArrowRight className="w-3.5 h-3.5" />
-                            </div>
-                          </div>
-                        ))}
+                          );
+                        })}
                       </div>
                     )}
 

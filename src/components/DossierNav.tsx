@@ -12,6 +12,7 @@ import {
 } from '@phosphor-icons/react';
 import { useApp } from '../context/AppContext';
 import { NavigationTab } from '../types';
+import { partitionMemberCertificates } from '../utils/qualifications';
 
 export const DossierNav: React.FC = () => {
   const { activeTab, setActiveTab, memberProfile, checklistSummary } = useApp();
@@ -48,7 +49,7 @@ export const DossierNav: React.FC = () => {
       id: 'qualifications',
       label: 'Certifications',
       icon: <Certificate className="w-4 h-4" />,
-      count: memberProfile.certificates?.length || 0,
+      count: partitionMemberCertificates(memberProfile.certificates).issued.length,
     },
     {
       id: 'awards',
