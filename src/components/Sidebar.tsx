@@ -51,6 +51,7 @@ import { STATIC_CONFIG } from '../config/constants';
 import { useApp } from '../context/AppContext';
 import { CampaignSubTab, CompanionSectionKey, NavigationTab, StatisticsSubTab } from '../types';
 import { getCampaignTotalIntelCount } from '../views/campaigns/utils';
+import { AvatarImage } from './AvatarImage';
 import { LogoutConfirmModal } from './LogoutConfirmModal';
 
 const SIDEBAR_COLLAPSED_KEY = 'gtfo_sidebar_collapsed_v1';
@@ -491,6 +492,17 @@ export const Sidebar: React.FC = () => {
 
   const activeDcsPath =
     settings.dcsSavedGamesPath || dcsEnv?.activeSavedGamesPath || 'Detecting...';
+
+  const primaryAvatarUrl =
+    (memberProfile.discordId && userSession && memberProfile.discordId === userSession.id
+      ? memberProfile.avatarUrl
+      : null) ||
+    userSession?.avatarUrl ||
+    null;
+  const secondaryAvatarUrl =
+    userSession?.avatarUrl && userSession.avatarUrl !== primaryAvatarUrl
+      ? userSession.avatarUrl
+      : null;
 
   return (
     <aside
@@ -1173,15 +1185,13 @@ export const Sidebar: React.FC = () => {
                 title={`${userSession.globalName} (${memberProfile.grade}) — Membership Clearance`}
                 className="w-9 h-9 mx-auto rounded-lg overflow-hidden border border-stone-700 hover:border-amber-500/60 transition-colors cursor-pointer flex items-center justify-center bg-amber-500/20 text-amber-300 font-display font-bold text-xs"
               >
-                {userSession.avatarUrl ? (
-                  <img
-                    src={userSession.avatarUrl}
-                    alt={userSession.globalName}
-                    className="w-full h-full object-cover"
-                  />
-                ) : (
-                  userSession.globalName.slice(0, 2).toUpperCase()
-                )}
+                <AvatarImage
+                  src={primaryAvatarUrl}
+                  fallbackSrc={secondaryAvatarUrl}
+                  alt={userSession.globalName}
+                  className="w-full h-full object-cover"
+                  fallback={userSession.globalName.slice(0, 2).toUpperCase()}
+                />
               </button>
               <button
                 type="button"
@@ -1247,17 +1257,17 @@ export const Sidebar: React.FC = () => {
                   className="flex items-center gap-2.5 min-w-0 flex-1 cursor-pointer group"
                   title="Click to view Membership Clearance & Discord Role Sync"
                 >
-                  {userSession.avatarUrl ? (
-                    <img
-                      src={userSession.avatarUrl}
-                      alt={userSession.globalName}
-                      className="w-9 h-9 rounded-lg object-cover border border-stone-700 group-hover:border-amber-500/60 transition-colors shrink-0"
-                    />
-                  ) : (
-                    <div className="w-9 h-9 rounded-lg flex items-center justify-center font-display font-bold text-sm border bg-amber-500/20 border-amber-500/50 text-amber-300 shrink-0">
-                      {userSession.globalName.slice(0, 2).toUpperCase()}
-                    </div>
-                  )}
+                  <AvatarImage
+                    src={primaryAvatarUrl}
+                    fallbackSrc={secondaryAvatarUrl}
+                    alt={userSession.globalName}
+                    className="w-9 h-9 rounded-lg object-cover border border-stone-700 group-hover:border-amber-500/60 transition-colors shrink-0"
+                    fallback={
+                      <div className="w-9 h-9 rounded-lg flex items-center justify-center font-display font-bold text-sm border bg-amber-500/20 border-amber-500/50 text-amber-300 shrink-0">
+                        {userSession.globalName.slice(0, 2).toUpperCase()}
+                      </div>
+                    }
+                  />
                   <div className="min-w-0 flex-1">
                     <div className="flex items-center gap-1.5">
                       <p className="text-sm font-display font-semibold text-stone-100 group-hover:text-amber-400 transition-colors truncate">
@@ -1315,7 +1325,8 @@ export const Sidebar: React.FC = () => {
         onClose={() => setShowLogoutConfirm(false)}
         onConfirm={logoutDiscord}
         callsign={userSession?.globalName || userSession?.username || 'Pilot'}
-        avatarUrl={userSession?.avatarUrl}
+        avatarUrl={primaryAvatarUrl}
+        fallbackAvatarUrl={secondaryAvatarUrl}
       />
     </aside>
   );

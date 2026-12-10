@@ -1648,6 +1648,24 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         }
         setMemberProfile(profileRes.profile);
         localStorage.setItem(STORAGE_KEYS.PORTAL_PROFILE, JSON.stringify(profileRes.profile));
+        if (
+          profileRes.profile.avatarUrl &&
+          (!profileRes.profile.discordId ||
+            (userSession?.id && profileRes.profile.discordId === userSession.id))
+        ) {
+          const nextAvatarUrl = profileRes.profile.avatarUrl;
+          setUserSession((prev) => {
+            if (!prev || prev.avatarUrl === nextAvatarUrl) {
+              return prev;
+            }
+            const nextSession = sanitizeSessionForStorage({
+              ...prev,
+              avatarUrl: nextAvatarUrl,
+            });
+            localStorage.setItem(STORAGE_KEYS.SESSION, JSON.stringify(nextSession));
+            return nextSession;
+          });
+        }
         if (profileRes.profile.homeLayout) {
           reconcileRemoteHomeLayout(
             userSession?.id || profileRes.profile.discordId,

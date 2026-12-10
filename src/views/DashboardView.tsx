@@ -19,6 +19,7 @@ import {
   Users,
   Warning,
 } from '@phosphor-icons/react';
+import { AvatarImage } from '../components/AvatarImage';
 import { PageHeader } from '../components/PageHeader';
 import { PersonalFlightRecordSection } from '../components/PersonalFlightRecordSection';
 import { STATIC_CONFIG } from '../config/constants';
@@ -128,6 +129,10 @@ export const DashboardView: React.FC = () => {
   })();
 
   const avatarSrc = memberProfile.avatarUrl || userSession?.avatarUrl || null;
+  const fallbackAvatarSrc =
+    userSession?.avatarUrl && userSession.avatarUrl !== avatarSrc
+      ? userSession.avatarUrl
+      : null;
 
   return (
     <div className="space-y-6 pb-8 w-full max-w-[2400px] mx-auto">
@@ -205,17 +210,17 @@ export const DashboardView: React.FC = () => {
             </div>
 
             <div className="flex items-center gap-4">
-              {avatarSrc ? (
-                <img
-                  src={avatarSrc}
-                  alt={memberProfile.callsign}
-                  className="w-16 h-16 rounded-xl object-cover border-2 border-amber-500/50 shadow-lg shrink-0"
-                />
-              ) : (
-                <div className="w-16 h-16 rounded-xl bg-stone-900 border-2 border-amber-500/50 flex items-center justify-center font-display font-bold text-xl text-amber-400 shrink-0">
-                  {memberProfile.callsign.slice(0, 2).toUpperCase()}
-                </div>
-              )}
+              <AvatarImage
+                src={avatarSrc}
+                fallbackSrc={fallbackAvatarSrc}
+                alt={memberProfile.callsign}
+                className="w-16 h-16 rounded-xl object-cover border-2 border-amber-500/50 shadow-lg shrink-0"
+                fallback={
+                  <div className="w-16 h-16 rounded-xl bg-stone-900 border-2 border-amber-500/50 flex items-center justify-center font-display font-bold text-xl text-amber-400 shrink-0">
+                    {memberProfile.callsign.slice(0, 2).toUpperCase()}
+                  </div>
+                }
+              />
 
               <div className="min-w-0 flex-1 space-y-0.5">
                 <h1 className="font-display text-2xl font-bold bg-gradient-to-r from-amber-200 via-amber-400 to-amber-200 bg-clip-text text-transparent truncate">

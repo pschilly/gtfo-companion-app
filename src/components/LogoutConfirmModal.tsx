@@ -4,6 +4,7 @@ import {
   Warning,
   X,
 } from '@phosphor-icons/react';
+import { AvatarImage } from './AvatarImage';
 
 interface LogoutConfirmModalProps {
   isOpen: boolean;
@@ -11,6 +12,7 @@ interface LogoutConfirmModalProps {
   onConfirm: () => void;
   callsign: string;
   avatarUrl?: string | null;
+  fallbackAvatarUrl?: string | null;
 }
 
 export const LogoutConfirmModal: React.FC<LogoutConfirmModalProps> = ({
@@ -19,6 +21,7 @@ export const LogoutConfirmModal: React.FC<LogoutConfirmModalProps> = ({
   onConfirm,
   callsign,
   avatarUrl,
+  fallbackAvatarUrl,
 }) => {
   useEffect(() => {
     if (!isOpen) return;
@@ -69,17 +72,17 @@ export const LogoutConfirmModal: React.FC<LogoutConfirmModalProps> = ({
         {/* Body */}
         <div className="p-5 space-y-4">
           <div className="flex items-center gap-3 p-3 rounded-xl bg-stone-950/70 border border-stone-800/80">
-            {avatarUrl ? (
-              <img
-                src={avatarUrl}
-                alt={callsign}
-                className="w-10 h-10 rounded-lg object-cover border border-stone-700 shrink-0"
-              />
-            ) : (
-              <div className="w-10 h-10 rounded-lg bg-stone-800 flex items-center justify-center font-display font-bold text-amber-400 text-sm shrink-0">
-                {callsign.slice(0, 2).toUpperCase()}
-              </div>
-            )}
+            <AvatarImage
+              src={avatarUrl}
+              fallbackSrc={fallbackAvatarUrl}
+              alt={callsign}
+              className="w-10 h-10 rounded-lg object-cover border border-stone-700 shrink-0"
+              fallback={
+                <div className="w-10 h-10 rounded-lg bg-stone-800 flex items-center justify-center font-display font-bold text-amber-400 text-sm shrink-0">
+                  {callsign.slice(0, 2).toUpperCase()}
+                </div>
+              }
+            />
             <div className="min-w-0 flex-1">
               <div className="text-xs text-stone-400">Signed in as:</div>
               <div className="font-display font-bold text-base text-stone-100 truncate">

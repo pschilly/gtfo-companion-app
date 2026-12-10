@@ -11,6 +11,7 @@ import {
 } from '@phosphor-icons/react';
 import { STATIC_CONFIG } from '../config/constants';
 import { useApp } from '../context/AppContext';
+import { AvatarImage } from './AvatarImage';
 import { LogoutConfirmModal } from './LogoutConfirmModal';
 
 export const LoginModal: React.FC = () => {
@@ -57,6 +58,17 @@ export const LoginModal: React.FC = () => {
   const hasCommunityRole =
     userSession?.roleIds.includes(STATIC_CONFIG.communityRoleId) ?? false;
   const hasCoreRole = userSession?.roleIds.includes(STATIC_CONFIG.coreRoleId) ?? false;
+
+  const primaryAvatarUrl =
+    (memberProfile.discordId && userSession && memberProfile.discordId === userSession.id
+      ? memberProfile.avatarUrl
+      : null) ||
+    userSession?.avatarUrl ||
+    null;
+  const secondaryAvatarUrl =
+    userSession?.avatarUrl && userSession.avatarUrl !== primaryAvatarUrl
+      ? userSession.avatarUrl
+      : null;
 
   return (
     <div
@@ -108,13 +120,17 @@ export const LoginModal: React.FC = () => {
             <div className="p-4 rounded-xl bg-stone-950/90 border border-stone-800 space-y-4">
               <div className="flex items-center justify-between">
                 <div className="flex items-center gap-3">
-                  {userSession.avatarUrl && (
-                    <img
-                      src={userSession.avatarUrl}
-                      alt={userSession.globalName}
-                      className="w-11 h-11 rounded-xl border border-stone-700"
-                    />
-                  )}
+                  <AvatarImage
+                    src={primaryAvatarUrl}
+                    fallbackSrc={secondaryAvatarUrl}
+                    alt={userSession.globalName}
+                    className="w-11 h-11 rounded-xl border border-stone-700 object-cover shrink-0"
+                    fallback={
+                      <div className="w-11 h-11 rounded-xl flex items-center justify-center font-display font-bold text-sm border bg-amber-500/20 border-amber-500/50 text-amber-300 shrink-0">
+                        {userSession.globalName.slice(0, 2).toUpperCase()}
+                      </div>
+                    }
+                  />
                   <div>
                     <span className="text-[11px] font-medium uppercase text-stone-400">
                       Authenticated Pilot ({memberProfile.grade})
@@ -247,7 +263,8 @@ export const LoginModal: React.FC = () => {
           setLoginModalOpen(false);
         }}
         callsign={userSession?.globalName || userSession?.username || 'Pilot'}
-        avatarUrl={userSession?.avatarUrl}
+        avatarUrl={primaryAvatarUrl}
+        fallbackAvatarUrl={secondaryAvatarUrl}
       />
     </div>
   );

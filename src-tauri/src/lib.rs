@@ -2706,12 +2706,11 @@ async fn fetch_discord_profile_and_guild(
         .as_str()
         .unwrap_or("0")
         .to_string();
-    let avatar_url = user_json["avatar"].as_str().map(|hash| {
-        format!(
-            "https://cdn.discordapp.com/avatars/{}/{}.png?size=128",
-            user_id, hash
-        )
-    });
+    let user_avatar_hash = user_json["avatar"]
+        .as_str()
+        .map(str::trim)
+        .filter(|s| !s.is_empty())
+        .map(str::to_string);
 
     let member_url = format!(
         "https://discord.com/api/v10/users/@me/guilds/{}/member",
@@ -2727,6 +2726,7 @@ async fn fetch_discord_profile_and_guild(
     let mut is_guild_member = false;
     let mut role_ids: Vec<String> = Vec::new();
     let mut server_nickname: Option<String> = None;
+    let mut guild_avatar_hash: Option<String> = None;
 
     if member_resp.status().is_success() {
         is_guild_member = true;
@@ -2734,6 +2734,12 @@ async fn fetch_discord_profile_and_guild(
             if let Some(nick) = member_json["nick"].as_str() {
                 if !nick.trim().is_empty() {
                     server_nickname = Some(nick.trim().to_string());
+                }
+            }
+            if let Some(guild_av) = member_json["avatar"].as_str() {
+                let trimmed = guild_av.trim();
+                if !trimmed.is_empty() {
+                    guild_avatar_hash = Some(trimmed.to_string());
                 }
             }
             if let Some(arr) = member_json["roles"].as_array() {
@@ -2745,6 +2751,20 @@ async fn fetch_discord_profile_and_guild(
             }
         }
     }
+
+    let avatar_url = if let Some(hash) = user_avatar_hash {
+        Some(format!(
+            "https://cdn.discordapp.com/avatars/{}/{}.png?size=128",
+            user_id, hash
+        ))
+    } else {
+        guild_avatar_hash.map(|guild_hash| {
+            format!(
+                "https://cdn.discordapp.com/guilds/{}/users/{}/avatars/{}.png?size=128",
+                guild_id, user_id, guild_hash
+            )
+        })
+    };
 
     let has_core_role = role_ids.iter().any(|r| r == core_role_id);
     let has_community_role = role_ids.iter().any(|r| r == community_role_id);

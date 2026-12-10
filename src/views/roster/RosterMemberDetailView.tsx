@@ -39,6 +39,7 @@ import {
   X,
   XCircle,
 } from '@phosphor-icons/react';
+import { AvatarImage } from '../../components/AvatarImage';
 import { PageHeader } from '../../components/PageHeader';
 import { PaginationBar } from '../../components/PaginationBar';
 import { PersonalFlightRecordSection } from '../../components/PersonalFlightRecordSection';
@@ -714,25 +715,26 @@ export const RosterMemberDetailView: React.FC<RosterMemberDetailViewProps> = ({
           {/* Column 1: Pilot Identity & Appointments */}
           <div className="lg:col-span-4 flex flex-col justify-between p-5 rounded-xl bg-stone-950/75 border border-stone-800/90 space-y-4">
             <div className="flex items-center gap-4">
-              {displayMember.avatar ? (
-                <img
-                  src={displayMember.avatar}
-                  alt={displayMember.callsign}
-                  className="w-16 h-16 rounded-xl object-cover border-2 border-amber-500/50 shadow-lg shrink-0"
-                />
-              ) : displayMember.insigniaUrl ? (
-                <div className="w-16 h-16 rounded-xl bg-stone-900 border-2 border-amber-500/40 p-2 flex items-center justify-center shrink-0">
-                  <img
-                    src={displayMember.insigniaUrl}
-                    alt={displayMember.gradeName}
-                    className="max-h-full max-w-full object-contain"
-                  />
-                </div>
-              ) : (
-                <div className="w-16 h-16 rounded-xl bg-stone-900 border-2 border-amber-500/50 flex items-center justify-center font-display font-bold text-xl text-amber-400 shrink-0">
-                  {displayMember.callsign.slice(0, 2).toUpperCase()}
-                </div>
-              )}
+              <AvatarImage
+                src={displayMember.avatar}
+                alt={displayMember.callsign}
+                className="w-16 h-16 rounded-xl object-cover border-2 border-amber-500/50 shadow-lg shrink-0"
+                fallback={
+                  displayMember.insigniaUrl ? (
+                    <div className="w-16 h-16 rounded-xl bg-stone-900 border-2 border-amber-500/40 p-2 flex items-center justify-center shrink-0">
+                      <img
+                        src={displayMember.insigniaUrl}
+                        alt={displayMember.gradeName}
+                        className="max-h-full max-w-full object-contain"
+                      />
+                    </div>
+                  ) : (
+                    <div className="w-16 h-16 rounded-xl bg-stone-900 border-2 border-amber-500/50 flex items-center justify-center font-display font-bold text-xl text-amber-400 shrink-0">
+                      {displayMember.callsign.slice(0, 2).toUpperCase()}
+                    </div>
+                  )
+                }
+              />
 
               <div className="min-w-0 flex-1 space-y-0.5">
                 <h2 className="font-display text-2xl font-bold bg-gradient-to-r from-amber-200 via-amber-400 to-amber-200 bg-clip-text text-transparent truncate">

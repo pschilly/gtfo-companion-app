@@ -638,8 +638,8 @@ export function normalizeMemberPortalProfile(
       raw.callsign || raw.name || session?.globalName || session?.username || 'Aviator'
     ),
     avatarUrl:
-      typeof raw.avatar === 'string' && raw.avatar
-        ? raw.avatar
+      typeof raw.avatar === 'string' && raw.avatar.trim() !== ''
+        ? normalizePortalCdnUrl(raw.avatar, '') || session?.avatarUrl || null
         : session?.avatarUrl || null,
     dcsUcid: raw.dcsUcid || raw.dcs_ucid ? String(raw.dcsUcid || raw.dcs_ucid) : null,
     flightIdentifier:

@@ -1172,6 +1172,7 @@ export async function verifyDiscordAccessToken(accessToken: string): Promise<Dis
   let isGuildMember = false;
   let roleIds: string[] = [];
   let serverNickname: string | null = null;
+  let guildAvatarHash: string | null = null;
 
   if (memberResp.ok) {
     isGuildMember = true;
@@ -1180,6 +1181,9 @@ export async function verifyDiscordAccessToken(accessToken: string): Promise<Dis
     if (memberData.nick && typeof memberData.nick === 'string' && memberData.nick.trim()) {
       serverNickname = memberData.nick.trim();
     }
+    if (memberData.avatar && typeof memberData.avatar === 'string' && memberData.avatar.trim()) {
+      guildAvatarHash = memberData.avatar.trim();
+    }
   }
 
   const hasCoreRole = roleIds.includes(STATIC_CONFIG.coreRoleId);
@@ -1187,8 +1191,14 @@ export async function verifyDiscordAccessToken(accessToken: string): Promise<Dis
 
   const tier = hasCoreRole ? 'core' : hasCommunityRole ? 'community' : 'guest';
 
-  const avatarUrl = userData.avatar
-    ? `https://cdn.discordapp.com/avatars/${userData.id}/${userData.avatar}.png?size=128`
+  const userAvatarHash =
+    userData.avatar && typeof userData.avatar === 'string' && userData.avatar.trim()
+      ? userData.avatar.trim()
+      : null;
+  const avatarUrl = userAvatarHash
+    ? `https://cdn.discordapp.com/avatars/${userData.id}/${userAvatarHash}.png?size=128`
+    : guildAvatarHash
+    ? `https://cdn.discordapp.com/guilds/${STATIC_CONFIG.discordGuildId}/users/${userData.id}/avatars/${guildAvatarHash}.png?size=128`
     : null;
 
   return {

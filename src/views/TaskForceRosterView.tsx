@@ -23,6 +23,7 @@ import {
   UsersFour,
   X,
 } from '@phosphor-icons/react';
+import { AvatarImage } from '../components/AvatarImage';
 import { PageHeader } from '../components/PageHeader';
 import { RibbonRack } from '../components/RibbonRack';
 import { STATIC_CONFIG } from '../config/constants';
@@ -80,16 +81,17 @@ const CouncilLeaderCard: React.FC<CouncilLeaderCardProps> = ({
               alt={member.gradeName}
               className="w-10 h-10 object-contain shrink-0 drop-shadow"
             />
-          ) : member.avatar ? (
-            <img
+          ) : (
+            <AvatarImage
               src={member.avatar}
               alt={member.callsign}
               className="w-10 h-10 rounded-xl object-cover border border-stone-700 shrink-0"
+              fallback={
+                <div className="w-10 h-10 rounded-xl bg-stone-900 border border-stone-800 flex items-center justify-center shrink-0">
+                  <User className="w-5 h-5 text-stone-500" />
+                </div>
+              }
             />
-          ) : (
-            <div className="w-10 h-10 rounded-xl bg-stone-900 border border-stone-800 flex items-center justify-center shrink-0">
-              <User className="w-5 h-5 text-stone-500" />
-            </div>
           )}
 
           <div className="min-w-0">
@@ -524,15 +526,14 @@ const RosterMemberCard: React.FC<RosterMemberCardProps> = ({
                 className="max-h-full max-w-full object-contain filter drop-shadow"
                 loading="lazy"
               />
-            ) : member.avatar ? (
-              <img
+            ) : (
+              <AvatarImage
                 src={member.avatar}
                 alt={member.callsign}
                 className="w-full h-full object-cover rounded-lg"
                 loading="lazy"
+                fallback={<User className="w-6 h-6 text-stone-500" />}
               />
-            ) : (
-              <User className="w-6 h-6 text-stone-500" />
             )}
           </div>
 
