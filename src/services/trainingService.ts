@@ -5,6 +5,7 @@ import {
   CalendarRsvpOptions,
   TrainingMapItem,
   TrainingMapsResponse,
+  TrainingPingSquadronOption,
   TrainingSortiesPermissions,
   TrainingSortiesResponse,
   TrainingSortieWritePayload,
@@ -177,6 +178,30 @@ export async function fetchTrainingSorties(
     can_rsvp: Boolean(rawPerms.can_rsvp),
   };
 
+  const rawPingSquadrons = data?.ping_squadrons;
+  const ping_squadrons: TrainingPingSquadronOption[] | undefined = Array.isArray(rawPingSquadrons)
+    ? rawPingSquadrons
+        .map((item) => {
+          const sq = asRecord(item);
+          const rawEmblem = sq.emblem_url ?? sq.emblemUrl;
+          const normalizedEmblem = rawEmblem ? normalizePortalCdnUrl(String(rawEmblem), '') : null;
+
+          return {
+            id: Number(sq.id || 0),
+            name: String(sq.name || ''),
+            abbreviation: sq.abbreviation ? String(sq.abbreviation) : null,
+            nickname: sq.nickname ? String(sq.nickname) : null,
+            emblem_url: normalizedEmblem || null,
+            discord_role:
+              sq.discord_role !== undefined && sq.discord_role !== null
+                ? (sq.discord_role as string | number)
+                : null,
+            is_opfor: Boolean(sq.is_opfor),
+          };
+        })
+        .filter((sq) => sq.id > 0 && sq.name !== '')
+    : undefined;
+
   return {
     sorties,
     total: Number(data?.total ?? sorties.length),
@@ -186,6 +211,7 @@ export async function fetchTrainingSorties(
     permissions,
     rsvp_options: data?.rsvp_options as CalendarRsvpOptions | undefined,
     training_maps,
+    ping_squadrons,
   };
 }
 

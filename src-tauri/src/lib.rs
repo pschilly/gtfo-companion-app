@@ -3426,16 +3426,21 @@ async fn exchange_discord_token_for_portal_token(
     portal_base_url: String,
     discord_access_token: String,
     device_name: Option<String>,
+    timezone: Option<String>,
 ) -> Result<PortalAuthExchangeResult, String> {
     let base = normalize_companion_base_url(&portal_base_url);
     let endpoint = format!("{}/auth/discord", base);
 
     let client = build_portal_http_client(&endpoint, 15)?;
 
-    let payload = serde_json::json!({
+    let mut payload = serde_json::json!({
         "discord_access_token": discord_access_token.trim(),
         "device_name": device_name.unwrap_or_else(|| "GTFO Companion Desktop".to_string()),
     });
+
+    if let Some(tz) = timezone.map(|s| s.trim().to_string()).filter(|s| !s.is_empty()) {
+        payload["timezone"] = serde_json::Value::String(tz);
+    }
 
     let resp = client
         .post(&endpoint)
@@ -3510,7 +3515,10 @@ async fn exchange_discord_token_for_portal_token(
 }
 
 #[tauri::command]
-async fn refresh_portal_token(portal_base_url: String) -> Result<PortalTokenRefreshResult, String> {
+async fn refresh_portal_token(
+    portal_base_url: String,
+    timezone: Option<String>,
+) -> Result<PortalTokenRefreshResult, String> {
     let current_token = get_stored_portal_token()
         .ok_or_else(|| "HTTP 401: No stored portal token available to refresh.".to_string())?;
 
@@ -3519,10 +3527,16 @@ async fn refresh_portal_token(portal_base_url: String) -> Result<PortalTokenRefr
 
     let client = build_portal_http_client(&endpoint, 15)?;
 
-    let resp = client
+    let mut req = client
         .post(&endpoint)
         .header("Accept", "application/json")
-        .bearer_auth(&current_token)
+        .bearer_auth(&current_token);
+
+    if let Some(tz) = timezone.map(|s| s.trim().to_string()).filter(|s| !s.is_empty()) {
+        req = req.json(&serde_json::json!({ "timezone": tz }));
+    }
+
+    let resp = req
         .send()
         .await
         .map_err(|e| format!("Failed to reach portal refresh endpoint: {}", e))?;

@@ -169,15 +169,27 @@ export interface PortalTokenStatusResult {
   hasToken: boolean;
 }
 
+export function detectClientTimezone(): string | null {
+  try {
+    const tz = Intl.DateTimeFormat().resolvedOptions().timeZone;
+    return typeof tz === 'string' && tz.trim() ? tz.trim() : null;
+  } catch {
+    return null;
+  }
+}
+
 export async function exchangeDiscordTokenForPortalToken(
   portalBaseUrl: string,
   discordAccessToken: string
 ): Promise<PortalAuthExchangeResult> {
+  const timezone = detectClientTimezone();
+
   if (isTauriRuntime()) {
     return await invoke<PortalAuthExchangeResult>('exchange_discord_token_for_portal_token', {
       portalBaseUrl,
       discordAccessToken,
       deviceName: 'GTFO Companion Desktop',
+      timezone,
     });
   }
 
@@ -191,6 +203,7 @@ export async function exchangeDiscordTokenForPortalToken(
     body: JSON.stringify({
       discord_access_token: discordAccessToken,
       device_name: 'GTFO Companion Web Dev',
+      ...(timezone ? { timezone } : {}),
     }),
   });
 
@@ -229,10 +242,13 @@ export async function exchangeDiscordTokenForPortalToken(
 export async function refreshPortalTokenCommand(
   portalBaseUrl: string
 ): Promise<PortalTokenRefreshResult> {
+  const timezone = detectClientTimezone();
+
   if (isTauriRuntime()) {
     try {
       return await invoke<PortalTokenRefreshResult>('refresh_portal_token', {
         portalBaseUrl,
+        timezone,
       });
     } catch (err) {
       if (isUnauthorizedError(err)) {
@@ -252,12 +268,17 @@ export async function refreshPortalTokenCommand(
   }
 
   const base = normalizePortalAuthBaseUrl(portalBaseUrl);
+  const headers: Record<string, string> = {
+    Accept: 'application/json',
+    Authorization: `Bearer ${currentToken}`,
+  };
+  if (timezone) {
+    headers['Content-Type'] = 'application/json';
+  }
   const resp = await fetch(`${base}/auth/refresh`, {
     method: 'POST',
-    headers: {
-      Accept: 'application/json',
-      Authorization: `Bearer ${currentToken}`,
-    },
+    headers,
+    ...(timezone ? { body: JSON.stringify({ timezone }) } : {}),
   });
 
   const bodyText = await resp.text();
@@ -319,6 +340,23 @@ export async function getPortalTokenStatusCommand(): Promise<PortalTokenStatusRe
   return {
     hasToken: Boolean(getBrowserPortalToken()),
   };
+}
+
+export async function syncPortalSessionTimezone(portalBaseUrl: string): Promise<void> {
+  const timezone = detectClientTimezone();
+  if (!timezone) {
+    return;
+  }
+
+  try {
+    const base = normalizePortalAuthBaseUrl(portalBaseUrl);
+    await sendPortalApiRequest(
+      `${base}/auth/me?timezone=${encodeURIComponent(timezone)}`,
+      'GET'
+    );
+  } catch {
+    // best-effort timezone sync
+  }
 }
 
 export async function detectDcsPaths(

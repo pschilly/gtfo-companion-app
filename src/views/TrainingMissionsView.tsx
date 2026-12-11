@@ -22,6 +22,7 @@ import {
   PencilSimple,
   Plus,
   Radio,
+  ShieldCheck,
   ShieldWarning,
   SquaresFour,
   Trash,
@@ -43,6 +44,7 @@ import {
 import {
   createTrainingSortie,
   deleteTrainingSortie,
+  fetchTrainingSorties,
   updateTrainingSortie,
 } from '../services/trainingService';
 import { openExternalUrl } from '../services/tauriBridge';
@@ -51,6 +53,7 @@ import {
   CalendarEventItem,
   CalendarRsvpAirframeOption,
   CalendarRsvpOptions,
+  TrainingPingSquadronOption,
 } from '../types';
 import {
   compareFlightCallsigns,
@@ -168,6 +171,7 @@ export const TrainingMissionsView: React.FC = () => {
     trainingSortiesPermissions,
     trainingRsvpOptions,
     trainingMapsList,
+    squadronsList,
     selectedTrainingSortieId,
     setSelectedTrainingSortieId,
     isLoadingTrainingSorties,
@@ -230,6 +234,9 @@ export const TrainingMissionsView: React.FC = () => {
   const [formEnableCutoff, setFormEnableCutoff] = useState(false);
   const [formCutoffAt, setFormCutoffAt] = useState('');
   const [formNotes, setFormNotes] = useState('');
+  const [formPingTargets, setFormPingTargets] = useState<string[]>([]);
+  const [formPingedTargets, setFormPingedTargets] = useState<string[]>([]);
+  const [fallbackPingSquadrons, setFallbackPingSquadrons] = useState<TrainingPingSquadronOption[]>([]);
   const [isSavingForm, setIsSavingForm] = useState(false);
   const [formError, setFormError] = useState<string | null>(null);
 
@@ -526,6 +533,59 @@ export const TrainingMissionsView: React.FC = () => {
     }
   };
 
+  useEffect(() => {
+    if (!editorMode || squadronsList.length > 0 || fallbackPingSquadrons.length > 0) {
+      return;
+    }
+
+    let cancelled = false;
+    fetchTrainingSorties(baseUrl, { discord_id: discordId || undefined }, authToken)
+      .then((res) => {
+        if (!cancelled && res.ping_squadrons && res.ping_squadrons.length > 0) {
+          setFallbackPingSquadrons(res.ping_squadrons);
+        }
+      })
+      .catch(() => {
+        // ignore fallback load failure
+      });
+
+    return () => {
+      cancelled = true;
+    };
+  }, [authToken, baseUrl, discordId, editorMode, fallbackPingSquadrons.length, squadronsList.length]);
+
+  const availablePingSquadrons = useMemo(() => {
+    if (squadronsList.length > 0) {
+      return [...squadronsList]
+        .sort((a, b) => (a.sortOrder ?? 999) - (b.sortOrder ?? 999) || a.name.localeCompare(b.name))
+        .map((sq) => ({
+          id: sq.id,
+          name: sq.name,
+          abbreviation: sq.abbreviation || null,
+          nickname: sq.nickname || null,
+          emblemUrl: sq.emblemUrl || null,
+        }));
+    }
+
+    return fallbackPingSquadrons.map((sq) => ({
+      id: sq.id,
+      name: sq.name,
+      abbreviation: sq.abbreviation || null,
+      nickname: sq.nickname || null,
+      emblemUrl: sq.emblem_url || null,
+    }));
+  }, [fallbackPingSquadrons, squadronsList]);
+
+  const togglePingTarget = (targetKey: string) => {
+    if (editorMode === 'edit' && formPingedTargets.includes(targetKey)) {
+      return;
+    }
+
+    setFormPingTargets((prev) =>
+      prev.includes(targetKey) ? prev.filter((item) => item !== targetKey) : [...prev, targetKey]
+    );
+  };
+
   const openCreateModal = () => {
     const defaultMapId =
       selectedMapFilterId !== 'all'
@@ -545,11 +605,26 @@ export const TrainingMissionsView: React.FC = () => {
     setFormEnableCutoff(false);
     setFormCutoffAt('');
     setFormNotes('');
+    setFormPingTargets([]);
+    setFormPingedTargets([]);
     setFormError(null);
   };
 
   const openEditModal = (sortie: CalendarEventItem) => {
     const mapId = sortie.training_map_id ?? sortie.campaign_id ?? null;
+    const resolvedTargets =
+      Array.isArray(sortie.ping_targets) && sortie.ping_targets.length > 0
+        ? sortie.ping_targets
+        : sortie.ping_core
+          ? ['core']
+          : [];
+    const resolvedPinged =
+      Array.isArray(sortie.pinged_targets) && sortie.pinged_targets.length > 0
+        ? sortie.pinged_targets
+        : sortie.core_pinged_at
+          ? ['core']
+          : [];
+
     setEditorMode('edit');
     setEditingSortieId(sortie.id);
     setFormName(sortie.name || '');
@@ -560,6 +635,8 @@ export const TrainingMissionsView: React.FC = () => {
     setFormEnableCutoff(Boolean(sortie.signup_cutoff_at));
     setFormCutoffAt(toDatetimeLocalValue(sortie.signup_cutoff_at));
     setFormNotes(sortie.notes || '');
+    setFormPingTargets(Array.from(new Set([...resolvedPinged, ...resolvedTargets])));
+    setFormPingedTargets(resolvedPinged);
     setFormError(null);
   };
 
@@ -615,6 +692,8 @@ export const TrainingMissionsView: React.FC = () => {
       scheduled_at: scheduledDate.toISOString(),
       signup_cutoff_at: formEnableCutoff ? cutoffIso : null,
       notes: formNotes.trim() || null,
+      ping_core: formPingTargets.includes('core'),
+      ping_targets: formPingTargets,
     };
 
     try {
@@ -2123,6 +2202,155 @@ export const TrainingMissionsView: React.FC = () => {
                         className="w-full px-3 py-2 rounded-xl bg-stone-950 border border-stone-800 text-stone-100 focus:outline-none focus:border-amber-500"
                       />
                     )}
+                  </div>
+
+                  <div className="sm:col-span-2 space-y-2.5">
+                    <div className="flex items-center justify-between gap-2">
+                      <label className="block text-[11px] font-semibold uppercase tracking-wider text-stone-400">
+                        Discord Ping Targets (Optional)
+                      </label>
+                      <span className="text-[11px] text-stone-500">
+                        {formPingTargets.length === 0
+                          ? 'Default: no pings'
+                          : `${formPingTargets.length} selected`}
+                      </span>
+                    </div>
+
+                    <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
+                      {[
+                        {
+                          key: 'member',
+                          label: 'Member',
+                          subtitle: '@Member • Community & CORE',
+                          icon: Users,
+                        },
+                        {
+                          key: 'core',
+                          label: 'CORE',
+                          subtitle: '@CORE • CORE Group',
+                          icon: ShieldCheck,
+                        },
+                      ].map((group) => {
+                        const isSelected = formPingTargets.includes(group.key);
+                        const isLocked = editorMode === 'edit' && formPingedTargets.includes(group.key);
+                        const IconComp = group.icon;
+
+                        return (
+                          <button
+                            key={group.key}
+                            type="button"
+                            disabled={isLocked}
+                            onClick={() => togglePingTarget(group.key)}
+                            className={`flex items-center gap-2.5 p-2.5 rounded-xl border text-left transition-colors ${
+                              isSelected
+                                ? 'bg-amber-500/15 border-amber-500/60 text-stone-100'
+                                : 'bg-stone-950/70 border-stone-800 text-stone-300 hover:border-stone-700'
+                            } ${isLocked ? 'opacity-75 cursor-not-allowed' : 'cursor-pointer'}`}
+                          >
+                            <div
+                              className={`w-8 h-8 rounded-lg flex items-center justify-center shrink-0 ${
+                                isSelected
+                                  ? 'bg-amber-500/20 text-amber-300'
+                                  : 'bg-stone-900 text-stone-400'
+                              }`}
+                            >
+                              <IconComp className="w-4 h-4" />
+                            </div>
+                            <div className="min-w-0 flex-1">
+                              <div className="flex items-center gap-1.5">
+                                <span className="text-xs font-semibold truncate">{group.label}</span>
+                                {isLocked && (
+                                  <span className="px-1.5 py-0.5 rounded bg-emerald-500/15 border border-emerald-500/30 text-[10px] font-medium text-emerald-300">
+                                    Pinged
+                                  </span>
+                                )}
+                              </div>
+                              <p className="text-[11px] text-stone-400 truncate">{group.subtitle}</p>
+                            </div>
+                            {isSelected && (
+                              <CheckCircle className="w-4 h-4 text-amber-400 shrink-0" weight="fill" />
+                            )}
+                          </button>
+                        );
+                      })}
+                    </div>
+
+                    {availablePingSquadrons.length > 0 && (
+                      <div className="space-y-1.5">
+                        <span className="block text-[10px] font-semibold uppercase tracking-wider text-stone-500">
+                          Individual Squadrons
+                        </span>
+                        <div className="grid grid-cols-2 sm:grid-cols-3 gap-2">
+                          {availablePingSquadrons.map((sq) => {
+                            const targetKey = `squadron:${sq.id}`;
+                            const isSelected = formPingTargets.includes(targetKey);
+                            const isLocked =
+                              editorMode === 'edit' && formPingedTargets.includes(targetKey);
+                            const primaryLabel = sq.abbreviation || sq.name;
+                            const secondaryLabel =
+                              sq.abbreviation && sq.abbreviation !== sq.name
+                                ? sq.name
+                                : sq.nickname || '';
+
+                            return (
+                              <button
+                                key={sq.id}
+                                type="button"
+                                disabled={isLocked}
+                                onClick={() => togglePingTarget(targetKey)}
+                                title={sq.name}
+                                className={`flex items-center gap-2 p-2 rounded-xl border text-left transition-colors ${
+                                  isSelected
+                                    ? 'bg-amber-500/15 border-amber-500/60 text-stone-100'
+                                    : 'bg-stone-950/70 border-stone-800 text-stone-300 hover:border-stone-700'
+                                } ${isLocked ? 'opacity-75 cursor-not-allowed' : 'cursor-pointer'}`}
+                              >
+                                {sq.emblemUrl ? (
+                                  <img
+                                    src={sq.emblemUrl}
+                                    alt={sq.name}
+                                    className="w-8 h-8 object-contain shrink-0 rounded-md"
+                                  />
+                                ) : (
+                                  <div className="w-8 h-8 rounded-md bg-stone-900 border border-stone-800 flex items-center justify-center shrink-0 text-[10px] font-bold text-stone-400">
+                                    {(sq.abbreviation || sq.name.slice(0, 3)).toUpperCase()}
+                                  </div>
+                                )}
+                                <div className="min-w-0 flex-1">
+                                  <div className="flex items-center gap-1">
+                                    <span className="text-[11px] font-semibold truncate">
+                                      {primaryLabel}
+                                    </span>
+                                    {isLocked && (
+                                      <span className="px-1 py-0.5 rounded bg-emerald-500/15 border border-emerald-500/30 text-[9px] font-medium text-emerald-300 shrink-0">
+                                        Pinged
+                                      </span>
+                                    )}
+                                  </div>
+                                  {secondaryLabel && (
+                                    <p className="text-[10px] text-stone-400 truncate">
+                                      {secondaryLabel}
+                                    </p>
+                                  )}
+                                </div>
+                                {isSelected && (
+                                  <CheckCircle
+                                    className="w-3.5 h-3.5 text-amber-400 shrink-0"
+                                    weight="fill"
+                                  />
+                                )}
+                              </button>
+                            );
+                          })}
+                        </div>
+                      </div>
+                    )}
+
+                    <p className="text-[11px] text-stone-500">
+                      {editorMode === 'edit'
+                        ? 'Already-pinged groups stay locked. Check additional groups or squadrons and save to ping them in the Discord thread.'
+                        : 'Leave unchecked to post quietly, or select Member, CORE, and/or individual squadrons to ping on Discord.'}
+                    </p>
                   </div>
 
                   <div className="sm:col-span-2 space-y-1">

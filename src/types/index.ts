@@ -1577,6 +1577,10 @@ export interface CalendarEventItem {
   enemy_losses?: string | null;
   aar_notes?: string | null;
   concluded_at?: string | null;
+  ping_core?: boolean;
+  core_pinged_at?: string | null;
+  ping_targets?: string[];
+  pinged_targets?: string[];
   can_complete?: boolean;
   can_manage_callsigns?: boolean;
   training_map_id?: number | null;
@@ -2715,6 +2719,16 @@ export interface TrainingSortiesPermissions {
   can_rsvp: boolean;
 }
 
+export interface TrainingPingSquadronOption {
+  id: number;
+  name: string;
+  abbreviation?: string | null;
+  nickname?: string | null;
+  emblem_url?: string | null;
+  discord_role?: string | number | null;
+  is_opfor?: boolean;
+}
+
 export interface TrainingSortiesResponse {
   sorties: CalendarEventItem[];
   total: number;
@@ -2724,6 +2738,7 @@ export interface TrainingSortiesResponse {
   permissions: TrainingSortiesPermissions;
   rsvp_options?: CalendarRsvpOptions;
   training_maps?: TrainingMapItem[];
+  ping_squadrons?: TrainingPingSquadronOption[];
 }
 
 export interface TrainingSortieWritePayload {
@@ -2736,6 +2751,8 @@ export interface TrainingSortieWritePayload {
   signup_cutoff_at?: string | null;
   notes?: string | null;
   is_concluded?: boolean;
+  ping_core?: boolean;
+  ping_targets?: string[];
 }
 
 export type ElectionStatus = 'draft' | 'nominations_open' | 'voting_open' | 'concluded' | 'cancelled';

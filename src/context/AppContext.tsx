@@ -41,6 +41,7 @@ import {
   RoutePresetMergeResult,
   scanExistingInstallations,
   startDiscordOAuthCommand,
+  syncPortalSessionTimezone,
   uninstallAssetCommand,
   verifyAssetIntegrityCommand,
   verifyDiscordAccessToken,
@@ -2750,6 +2751,8 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
                   clearInvalidSession('Portal session expired or revoked. Please sign in with Discord.');
                 }
               }
+            } else {
+              void syncPortalSessionTimezone(baseUrl);
             }
             return;
           }
