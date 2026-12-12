@@ -689,17 +689,29 @@ export const CampaignMissionModal: React.FC<CampaignMissionModalProps> = ({
     setSortieEditorOpen(true);
   };
 
+  const closeSortieEditor = () => {
+    if (isSavingSortie) return;
+    setSortieEditorOpen(false);
+    setEditingSortieId(null);
+    setSortieFormError(null);
+  };
+
   const handleSaveSortie = async (e: React.FormEvent) => {
     e.preventDefault();
     setIsSavingSortie(true);
     setSortieFormError(null);
     const baseUrl = settings.memberPortalApiUrl || STATIC_CONFIG.portalBaseUrl;
+    const isEditing = editingSortieId !== null;
+    const sortieName = sortieForm.name.trim() || 'Sortie';
     const payload: SortieMutationPayload = {
       name: sortieForm.name.trim() || undefined,
       scheduled_at: fromDatetimeLocalToIso(sortieForm.scheduled_at),
       signup_cutoff_at: fromDatetimeLocalToIso(sortieForm.signup_cutoff_at),
       allow_opfor: sortieForm.allow_opfor,
-      opfor_slots: sortieForm.opfor_slots.trim() !== '' ? Number(sortieForm.opfor_slots) : null,
+      opfor_slots:
+        sortieForm.allow_opfor && sortieForm.opfor_slots.trim() !== ''
+          ? Number(sortieForm.opfor_slots)
+          : null,
       game_master_slots: Math.max(0, Number(sortieForm.game_master_slots) || 0),
       jtac_slots: Math.max(0, Number(sortieForm.jtac_slots) || 0),
       atc_slots: Math.max(0, Number(sortieForm.atc_slots) || 0),
@@ -707,14 +719,45 @@ export const CampaignMissionModal: React.FC<CampaignMissionModalProps> = ({
       notes: sortieForm.notes.trim() || null,
     };
     try {
+      let discordSynced = false;
       if (editingSortieId !== null) {
-        await updateMissionSortie(baseUrl, campaign.id, mission.id, editingSortieId, payload, userSession?.accessToken);
+        await updateMissionSortie(
+          baseUrl,
+          campaign.id,
+          mission.id,
+          editingSortieId,
+          payload,
+          userSession?.accessToken
+        );
       } else {
-        await createMissionSortie(baseUrl, campaign.id, mission.id, payload, userSession?.accessToken);
+        const res = await createMissionSortie(
+          baseUrl,
+          campaign.id,
+          mission.id,
+          payload,
+          userSession?.accessToken
+        );
+        discordSynced = Boolean(res.discord_synced);
       }
       setSortieEditorOpen(false);
       setEditingSortieId(null);
       await Promise.all([refreshCampaigns(), syncCalendarEvents()]);
+
+      const title = isEditing ? 'Sortie Updated' : 'Sortie Scheduled';
+      const noticeMessage = isEditing
+        ? `Saved changes to "${sortieName}".`
+        : discordSynced
+          ? `"${sortieName}" has been scheduled and queued for Discord notice.`
+          : `"${sortieName}" has been scheduled. Publish this mission to Discord to post its sortie notice.`;
+      addLog('success', 'PORTAL', `${title}: ${sortieName} (${mission.name})`);
+      addNotification({
+        title,
+        message: noticeMessage,
+        category: 'flight_plan',
+        fingerprint: `sortie:${isEditing ? 'updated' : 'created'}:${mission.id}:${sortieName}:${Date.now()}`,
+      });
+      setDiscordStatusNotice({ level: 'success', message: noticeMessage });
+      window.setTimeout(() => setDiscordStatusNotice(null), 4500);
     } catch (err) {
       setSortieFormError(err instanceof Error ? err.message : 'Unable to save sortie.');
     } finally {
@@ -779,6 +822,9 @@ export const CampaignMissionModal: React.FC<CampaignMissionModalProps> = ({
   useEffect(() => {
     setActiveSection(initialSection);
     setCallsignOverrides({});
+    setSortieEditorOpen(false);
+    setEditingSortieId(null);
+    setSortieFormError(null);
   }, [initialSection, mission.id]);
 
   const [isPublishingDiscord, setIsPublishingDiscord] = useState(false);
@@ -832,6 +878,12 @@ export const CampaignMissionModal: React.FC<CampaignMissionModalProps> = ({
       if (e.key === 'Escape') {
         if (lightboxImage) {
           setLightboxImage(null);
+        } else if (sortieEditorOpen) {
+          if (!isSavingSortie) {
+            setSortieEditorOpen(false);
+            setEditingSortieId(null);
+            setSortieFormError(null);
+          }
         } else {
           onClose();
         }
@@ -839,7 +891,7 @@ export const CampaignMissionModal: React.FC<CampaignMissionModalProps> = ({
     };
     window.addEventListener('keydown', handleKeyDown);
     return () => window.removeEventListener('keydown', handleKeyDown);
-  }, [lightboxImage, onClose]);
+  }, [isSavingSortie, lightboxImage, onClose, sortieEditorOpen]);
 
   const sorties = mission.sorties || [];
   const sortiesWithAar = useMemo(() => sorties.filter((s) => s.hasAar), [sorties]);
@@ -2070,7 +2122,7 @@ export const CampaignMissionModal: React.FC<CampaignMissionModalProps> = ({
                       Inspect confirmed squadron attendance or open any sortie directly inside the Event Calendar to manage your RSVP.
                     </p>
                   </div>
-                  {canInlineEditMission && !sortieEditorOpen && (
+                  {canInlineEditMission && (
                     <button
                       type="button"
                       onClick={openNewSortieForm}
@@ -2081,149 +2133,6 @@ export const CampaignMissionModal: React.FC<CampaignMissionModalProps> = ({
                     </button>
                   )}
                 </div>
-
-                {sortieEditorOpen && (
-                  <form
-                    onSubmit={handleSaveSortie}
-                    className="p-4 rounded-2xl bg-stone-950/90 border border-amber-500/35 space-y-3"
-                  >
-                    <div className="flex items-center justify-between">
-                      <h4 className="text-xs font-bold uppercase tracking-wider text-amber-300">
-                        {editingSortieId !== null ? 'Edit Sortie' : 'Schedule New Sortie'}
-                      </h4>
-                      <button
-                        type="button"
-                        onClick={() => setSortieEditorOpen(false)}
-                        className="text-stone-400 hover:text-stone-200 cursor-pointer"
-                      >
-                        <X className="w-4 h-4" />
-                      </button>
-                    </div>
-                    {sortieFormError && (
-                      <div className="p-2.5 rounded-lg bg-red-500/10 border border-red-500/30 text-xs text-red-200">
-                        {sortieFormError}
-                      </div>
-                    )}
-                    <div className="grid grid-cols-1 sm:grid-cols-3 gap-2.5">
-                      <div>
-                        <label className="block text-[10px] uppercase text-stone-400 mb-0.5">Sortie Name</label>
-                        <input
-                          type="text"
-                          required
-                          value={sortieForm.name}
-                          onChange={(e) => setSortieForm((p) => ({ ...p, name: e.target.value }))}
-                          className="w-full h-8 px-2.5 rounded-lg bg-stone-900 border border-stone-800 text-xs text-stone-100"
-                        />
-                      </div>
-                      <div>
-                        <label className="block text-[10px] uppercase text-stone-400 mb-0.5">Scheduled At (Local)</label>
-                        <input
-                          type="datetime-local"
-                          value={sortieForm.scheduled_at}
-                          onChange={(e) => setSortieForm((p) => ({ ...p, scheduled_at: e.target.value }))}
-                          className="w-full h-8 px-2.5 rounded-lg bg-stone-900 border border-stone-800 text-xs text-stone-100"
-                        />
-                      </div>
-                      <div>
-                        <label className="block text-[10px] uppercase text-stone-400 mb-0.5">Signup Cutoff (Local)</label>
-                        <input
-                          type="datetime-local"
-                          value={sortieForm.signup_cutoff_at}
-                          onChange={(e) => setSortieForm((p) => ({ ...p, signup_cutoff_at: e.target.value }))}
-                          className="w-full h-8 px-2.5 rounded-lg bg-stone-900 border border-stone-800 text-xs text-stone-100"
-                        />
-                      </div>
-                    </div>
-                    <div className="grid grid-cols-2 sm:grid-cols-6 gap-2 items-end">
-                      <label className="flex items-center gap-1.5 text-xs text-stone-200 h-8 cursor-pointer">
-                        <input
-                          type="checkbox"
-                          checked={sortieForm.allow_opfor}
-                          onChange={(e) => setSortieForm((p) => ({ ...p, allow_opfor: e.target.checked }))}
-                        />
-                        <span>OPFOR</span>
-                      </label>
-                      <div>
-                        <label className="block text-[10px] uppercase text-stone-500 mb-0.5">OPFOR Slots</label>
-                        <input
-                          type="number"
-                          min={0}
-                          disabled={!sortieForm.allow_opfor}
-                          value={sortieForm.opfor_slots}
-                          onChange={(e) => setSortieForm((p) => ({ ...p, opfor_slots: e.target.value }))}
-                          className="w-full h-8 px-2 rounded-lg bg-stone-900 border border-stone-800 text-xs text-stone-100 disabled:opacity-40"
-                        />
-                      </div>
-                      <div>
-                        <label className="block text-[10px] uppercase text-stone-500 mb-0.5">GM Slots</label>
-                        <input
-                          type="number"
-                          min={0}
-                          value={sortieForm.game_master_slots}
-                          onChange={(e) => setSortieForm((p) => ({ ...p, game_master_slots: e.target.value }))}
-                          className="w-full h-8 px-2 rounded-lg bg-stone-900 border border-stone-800 text-xs text-stone-100"
-                        />
-                      </div>
-                      <div>
-                        <label className="block text-[10px] uppercase text-stone-500 mb-0.5">JTAC Slots</label>
-                        <input
-                          type="number"
-                          min={0}
-                          value={sortieForm.jtac_slots}
-                          onChange={(e) => setSortieForm((p) => ({ ...p, jtac_slots: e.target.value }))}
-                          className="w-full h-8 px-2 rounded-lg bg-stone-900 border border-stone-800 text-xs text-stone-100"
-                        />
-                      </div>
-                      <div>
-                        <label className="block text-[10px] uppercase text-stone-500 mb-0.5">ATC Slots</label>
-                        <input
-                          type="number"
-                          min={0}
-                          value={sortieForm.atc_slots}
-                          onChange={(e) => setSortieForm((p) => ({ ...p, atc_slots: e.target.value }))}
-                          className="w-full h-8 px-2 rounded-lg bg-stone-900 border border-stone-800 text-xs text-stone-100"
-                        />
-                      </div>
-                      <div>
-                        <label className="block text-[10px] uppercase text-stone-500 mb-0.5">GCI Slots</label>
-                        <input
-                          type="number"
-                          min={0}
-                          value={sortieForm.gci_slots}
-                          onChange={(e) => setSortieForm((p) => ({ ...p, gci_slots: e.target.value }))}
-                          className="w-full h-8 px-2 rounded-lg bg-stone-900 border border-stone-800 text-xs text-stone-100"
-                        />
-                      </div>
-                    </div>
-                    <div>
-                      <label className="block text-[10px] uppercase text-stone-400 mb-0.5">Sortie Notes</label>
-                      <input
-                        type="text"
-                        value={sortieForm.notes}
-                        onChange={(e) => setSortieForm((p) => ({ ...p, notes: e.target.value }))}
-                        placeholder="Optional sortie instructions..."
-                        className="w-full h-8 px-2.5 rounded-lg bg-stone-900 border border-stone-800 text-xs text-stone-100"
-                      />
-                    </div>
-                    <div className="flex items-center justify-end gap-2">
-                      <button
-                        type="button"
-                        onClick={() => setSortieEditorOpen(false)}
-                        className="h-8 px-3 rounded-lg bg-stone-800 hover:bg-stone-700 text-stone-300 text-xs font-medium cursor-pointer"
-                      >
-                        Cancel
-                      </button>
-                      <button
-                        type="submit"
-                        disabled={isSavingSortie}
-                        className="h-8 px-3.5 rounded-lg bg-amber-500 hover:bg-amber-400 text-stone-950 text-xs font-bold inline-flex items-center gap-1.5 cursor-pointer disabled:opacity-50"
-                      >
-                        {isSavingSortie && <CircleNotch className="w-3.5 h-3.5 animate-spin" />}
-                        <span>{editingSortieId !== null ? 'Save Sortie' : 'Schedule Sortie'}</span>
-                      </button>
-                    </div>
-                  </form>
-                )}
 
                 {sorties.length === 0 ? (
                   <div className="p-8 rounded-2xl border border-dashed border-stone-800 bg-stone-950/40 text-center space-y-2">
@@ -2279,19 +2188,27 @@ export const CampaignMissionModal: React.FC<CampaignMissionModalProps> = ({
                                   <div className="inline-flex items-center gap-1">
                                     <button
                                       type="button"
-                                      onClick={() => openEditSortieForm(sortie)}
-                                      className="p-1 rounded-lg bg-stone-900 hover:bg-stone-800 border border-stone-800 text-stone-400 hover:text-amber-300 cursor-pointer"
+                                      onClick={(e) => {
+                                        e.stopPropagation();
+                                        openEditSortieForm(sortie);
+                                      }}
+                                      className="p-1.5 rounded-lg bg-stone-900 hover:bg-stone-800 border border-stone-800 hover:border-amber-500/40 text-stone-400 hover:text-amber-300 transition-colors cursor-pointer"
                                       title="Edit Sortie"
+                                      aria-label="Edit Sortie"
                                     >
-                                      <PencilSimple className="w-3 h-3" />
+                                      <PencilSimple className="w-3.5 h-3.5" />
                                     </button>
                                     <button
                                       type="button"
-                                      onClick={() => void handleDeleteSortie(sortie.id, sortie.name)}
-                                      className="p-1 rounded-lg bg-stone-900 hover:bg-red-500/20 border border-stone-800 text-stone-400 hover:text-red-300 cursor-pointer"
+                                      onClick={(e) => {
+                                        e.stopPropagation();
+                                        void handleDeleteSortie(sortie.id, sortie.name);
+                                      }}
+                                      className="p-1.5 rounded-lg bg-stone-900 hover:bg-red-500/20 border border-stone-800 hover:border-red-500/40 text-stone-400 hover:text-red-300 transition-colors cursor-pointer"
                                       title="Delete Sortie"
+                                      aria-label="Delete Sortie"
                                     >
-                                      <Trash className="w-3 h-3" />
+                                      <Trash className="w-3.5 h-3.5" />
                                     </button>
                                   </div>
                                 )}
@@ -3185,6 +3102,236 @@ export const CampaignMissionModal: React.FC<CampaignMissionModalProps> = ({
         </div>
         )}
       </div>
+
+      {/* ==================== SORTIE CREATE / EDIT MODAL ==================== */}
+      {sortieEditorOpen && (
+        <div
+          className="fixed inset-0 !m-0 z-[1450] bg-stone-950/75 backdrop-blur-md flex items-center justify-center p-4"
+          onClick={closeSortieEditor}
+        >
+          <form
+            onSubmit={handleSaveSortie}
+            onClick={(e) => e.stopPropagation()}
+            className="w-full max-w-2xl max-h-[88vh] flex flex-col rounded-3xl bg-stone-900 border border-stone-700/90 shadow-2xl overflow-hidden"
+          >
+            <div className="p-4 sm:p-5 bg-stone-950/90 border-b border-stone-800 flex items-start justify-between gap-3">
+              <div className="flex items-start gap-2.5 min-w-0">
+                <div className="w-9 h-9 rounded-xl bg-amber-500/15 border border-amber-500/30 flex items-center justify-center text-amber-400 shrink-0">
+                  <CalendarBlank className="w-4 h-4" />
+                </div>
+                <div className="min-w-0">
+                  <h4 className="font-display text-base font-bold text-stone-100 truncate">
+                    {editingSortieId !== null
+                      ? `Edit Sortie — ${sortieForm.name.trim() || 'Sortie'}`
+                      : 'Schedule New Sortie'}
+                  </h4>
+                  <p className="text-xs text-stone-400 truncate">
+                    {campaign.name} • {mission.name}
+                  </p>
+                </div>
+              </div>
+              <button
+                type="button"
+                disabled={isSavingSortie}
+                onClick={closeSortieEditor}
+                className="p-2 rounded-xl bg-stone-900 hover:bg-stone-800 border border-stone-800 text-stone-400 hover:text-stone-200 cursor-pointer disabled:opacity-50 shrink-0"
+                aria-label="Close sortie editor"
+              >
+                <X className="w-4 h-4" />
+              </button>
+            </div>
+
+            <div className="flex-1 overflow-y-auto p-5 space-y-4 text-xs">
+              {sortieFormError && (
+                <div className="p-3 rounded-xl bg-red-500/10 border border-red-500/30 text-xs text-red-200 flex items-center gap-2">
+                  <WarningCircle className="w-4 h-4 shrink-0 text-red-400" />
+                  <span>{sortieFormError}</span>
+                </div>
+              )}
+
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                <div className="sm:col-span-2">
+                  <label className="block text-[11px] font-semibold uppercase tracking-wider text-stone-400 mb-1">
+                    Sortie Name *
+                  </label>
+                  <input
+                    type="text"
+                    required
+                    maxLength={255}
+                    value={sortieForm.name}
+                    onChange={(e) => setSortieForm((p) => ({ ...p, name: e.target.value }))}
+                    placeholder="e.g. Sortie 1, Alpha Strike"
+                    className="w-full h-9 px-3 rounded-xl bg-stone-950 border border-stone-800 text-xs text-stone-100 focus:outline-none focus:border-amber-500/60"
+                  />
+                </div>
+
+                <div>
+                  <label className="block text-[11px] font-semibold uppercase tracking-wider text-stone-400 mb-1">
+                    Scheduled At (Local)
+                  </label>
+                  <input
+                    type="datetime-local"
+                    value={sortieForm.scheduled_at}
+                    onChange={(e) => setSortieForm((p) => ({ ...p, scheduled_at: e.target.value }))}
+                    className="w-full h-9 px-3 rounded-xl bg-stone-950 border border-stone-800 text-xs text-stone-100 focus:outline-none focus:border-amber-500/60"
+                  />
+                </div>
+
+                <div>
+                  <label className="block text-[11px] font-semibold uppercase tracking-wider text-stone-400 mb-1">
+                    Signup Cutoff (Local)
+                  </label>
+                  <input
+                    type="datetime-local"
+                    value={sortieForm.signup_cutoff_at}
+                    onChange={(e) =>
+                      setSortieForm((p) => ({ ...p, signup_cutoff_at: e.target.value }))
+                    }
+                    className="w-full h-9 px-3 rounded-xl bg-stone-950 border border-stone-800 text-xs text-stone-100 focus:outline-none focus:border-amber-500/60"
+                  />
+                  <p className="text-[11px] text-stone-500 mt-1">
+                    Leave blank to default to midnight 2 days prior to the scheduled date.
+                  </p>
+                </div>
+              </div>
+
+              <div className="p-3.5 rounded-2xl bg-stone-950/70 border border-stone-800 space-y-3">
+                <div className="text-[11px] font-semibold uppercase tracking-wider text-stone-400">
+                  OPFOR &amp; Support Slot Allocations
+                </div>
+                <div className="grid grid-cols-2 sm:grid-cols-6 gap-2.5 items-end">
+                  <label className="flex items-center gap-2 text-xs text-stone-200 h-9 cursor-pointer">
+                    <input
+                      type="checkbox"
+                      checked={sortieForm.allow_opfor}
+                      onChange={(e) =>
+                        setSortieForm((p) => ({ ...p, allow_opfor: e.target.checked }))
+                      }
+                      className="accent-amber-500 rounded"
+                    />
+                    <span>OPFOR</span>
+                  </label>
+                  <div>
+                    <label className="block text-[10px] uppercase text-stone-500 mb-1">
+                      OPFOR Slots
+                    </label>
+                    <input
+                      type="number"
+                      min={0}
+                      disabled={!sortieForm.allow_opfor}
+                      value={sortieForm.opfor_slots}
+                      onChange={(e) =>
+                        setSortieForm((p) => ({ ...p, opfor_slots: e.target.value }))
+                      }
+                      placeholder="∞"
+                      className="w-full h-9 px-2.5 rounded-xl bg-stone-900 border border-stone-800 text-xs text-stone-100 disabled:opacity-40 focus:outline-none focus:border-amber-500/60"
+                    />
+                  </div>
+                  <div>
+                    <label className="block text-[10px] uppercase text-stone-500 mb-1">
+                      GM Slots
+                    </label>
+                    <input
+                      type="number"
+                      min={0}
+                      value={sortieForm.game_master_slots}
+                      onChange={(e) =>
+                        setSortieForm((p) => ({ ...p, game_master_slots: e.target.value }))
+                      }
+                      className="w-full h-9 px-2.5 rounded-xl bg-stone-900 border border-stone-800 text-xs text-stone-100 focus:outline-none focus:border-amber-500/60"
+                    />
+                  </div>
+                  <div>
+                    <label className="block text-[10px] uppercase text-stone-500 mb-1">
+                      JTAC Slots
+                    </label>
+                    <input
+                      type="number"
+                      min={0}
+                      value={sortieForm.jtac_slots}
+                      onChange={(e) =>
+                        setSortieForm((p) => ({ ...p, jtac_slots: e.target.value }))
+                      }
+                      className="w-full h-9 px-2.5 rounded-xl bg-stone-900 border border-stone-800 text-xs text-stone-100 focus:outline-none focus:border-amber-500/60"
+                    />
+                  </div>
+                  <div>
+                    <label className="block text-[10px] uppercase text-stone-500 mb-1">
+                      ATC Slots
+                    </label>
+                    <input
+                      type="number"
+                      min={0}
+                      value={sortieForm.atc_slots}
+                      onChange={(e) =>
+                        setSortieForm((p) => ({ ...p, atc_slots: e.target.value }))
+                      }
+                      className="w-full h-9 px-2.5 rounded-xl bg-stone-900 border border-stone-800 text-xs text-stone-100 focus:outline-none focus:border-amber-500/60"
+                    />
+                  </div>
+                  <div>
+                    <label className="block text-[10px] uppercase text-stone-500 mb-1">
+                      GCI Slots
+                    </label>
+                    <input
+                      type="number"
+                      min={0}
+                      value={sortieForm.gci_slots}
+                      onChange={(e) =>
+                        setSortieForm((p) => ({ ...p, gci_slots: e.target.value }))
+                      }
+                      className="w-full h-9 px-2.5 rounded-xl bg-stone-900 border border-stone-800 text-xs text-stone-100 focus:outline-none focus:border-amber-500/60"
+                    />
+                  </div>
+                </div>
+              </div>
+
+              <div>
+                <label className="block text-[11px] font-semibold uppercase tracking-wider text-stone-400 mb-1">
+                  Sortie Briefing Notes
+                </label>
+                <textarea
+                  rows={3}
+                  value={sortieForm.notes}
+                  onChange={(e) => setSortieForm((p) => ({ ...p, notes: e.target.value }))}
+                  placeholder="Optional sortie instructions, package assignments, or push times..."
+                  className="w-full px-3 py-2 rounded-xl bg-stone-950 border border-stone-800 text-xs text-stone-100 leading-relaxed focus:outline-none focus:border-amber-500/60 resize-y"
+                />
+              </div>
+
+              <div className="p-3 rounded-xl bg-indigo-950/30 border border-indigo-500/25 text-[11px] text-indigo-200/90 flex items-center gap-2">
+                <DiscordLogo className="w-4 h-4 text-indigo-300 shrink-0" weight="fill" />
+                <span>
+                  {mission.discordThreadUrl
+                    ? editingSortieId !== null
+                      ? 'Saving changes will update the Discord sortie embed, scheduled event, and post an update notice in the mission thread.'
+                      : 'Scheduling this sortie will create the Discord scheduled event and post the sortie notice in the mission thread.'
+                    : 'This mission is not published to Discord yet. Use "Publish to Discord" on the mission to post its thread and sortie notices.'}
+                </span>
+              </div>
+            </div>
+
+            <div className="p-4 sm:px-5 bg-stone-950/90 border-t border-stone-800 flex items-center justify-end gap-2">
+              <button
+                type="button"
+                disabled={isSavingSortie}
+                onClick={closeSortieEditor}
+                className="h-9 px-4 rounded-xl bg-stone-800 hover:bg-stone-700 text-stone-300 text-xs font-medium cursor-pointer disabled:opacity-50"
+              >
+                Cancel
+              </button>
+              <button
+                type="submit"
+                disabled={isSavingSortie}
+                className="h-9 px-4 rounded-xl bg-amber-500 hover:bg-amber-400 text-stone-950 text-xs font-bold inline-flex items-center gap-1.5 cursor-pointer disabled:opacity-50 shadow-sm"
+              >
+                {isSavingSortie && <CircleNotch className="w-3.5 h-3.5 animate-spin" />}
+                <span>{editingSortieId !== null ? 'Save Changes' : 'Schedule Sortie'}</span>
+              </button>
+            </div>
+          </form>
+        </div>
+      )}
 
       {/* ==================== MEDIA LIGHTBOX OVERLAY ==================== */}
       {lightboxImage && (

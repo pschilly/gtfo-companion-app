@@ -194,7 +194,7 @@ export async function createMissionSortie(
   missionId: number,
   payload: SortieMutationPayload,
   token?: string
-): Promise<{ success: boolean; sortie: Record<string, unknown> }> {
+): Promise<{ success: boolean; sortie: Record<string, unknown>; discord_synced?: boolean }> {
   const base = normalizeCompanionBaseUrl(portalBaseUrl);
   return await sendPortalApiRequest(
     `${base}/campaigns/${campaignId}/missions/${missionId}/sorties`,
