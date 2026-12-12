@@ -2,6 +2,15 @@
 
 All notable changes to the GTFO Companion App are documented in this file.
 
+## [0.0.41] - 2026-12-12
+- **Training Sortie Squadron Pings**:
+  - Added squadron ping target selection in **Training Missions** so training sorties can ping designated squadrons/roles when created or updated.
+- **Automatic Timezone Sync**:
+  - Added automatic local IANA timezone detection synced during Discord login exchange, portal token refresh, and session startup across desktop and web dev runtimes.
+- **Campaign Sortie Editor & Discord Sync Fixes**:
+  - Moved the Campaign Mission **Add / Edit Sortie** form into a centered top-level modal so editing existing sorties works reliably.
+  - Updated campaign sortie creation to surface Discord announcement sync status cleanly.
+
 ## [0.0.40] - 2026-12-10
 - **Task Force Servers Browser**:
   - Added the **Task Force Servers** page in navigation under **Task Force News** with live DCSServerBot cluster telemetry, theatre/map labels, active missions, pilot counts, active linked campaigns & training maps, SRS addresses, deep linking (`gtfo://servers`), and **S5 Administration → DCS Servers** management.
