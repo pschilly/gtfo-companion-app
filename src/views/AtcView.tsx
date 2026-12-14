@@ -2206,20 +2206,13 @@ export const AtcView: React.FC = () => {
                         className="w-full py-2 px-3 rounded-lg bg-stone-800 hover:bg-stone-700 text-stone-200 font-semibold text-xs transition-all flex items-center justify-center gap-1.5 border border-stone-700 cursor-pointer"
                       >
                         <Eye className="w-3.5 h-3.5 text-amber-400" />
-                        <span>{isOpeningPdf ? 'Opening PDF...' : 'Open PDF in Viewer'}</span>
+                        <span>{isOpeningPdf ? 'Opening PDF...' : 'Open PDF'}</span>
                       </button>
 
                       <div className="flex items-center gap-1.5">
                         <button
-                          onClick={handleDownloadPdf}
-                          className="w-1/2 py-1.5 px-2 rounded-lg bg-stone-900 hover:bg-stone-800 text-stone-300 text-xs font-medium transition-all flex items-center justify-center gap-1 border border-stone-800 cursor-pointer"
-                        >
-                          <FilePdf className="w-3.5 h-3.5 text-stone-400" />
-                          <span>PDF</span>
-                        </button>
-                        <button
                           onClick={handleOpenKneeboardExporter}
-                          className={`w-1/2 py-1.5 px-2 rounded-lg text-xs font-medium transition-all flex items-center justify-center gap-1 border cursor-pointer ${
+                          className={`w-full py-1.5 px-2 rounded-lg text-xs font-medium transition-all flex items-center justify-center gap-1 border cursor-pointer ${
                             hasExportedKneeboard
                               ? 'bg-emerald-500/25 text-emerald-300 border-emerald-500/60 shadow-sm shadow-emerald-500/20 font-bold'
                               : 'bg-stone-900 hover:bg-stone-800 text-stone-300 border-stone-800 hover:text-amber-400'
