@@ -154,7 +154,7 @@
 
 .gtfo-map-picking .leaflet-container:not(.leaflet-dragging),
 .gtfo-map-picking .leaflet-grab:not(.leaflet-dragging),
-.gtfo-map-picking .leaflet-interactive:not(.leaflet-dragging) {
+.gtfo-map-picking .leaflet-interactive:not(.leaflet-dragging):not(.measure-point-marker):not(.measure-route-line):not(.leaflet-marker-draggable) {
   cursor: crosshair !important;
 }
 
@@ -445,7 +445,8 @@ path.procedure-track-line {
 
 .segment-measure-label,
 .flight-path-tick-marker,
-.flight-plan-point-marker {
+.flight-plan-point-marker,
+.measure-point-marker {
   background: transparent !important;
   border: none !important;
   overflow: visible !important;

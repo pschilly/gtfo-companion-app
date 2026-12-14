@@ -1,11 +1,11 @@
 import React from 'react';
 import {
   ArrowCounterClockwise,
-  Compass,
+  Crosshair,
   Gauge,
-  MapPin,
   Ruler,
   Trash,
+  X,
 } from '@phosphor-icons/react';
 import { FloatingToolWindow } from './FloatingToolWindow';
 import {
@@ -35,11 +35,11 @@ interface MeasureToolDrawerProps {
   speedInput: string;
   onSpeedChange: (val: string) => void;
   onUndoLast: () => void;
+  onRemovePoint: (index: number) => void;
   onClear: () => void;
+  onCenterPoint?: (lat: number, lng: number) => void;
   campaignDate?: string | null;
   theatreDeclination?: number | null;
-  isPicking: boolean;
-  onTogglePicking: () => void;
 }
 
 function formatTotalHms(totalSeconds: number): string {
@@ -61,11 +61,11 @@ export const MeasureToolDrawer: React.FC<MeasureToolDrawerProps> = ({
   speedInput,
   onSpeedChange,
   onUndoLast,
+  onRemovePoint,
   onClear,
+  onCenterPoint,
   campaignDate,
   theatreDeclination,
-  isPicking,
-  onTogglePicking,
 }) => {
   if (!isOpen) return null;
 
@@ -87,8 +87,10 @@ export const MeasureToolDrawer: React.FC<MeasureToolDrawerProps> = ({
     if (legTimeSec !== null) {
       totalTimeSec += legTimeSec;
     }
+    const midLat = (prev.lat + pt.lat) / 2;
+    const midLng = (prev.lng + pt.lng) / 2;
     const bearingTrue = Math.round(calculateBearingDegrees(prev.lat, prev.lng, pt.lat, pt.lng)) % 360;
-    const decl = getMagneticDeclination(prev.lat, prev.lng, campaignDate, theatreDeclination);
+    const decl = getMagneticDeclination(midLat, midLng, campaignDate, theatreDeclination);
     const bearingMag = trueToMagnetic(bearingTrue, decl);
     return {
       legNumber: index + 1,
@@ -126,18 +128,10 @@ export const MeasureToolDrawer: React.FC<MeasureToolDrawerProps> = ({
     >
       <div className="p-3.5 space-y-3 overflow-y-auto">
         <div className="flex items-center justify-between gap-2">
-          <button
-            type="button"
-            onClick={onTogglePicking}
-            className={`flex-1 flex items-center justify-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-semibold border transition cursor-pointer ${
-              isPicking
-                ? 'bg-amber-500/20 border-amber-500/60 text-amber-300'
-                : 'bg-stone-900 border-stone-700 text-stone-300 hover:border-stone-600'
-            }`}
-          >
-            <MapPin className="w-3.5 h-3.5" />
-            {isPicking ? 'Click Map to Add Point' : 'Resume Map Click'}
-          </button>
+          <div className="flex-1 flex items-center gap-2 px-3 py-1.5 rounded-lg text-xs font-semibold bg-amber-500/15 border border-amber-500/40 text-amber-200 select-none">
+            <span className="w-2 h-2 rounded-full bg-amber-400 animate-pulse shrink-0" />
+            <span className="truncate">Active • Click Map to Add</span>
+          </div>
 
           <div className="flex items-center bg-stone-950 border border-stone-800 rounded-lg p-0.5 text-[11px] font-semibold">
             <button
@@ -217,8 +211,8 @@ export const MeasureToolDrawer: React.FC<MeasureToolDrawerProps> = ({
 
         {points.length === 0 ? (
           <div className="text-xs text-stone-400 bg-stone-900/50 border border-stone-800/60 rounded-lg p-3 leading-relaxed">
-            Click anywhere on the campaign map to place your starting anchor, then click additional
-            points to measure multi-leg distances, Magnetic/True headings, and estimated travel time.
+            Click anywhere on the map to place points. Drag any pin to reposition, click a leg line
+            to insert a midpoint, or Alt+Click / right-click a pin to remove it.
           </div>
         ) : (
           <div className="space-y-2">
@@ -266,18 +260,44 @@ export const MeasureToolDrawer: React.FC<MeasureToolDrawerProps> = ({
             <div className="space-y-1 max-h-40 overflow-y-auto pr-1">
               {points.map((pt, i) => (
                 <div
-                  key={`${pt.lat}-${pt.lng}-${i}`}
-                  className="flex items-center justify-between text-[11px] bg-stone-900/60 border border-stone-800/70 rounded px-2.5 py-1"
+                  key={i}
+                  className="flex items-center justify-between gap-2 text-[11px] bg-stone-900/60 border border-stone-800/70 rounded px-2 py-1 hover:border-stone-700/80 transition"
                 >
-                  <span className="font-semibold text-stone-300">
-                    <Compass className="w-3 h-3 inline mr-1 text-amber-400" />
-                    PT {i + 1}
-                  </span>
-                  <span className="font-mono text-stone-400">
-                    {formatCoordinateDdm(pt.lat, pt.lng)}
-                  </span>
+                  <button
+                    type="button"
+                    onClick={() => onCenterPoint?.(pt.lat, pt.lng)}
+                    title={onCenterPoint ? `Pan map to PT ${i + 1}` : undefined}
+                    className={`flex items-center gap-1.5 min-w-0 flex-1 text-left ${
+                      onCenterPoint ? 'cursor-pointer group' : 'cursor-default'
+                    }`}
+                  >
+                    <span className="w-4 h-4 rounded-full bg-amber-400 text-stone-950 text-[10px] font-mono font-extrabold flex items-center justify-center shrink-0">
+                      {i + 1}
+                    </span>
+                    <span className="font-semibold text-stone-300 group-hover:text-amber-300 transition shrink-0">
+                      PT {i + 1}
+                    </span>
+                    {onCenterPoint && (
+                      <Crosshair className="w-3 h-3 text-stone-500 group-hover:text-amber-400 transition shrink-0" />
+                    )}
+                    <span className="font-mono text-stone-400 truncate ml-auto">
+                      {formatCoordinateDdm(pt.lat, pt.lng)}
+                    </span>
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => onRemovePoint(i)}
+                    className="p-0.5 rounded text-stone-500 hover:text-red-400 hover:bg-stone-800 transition cursor-pointer shrink-0"
+                    title={`Remove PT ${i + 1}`}
+                  >
+                    <X className="w-3 h-3" />
+                  </button>
                 </div>
               ))}
+            </div>
+
+            <div className="text-[11px] text-stone-500 text-center">
+              Drag pins to move • Click line to insert • Alt/Right-click pin to delete
             </div>
           </div>
         )}

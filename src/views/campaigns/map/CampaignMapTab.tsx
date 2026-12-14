@@ -65,13 +65,15 @@ import {
   calculateDistanceNm,
   formatCoordinateDdm,
   formatCoordinateDms,
-  formatDurationSeconds,
   lookupTerrariumElevationFt,
   toMgrs,
 } from './geodesy';
 import {
   ActiveFlightPlanMapController,
 } from './activeFlightPlanLayer';
+import {
+  ActiveMeasureLayerController,
+} from './activeMeasureLayer';
 import {
   SupportAssetsControllerStats,
   SupportAssetsMapController,
@@ -375,7 +377,6 @@ export const CampaignMapTab: React.FC<CampaignMapTabProps> = ({
   const [measureSpeedInput, setMeasureSpeedInput] = useState<string>(() =>
     settings.mapDistanceUnit === 'km' ? String(Math.round(350 * 1.852)) : '350'
   );
-  const [isPickingMeasure, setIsPickingMeasure] = useState(false);
 
   const handleChangeUnit = useCallback(
     (nextUnit: 'nm' | 'km') => {
@@ -451,10 +452,20 @@ export const CampaignMapTab: React.FC<CampaignMapTabProps> = ({
   const activePlanRef = useRef<FlightPlanDetail | null>(null);
   activePlanRef.current = activePlan;
   const activePlanControllerRef = useRef<ActiveFlightPlanMapController | null>(null);
+  const measureControllerRef = useRef<ActiveMeasureLayerController | null>(null);
+  const lastLayerMeasureEventRef = useRef<Event | null>(null);
   const supportAssetsControllerRef = useRef<SupportAssetsMapController | null>(null);
   const tacticalMarkingsControllerRef = useRef<TacticalMarkingsMapController | null>(null);
   const openWindowsFlightRef = useRef(false);
   openWindowsFlightRef.current = openWindows.flight;
+  const openWindowsMeasureRef = useRef(false);
+  openWindowsMeasureRef.current = openWindows.measure;
+  const avionicsDrawTargetRef = useRef<AvionicsDrawTarget | null>(null);
+  avionicsDrawTargetRef.current = avionicsDrawTarget;
+  const isPickingConverterRef = useRef(false);
+  isPickingConverterRef.current = isPickingConverter;
+  const isPickingThreatRef = useRef(false);
+  isPickingThreatRef.current = isPickingThreat;
   const activeSequenceRef = useRef(1);
   activeSequenceRef.current = activeSequence;
   const handleInsertOrAppendWaypointRef = useRef<(latlng: L.LatLng, seq?: number) => void>(() => {});
@@ -561,18 +572,29 @@ export const CampaignMapTab: React.FC<CampaignMapTabProps> = ({
       if (key === 'support' && !mapDataRef.current?.permissions.canManageSupportAssets) {
         return;
       }
+      if (key === 'measure') {
+        tacticalMarkingsControllerRef.current?.cancelDrawing();
+        setAvionicsDrawTarget(null);
+        setIsPickingConverter(false);
+        setIsPickingThreat(false);
+        setContextMenu(null);
+      }
       if (key === 'support') {
         tacticalMarkingsControllerRef.current?.cancelDrawing();
         setAvionicsDrawTarget(null);
-        setIsPickingMeasure(false);
         setIsPickingConverter(false);
         setIsPickingThreat(false);
+        setMeasurePoints([]);
         setLayerStates((s) => (s.supportAssets ? s : { ...s, supportAssets: true }));
       }
       if (key === 'markings') {
         setLayerStates((s) => (s.tacticalMarkings ? s : { ...s, tacticalMarkings: true }));
       }
-      setOpenWindows((prev) => ({ ...prev, [key]: true }));
+      setOpenWindows((prev) => ({
+        ...prev,
+        ...(key === 'support' ? { measure: false } : {}),
+        [key]: true,
+      }));
       bringToFront(key);
     },
     [bringToFront]
@@ -612,7 +634,9 @@ export const CampaignMapTab: React.FC<CampaignMapTabProps> = ({
     if (key === 'flight') {
       setAvionicsDrawTarget(null);
     }
-    if (key === 'measure') setIsPickingMeasure(false);
+    if (key === 'measure') {
+      setMeasurePoints([]);
+    }
     if (key === 'converter') {
       setIsPickingConverter(false);
       setConverterPin(null);
@@ -637,7 +661,6 @@ export const CampaignMapTab: React.FC<CampaignMapTabProps> = ({
 
   const clearAllPickModes = useCallback(() => {
     setAvionicsDrawTarget(null);
-    setIsPickingMeasure(false);
     setIsPickingConverter(false);
     setIsPickingThreat(false);
     tacticalMarkingsControllerRef.current?.cancelDrawing();
@@ -762,14 +785,28 @@ export const CampaignMapTab: React.FC<CampaignMapTabProps> = ({
     layerGroupsRef.current = groups;
     mapRef.current = map;
 
+    measureControllerRef.current = new ActiveMeasureLayerController(map, groups.measure, {
+      onChangePoints: (pts) => setMeasurePoints(pts),
+      onDeletePoint: (index) => setMeasurePoints((prev) => prev.filter((_, i) => i !== index)),
+      onInsertPoint: (index, lat, lng) =>
+        setMeasurePoints((prev) => {
+          const next = [...prev];
+          next.splice(index, 0, { lat, lng });
+          return next;
+        }),
+    });
+
     const handleLayerAdd = (ev: L.LayerEvent) => {
       const layer = ev.layer as any;
       if (!layer || typeof layer.on !== 'function' || layer._ctrlClickAttached) return;
-      if (layer instanceof L.TileLayer) return;
+      if (layer instanceof L.TileLayer || layer instanceof L.Popup || layer instanceof L.Tooltip) {
+        return;
+      }
       if (
         layer._isFlightRouteLine ||
         layer._isFlightPlanWaypoint ||
         layer._isMeasureLine ||
+        layer._isMeasurePoint ||
         layer._isSpine
       ) {
         return;
@@ -780,20 +817,58 @@ export const CampaignMapTab: React.FC<CampaignMapTabProps> = ({
         const isCtrlPressed = Boolean(
           clickEv.originalEvent && (clickEv.originalEvent.ctrlKey || clickEv.originalEvent.metaKey)
         );
-        if (!isCtrlPressed || !openWindowsFlightRef.current) return;
-        const plan = activePlanRef.current;
-        if (!plan || plan.can_edit !== true) return;
+        if (isCtrlPressed && openWindowsFlightRef.current) {
+          const plan = activePlanRef.current;
+          if (!plan || plan.can_edit !== true) return;
 
-        if (clickEv.originalEvent && typeof clickEv.originalEvent.stopPropagation === 'function') {
-          clickEv.originalEvent.stopPropagation();
+          if (clickEv.originalEvent && typeof clickEv.originalEvent.stopPropagation === 'function') {
+            clickEv.originalEvent.stopPropagation();
+          }
+          if (typeof layer.closePopup === 'function') {
+            layer.closePopup();
+          }
+          const clickLatLng =
+            clickEv.latlng || (typeof layer.getLatLng === 'function' ? layer.getLatLng() : null);
+          if (clickLatLng) {
+            handleInsertOrAppendWaypointRef.current(clickLatLng, activeSequenceRef.current || 1);
+          }
+          return;
         }
-        if (typeof layer.closePopup === 'function') {
-          layer.closePopup();
-        }
-        const clickLatLng =
-          clickEv.latlng || (typeof layer.getLatLng === 'function' ? layer.getLatLng() : null);
-        if (clickLatLng) {
-          handleInsertOrAppendWaypointRef.current(clickLatLng, activeSequenceRef.current || 1);
+
+        if (
+          openWindowsMeasureRef.current &&
+          !avionicsDrawTargetRef.current &&
+          !isPickingConverterRef.current &&
+          !isPickingThreatRef.current &&
+          !pendingAorDrawRef.current &&
+          !tacticalMarkingsControllerRef.current?.isDrawing() &&
+          !measureControllerRef.current?.wasInteractedRecently()
+        ) {
+          if (clickEv.originalEvent && clickEv.originalEvent === lastLayerMeasureEventRef.current) {
+            return;
+          }
+          lastLayerMeasureEventRef.current = clickEv.originalEvent ?? null;
+          L.DomEvent.stopPropagation(clickEv);
+          if (clickEv.originalEvent && typeof clickEv.originalEvent.stopPropagation === 'function') {
+            clickEv.originalEvent.stopPropagation();
+          }
+          if (typeof layer.closePopup === 'function') {
+            layer.closePopup();
+          }
+          map.closePopup();
+          const clickLatLng =
+            layer instanceof L.Marker && typeof layer.getLatLng === 'function'
+              ? layer.getLatLng()
+              : clickEv.latlng;
+          if (clickLatLng) {
+            setMeasurePoints((prev) => [
+              ...prev,
+              {
+                lat: Number(clickLatLng.lat.toFixed(6)),
+                lng: Number(clickLatLng.lng.toFixed(6)),
+              },
+            ]);
+          }
         }
       });
     };
@@ -802,6 +877,10 @@ export const CampaignMapTab: React.FC<CampaignMapTabProps> = ({
 
     return () => {
       map.off('layeradd', handleLayerAdd);
+      if (measureControllerRef.current) {
+        measureControllerRef.current.clear();
+        measureControllerRef.current = null;
+      }
       if (activePlanControllerRef.current) {
         activePlanControllerRef.current.clear();
         activePlanControllerRef.current = null;
@@ -1789,6 +1868,7 @@ export const CampaignMapTab: React.FC<CampaignMapTabProps> = ({
     );
 
     renderMissionsLayer(map, g.missions, mapData.missions || [], unit, (missionId, tab) => {
+      if (openWindowsMeasureRef.current || pendingAorDrawRef.current) return;
       setSelectedCampaignMissionSection(tab === 'objectives' ? 'objectives' : 'overview');
       setSelectedCampaignMissionId(missionId);
     });
@@ -1813,6 +1893,7 @@ export const CampaignMapTab: React.FC<CampaignMapTabProps> = ({
       mapData.samSystems || [],
       mapData.permissions.canManageThreats,
       (_threat, idx) => {
+        if (openWindowsMeasureRef.current || pendingAorDrawRef.current) return;
         if (!mapData.permissions.canManageThreats) return;
         setFocusThreatIndex(idx);
         openWindow('threats');
@@ -2180,61 +2261,24 @@ export const CampaignMapTab: React.FC<CampaignMapTabProps> = ({
     handleNotify,
   ]);
 
-  // Render Measure polyline & markers
+  // Sync Measure polyline, midpoint labels & draggable markers
   useEffect(() => {
-    const g = layerGroupsRef.current;
-    if (!g) return;
-    g.measure.clearLayers();
-    if (measurePoints.length === 0) return;
-
-    const parsedSpeed = Number(measureSpeedInput);
-    const validSpeed = Number.isFinite(parsedSpeed) && parsedSpeed > 0 ? parsedSpeed : 0;
-
-    const coords = measurePoints.map((p) => [p.lat, p.lng] as [number, number]);
-    if (coords.length >= 2) {
-      L.polyline(coords, {
-        color: '#22d3ee',
-        weight: 2.5,
-        dashArray: '6, 6',
-      }).addTo(g.measure);
-
-      for (let i = 0; i < coords.length - 1; i++) {
-        const p1 = measurePoints[i];
-        const p2 = measurePoints[i + 1];
-        const distNm = calculateDistanceNm(p1.lat, p1.lng, p2.lat, p2.lng);
-        const legDist = unit === 'km' ? distNm * 1.852 : distNm;
-        const distLabel = unit === 'km' ? `${legDist.toFixed(1)} KM` : `${legDist.toFixed(1)} NM`;
-        const brg = ((Math.round(calculateBearingDegrees(p1.lat, p1.lng, p2.lat, p2.lng)) % 360) + 360) % 360;
-        const brgStr = String(brg === 0 ? 360 : brg).padStart(3, '0');
-        const legEteHtml =
-          validSpeed > 0
-            ? `<span style="color:#34d399;margin-left:6px;">${formatDurationSeconds((legDist / validSpeed) * 3600)}</span>`
-            : '';
-        const label = `${distLabel} / ${brgStr}°${legEteHtml}`;
-        const midLat = (p1.lat + p2.lat) / 2;
-        const midLng = (p1.lng + p2.lng) / 2;
-        L.marker([midLat, midLng], {
-          interactive: false,
-          icon: L.divIcon({
-            className: 'bg-transparent border-0',
-            html: `<div style="background:rgba(12,10,9,0.92);border:1px solid rgba(34,211,238,0.65);color:#67e8f9;font-size:10px;font-weight:700;padding:1px 6px;border-radius:4px;white-space:nowrap;transform:translate(-50%,-50%);display:inline-block;">${label}</div>`,
-          }),
-        }).addTo(g.measure);
-      }
-    }
-
-    measurePoints.forEach((pt, idx) => {
-      L.circleMarker([pt.lat, pt.lng], {
-        radius: 5,
-        color: '#22d3ee',
-        fillColor: '#083344',
-        fillOpacity: 1,
-        weight: 2,
-      })
-        .bindTooltip(`M${idx + 1}`, { direction: 'top', className: 'gtfo-map-tooltip' })
-        .addTo(g.measure);
+    measureControllerRef.current?.sync({
+      points: measurePoints,
+      isOpen: openWindows.measure,
+      unit,
+      speedInput: measureSpeedInput,
+      campaignDate: mapData?.campaign.campaignDate,
+      theatreDeclination: mapData?.campaign.magneticDeclination,
     });
-  }, [measurePoints, unit, measureSpeedInput]);
+  }, [
+    measurePoints,
+    openWindows.measure,
+    unit,
+    measureSpeedInput,
+    mapData?.campaign.campaignDate,
+    mapData?.campaign.magneticDeclination,
+  ]);
 
   // Render Coordinate Converter Ping / Pin marker
   useEffect(() => {
@@ -2314,6 +2358,12 @@ export const CampaignMapTab: React.FC<CampaignMapTabProps> = ({
       if (activePlanControllerRef.current?.wasPolylineClickedRecently()) {
         return;
       }
+      if (measureControllerRef.current?.wasInteractedRecently()) {
+        return;
+      }
+      if (e.originalEvent && e.originalEvent === lastLayerMeasureEventRef.current) {
+        return;
+      }
       if (pendingAorDrawRef.current) {
         return;
       }
@@ -2355,10 +2405,6 @@ export const CampaignMapTab: React.FC<CampaignMapTabProps> = ({
         return;
       }
 
-      if (isPickingMeasure) {
-        setMeasurePoints((prev) => [...prev, { lat, lng }]);
-        return;
-      }
       if (isPickingConverter) {
         setConverterPick({ lat, lng });
         setConverterPin({ lat, lng, seq: Date.now() });
@@ -2368,6 +2414,10 @@ export const CampaignMapTab: React.FC<CampaignMapTabProps> = ({
       if (isPickingThreat) {
         setThreatPick({ lat, lng });
         setIsPickingThreat(false);
+        return;
+      }
+      if (openWindows.measure) {
+        setMeasurePoints((prev) => [...prev, { lat, lng }]);
         return;
       }
       if (openWindows.support && mapData?.permissions.canManageSupportAssets) {
@@ -2383,6 +2433,7 @@ export const CampaignMapTab: React.FC<CampaignMapTabProps> = ({
     const handleContextMenu = (e: L.LeafletMouseEvent) => {
       e.originalEvent.preventDefault();
       if (Date.now() - lastAirbaseContextMenuAtRef.current < 50) return;
+      if (measureControllerRef.current?.wasInteractedRecently()) return;
       const container = mapContainerRef.current;
       if (!container) return;
       const rect = container.getBoundingClientRect();
@@ -2419,7 +2470,7 @@ export const CampaignMapTab: React.FC<CampaignMapTabProps> = ({
     mapData?.permissions.canManageSupportAssets,
     handleInsertOrAppendWaypoint,
     handleNotify,
-    isPickingMeasure,
+    openWindows.measure,
     isPickingConverter,
     isPickingThreat,
   ]);
@@ -2873,9 +2924,25 @@ export const CampaignMapTab: React.FC<CampaignMapTabProps> = ({
   useEffect(() => {
     const onKeyDown = (e: KeyboardEvent) => {
       if (e.key === 'Escape') {
-        clearAllPickModes();
-        setEditingMarking(null);
-        if (isFocusMode) setIsFocusMode(false);
+        if (contextMenu) {
+          setContextMenu(null);
+          return;
+        }
+        if (avionicsDrawTarget || isPickingConverter || isPickingThreat || tmIsDrawing) {
+          clearAllPickModes();
+          return;
+        }
+        if (editingMarking) {
+          setEditingMarking(null);
+          return;
+        }
+        if (openWindows.measure) {
+          closeWindow('measure');
+          return;
+        }
+        if (isFocusMode) {
+          setIsFocusMode(false);
+        }
         return;
       }
       if (!e.altKey) return;
@@ -2899,7 +2966,21 @@ export const CampaignMapTab: React.FC<CampaignMapTabProps> = ({
     };
     window.addEventListener('keydown', onKeyDown);
     return () => window.removeEventListener('keydown', onKeyDown);
-  }, [clearAllPickModes, handleChangeUnit, isFocusMode, toggleWindow, unit]);
+  }, [
+    avionicsDrawTarget,
+    clearAllPickModes,
+    closeWindow,
+    contextMenu,
+    editingMarking,
+    handleChangeUnit,
+    isFocusMode,
+    isPickingConverter,
+    isPickingThreat,
+    openWindows.measure,
+    tmIsDrawing,
+    toggleWindow,
+    unit,
+  ]);
 
   // Bullseye HUD formatting
   const braaFormatted = useMemo(() => {
@@ -2952,11 +3033,13 @@ export const CampaignMapTab: React.FC<CampaignMapTabProps> = ({
     if (avionicsDrawTarget) {
       return `${describeAvionicsDrawTarget(avionicsDrawTarget)} — Click map to add (Esc to stop)`;
     }
-    if (isPickingMeasure) return 'Measure Tool — Click points on the map to add legs (Esc to stop)';
     if (isPickingConverter) return 'Coordinate Converter — Click map to capture coordinates';
     if (isPickingThreat) return 'Threat Editor — Click map to set SAM/Threat position';
     if (tmIsDrawing) {
       return `Tactical Markings (${(tmDrawShape || 'shape').toUpperCase()}) — Click map to draw (Esc to cancel)`;
+    }
+    if (openWindows.measure) {
+      return 'Ruler Active — Click map to add • Drag pins to move • Click line to insert (Esc to close)';
     }
     if (openWindows.support && mapData?.permissions.canManageSupportAssets) {
       return 'Support Assets — Click map to place selected asset';
@@ -2964,13 +3047,36 @@ export const CampaignMapTab: React.FC<CampaignMapTabProps> = ({
     return null;
   }, [
     avionicsDrawTarget,
-    isPickingMeasure,
     isPickingConverter,
     isPickingThreat,
     tmIsDrawing,
     tmDrawShape,
+    openWindows.measure,
     openWindows.support,
     mapData?.permissions.canManageSupportAssets,
+  ]);
+
+  const handleDismissPickBanner = useCallback(() => {
+    if (avionicsDrawTarget || isPickingConverter || isPickingThreat || tmIsDrawing) {
+      clearAllPickModes();
+      return;
+    }
+    if (openWindows.measure) {
+      closeWindow('measure');
+      return;
+    }
+    if (openWindows.support) {
+      closeWindow('support');
+    }
+  }, [
+    avionicsDrawTarget,
+    clearAllPickModes,
+    closeWindow,
+    isPickingConverter,
+    isPickingThreat,
+    openWindows.measure,
+    openWindows.support,
+    tmIsDrawing,
   ]);
 
   const copyCoordToClipboard = async (text: string, label: string) => {
@@ -3064,7 +3170,7 @@ export const CampaignMapTab: React.FC<CampaignMapTabProps> = ({
             <span>{activePickPrompt}</span>
             <button
               type="button"
-              onClick={clearAllPickModes}
+              onClick={handleDismissPickBanner}
               className="ml-1 px-2 py-0.5 rounded bg-stone-900/90 hover:bg-stone-800 text-[11px] font-bold text-stone-200 border border-stone-700 cursor-pointer"
             >
               Done
@@ -3402,7 +3508,7 @@ export const CampaignMapTab: React.FC<CampaignMapTabProps> = ({
                   }}
                   className="w-full px-3 py-1.5 text-left hover:bg-stone-800/80 flex items-center gap-2 cursor-pointer"
                 >
-                  <Ruler className="w-3.5 h-3.5 text-cyan-400" />
+                  <Ruler className="w-3.5 h-3.5 text-amber-400" />
                   <span>Add Measure Point Here</span>
                 </button>
 
@@ -4141,15 +4247,13 @@ export const CampaignMapTab: React.FC<CampaignMapTabProps> = ({
               speedInput={measureSpeedInput}
               onSpeedChange={setMeasureSpeedInput}
               onUndoLast={() => setMeasurePoints((prev) => prev.slice(0, -1))}
+              onRemovePoint={(idx) =>
+                setMeasurePoints((prev) => prev.filter((_, i) => i !== idx))
+              }
               onClear={() => setMeasurePoints([])}
+              onCenterPoint={(lat, lng) => handleCenterMap(lat, lng)}
               campaignDate={mapData.campaign.campaignDate}
               theatreDeclination={mapData.campaign.magneticDeclination}
-              isPicking={isPickingMeasure}
-              onTogglePicking={() => {
-                const next = !isPickingMeasure;
-                clearAllPickModes();
-                setIsPickingMeasure(next);
-              }}
             />
 
             <CoordinateConverterDrawer
