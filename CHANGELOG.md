@@ -2,6 +2,20 @@
 
 All notable changes to the GTFO Companion App are documented in this file.
 
+## [0.0.42] - 2026-12-14
+- **Dark Mode Flight Plan Kneeboards & Export Modal** *(Credit: **OneAway**)*:
+  - Added **Dark Mode / Light Mode** flight plan kneeboard & PDF export themes *(special thanks to **OneAway** for the dark mode flight plan kneeboards)*.
+  - Added a dedicated **Flight Plan Export** modal with live PDF page previews, page range selection/subsetting, customizable DCS kneeboard export destination paths, and exported file tracking/cleanup controls (also accessible in **Settings**).
+- **Individual Sortie Flight Logs & Sortie Detail Inspector**:
+  - Added individual DCSServerBot **Sortie Log** tables across **Your Dossier → Flight Log** and **Roster Member Detail** with server, date range, and airframe filters.
+  - Added an interactive **Sortie Detail** modal showing sortie duration, outcome, combat & refueling breakdowns, and a timestamped event timeline.
+- **Campaign & Training Map Measure Tool Fixes**:
+  - Rebuilt the map **Ruler & Bearing** measure layer with smooth draggable vertices, clickable leg midpoint insertion, and live distance/bearing/ETE badges.
+- **Grade Progression Bar Fix** *(Credit: **Hushkex**)*:
+  - Fixed the grade XP progression bar and completion percentage across **Member Dossier**, **Pilot Dossier Home Widget**, and **Roster Member Detail** so progress tracks within the current grade tier and starts at `0%` upon promotion instead of using total XP ratio *(credit to **Hushkex** for the grade bar fix)*.
+- **Hero Gallery Usability Improvements**:
+  - Added drag-and-drop image upload handling and keyboard arrow navigation improvements in **Hero Gallery**.
+
 ## [0.0.41] - 2026-12-12
 - **Training Sortie Squadron Pings**:
   - Added squadron ping target selection in **Training Missions** so training sorties can ping designated squadrons/roles when created or updated.
