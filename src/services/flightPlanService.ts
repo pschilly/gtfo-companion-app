@@ -461,9 +461,33 @@ export async function downloadFlightPlanDcsRoute(
 /**
  * Gets the PDF download endpoint URL
  */
-export function getFlightPlanPdfUrl(baseUrl: string, idOrIdentifier: string | number): string {
+export function getFlightPlanPdfUrl(
+  baseUrl: string,
+  idOrIdentifier: string | number,
+  theme?: 'light' | 'dark'
+): string {
   const cleanBase = normalizeCompanionBaseUrl(baseUrl);
-  return `${cleanBase}/flight-plans/${encodeURIComponent(String(idOrIdentifier))}/pdf`;
+  const basePdfUrl = `${cleanBase}/flight-plans/${encodeURIComponent(String(idOrIdentifier))}/pdf`;
+  return theme ? appendPdfThemeParam(basePdfUrl, theme) : basePdfUrl;
+}
+
+/**
+ * Appends or updates the ?theme=dark|light query parameter on a flight plan PDF URL.
+ */
+export function appendPdfThemeParam(pdfUrl: string, theme: 'light' | 'dark'): string {
+  if (!pdfUrl) return pdfUrl;
+  try {
+    const parsed = new URL(pdfUrl);
+    if (theme === 'dark') {
+      parsed.searchParams.set('theme', 'dark');
+    } else {
+      parsed.searchParams.delete('theme');
+    }
+    return parsed.toString();
+  } catch {
+    const sep = pdfUrl.includes('?') ? '&' : '?';
+    return theme === 'dark' ? `${pdfUrl}${sep}theme=dark` : pdfUrl;
+  }
 }
 
 /**
@@ -614,15 +638,73 @@ export async function openPdfExternalViewer(
   return blobUrl;
 }
 
+function encodeBytesToBase64(bytes: Uint8Array): string {
+  let binary = '';
+  const chunkSize = 0x8000;
+  for (let i = 0; i < bytes.length; i += chunkSize) {
+    const chunk = bytes.subarray(i, i + chunkSize);
+    binary += String.fromCharCode(...chunk);
+  }
+  return btoa(binary);
+}
+
+/**
+ * Open a local PDF byte buffer (e.g. subsetted pages) in the OS/configured PDF viewer or browser tab.
+ */
+export async function openPdfBytesExternalViewer(
+  pdfBytes: Uint8Array,
+  fileName?: string,
+  viewerPath?: string
+): Promise<string> {
+  if (isTauriRuntime()) {
+    return await invoke<string>('open_pdf_bytes', {
+      pdfBase64: encodeBytesToBase64(pdfBytes),
+      fileName: fileName || null,
+      viewerPath: viewerPath?.trim() ? viewerPath.trim() : null,
+    });
+  }
+
+  const blob = new Blob([pdfBytes.slice().buffer], { type: 'application/pdf' });
+  const blobUrl = URL.createObjectURL(blob);
+  window.open(blobUrl, '_blank', 'noopener,noreferrer');
+  window.setTimeout(() => URL.revokeObjectURL(blobUrl), 60_000);
+  return blobUrl;
+}
+
+/**
+ * Resolves the default DCS kneeboard directory for a given aircraft folder
+ * (e.g., %USERPROFILE%\Saved Games\DCS\Kneeboard\<aircraftFolder>)
+ */
+export async function resolveAircraftKneeboardDirCommand(
+  aircraftFolder: string,
+  customDcsPath?: string
+): Promise<string> {
+  if (isTauriRuntime()) {
+    return await invoke<string>('resolve_aircraft_kneeboard_dir', {
+      dcsSavedGamesPath: customDcsPath || null,
+      aircraftFolder,
+    });
+  }
+
+  const baseDcs = customDcsPath || 'C:\\Users\\Pilot\\Saved Games\\DCS';
+  const trimmed = (aircraftFolder || '').trim();
+  if (!trimmed || trimmed === 'ALL') {
+    return `${baseDcs}\\Kneeboard`;
+  }
+  return `${baseDcs}\\Kneeboard\\${trimmed}`;
+}
+
 /**
  * Install kneeboard page image into %USERPROFILE%\Saved Games\DCS\Kneeboard\<aircraftFolder>\<fileName>
+ * or an explicit customTargetDir when specified.
  */
 export async function installAircraftKneeboardPageCommand(
   aircraftFolder: string,
   fileName: string,
   contentOrBase64: string,
   isBinary = false,
-  customDcsPath?: string
+  customDcsPath?: string,
+  customTargetDir?: string
 ): Promise<string> {
   if (isTauriRuntime()) {
     return await invoke<string>('install_aircraft_kneeboard_page', {
@@ -631,11 +713,19 @@ export async function installAircraftKneeboardPageCommand(
       fileName,
       contentOrBase64,
       isBinary,
+      customTargetDir: customTargetDir?.trim() ? customTargetDir.trim() : null,
     });
   }
 
+  if (customTargetDir?.trim()) {
+    return `${customTargetDir.trim()}\\${fileName}`;
+  }
   const baseDcs = customDcsPath || 'C:\\Users\\Pilot\\Saved Games\\DCS';
-  return `${baseDcs}\\Kneeboard\\${aircraftFolder}\\${fileName}`;
+  const trimmed = (aircraftFolder || '').trim();
+  if (!trimmed || trimmed === 'ALL') {
+    return `${baseDcs}\\Kneeboard\\${fileName}`;
+  }
+  return `${baseDcs}\\Kneeboard\\${trimmed}\\${fileName}`;
 }
 
 /**

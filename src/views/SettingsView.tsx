@@ -18,7 +18,6 @@ import {
   FolderOpen,
   FolderSimplePlus,
   Gear,
-  GraduationCap,
   HardDrive,
   House,
   Info,
@@ -31,24 +30,30 @@ import {
   SlidersHorizontal,
   Sparkle,
   Trash,
-  UsersFour,
 } from '@phosphor-icons/react';
 import { DEFAULT_SETTINGS, STATIC_CONFIG } from '../config/constants';
 import { useApp } from '../context/AppContext';
 import { MarkdownViewer } from '../components/MarkdownViewer';
 import { PageHeader } from '../components/PageHeader';
 import {
+  clearKneeboardExportsCommand,
   clearReplayCacheCommand,
   detectInstalledPdfViewersCommand,
   detectTacviewInstallationCommand,
   getAppLogsDirCommand,
+  getKneeboardExportStatsCommand,
   getReplayCacheStatsCommand,
   isTauriRuntime,
   openLocalPath,
   pickExecutableFileCommand,
   pickFolderCommand,
 } from '../services/tauriBridge';
-import { DetectedPdfViewer, ReplayCacheStats, TacviewDetectionResult } from '../types';
+import {
+  DetectedPdfViewer,
+  KneeboardExportStats,
+  ReplayCacheStats,
+  TacviewDetectionResult,
+} from '../types';
 import { APP_CHANGELOG_ENTRIES } from '../utils/changelog';
 import { formatShortDate } from '../utils/formatters';
 
@@ -90,6 +95,10 @@ export const SettingsView: React.FC = () => {
   const [replayCacheStats, setReplayCacheStats] = useState<ReplayCacheStats | null>(null);
   const [isClearingReplayCache, setIsClearingReplayCache] = useState(false);
   const [replayCacheFeedback, setReplayCacheFeedback] = useState<string | null>(null);
+  const [kneeboardStats, setKneeboardStats] = useState<KneeboardExportStats | null>(null);
+  const [isClearingKneeboards, setIsClearingKneeboards] = useState(false);
+  const [confirmClearAllKneeboards, setConfirmClearAllKneeboards] = useState(false);
+  const [kneeboardCleanupFeedback, setKneeboardCleanupFeedback] = useState<string | null>(null);
 
   const refreshReplayCacheStats = () => {
     getReplayCacheStatsCommand()
@@ -98,6 +107,19 @@ export const SettingsView: React.FC = () => {
       })
       .catch(() => {});
   };
+
+  const refreshKneeboardStats = () => {
+    const activeDcsPath = settings.dcsSavedGamesPath || dcsEnv?.activeSavedGamesPath;
+    getKneeboardExportStatsCommand(activeDcsPath)
+      .then((stats) => {
+        if (stats) setKneeboardStats(stats);
+      })
+      .catch(() => {});
+  };
+
+  useEffect(() => {
+    refreshKneeboardStats();
+  }, [settings.dcsSavedGamesPath, dcsEnv?.activeSavedGamesPath]);
 
   useEffect(() => {
     getAppLogsDirCommand()
@@ -296,6 +318,108 @@ export const SettingsView: React.FC = () => {
     return `${val >= 10 || idx === 0 ? val.toFixed(0) : val.toFixed(1)} ${units[idx]}`;
   };
 
+  const handleClearOldKneeboardExports = async (olderThanDays: number) => {
+    if (!isTauriRuntime()) return;
+    setIsClearingKneeboards(true);
+    setConfirmClearAllKneeboards(false);
+    setKneeboardCleanupFeedback(null);
+    try {
+      const activeDcsPath = settings.dcsSavedGamesPath || dcsEnv?.activeSavedGamesPath;
+      const result = await clearKneeboardExportsCommand({
+        dcsSavedGamesPath: activeDcsPath,
+        olderThanDays,
+        clearExports: true,
+        includeTempPdfs: false,
+      });
+      if (result.deletedFiles === 0) {
+        setKneeboardCleanupFeedback(
+          `No flight plan exports older than ${olderThanDays} days were found.`
+        );
+      } else {
+        setKneeboardCleanupFeedback(
+          `Cleared ${result.deletedFiles} old FP-* export(s) (> ${olderThanDays}d), freeing ${formatCacheBytes(result.freedBytes)}.`
+        );
+      }
+      refreshKneeboardStats();
+    } catch (err) {
+      setKneeboardCleanupFeedback(
+        err instanceof Error ? err.message : 'Unable to clear old flight plan exports.'
+      );
+    } finally {
+      setIsClearingKneeboards(false);
+    }
+  };
+
+  const handleClearAllKneeboardExports = async () => {
+    if (!isTauriRuntime()) return;
+    if (!confirmClearAllKneeboards) {
+      setConfirmClearAllKneeboards(true);
+      return;
+    }
+    setIsClearingKneeboards(true);
+    setConfirmClearAllKneeboards(false);
+    setKneeboardCleanupFeedback(null);
+    try {
+      const activeDcsPath = settings.dcsSavedGamesPath || dcsEnv?.activeSavedGamesPath;
+      const result = await clearKneeboardExportsCommand({
+        dcsSavedGamesPath: activeDcsPath,
+        clearExports: true,
+        includeTempPdfs: false,
+      });
+      if (result.deletedFiles === 0 && result.remainingFiles === 0) {
+        setKneeboardCleanupFeedback('No GTFO flight plan exports (FP-*) found.');
+      } else if (result.remainingFiles > 0) {
+        setKneeboardCleanupFeedback(
+          `Cleared ${result.deletedFiles} FP-* file(s) (${formatCacheBytes(result.freedBytes)}). ${result.remainingFiles} file(s) locked and skipped.`
+        );
+      } else {
+        setKneeboardCleanupFeedback(
+          `Cleared ${result.deletedFiles} FP-* export(s), freeing ${formatCacheBytes(result.freedBytes)}. Personal kneeboards untouched.`
+        );
+      }
+      refreshKneeboardStats();
+    } catch (err) {
+      setKneeboardCleanupFeedback(
+        err instanceof Error ? err.message : 'Unable to clear flight plan exports.'
+      );
+    } finally {
+      setIsClearingKneeboards(false);
+    }
+  };
+
+  const handleClearTempPdfCache = async () => {
+    if (!isTauriRuntime()) return;
+    setIsClearingKneeboards(true);
+    setConfirmClearAllKneeboards(false);
+    setKneeboardCleanupFeedback(null);
+    try {
+      const activeDcsPath = settings.dcsSavedGamesPath || dcsEnv?.activeSavedGamesPath;
+      const result = await clearKneeboardExportsCommand({
+        dcsSavedGamesPath: activeDcsPath,
+        clearExports: false,
+        includeTempPdfs: true,
+      });
+      if (result.deletedTempPdfs === 0 && result.remainingFiles === 0) {
+        setKneeboardCleanupFeedback('Temporary Open-PDF cache is already empty.');
+      } else if (result.remainingFiles > 0) {
+        setKneeboardCleanupFeedback(
+          `Cleared ${result.deletedTempPdfs} temp PDF(s) (${formatCacheBytes(result.freedTempBytes)}). ${result.remainingFiles} file(s) currently open in a viewer.`
+        );
+      } else {
+        setKneeboardCleanupFeedback(
+          `Cleared ${result.deletedTempPdfs} temp PDF(s), freeing ${formatCacheBytes(result.freedTempBytes)}.`
+        );
+      }
+      refreshKneeboardStats();
+    } catch (err) {
+      setKneeboardCleanupFeedback(
+        err instanceof Error ? err.message : 'Unable to clear temporary PDF cache.'
+      );
+    } finally {
+      setIsClearingKneeboards(false);
+    }
+  };
+
   const handleClearReplayCache = async () => {
     if (!isTauriRuntime()) return;
     setIsClearingReplayCache(true);
@@ -460,117 +584,12 @@ export const SettingsView: React.FC = () => {
                 <span>Application &amp; Companion Preferences</span>
               </h2>
               <p className="text-xs text-stone-400 mt-1 leading-relaxed">
-                Configure default roster displays, training queue preferences, background data sync, and portal connectivity.
+                Configure background data sync, flight plan PDFs, Tacview replays, and portal connectivity.
               </p>
-            </div>
-
-            {/* Section 1: S1 Task Force Roster Display Configuration */}
-            <div className="pt-2 space-y-4">
-              <div className="flex items-center gap-2">
-                <UsersFour className="w-4 h-4 text-amber-400" />
-                <h3 className="font-display font-semibold text-stone-200 text-sm">
-                  S1 // Task Force Roster Default View
-                </h3>
-              </div>
-              <p className="text-xs text-stone-400 leading-relaxed">
-                Configure which member tier is presented by default when opening the Task Force Roster.
-              </p>
-
-              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 pt-1">
-                <label
-                  className={`p-3.5 rounded-xl border flex items-start gap-3 cursor-pointer transition-all ${
-                    !settings.rosterShowAllMembers
-                      ? 'bg-amber-500/10 border-amber-500/40 text-stone-100 ring-1 ring-amber-500/30'
-                      : 'bg-stone-950/60 border-stone-800 text-stone-300 hover:border-stone-700'
-                  }`}
-                >
-                  <input
-                    type="radio"
-                    name="rosterDefault"
-                    checked={!settings.rosterShowAllMembers}
-                    onChange={() => updateSettings({ rosterShowAllMembers: false })}
-                    className="mt-0.5 text-amber-500 focus:ring-amber-500"
-                  />
-                  <div className="space-y-0.5">
-                    <div className="flex items-center gap-2">
-                      <span className="font-display font-bold text-xs text-amber-300">
-                        CORE Members Only
-                      </span>
-                      <span className="px-1.5 py-0.2 rounded bg-amber-500/20 text-amber-300 text-[11px] font-semibold tracking-wider">
-                        DEFAULT
-                      </span>
-                    </div>
-                    <p className="text-xs text-stone-400 leading-normal">
-                      Shows only primary operational flight personnel (CORE Members) by default. Reduces visual noise and focuses on active task force aviators.
-                    </p>
-                  </div>
-                </label>
-
-                <label
-                  className={`p-3.5 rounded-xl border flex items-start gap-3 cursor-pointer transition-all ${
-                    settings.rosterShowAllMembers
-                      ? 'bg-amber-500/10 border-amber-500/40 text-stone-100 ring-1 ring-amber-500/30'
-                      : 'bg-stone-950/60 border-stone-800 text-stone-300 hover:border-stone-700'
-                  }`}
-                >
-                  <input
-                    type="radio"
-                    name="rosterDefault"
-                    checked={settings.rosterShowAllMembers}
-                    onChange={() => updateSettings({ rosterShowAllMembers: true })}
-                    className="mt-0.5 text-amber-500 focus:ring-amber-500"
-                  />
-                  <div className="space-y-0.5">
-                    <span className="font-display font-bold text-xs text-stone-100">
-                      Full Task Force Roster
-                    </span>
-                    <p className="text-xs text-stone-400 leading-normal">
-                      Shows all members of the organization by default, including both CORE Members and Community Members.
-                    </p>
-                  </div>
-                </label>
-              </div>
-            </div>
-
-            {/* Section 2: S3 LMS & Qualifications Training Queue */}
-            <div className="pt-6 border-t border-stone-800/80 space-y-4">
-              <div className="flex items-center gap-2">
-                <GraduationCap className="w-4 h-4 text-amber-400" />
-                <h3 className="font-display font-semibold text-stone-200 text-sm">
-                  S3 // Qualifications &amp; LMS Training Queue
-                </h3>
-              </div>
-              <p className="text-xs text-stone-400 leading-relaxed">
-                Manage your bookmarked Qualifications Zone training queue.
-              </p>
-
-              <div className="p-3.5 rounded-xl bg-stone-950/80 border border-stone-800 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
-                <div className="text-xs tabular-nums">
-                  <span className="text-stone-300 font-semibold">Currently Tracked: </span>
-                  <span className="text-amber-400 font-bold">
-                    {(settings.trackedQualificationIds || []).length} Qualifications
-                  </span>
-                </div>
-
-                {(settings.trackedQualificationIds || []).length > 0 && (
-                  <button
-                    type="button"
-                    onClick={() => {
-                      updateSettings({
-                        trackedQualificationIds: [],
-                        completedQualificationCheckpoints: {},
-                      });
-                    }}
-                    className="px-3 py-1.5 rounded-lg bg-stone-900 hover:bg-rose-950/40 border border-stone-700 hover:border-rose-500/50 text-stone-400 hover:text-rose-300 text-xs font-medium transition-colors self-start sm:self-auto"
-                  >
-                    Clear Tracked Queue
-                  </button>
-                )}
-              </div>
             </div>
 
             {/* Section 3: Synchronization & Integrity Preferences */}
-            <div className="pt-6 border-t border-stone-800/80 space-y-4">
+            <div className="pt-2 space-y-4">
               <div className="flex items-center gap-2">
                 <ArrowsClockwise className="w-4 h-4 text-amber-400" />
                 <h3 className="font-display font-semibold text-stone-200 text-sm">
@@ -667,7 +686,7 @@ export const SettingsView: React.FC = () => {
               <div className="flex items-center gap-2">
                 <FilePdf className="w-4 h-4 text-amber-400" />
                 <h3 className="font-display font-semibold text-stone-200 text-sm">
-                  Flight Plan &amp; Kneeboard PDF Viewer
+                  Flight Plan &amp; Kneeboard PDFs
                 </h3>
               </div>
               <p className="text-xs text-stone-400 leading-relaxed">
@@ -747,6 +766,148 @@ export const SettingsView: React.FC = () => {
                   <p className="text-[11px] text-stone-500 leading-relaxed">
                     If this executable is ever moved or uninstalled, the app will automatically fall back to your Windows System Default viewer.
                   </p>
+                )}
+              </div>
+
+              {/* Kneeboard & PDF Export Cleanup */}
+              <div className="p-3.5 rounded-xl bg-stone-950/80 border border-stone-800 space-y-3">
+                <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+                  <div className="space-y-0.5 min-w-0">
+                    <span className="text-xs font-semibold text-stone-200">
+                      Auto-Clean Old Flight Plan Exports
+                    </span>
+                    <p className="text-[11px] text-stone-500 leading-relaxed">
+                      Automatically remove old exported <code className="text-stone-300">FP-*</code>{' '}
+                      kneeboards &amp; PDFs on startup. Personal kneeboards and asset packs are
+                      never touched.
+                    </p>
+                  </div>
+
+                  <select
+                    value={String(settings.kneeboardAutoCleanDays ?? 14)}
+                    onChange={(e) => {
+                      const days = Number(e.target.value);
+                      updateSettings({ kneeboardAutoCleanDays: Number.isFinite(days) ? days : 14 });
+                      flashSavedBanner();
+                    }}
+                    className="px-3 py-1.5 rounded-xl bg-stone-900 border border-stone-700 text-xs text-stone-200 focus:outline-none focus:border-amber-500/60 shrink-0"
+                  >
+                    <option value="0">Off (Manual Only)</option>
+                    <option value="7">Older than 7 days</option>
+                    <option value="14">Older than 14 days (Recommended)</option>
+                    <option value="30">Older than 30 days</option>
+                  </select>
+                </div>
+
+                {isTauriRuntime() && (
+                  <div className="pt-3 border-t border-stone-800/80 space-y-3">
+                    <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+                      <div className="space-y-0.5 min-w-0">
+                        <span className="text-xs font-semibold text-stone-200">
+                          Exported Flight Plan Kneeboards (<code>FP-*</code>)
+                        </span>
+                        <p className="text-[11px] font-mono text-stone-500 truncate">
+                          {kneeboardStats
+                            ? `${kneeboardStats.exportFileCount} file(s) across ${kneeboardStats.exportPlanCount} flight plan(s) • ${formatCacheBytes(kneeboardStats.exportTotalBytes)}`
+                            : 'Scanning kneeboard export folders...'}
+                        </p>
+                      </div>
+
+                      <div className="flex flex-wrap items-center gap-2 shrink-0">
+                        {kneeboardStats?.kneeboardRoot && (
+                          <button
+                            type="button"
+                            onClick={() => openLocalPath(kneeboardStats.kneeboardRoot)}
+                            className="px-2.5 py-1.5 rounded-xl bg-stone-900 hover:bg-stone-800 border border-stone-700 text-xs font-medium text-stone-300 hover:text-amber-300 inline-flex items-center gap-1.5 cursor-pointer transition-colors"
+                          >
+                            <FolderOpen className="w-3.5 h-3.5" />
+                            <span>Open Folder</span>
+                          </button>
+                        )}
+
+                        <button
+                          type="button"
+                          disabled={
+                            isClearingKneeboards ||
+                            !kneeboardStats ||
+                            kneeboardStats.exportFileCount === 0
+                          }
+                          onClick={() => void handleClearOldKneeboardExports(7)}
+                          className="px-2.5 py-1.5 rounded-xl bg-stone-900 hover:bg-stone-800 border border-stone-700 text-xs font-medium text-stone-200 hover:text-amber-300 disabled:opacity-40 cursor-pointer transition-colors"
+                        >
+                          Clear &gt; 7d
+                        </button>
+
+                        <button
+                          type="button"
+                          disabled={
+                            isClearingKneeboards ||
+                            !kneeboardStats ||
+                            kneeboardStats.exportFileCount === 0
+                          }
+                          onClick={() => void handleClearAllKneeboardExports()}
+                          className={`px-3 py-1.5 rounded-xl border text-xs font-medium disabled:opacity-40 inline-flex items-center gap-1.5 cursor-pointer transition-colors ${
+                            confirmClearAllKneeboards
+                              ? 'bg-red-500/30 border-red-400 text-red-100 hover:bg-red-500/40'
+                              : 'bg-red-500/15 hover:bg-red-500/25 border-red-500/35 text-red-300'
+                          }`}
+                        >
+                          <Trash className="w-3.5 h-3.5" />
+                          <span>
+                            {isClearingKneeboards
+                              ? 'Clearing...'
+                              : confirmClearAllKneeboards
+                                ? 'Confirm Clear All?'
+                                : 'Clear All FP Exports'}
+                          </span>
+                        </button>
+                      </div>
+                    </div>
+
+                    <div className="pt-2 border-t border-stone-800/60 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+                      <div className="space-y-0.5 min-w-0">
+                        <span className="text-xs font-semibold text-stone-200">
+                          Temp PDF Cache (&ldquo;Open PDF&rdquo;)
+                        </span>
+                        <p className="text-[11px] font-mono text-stone-500 truncate">
+                          {kneeboardStats
+                            ? `${kneeboardStats.tempPdfCount} file(s) • ${formatCacheBytes(kneeboardStats.tempPdfBytes)} (auto-pruned after 3 days)`
+                            : 'Checking temp PDF cache...'}
+                        </p>
+                      </div>
+
+                      <div className="flex flex-wrap items-center gap-2 shrink-0">
+                        {kneeboardStats?.tempPdfDir && kneeboardStats.tempPdfCount > 0 && (
+                          <button
+                            type="button"
+                            onClick={() => openLocalPath(kneeboardStats.tempPdfDir)}
+                            className="px-2.5 py-1.5 rounded-xl bg-stone-900 hover:bg-stone-800 border border-stone-700 text-xs font-medium text-stone-300 hover:text-amber-300 inline-flex items-center gap-1.5 cursor-pointer transition-colors"
+                          >
+                            <FolderOpen className="w-3.5 h-3.5" />
+                            <span>Open Folder</span>
+                          </button>
+                        )}
+
+                        <button
+                          type="button"
+                          disabled={
+                            isClearingKneeboards ||
+                            !kneeboardStats ||
+                            kneeboardStats.tempPdfCount === 0
+                          }
+                          onClick={() => void handleClearTempPdfCache()}
+                          className="px-3 py-1.5 rounded-xl bg-red-500/15 hover:bg-red-500/25 border border-red-500/35 text-xs font-medium text-red-300 disabled:opacity-40 inline-flex items-center gap-1.5 cursor-pointer transition-colors"
+                        >
+                          <Trash className="w-3.5 h-3.5" />
+                          <span>Clear Temp PDFs</span>
+                        </button>
+                      </div>
+                    </div>
+
+                    {kneeboardCleanupFeedback && (
+                      <p className="text-[11px] text-amber-300">{kneeboardCleanupFeedback}</p>
+                    )}
+                  </div>
                 )}
               </div>
             </div>

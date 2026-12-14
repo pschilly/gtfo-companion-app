@@ -26,6 +26,7 @@ import {
   MagnifyingGlass,
   MapPin,
   MapTrifold,
+  Moon,
   NavigationArrow,
   Notepad,
   Path,
@@ -33,16 +34,19 @@ import {
   ShieldCheck,
   ShieldWarning,
   Sparkle,
+  Sun,
   Target,
   Terminal,
   Trash,
   User,
   WarningCircle,
 } from '@phosphor-icons/react';
+import { FlightPlanExportModal } from '../components/FlightPlanExportModal';
 import { PageHeader } from '../components/PageHeader';
 import { useApp } from '../context/AppContext';
 import { ShareLinkButton } from '../components/ShareLinkButton';
 import {
+  appendPdfThemeParam,
   downloadFlightPlanDcsRoute,
   downloadFlightPlanDtc,
   downloadFlightPlanJf17Airspace,
@@ -56,8 +60,10 @@ import {
   triggerBrowserFileDownload,
 } from '../services/flightPlanService';
 import {
-  exportFlightPlanKneeboardPages,
   ExportKneeboardResult,
+  getStoredPdfExportTheme,
+  PdfExportTheme,
+  setStoredPdfExportTheme,
 } from '../services/pdfKneeboardService';
 import { openLocalPath } from '../services/tauriBridge';
 import {
@@ -460,8 +466,8 @@ export const AtcView: React.FC = () => {
   const [isSavingRoute, setIsSavingRoute] = useState(false);
   const [isSavingDtc, setIsSavingDtc] = useState(false);
   const [isOpeningPdf, setIsOpeningPdf] = useState(false);
-  const [isExportingKneeboard, setIsExportingKneeboard] = useState(false);
-  const [exportKneeboardStatus, setExportKneeboardStatus] = useState<string | null>(null);
+  const [pdfTheme, setPdfTheme] = useState<PdfExportTheme>(() => getStoredPdfExportTheme());
+  const [isPdfExportModalOpen, setIsPdfExportModalOpen] = useState(false);
   const [kneeboardExportResult, setKneeboardExportResult] = useState<ExportKneeboardResult | null>(null);
   const [hasExportedKneeboard, setHasExportedKneeboard] = useState(false);
   const [routeSavedPath, setRouteSavedPath] = useState<string | null>(null);
@@ -1233,8 +1239,12 @@ export const AtcView: React.FC = () => {
     setIsOpeningPdf(true);
     try {
       const baseUrl = settings.memberPortalApiUrl;
-      const pdfUrl = selectedDetail.download_urls?.pdf || getFlightPlanPdfUrl(baseUrl, selectedDetail.id);
-      const fileName = `${selectedDetail.callsign.replace(/[^a-zA-Z0-9_-]/g, '_')}_Kneeboard.pdf`;
+      const rawPdfUrl =
+        selectedDetail.download_urls?.pdf ||
+        getFlightPlanPdfUrl(baseUrl, selectedDetail.id, pdfTheme);
+      const pdfUrl = appendPdfThemeParam(rawPdfUrl, pdfTheme);
+      const suffix = pdfTheme === 'dark' ? '_Dark' : '';
+      const fileName = `${selectedDetail.callsign.replace(/[^a-zA-Z0-9_-]/g, '_')}${suffix}_Kneeboard.pdf`;
       await openPdfKneeboardViewer(pdfUrl, fileName);
     } finally {
       setIsOpeningPdf(false);
@@ -1245,65 +1255,19 @@ export const AtcView: React.FC = () => {
   const handleDownloadPdf = async () => {
     if (!selectedDetail) return;
     const baseUrl = settings.memberPortalApiUrl;
-    const pdfUrl = selectedDetail.download_urls?.pdf || getFlightPlanPdfUrl(baseUrl, selectedDetail.id);
-    const fileName = `${selectedDetail.callsign.replace(/[^a-zA-Z0-9_-]/g, '_')}_Kneeboard.pdf`;
+    const rawPdfUrl =
+      selectedDetail.download_urls?.pdf ||
+      getFlightPlanPdfUrl(baseUrl, selectedDetail.id, pdfTheme);
+    const pdfUrl = appendPdfThemeParam(rawPdfUrl, pdfTheme);
+    const suffix = pdfTheme === 'dark' ? '_Dark' : '';
+    const fileName = `${selectedDetail.callsign.replace(/[^a-zA-Z0-9_-]/g, '_')}${suffix}_Kneeboard.pdf`;
     await openPdfKneeboardViewer(pdfUrl, fileName);
   };
 
-  // 7. Export Kneeboard page directly to DCS aircraft folder
-  const handleExportToKneeboardFolder = async () => {
+  // 7. Open Kneeboard & PDF Exporter Modal
+  const handleOpenKneeboardExporter = () => {
     if (!selectedDetail) return;
-    setIsExportingKneeboard(true);
-    setExportKneeboardStatus('Preparing PDF...');
-    setKneeboardExportResult(null);
-
-    const customDcsPath = settings.dcsSavedGamesPath || dcsEnv?.activeSavedGamesPath;
-    const baseUrl = settings.memberPortalApiUrl;
-    const token = userSession?.accessToken;
-
-    try {
-      addLog('info', 'ATC', `Exporting kneeboard pages for ${selectedDetail.callsign}...`);
-
-      const result = await exportFlightPlanKneeboardPages(
-        selectedDetail,
-        baseUrl,
-        customDcsPath,
-        token,
-        (progress) => setExportKneeboardStatus(progress)
-      );
-
-      setKneeboardExportResult(result);
-      setHasExportedKneeboard(true);
-
-      addLog(
-        'success',
-        'ATC',
-        `Successfully saved ${result.pageCount} kneeboard image(s) to Kneeboard/${result.folderName}/ (${result.fileNames.join(', ')})`
-      );
-
-      addNotification({
-        title: 'Kneeboard Export Complete',
-        message: `Saved ${result.pageCount} page(s) (${result.prefix}) to DCS Kneeboard/${result.folderName}/`,
-        category: 'flight_plan',
-        actionTab: 'atc',
-        actionFlightPlanId: selectedDetail.id || selectedDetail.identifier,
-      });
-
-      setTimeout(() => setHasExportedKneeboard(false), 5000);
-    } catch (err: any) {
-      console.error('Kneeboard export failed:', err);
-      addLog('error', 'ATC', `Failed to export kneeboard pages: ${String(err?.message || err)}`);
-      addNotification({
-        title: 'Kneeboard Export Failed',
-        message: String(err?.message || err),
-        category: 'flight_plan',
-        actionTab: 'atc',
-        actionFlightPlanId: selectedDetail.id || selectedDetail.identifier,
-      });
-    } finally {
-      setIsExportingKneeboard(false);
-      setExportKneeboardStatus(null);
-    }
+    setIsPdfExportModalOpen(true);
   };
 
   // Copy Lua to clipboard
@@ -2194,6 +2158,41 @@ export const AtcView: React.FC = () => {
                           <BookOpen className="w-4 h-4 text-amber-400" />
                           Kneeboard PDF
                         </span>
+
+                        <div className="inline-flex items-center rounded-lg border border-stone-800 bg-stone-900 p-0.5">
+                          <button
+                            type="button"
+                            onClick={() => {
+                              setPdfTheme('light');
+                              setStoredPdfExportTheme('light');
+                            }}
+                            title="Light Mode PDF"
+                            className={`px-1.5 py-0.5 rounded text-[10px] font-semibold inline-flex items-center gap-1 transition-colors cursor-pointer ${
+                              pdfTheme === 'light'
+                                ? 'bg-amber-500 text-stone-950'
+                                : 'text-stone-400 hover:text-stone-200'
+                            }`}
+                          >
+                            <Sun className="w-3 h-3" />
+                            <span>Light</span>
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => {
+                              setPdfTheme('dark');
+                              setStoredPdfExportTheme('dark');
+                            }}
+                            title="Dark Mode PDF"
+                            className={`px-1.5 py-0.5 rounded text-[10px] font-semibold inline-flex items-center gap-1 transition-colors cursor-pointer ${
+                              pdfTheme === 'dark'
+                                ? 'bg-sky-500 text-stone-950'
+                                : 'text-stone-400 hover:text-stone-200'
+                            }`}
+                          >
+                            <Moon className="w-3 h-3" />
+                            <span>Dark</span>
+                          </button>
+                        </div>
                       </div>
                       <span className="inline-block mt-1.5 px-2 py-0.5 rounded bg-stone-900 border border-stone-800 text-[11px] font-medium text-stone-300">
                         Aircraft Briefing Card
@@ -2204,7 +2203,7 @@ export const AtcView: React.FC = () => {
                       <button
                         onClick={handleOpenPdf}
                         disabled={isOpeningPdf}
-                        className="w-full py-2 px-3 rounded-lg bg-stone-800 hover:bg-stone-700 text-stone-200 font-semibold text-xs transition-all flex items-center justify-center gap-1.5 border border-stone-700"
+                        className="w-full py-2 px-3 rounded-lg bg-stone-800 hover:bg-stone-700 text-stone-200 font-semibold text-xs transition-all flex items-center justify-center gap-1.5 border border-stone-700 cursor-pointer"
                       >
                         <Eye className="w-3.5 h-3.5 text-amber-400" />
                         <span>{isOpeningPdf ? 'Opening PDF...' : 'Open PDF in Viewer'}</span>
@@ -2213,29 +2212,21 @@ export const AtcView: React.FC = () => {
                       <div className="flex items-center gap-1.5">
                         <button
                           onClick={handleDownloadPdf}
-                          className="w-1/2 py-1.5 px-2 rounded-lg bg-stone-900 hover:bg-stone-800 text-stone-300 text-xs font-medium transition-all flex items-center justify-center gap-1 border border-stone-800"
+                          className="w-1/2 py-1.5 px-2 rounded-lg bg-stone-900 hover:bg-stone-800 text-stone-300 text-xs font-medium transition-all flex items-center justify-center gap-1 border border-stone-800 cursor-pointer"
                         >
                           <FilePdf className="w-3.5 h-3.5 text-stone-400" />
                           <span>PDF</span>
                         </button>
                         <button
-                          onClick={handleExportToKneeboardFolder}
-                          disabled={isExportingKneeboard}
-                          className={`w-1/2 py-1.5 px-2 rounded-lg text-xs font-medium transition-all flex items-center justify-center gap-1 border disabled:opacity-50 ${
+                          onClick={handleOpenKneeboardExporter}
+                          className={`w-1/2 py-1.5 px-2 rounded-lg text-xs font-medium transition-all flex items-center justify-center gap-1 border cursor-pointer ${
                             hasExportedKneeboard
                               ? 'bg-emerald-500/25 text-emerald-300 border-emerald-500/60 shadow-sm shadow-emerald-500/20 font-bold'
-                              : isExportingKneeboard
-                              ? 'bg-amber-500/20 text-amber-300 border-amber-500/50 animate-pulse'
                               : 'bg-stone-900 hover:bg-stone-800 text-stone-300 border-stone-800 hover:text-amber-400'
                           }`}
-                          title="Convert flight plan PDF into DCS kneeboard PNG images"
+                          title="Choose theme, destination folder, and pages to export"
                         >
-                          {isExportingKneeboard ? (
-                            <>
-                              <ArrowsClockwise className="w-3.5 h-3.5 animate-spin text-amber-400" />
-                              <span className="truncate">{exportKneeboardStatus || 'Exporting...'}</span>
-                            </>
-                          ) : hasExportedKneeboard ? (
+                          {hasExportedKneeboard ? (
                             <>
                               <Check className="w-3.5 h-3.5 text-emerald-400" weight="bold" />
                               <span>Saved!</span>
@@ -2243,7 +2234,7 @@ export const AtcView: React.FC = () => {
                           ) : (
                             <>
                               <FolderSimple className="w-3.5 h-3.5 text-stone-400" />
-                              <span>To Folder</span>
+                              <span>Export...</span>
                             </>
                           )}
                         </button>
@@ -4014,6 +4005,19 @@ export const AtcView: React.FC = () => {
           </div>
         </div>
       )}
+
+      <FlightPlanExportModal
+        isOpen={isPdfExportModalOpen}
+        onClose={() => setIsPdfExportModalOpen(false)}
+        plan={selectedDetail}
+        initialTheme={pdfTheme}
+        onThemeChange={setPdfTheme}
+        onExportComplete={(result) => {
+          setKneeboardExportResult(result);
+          setHasExportedKneeboard(true);
+          setTimeout(() => setHasExportedKneeboard(false), 5000);
+        }}
+      />
     </div>
   );
 };

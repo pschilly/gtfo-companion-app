@@ -80,6 +80,42 @@ function getFileExtension(filename: string): string {
   return filename.slice(idx).toLowerCase();
 }
 
+/**
+ * Extracts the dropped image File from a DragEvent's DataTransfer, checking
+ * both `dataTransfer.files` and `dataTransfer.items` for cross-webview reliability.
+ */
+export function extractDroppedImageFile(
+  dataTransfer: DataTransfer | null | undefined
+): File | null {
+  if (!dataTransfer) return null;
+
+  const files = Array.from(dataTransfer.files || []);
+  if (files.length > 0) {
+    const preferred = files.find((file) => {
+      const mime = (file.type || '').toLowerCase();
+      const ext = getFileExtension(file.name || '');
+      return (
+        ALLOWED_HERO_MIME_TYPES.includes(mime as (typeof ALLOWED_HERO_MIME_TYPES)[number]) ||
+        ALLOWED_HERO_EXTENSIONS.includes(ext as (typeof ALLOWED_HERO_EXTENSIONS)[number]) ||
+        mime.startsWith('image/')
+      );
+    });
+    return preferred || files[0];
+  }
+
+  const items = Array.from(dataTransfer.items || []);
+  for (const item of items) {
+    if (item.kind === 'file') {
+      const file = item.getAsFile();
+      if (file) {
+        return file;
+      }
+    }
+  }
+
+  return null;
+}
+
 function detectImageFormatFromBytes(bytes: Uint8Array): 'jpeg' | 'png' | 'webp' | null {
   if (bytes.length < 12) return null;
 

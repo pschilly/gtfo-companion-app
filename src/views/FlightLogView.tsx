@@ -11,6 +11,7 @@ import {
 } from '@phosphor-icons/react';
 import { PageHeader } from '../components/PageHeader';
 import { PersonalFlightRecordSection } from '../components/PersonalFlightRecordSection';
+import { PlayerSortiesSection } from '../components/PlayerSortiesSection';
 import { useApp } from '../context/AppContext';
 import { fetchStatisticsOverview } from '../services/statisticsService';
 import { StatisticsOverviewResponse } from '../types';
@@ -170,6 +171,14 @@ export const FlightLogView: React.FC = () => {
         isLoading={isLoading && !overview}
         errorMessage={errorMessage}
         variant="expanded"
+      />
+
+      {/* Individual Sortie Log */}
+      <PlayerSortiesSection
+        discordId={userSession?.id || memberProfile.discordId}
+        hasUcid={personal?.has_ucid ?? true}
+        defaultServer={selectedServers.length === 1 ? selectedServers[0] : ''}
+        serverOptions={overview?.servers}
       />
 
       {/* Quick Navigation Footer Cards */}

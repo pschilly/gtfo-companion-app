@@ -64,6 +64,7 @@ import {
   FlightPlanRoutePoint,
 } from '../../../types';
 import { useApp } from '../../../context/AppContext';
+import { FlightPlanExportModal } from '../../../components/FlightPlanExportModal';
 import { ShareLinkButton } from '../../../components/ShareLinkButton';
 import { FloatingToolWindow } from './FloatingToolWindow';
 import {
@@ -231,6 +232,7 @@ export const FlightPlannerDrawer: React.FC<FlightPlannerDrawerProps> = ({
   // Footer export / ATC states
   const [exportMenuOpen, setExportMenuOpen] = useState(false);
   const [isExporting, setIsExporting] = useState(false);
+  const [isPdfExporterOpen, setIsPdfExporterOpen] = useState(false);
   const [isSendingAtc, setIsSendingAtc] = useState(false);
   const exportMenuRef = useRef<HTMLDivElement | null>(null);
 
@@ -946,13 +948,7 @@ export const FlightPlannerDrawer: React.FC<FlightPlannerDrawerProps> = ({
       }
 
       if (format === 'pdf') {
-        const pdfUrl = getFlightPlanPdfUrl(baseUrl, activePlan.identifier || activePlan.id);
-        const fileName = `${(activePlan.callsign || activePlan.identifier || 'flight_plan').replace(/[^a-zA-Z0-9_-]/g, '_')}.pdf`;
-        try {
-          await openPdfExternalViewer(pdfUrl, fileName, authToken || undefined);
-        } catch {
-          window.open(pdfUrl, '_blank', 'noopener,noreferrer');
-        }
+        setIsPdfExporterOpen(true);
         return;
       }
 
@@ -2213,7 +2209,7 @@ export const FlightPlannerDrawer: React.FC<FlightPlannerDrawerProps> = ({
                           onClick={() => void handleExport('pdf')}
                           className="text-left px-3 py-1.5 text-xs text-stone-300 hover:bg-stone-800 hover:text-white rounded transition-colors flex items-center justify-between gap-4 whitespace-nowrap cursor-pointer"
                         >
-                          <span>PDF Document</span>
+                          <span>PDF / Kneeboard Exporter</span>
                           <FilePdf className="size-4 text-rose-400 shrink-0" weight="duotone" />
                         </button>
 
@@ -2284,6 +2280,12 @@ export const FlightPlannerDrawer: React.FC<FlightPlannerDrawerProps> = ({
           </>
         )}
       </div>
+
+      <FlightPlanExportModal
+        isOpen={isPdfExporterOpen}
+        onClose={() => setIsPdfExporterOpen(false)}
+        plan={activePlan}
+      />
     </FloatingToolWindow>
   );
 };

@@ -5,6 +5,8 @@ import {
   ArrowsOut,
   Camera,
   CameraPlus,
+  CaretLeft,
+  CaretRight,
   Check,
   CheckCircle,
   Clock,
@@ -51,6 +53,7 @@ import { formatShortDate } from '../utils/formatters';
 import {
   buildOptimizedFilename,
   DEFAULT_HERO_CROP_TRANSFORM,
+  extractDroppedImageFile,
   formatFileSize,
   HERO_FILE_ACCEPT,
   HeroCropTransform,
@@ -133,6 +136,14 @@ export const HeroGalleryManageView: React.FC = () => {
 
   // Modals
   const [isUploadModalOpen, setIsUploadModalOpen] = useState(false);
+  const [droppedUploadFile, setDroppedUploadFile] = useState<File | null>(null);
+  const [isViewFileDragging, setIsViewFileDragging] = useState(false);
+  const viewFileDragDepthRef = useRef(0);
+  const [isCropModalDragging, setIsCropModalDragging] = useState(false);
+  const cropModalDragDepthRef = useRef(0);
+  const [isOwnerModalDragging, setIsOwnerModalDragging] = useState(false);
+  const ownerModalDragDepthRef = useRef(0);
+  const hasManuallySwitchedTabRef = useRef(false);
   const [inspectedImage, setInspectedImage] = useState<ManagedHeroImageItem | null>(null);
 
   const [editingImage, setEditingImage] = useState<ManagedHeroImageItem | null>(null);
@@ -189,16 +200,18 @@ export const HeroGalleryManageView: React.FC = () => {
   const cropFileInputRef = useRef<HTMLInputElement | null>(null);
 
   // Drag-and-drop reordering state & refs
+  const [isSavingOrder, setIsSavingOrder] = useState(false);
   const canReorder =
     activeViewTab === 'vetting' &&
     canManage &&
     canUpdate &&
     !searchQuery.trim() &&
-    mutatingId === null;
+    mutatingId === null &&
+    !isSavingOrder;
   const [draggedImageId, setDraggedImageId] = useState<number | null>(null);
   const [dragOverImageId, setDragOverImageId] = useState<number | null>(null);
+  const [dragBlockedReason, setDragBlockedReason] = useState<string | null>(null);
   const [dragPointer, setDragPointer] = useState<{ x: number; y: number } | null>(null);
-  const [isSavingOrder, setIsSavingOrder] = useState(false);
   const [orderSavedAt, setOrderSavedAt] = useState<number | null>(null);
 
   const dragStartRef = useRef<{
@@ -263,8 +276,54 @@ export const HeroGalleryManageView: React.FC = () => {
   useEffect(() => {
     if (!canManage && activeViewTab === 'vetting') {
       setActiveViewTab('gallery');
+    } else if (
+      canManage &&
+      !hasManuallySwitchedTabRef.current &&
+      !openMyHeroSubmissionsRequested &&
+      activeViewTab === 'gallery'
+    ) {
+      setActiveViewTab('vetting');
     }
-  }, [activeViewTab, canManage]);
+  }, [activeViewTab, canManage, openMyHeroSubmissionsRequested]);
+
+  useEffect(() => {
+    const isFileDrag = (e: DragEvent) =>
+      Boolean(e.dataTransfer?.types && Array.from(e.dataTransfer.types).includes('Files'));
+
+    const handleWindowDragOver = (e: DragEvent) => {
+      if (isFileDrag(e)) {
+        e.preventDefault();
+      }
+    };
+    const handleWindowDrop = (e: DragEvent) => {
+      if (isFileDrag(e)) {
+        e.preventDefault();
+        viewFileDragDepthRef.current = 0;
+        cropModalDragDepthRef.current = 0;
+        ownerModalDragDepthRef.current = 0;
+        setIsViewFileDragging(false);
+        setIsCropModalDragging(false);
+        setIsOwnerModalDragging(false);
+      }
+    };
+    const handleWindowDragEnd = () => {
+      viewFileDragDepthRef.current = 0;
+      cropModalDragDepthRef.current = 0;
+      ownerModalDragDepthRef.current = 0;
+      setIsViewFileDragging(false);
+      setIsCropModalDragging(false);
+      setIsOwnerModalDragging(false);
+    };
+
+    window.addEventListener('dragover', handleWindowDragOver);
+    window.addEventListener('drop', handleWindowDrop);
+    window.addEventListener('dragend', handleWindowDragEnd);
+    return () => {
+      window.removeEventListener('dragover', handleWindowDragOver);
+      window.removeEventListener('drop', handleWindowDrop);
+      window.removeEventListener('dragend', handleWindowDragEnd);
+    };
+  }, []);
 
   useEffect(() => {
     const handleKeyDown = (e: KeyboardEvent) => {
@@ -355,6 +414,18 @@ export const HeroGalleryManageView: React.FC = () => {
           updatedGroup.map((item) => item.id),
           userSession?.accessToken
         );
+        const orderLookup = new Map<number, number>(
+          updatedGroup.map((item) => [item.id, item.sort_order])
+        );
+        setCommunityImages((prev) =>
+          prev
+            .map((item) =>
+              orderLookup.has(item.id)
+                ? { ...item, sort_order: orderLookup.get(item.id)! }
+                : item
+            )
+            .sort((a, b) => a.sort_order - b.sort_order)
+        );
         setOrderSavedAt(Date.now());
       } catch (err) {
         setImages(previousImages);
@@ -368,12 +439,27 @@ export const HeroGalleryManageView: React.FC = () => {
 
   handleDropImageRef.current = handleDropImage;
 
+  const handleStepReorder = useCallback(
+    (img: ManagedHeroImageItem, direction: -1 | 1) => {
+      if (!canReorder) return;
+      const groupItems = imagesRef.current.filter((item) => item.status === img.status);
+      const currentIdx = groupItems.findIndex((item) => item.id === img.id);
+      const targetIdx = currentIdx + direction;
+      if (currentIdx === -1 || targetIdx < 0 || targetIdx >= groupItems.length) return;
+      const targetItem = groupItems[targetIdx];
+      if (!targetItem) return;
+      void handleDropImageRef.current(img.id, targetItem.id);
+    },
+    [canReorder]
+  );
+
   useEffect(() => {
     const clearDragState = () => {
       dragStartRef.current = null;
       dragOverImageIdRef.current = null;
       setDraggedImageId(null);
       setDragOverImageId(null);
+      setDragBlockedReason(null);
       setDragPointer(null);
     };
 
@@ -384,11 +470,42 @@ export const HeroGalleryManageView: React.FC = () => {
 
     const resolveImageIdAtPoint = (clientX: number, clientY: number): number | null => {
       const target = document.elementFromPoint(clientX, clientY);
-      const card = target?.closest('[data-hero-card-id]') as HTMLElement | null;
-      const rawId = card?.getAttribute('data-hero-card-id');
-      if (!rawId) return null;
-      const parsed = Number(rawId);
-      return Number.isFinite(parsed) && parsed > 0 ? parsed : null;
+      const directCard = target?.closest('[data-hero-card-id]') as HTMLElement | null;
+      if (directCard) {
+        const parsed = Number(directCard.getAttribute('data-hero-card-id'));
+        if (Number.isFinite(parsed) && parsed > 0) {
+          return parsed;
+        }
+      }
+
+      // Fallback for grid gutters: check card rects with a small padding margin
+      const cards = Array.from(document.querySelectorAll<HTMLElement>('[data-hero-card-id]'));
+      const margin = 16;
+      let bestId: number | null = null;
+      let bestDistSq = Infinity;
+
+      for (const el of cards) {
+        const rect = el.getBoundingClientRect();
+        if (
+          clientX >= rect.left - margin &&
+          clientX <= rect.right + margin &&
+          clientY >= rect.top - margin &&
+          clientY <= rect.bottom + margin
+        ) {
+          const cx = (rect.left + rect.right) / 2;
+          const cy = (rect.top + rect.bottom) / 2;
+          const distSq = (clientX - cx) ** 2 + (clientY - cy) ** 2;
+          if (distSq < bestDistSq) {
+            const parsed = Number(el.getAttribute('data-hero-card-id'));
+            if (Number.isFinite(parsed) && parsed > 0) {
+              bestDistSq = distSq;
+              bestId = parsed;
+            }
+          }
+        }
+      }
+
+      return bestId;
     };
 
     const handlePointerMove = (e: PointerEvent) => {
@@ -419,14 +536,34 @@ export const HeroGalleryManageView: React.FC = () => {
 
       const hoveredId = resolveImageIdAtPoint(e.clientX, e.clientY);
       let nextOverId: number | null = null;
+      let nextBlockedReason: string | null = null;
+
       if (hoveredId && hoveredId !== state.imageId) {
         const draggedItem = imagesRef.current.find((item) => item.id === state.imageId);
         const hoveredItem = imagesRef.current.find((item) => item.id === hoveredId);
-        if (draggedItem && hoveredItem && draggedItem.status === hoveredItem.status) {
-          nextOverId = hoveredId;
+        if (draggedItem && hoveredItem) {
+          if (draggedItem.status === hoveredItem.status) {
+            nextOverId = hoveredId;
+          } else {
+            nextBlockedReason = 'Can only reorder within same status group';
+          }
+        }
+      } else if (!hoveredId && dragOverImageIdRef.current !== null) {
+        const gridEl = document.querySelector('[data-hero-grid="true"]');
+        if (gridEl) {
+          const gridRect = gridEl.getBoundingClientRect();
+          if (
+            e.clientX >= gridRect.left &&
+            e.clientX <= gridRect.right &&
+            e.clientY >= gridRect.top &&
+            e.clientY <= gridRect.bottom
+          ) {
+            nextOverId = dragOverImageIdRef.current;
+          }
         }
       }
 
+      setDragBlockedReason(nextBlockedReason);
       if (dragOverImageIdRef.current !== nextOverId) {
         dragOverImageIdRef.current = nextOverId;
         setDragOverImageId(nextOverId);
@@ -1227,8 +1364,79 @@ export const HeroGalleryManageView: React.FC = () => {
 
   const vettingBadgeCount = Number(counts.pending || 0) + Number(counts.alteration_requests || 0);
 
+  const hasOpenModal = Boolean(
+    isUploadModalOpen ||
+      inspectedImage ||
+      editingImage ||
+      rejectingImage ||
+      deletingImage ||
+      reviewingAlterationImage ||
+      ownerEditingImage ||
+      croppingImage
+  );
+
+  const handleViewDragEnter = (e: React.DragEvent<HTMLDivElement>) => {
+    if (!canSubmit || hasOpenModal) return;
+    if (!e.dataTransfer?.types || !Array.from(e.dataTransfer.types).includes('Files')) return;
+    e.preventDefault();
+    e.stopPropagation();
+    viewFileDragDepthRef.current += 1;
+    setIsViewFileDragging(true);
+  };
+
+  const handleViewDragOver = (e: React.DragEvent<HTMLDivElement>) => {
+    if (!canSubmit || hasOpenModal) return;
+    if (!e.dataTransfer?.types || !Array.from(e.dataTransfer.types).includes('Files')) return;
+    e.preventDefault();
+    e.stopPropagation();
+    e.dataTransfer.dropEffect = 'copy';
+  };
+
+  const handleViewDragLeave = (e: React.DragEvent<HTMLDivElement>) => {
+    if (!canSubmit || hasOpenModal) return;
+    e.preventDefault();
+    e.stopPropagation();
+    viewFileDragDepthRef.current = Math.max(0, viewFileDragDepthRef.current - 1);
+    if (viewFileDragDepthRef.current === 0) {
+      setIsViewFileDragging(false);
+    }
+  };
+
+  const handleViewDrop = (e: React.DragEvent<HTMLDivElement>) => {
+    viewFileDragDepthRef.current = 0;
+    setIsViewFileDragging(false);
+    if (!canSubmit || hasOpenModal) return;
+    const file = extractDroppedImageFile(e.dataTransfer);
+    if (!file) return;
+    e.preventDefault();
+    e.stopPropagation();
+    setDroppedUploadFile(file);
+    setIsUploadModalOpen(true);
+  };
+
   return (
-    <div className="space-y-6 pb-10 w-full max-w-[2400px] mx-auto">
+    <div
+      onDragEnter={handleViewDragEnter}
+      onDragOver={handleViewDragOver}
+      onDragLeave={handleViewDragLeave}
+      onDrop={handleViewDrop}
+      className="relative space-y-6 pb-10 w-full max-w-[2400px] mx-auto"
+    >
+      {isViewFileDragging && canSubmit && !hasOpenModal && (
+        <div className="fixed inset-0 z-[1440] pointer-events-none bg-stone-950/75 backdrop-blur-sm flex items-center justify-center p-6">
+          <div className="max-w-md w-full rounded-3xl border-2 border-dashed border-amber-400 bg-stone-900/95 p-8 text-center space-y-3 shadow-2xl">
+            <div className="w-14 h-14 rounded-2xl bg-amber-500/15 border border-amber-500/40 text-amber-400 flex items-center justify-center mx-auto">
+              <UploadSimple className="w-7 h-7" />
+            </div>
+            <h3 className="font-display font-bold text-lg text-stone-100">
+              Drop Screenshot to Upload
+            </h3>
+            <p className="text-xs text-stone-400">
+              Release your JPG, PNG, or WEBP image to open the 16:9 Hero Spotlight cropper.
+            </p>
+          </div>
+        </div>
+      )}
       <PageHeader
         ariaLabel="Hero Gallery breadcrumb"
         breadcrumbs={[
@@ -1276,7 +1484,10 @@ export const HeroGalleryManageView: React.FC = () => {
       <div className="flex flex-wrap items-center gap-2 p-1.5 rounded-2xl border border-stone-800 bg-stone-950/75 w-fit">
         <button
           type="button"
-          onClick={() => setActiveViewTab('gallery')}
+          onClick={() => {
+            hasManuallySwitchedTabRef.current = true;
+            setActiveViewTab('gallery');
+          }}
           className={`px-4 py-2 rounded-xl text-xs font-semibold flex items-center gap-2 transition-all cursor-pointer ${
             activeViewTab === 'gallery'
               ? 'bg-amber-500 text-stone-950 font-bold shadow-md shadow-amber-500/20'
@@ -1299,7 +1510,10 @@ export const HeroGalleryManageView: React.FC = () => {
         {(canSubmit || mySubmissions.length > 0) && (
           <button
             type="button"
-            onClick={() => setActiveViewTab('mine')}
+            onClick={() => {
+              hasManuallySwitchedTabRef.current = true;
+              setActiveViewTab('mine');
+            }}
             className={`px-4 py-2 rounded-xl text-xs font-semibold flex items-center gap-2 transition-all cursor-pointer ${
               activeViewTab === 'mine'
                 ? 'bg-amber-500 text-stone-950 font-bold shadow-md shadow-amber-500/20'
@@ -1323,7 +1537,10 @@ export const HeroGalleryManageView: React.FC = () => {
         {canManage && (
           <button
             type="button"
-            onClick={() => setActiveViewTab('vetting')}
+            onClick={() => {
+              hasManuallySwitchedTabRef.current = true;
+              setActiveViewTab('vetting');
+            }}
             className={`px-4 py-2 rounded-xl text-xs font-semibold flex items-center gap-2 transition-all cursor-pointer ${
               activeViewTab === 'vetting'
                 ? 'bg-amber-500 text-stone-950 font-bold shadow-md shadow-amber-500/20'
@@ -2163,7 +2380,10 @@ export const HeroGalleryManageView: React.FC = () => {
           ) : null}
         </div>
       ) : (
-        <div className="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-3 gap-5">
+        <div
+          data-hero-grid="true"
+          className="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-3 gap-5"
+        >
           {filteredImages.map((img) => {
             const isBusy = mutatingId === img.id;
             const statusBadge =
@@ -2242,14 +2462,40 @@ export const HeroGalleryManageView: React.FC = () => {
                         </span>
                       )}
                       {canReorder ? (
-                        <span
-                          data-hero-drag-handle="true"
-                          title="Drag to reorder"
-                          className="inline-flex items-center gap-0.5 px-2 py-0.5 rounded-full bg-stone-950/85 hover:bg-stone-900 border border-stone-700/90 hover:border-amber-500/50 text-[11px] font-mono text-stone-200 backdrop-blur-md cursor-grab active:cursor-grabbing"
-                        >
-                          <DotsSixVertical className="w-3.5 h-3.5 text-amber-400" />
-                          <span>#{img.sort_order}</span>
-                        </span>
+                        <div className="inline-flex items-center gap-0.5 rounded-full bg-stone-950/85 border border-stone-700/90 backdrop-blur-md">
+                          <button
+                            type="button"
+                            onClick={(e) => {
+                              e.stopPropagation();
+                              handleStepReorder(img, -1);
+                            }}
+                            title="Move earlier in order"
+                            aria-label="Move earlier in order"
+                            className="pl-1.5 pr-0.5 py-0.5 text-stone-400 hover:text-amber-300 cursor-pointer"
+                          >
+                            <CaretLeft className="w-3 h-3" weight="bold" />
+                          </button>
+                          <span
+                            data-hero-drag-handle="true"
+                            title="Drag to reorder"
+                            className="inline-flex items-center gap-0.5 px-1 py-0.5 hover:text-amber-300 text-[11px] font-mono text-stone-200 cursor-grab active:cursor-grabbing touch-none"
+                          >
+                            <DotsSixVertical className="w-3.5 h-3.5 text-amber-400" />
+                            <span>#{img.sort_order}</span>
+                          </span>
+                          <button
+                            type="button"
+                            onClick={(e) => {
+                              e.stopPropagation();
+                              handleStepReorder(img, 1);
+                            }}
+                            title="Move later in order"
+                            aria-label="Move later in order"
+                            className="pr-1.5 pl-0.5 py-0.5 text-stone-400 hover:text-amber-300 cursor-pointer"
+                          >
+                            <CaretRight className="w-3 h-3" weight="bold" />
+                          </button>
+                        </div>
                       ) : (
                         <span className="px-2 py-0.5 rounded-full bg-stone-950/80 border border-stone-800 text-[11px] font-mono text-stone-300 backdrop-blur-md">
                           #{img.sort_order}
@@ -2461,7 +2707,11 @@ export const HeroGalleryManageView: React.FC = () => {
       {/* Upload Modal */}
       <HeroImageSubmitModal
         isOpen={isUploadModalOpen}
-        onClose={() => setIsUploadModalOpen(false)}
+        onClose={() => {
+          setIsUploadModalOpen(false);
+          setDroppedUploadFile(null);
+        }}
+        initialDroppedFile={droppedUploadFile}
         allowAutoApprove={canApprove}
         defaultAutoApprove={canApprove}
         onSubmitted={() => {
@@ -2935,7 +3185,43 @@ export const HeroGalleryManageView: React.FC = () => {
                 </div>
               </div>
 
-              <div className="flex-1 overflow-y-auto p-6 space-y-4">
+              <div
+                onDragEnter={(e) => {
+                  if (!e.dataTransfer?.types || !Array.from(e.dataTransfer.types).includes('Files')) {
+                    return;
+                  }
+                  e.preventDefault();
+                  e.stopPropagation();
+                  cropModalDragDepthRef.current += 1;
+                  setIsCropModalDragging(true);
+                }}
+                onDragOver={(e) => {
+                  if (!e.dataTransfer?.types || !Array.from(e.dataTransfer.types).includes('Files')) {
+                    return;
+                  }
+                  e.preventDefault();
+                  e.stopPropagation();
+                  e.dataTransfer.dropEffect = 'copy';
+                }}
+                onDragLeave={(e) => {
+                  e.preventDefault();
+                  e.stopPropagation();
+                  cropModalDragDepthRef.current = Math.max(0, cropModalDragDepthRef.current - 1);
+                  if (cropModalDragDepthRef.current === 0) setIsCropModalDragging(false);
+                }}
+                onDrop={(e) => {
+                  cropModalDragDepthRef.current = 0;
+                  setIsCropModalDragging(false);
+                  const file = extractDroppedImageFile(e.dataTransfer);
+                  if (!file) return;
+                  e.preventDefault();
+                  e.stopPropagation();
+                  void handleCropReplacementFile(file);
+                }}
+                className={`flex-1 overflow-y-auto p-6 space-y-4 transition-colors ${
+                  isCropModalDragging ? 'bg-amber-500/5 ring-2 ring-inset ring-amber-400/60' : ''
+                }`}
+              >
                 {cropError && (
                   <div className="p-3 rounded-xl bg-rose-950/45 border border-rose-500/40 text-xs text-rose-200 flex items-start gap-2">
                     <WarningCircle className="w-4 h-4 text-rose-400 shrink-0 mt-0.5" />
@@ -3418,7 +3704,43 @@ export const HeroGalleryManageView: React.FC = () => {
                 )}
 
                 {/* Screenshot / Crop Section */}
-                <div className="space-y-2">
+                <div
+                  onDragEnter={(e) => {
+                    if (!e.dataTransfer?.types || !Array.from(e.dataTransfer.types).includes('Files')) {
+                      return;
+                    }
+                    e.preventDefault();
+                    e.stopPropagation();
+                    ownerModalDragDepthRef.current += 1;
+                    setIsOwnerModalDragging(true);
+                  }}
+                  onDragOver={(e) => {
+                    if (!e.dataTransfer?.types || !Array.from(e.dataTransfer.types).includes('Files')) {
+                      return;
+                    }
+                    e.preventDefault();
+                    e.stopPropagation();
+                    e.dataTransfer.dropEffect = 'copy';
+                  }}
+                  onDragLeave={(e) => {
+                    e.preventDefault();
+                    e.stopPropagation();
+                    ownerModalDragDepthRef.current = Math.max(0, ownerModalDragDepthRef.current - 1);
+                    if (ownerModalDragDepthRef.current === 0) setIsOwnerModalDragging(false);
+                  }}
+                  onDrop={(e) => {
+                    ownerModalDragDepthRef.current = 0;
+                    setIsOwnerModalDragging(false);
+                    const file = extractDroppedImageFile(e.dataTransfer);
+                    if (!file) return;
+                    e.preventDefault();
+                    e.stopPropagation();
+                    void handleOwnerReplacementFile(file);
+                  }}
+                  className={`space-y-2 rounded-2xl transition-all ${
+                    isOwnerModalDragging ? 'ring-2 ring-amber-400 bg-amber-500/5 p-2' : ''
+                  }`}
+                >
                   <div className="flex flex-wrap items-center justify-between gap-2">
                     <label className="text-xs font-semibold uppercase tracking-wider text-stone-300">
                       Screenshot &amp; 16:9 Crop
@@ -3715,11 +4037,13 @@ export const HeroGalleryManageView: React.FC = () => {
               />
               <div className="min-w-0">
                 <div className="font-semibold text-amber-300 truncate">{draggedItem.title}</div>
-                {targetItem && targetItem.id !== draggedItem.id && (
+                {targetItem && targetItem.id !== draggedItem.id ? (
                   <div className="text-[11px] text-stone-400 truncate">
                     &rarr; Move to #{targetItem.sort_order}
                   </div>
-                )}
+                ) : dragBlockedReason ? (
+                  <div className="text-[11px] text-rose-300 truncate">{dragBlockedReason}</div>
+                ) : null}
               </div>
             </div>,
             document.body

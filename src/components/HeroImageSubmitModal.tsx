@@ -35,6 +35,7 @@ import { formatShortDate } from '../utils/formatters';
 import {
   buildOptimizedFilename,
   DEFAULT_HERO_CROP_TRANSFORM,
+  extractDroppedImageFile,
   formatFileSize,
   HERO_FILE_ACCEPT,
   HeroCropTransform,
@@ -50,6 +51,7 @@ export interface HeroImageSubmitModalProps {
   isOpen: boolean;
   onClose: () => void;
   initialTab?: 'submit' | 'mine';
+  initialDroppedFile?: File | null;
   allowAutoApprove?: boolean;
   defaultAutoApprove?: boolean;
   onSubmitted?: (image: ManagedHeroImageItem) => void;
@@ -74,6 +76,7 @@ export const HeroImageSubmitModal: React.FC<HeroImageSubmitModalProps> = ({
   isOpen,
   onClose,
   initialTab = 'submit',
+  initialDroppedFile = null,
   allowAutoApprove = false,
   defaultAutoApprove = false,
   onSubmitted,
@@ -135,6 +138,9 @@ export const HeroImageSubmitModal: React.FC<HeroImageSubmitModalProps> = ({
 
   const fileInputRef = useRef<HTMLInputElement | null>(null);
   const editFileInputRef = useRef<HTMLInputElement | null>(null);
+  const dragDepthRef = useRef(0);
+  const editDragDepthRef = useRef(0);
+  const [isEditDragging, setIsEditDragging] = useState(false);
 
   const closeEditPanel = useCallback(() => {
     setEditingSubmission(null);
@@ -175,13 +181,46 @@ export const HeroImageSubmitModal: React.FC<HeroImageSubmitModalProps> = ({
   }, [baseUrl, userSession?.accessToken, userSession?.hasPortalToken]);
 
   useEffect(() => {
-    if (!isOpen) return;
+    if (!isOpen) {
+      dragDepthRef.current = 0;
+      editDragDepthRef.current = 0;
+      setIsDragging(false);
+      setIsEditDragging(false);
+      return;
+    }
     setModalTab(initialTab);
     resetForm();
     closeEditPanel();
     setConfirmDeleteId(null);
+    dragDepthRef.current = 0;
+    editDragDepthRef.current = 0;
+    setIsDragging(false);
+    setIsEditDragging(false);
     void loadMine();
   }, [closeEditPanel, initialTab, isOpen, loadMine, resetForm]);
+
+  useEffect(() => {
+    if (!isOpen) return;
+    const preventFileNav = (e: DragEvent) => {
+      if (e.dataTransfer?.types && Array.from(e.dataTransfer.types).includes('Files')) {
+        e.preventDefault();
+      }
+    };
+    const clearDragCounters = () => {
+      dragDepthRef.current = 0;
+      editDragDepthRef.current = 0;
+      setIsDragging(false);
+      setIsEditDragging(false);
+    };
+    window.addEventListener('dragover', preventFileNav);
+    window.addEventListener('drop', preventFileNav);
+    window.addEventListener('dragend', clearDragCounters);
+    return () => {
+      window.removeEventListener('dragover', preventFileNav);
+      window.removeEventListener('drop', preventFileNav);
+      window.removeEventListener('dragend', clearDragCounters);
+    };
+  }, [isOpen]);
 
   useEffect(() => {
     if (!isOpen) return;
@@ -500,12 +539,56 @@ export const HeroImageSubmitModal: React.FC<HeroImageSubmitModalProps> = ({
     setErrorMsg(null);
   };
 
+  useEffect(() => {
+    if (!isOpen || !initialDroppedFile) return;
+    setModalTab('submit');
+    void handleFileChosen(initialDroppedFile);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [isOpen, initialDroppedFile]);
+
+  const handleSubmitDragEnter = (e: React.DragEvent<HTMLDivElement>) => {
+    e.preventDefault();
+    e.stopPropagation();
+    dragDepthRef.current += 1;
+    setIsDragging(true);
+  };
+
+  const handleSubmitDragOver = (e: React.DragEvent<HTMLDivElement>) => {
+    e.preventDefault();
+    e.stopPropagation();
+    if (e.dataTransfer) {
+      e.dataTransfer.dropEffect = 'copy';
+    }
+    if (!isDragging) {
+      setIsDragging(true);
+    }
+  };
+
+  const handleSubmitDragLeave = (e: React.DragEvent<HTMLDivElement>) => {
+    e.preventDefault();
+    e.stopPropagation();
+    dragDepthRef.current = Math.max(0, dragDepthRef.current - 1);
+    if (dragDepthRef.current === 0) {
+      setIsDragging(false);
+    }
+  };
+
   const handleDrop = (e: React.DragEvent<HTMLDivElement>) => {
     e.preventDefault();
     e.stopPropagation();
+    dragDepthRef.current = 0;
     setIsDragging(false);
-    const file = e.dataTransfer.files?.[0];
+    const file = extractDroppedImageFile(e.dataTransfer);
     void handleFileChosen(file);
+  };
+
+  const handleEditDrop = (e: React.DragEvent<HTMLDivElement>) => {
+    e.preventDefault();
+    e.stopPropagation();
+    editDragDepthRef.current = 0;
+    setIsEditDragging(false);
+    const file = extractDroppedImageFile(e.dataTransfer);
+    void handleEditReplacementFile(file);
   };
 
   const handleSubmit = async (e: React.FormEvent) => {
@@ -763,7 +846,29 @@ export const HeroImageSubmitModal: React.FC<HeroImageSubmitModalProps> = ({
                 )}
 
                 {/* Screenshot Preview / Re-crop / Replace */}
-                <div className="space-y-2">
+                <div
+                  onDragEnter={(e) => {
+                    e.preventDefault();
+                    e.stopPropagation();
+                    editDragDepthRef.current += 1;
+                    setIsEditDragging(true);
+                  }}
+                  onDragOver={(e) => {
+                    e.preventDefault();
+                    e.stopPropagation();
+                    if (e.dataTransfer) e.dataTransfer.dropEffect = 'copy';
+                  }}
+                  onDragLeave={(e) => {
+                    e.preventDefault();
+                    e.stopPropagation();
+                    editDragDepthRef.current = Math.max(0, editDragDepthRef.current - 1);
+                    if (editDragDepthRef.current === 0) setIsEditDragging(false);
+                  }}
+                  onDrop={handleEditDrop}
+                  className={`space-y-2 rounded-2xl transition-all ${
+                    isEditDragging ? 'ring-2 ring-amber-400 bg-amber-500/5 p-2' : ''
+                  }`}
+                >
                   <div className="flex flex-wrap items-center justify-between gap-2">
                     <label className="text-xs font-semibold uppercase tracking-wider text-stone-300">
                       Screenshot &amp; Crop
@@ -1366,11 +1471,9 @@ export const HeroImageSubmitModal: React.FC<HeroImageSubmitModalProps> = ({
                 {!sourceImage && !selectedFile ? (
                   <div
                     onClick={() => fileInputRef.current?.click()}
-                    onDragOver={(e) => {
-                      e.preventDefault();
-                      setIsDragging(true);
-                    }}
-                    onDragLeave={() => setIsDragging(false)}
+                    onDragEnter={handleSubmitDragEnter}
+                    onDragOver={handleSubmitDragOver}
+                    onDragLeave={handleSubmitDragLeave}
                     onDrop={handleDrop}
                     className={`rounded-2xl border-2 border-dashed p-8 text-center transition-all cursor-pointer ${
                       isDragging
@@ -1402,7 +1505,15 @@ export const HeroImageSubmitModal: React.FC<HeroImageSubmitModalProps> = ({
                     )}
                   </div>
                 ) : isCropping && sourceImage ? (
-                  <div className="rounded-2xl border border-amber-500/35 bg-stone-950/70 p-3.5 space-y-3 shadow-xl">
+                  <div
+                    onDragEnter={handleSubmitDragEnter}
+                    onDragOver={handleSubmitDragOver}
+                    onDragLeave={handleSubmitDragLeave}
+                    onDrop={handleDrop}
+                    className={`rounded-2xl border bg-stone-950/70 p-3.5 space-y-3 shadow-xl transition-all ${
+                      isDragging ? 'border-amber-400 ring-2 ring-amber-400/50' : 'border-amber-500/35'
+                    }`}
+                  >
                     <div className="flex flex-wrap items-center justify-between gap-2">
                       <div className="flex items-center gap-2 min-w-0">
                         <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-amber-500/15 border border-amber-500/35 text-[11px] font-bold text-amber-300">
@@ -1478,7 +1589,15 @@ export const HeroImageSubmitModal: React.FC<HeroImageSubmitModalProps> = ({
                     </div>
                   </div>
                 ) : selectedFile ? (
-                  <div className="rounded-2xl overflow-hidden border border-stone-800 bg-stone-950 shadow-xl">
+                  <div
+                    onDragEnter={handleSubmitDragEnter}
+                    onDragOver={handleSubmitDragOver}
+                    onDragLeave={handleSubmitDragLeave}
+                    onDrop={handleDrop}
+                    className={`rounded-2xl overflow-hidden border bg-stone-950 shadow-xl transition-all ${
+                      isDragging ? 'border-amber-400 ring-2 ring-amber-400/50' : 'border-stone-800'
+                    }`}
+                  >
                     {/* Live Hero Banner Preview */}
                     <div className="relative aspect-video bg-stone-950">
                       <img

@@ -1036,8 +1036,6 @@ export interface AppSettings {
   calendarReminderMinutes: number[];
   calendarRemindOnlyAttending: boolean;
   pollingIntervalMinutes: number;
-  /** S1: Task Force Roster display preference (default false = CORE only) */
-  rosterShowAllMembers: boolean;
   /** S3: User-tracked qualification IDs in progress in the LMS */
   trackedQualificationIds: number[];
   /** S3: Interactive checklist checkpoints keyed by `${certId}_${skillIdx}_${itemIdx}` */
@@ -1052,8 +1050,40 @@ export interface AppSettings {
   mapDoghouses: 'on' | 'off';
   /** Optional executable path for opening kneeboard PDFs (empty string = System Default) */
   pdfViewerPath: string;
+  /** Auto-clean exported FP-* PDFs & kneeboards older than N days on startup (0 = Off) */
+  kneeboardAutoCleanDays: number;
   tacviewExecutablePath?: string;
   replaysDownloadPath?: string;
+}
+
+export interface KneeboardExportFileEntry {
+  path: string;
+  fileName: string;
+  folder: string;
+  folderLabel: string;
+  planPrefix: string;
+  extension: string;
+  sizeBytes: number;
+  modifiedMs: number;
+}
+
+export interface KneeboardExportStats {
+  kneeboardRoot: string;
+  exportFileCount: number;
+  exportPlanCount: number;
+  exportTotalBytes: number;
+  tempPdfDir: string;
+  tempPdfCount: number;
+  tempPdfBytes: number;
+  files: KneeboardExportFileEntry[];
+}
+
+export interface ClearKneeboardExportsResult {
+  deletedFiles: number;
+  freedBytes: number;
+  remainingFiles: number;
+  deletedTempPdfs: number;
+  freedTempBytes: number;
 }
 
 export interface DetectedPdfViewer {
@@ -3150,6 +3180,49 @@ export interface StatisticsOverviewResponse {
     can_manage_lso: boolean;
     can_manage_rso: boolean;
   };
+}
+
+export interface PlayerSortieRecord {
+  id: string;
+  server_name: string | null;
+  mission_name: string | null;
+  theatre: string | null;
+  airframe: string | null;
+  departure?: string | null;
+  arrival?: string | null;
+  hop_on: string | null;
+  hop_off: string | null;
+  duration_seconds: number;
+  takeoffs: number;
+  landings: number;
+  ejections: number;
+  crashes: number;
+  kills: number;
+  deaths: number;
+  pvp_kills: number;
+  pvp_deaths: number;
+  kills_planes: number;
+  kills_helicopters: number;
+  kills_ground: number;
+  kills_ships: number;
+  kills_sams: number;
+  teamkills: number;
+  refuelings?: number;
+  outcome: 'landed' | 'active' | 'ejected' | 'crashed' | 'kia' | 'disconnect' | 'completed' | string;
+}
+
+export interface PlayerSortiesResponse {
+  success: boolean;
+  dcs_available: boolean;
+  has_ucid: boolean;
+  dcs_ucid?: string | null;
+  sorties: PlayerSortieRecord[];
+  total: number;
+  limit: number;
+  offset: number;
+  servers: StatisticsServerOption[];
+  airframes: string[];
+  error?: string | null;
 }
 
 export interface GradingPassMetrics {

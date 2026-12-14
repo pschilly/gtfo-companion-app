@@ -20,8 +20,10 @@ import {
   DcsLaunchResult,
   DcsLaunchStatusEvent,
   DcsNicknameInfo,
+  ClearKneeboardExportsResult,
   ClearReplayCacheResult,
   DetectedPdfViewer,
+  KneeboardExportStats,
   ReplayCacheStats,
   ReplayDownloadResult,
   TacviewDetectionResult,
@@ -1088,6 +1090,19 @@ export async function pickFolderCommand(
   });
 }
 
+export async function saveBinaryFileCommand(
+  targetPath: string,
+  base64Content: string
+): Promise<string> {
+  if (!isTauriRuntime()) {
+    throw new Error('Saving files directly to disk requires the desktop application.');
+  }
+  return await invoke<string>('save_binary_file', {
+    targetPath,
+    base64Content,
+  });
+}
+
 export async function manualDownloadAssetCommand(
   asset: AssetItem,
   destinationDir: string,
@@ -1472,6 +1487,54 @@ export async function getReplayCacheStatsCommand(): Promise<ReplayCacheStats | n
 
 export async function clearReplayCacheCommand(): Promise<ClearReplayCacheResult> {
   return await invoke<ClearReplayCacheResult>('clear_replay_cache');
+}
+
+export async function getKneeboardExportStatsCommand(
+  dcsSavedGamesPath?: string | null,
+  targetDir?: string | null
+): Promise<KneeboardExportStats | null> {
+  if (!isTauriRuntime()) return null;
+  return await invoke<KneeboardExportStats>('get_kneeboard_export_stats', {
+    dcsSavedGamesPath: dcsSavedGamesPath?.trim() || null,
+    targetDir: targetDir?.trim() || null,
+  });
+}
+
+export async function clearKneeboardExportsCommand(options: {
+  dcsSavedGamesPath?: string | null;
+  targetDir?: string | null;
+  planPrefix?: string | null;
+  extensions?: string[] | null;
+  olderThanDays?: number | null;
+  clearExports?: boolean;
+  includeTempPdfs?: boolean;
+} = {}): Promise<ClearKneeboardExportsResult> {
+  if (!isTauriRuntime()) {
+    return {
+      deletedFiles: 0,
+      freedBytes: 0,
+      remainingFiles: 0,
+      deletedTempPdfs: 0,
+      freedTempBytes: 0,
+    };
+  }
+  return await invoke<ClearKneeboardExportsResult>('clear_kneeboard_exports', {
+    dcsSavedGamesPath: options.dcsSavedGamesPath?.trim() || null,
+    targetDir: options.targetDir?.trim() || null,
+    planPrefix: options.planPrefix?.trim() || null,
+    extensions: options.extensions ?? null,
+    olderThanDays:
+      typeof options.olderThanDays === 'number' && Number.isFinite(options.olderThanDays)
+        ? Math.max(0, Math.floor(options.olderThanDays))
+        : null,
+    clearExports: options.clearExports ?? true,
+    includeTempPdfs: options.includeTempPdfs ?? false,
+  });
+}
+
+export async function trackKneeboardExportFileCommand(filePath: string): Promise<void> {
+  if (!isTauriRuntime() || !filePath.trim()) return;
+  await invoke('track_kneeboard_export_file', { filePath: filePath.trim() });
 }
 
 export async function resolveDcsExecutableCommand(

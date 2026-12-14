@@ -346,22 +346,89 @@ struct GitTreeNode {
 
 static LEGACY_DATA_MIGRATED: OnceLock<()> = OnceLock::new();
 
+const APP_DATA_DIR_NAME: &str = "org.globaltaskforceoverlord.companion-app";
+const LEGACY_APP_DATA_DIR_NAME: &str = "GTFO_Companion_App";
+
+fn move_file_if_dest_missing(src: &Path, dst: &Path) {
+    if !src.is_file() || dst.exists() {
+        return;
+    }
+
+    if let Some(parent) = dst.parent() {
+        let _ = fs::create_dir_all(parent);
+    }
+
+    if fs::rename(src, dst).is_err() && fs::copy(src, dst).is_ok() {
+        let _ = fs::remove_file(src);
+    }
+}
+
+fn migrate_legacy_app_data_dir(legacy_dir: &Path, target_dir: &Path) {
+    if !legacy_dir.is_dir() || legacy_dir == target_dir {
+        return;
+    }
+
+    let _ = fs::create_dir_all(target_dir);
+
+    for filename in [
+        "installed_assets.json",
+        "window_preferences.json",
+        "cached_manifest.json",
+    ] {
+        move_file_if_dest_missing(&legacy_dir.join(filename), &target_dir.join(filename));
+    }
+
+    let legacy_logs_dir = legacy_dir.join("logs");
+    if legacy_logs_dir.is_dir() {
+        let target_logs_dir = target_dir.join("logs");
+        let _ = fs::create_dir_all(&target_logs_dir);
+
+        if let Ok(entries) = fs::read_dir(&legacy_logs_dir) {
+            for entry in entries.flatten() {
+                let path = entry.path();
+                if path.is_file() {
+                    if let Some(name) = path.file_name() {
+                        move_file_if_dest_missing(&path, &target_logs_dir.join(name));
+                    }
+                }
+            }
+        }
+
+        let _ = fs::remove_dir(&legacy_logs_dir);
+    }
+
+    if let Ok(entries) = fs::read_dir(legacy_dir) {
+        for entry in entries.flatten() {
+            let path = entry.path();
+            if path.is_file() {
+                if let Some(name) = path.file_name().and_then(|n| n.to_str()) {
+                    if name.ends_with(".tmp.zip") || name.ends_with(".manual.tmp") {
+                        let _ = fs::remove_file(&path);
+                    }
+                }
+            }
+        }
+    }
+
+    let _ = fs::remove_dir(legacy_dir);
+}
+
 fn get_app_data_dir() -> PathBuf {
-    let base_dir = std::env::var("LOCALAPPDATA")
+    let app_data_root = std::env::var("LOCALAPPDATA")
         .or_else(|_| std::env::var("APPDATA"))
         .map(PathBuf::from)
-        .unwrap_or_else(|_| std::env::temp_dir())
-        .join("GTFO_Companion_App");
+        .unwrap_or_else(|_| std::env::temp_dir());
 
+    let base_dir = app_data_root.join(APP_DATA_DIR_NAME);
     let _ = fs::create_dir_all(&base_dir);
 
     LEGACY_DATA_MIGRATED.get_or_init(|| {
         if let Ok(exe_path) = std::env::current_exe() {
             if let Some(exe_dir) = exe_path.parent() {
-                let legacy_dir = exe_dir.join("gtfo_portable_data");
-                if legacy_dir.is_dir() {
+                let portable_legacy_dir = exe_dir.join("gtfo_portable_data");
+                if portable_legacy_dir.is_dir() {
                     for filename in ["installed_assets.json", "window_preferences.json"] {
-                        let src = legacy_dir.join(filename);
+                        let src = portable_legacy_dir.join(filename);
                         let dst = base_dir.join(filename);
                         if src.is_file() && !dst.exists() {
                             let _ = fs::copy(&src, &dst);
@@ -370,6 +437,9 @@ fn get_app_data_dir() -> PathBuf {
                 }
             }
         }
+
+        let legacy_app_data_dir = app_data_root.join(LEGACY_APP_DATA_DIR_NAME);
+        migrate_legacy_app_data_dir(&legacy_app_data_dir, &base_dir);
     });
 
     base_dir
@@ -4575,13 +4645,7 @@ fn open_pdf_file_with_preference(
     open_in_default_app(path_str)
 }
 
-#[tauri::command]
-async fn open_pdf_kneeboard(
-    pdf_url: String,
-    file_name: Option<String>,
-    access_token: Option<String>,
-    viewer_path: Option<String>,
-) -> Result<String, String> {
+fn sanitize_pdf_temp_filename(file_name: Option<String>) -> String {
     let raw_name = file_name.unwrap_or_else(|| "flight_plan.pdf".to_string());
     let sanitized_name: String = raw_name
         .chars()
@@ -4595,18 +4659,54 @@ async fn open_pdf_kneeboard(
     } else {
         sanitized_name
     };
-    let clean_name = if target_name.to_lowercase().ends_with(".pdf") {
+    if target_name.to_lowercase().ends_with(".pdf") {
         target_name
     } else {
         format!("{}.pdf", target_name)
-    };
+    }
+}
 
-    let temp_dir = std::env::temp_dir().join("gtfo_companion").join("kneeboards");
+fn temp_pdf_cache_dir() -> PathBuf {
+    std::env::temp_dir().join("gtfo_companion").join("kneeboards")
+}
+
+fn write_temp_pdf_file(bytes: &[u8], file_name: Option<String>) -> Result<PathBuf, String> {
+    let clean_name = sanitize_pdf_temp_filename(file_name);
+    let temp_dir = temp_pdf_cache_dir();
     fs::create_dir_all(&temp_dir)
         .map_err(|e| format!("Failed to create temp directory for PDF: {}", e))?;
-    let mut target_path = temp_dir.join(&clean_name);
+    // Auto-prune stale temp PDFs older than 3 days before writing a new one
+    let _ = prune_temp_pdf_cache_in_dir(&temp_dir, Some(3));
+    let target_path = temp_dir.join(&clean_name);
 
-    if pdf_url.starts_with("http://") || pdf_url.starts_with("https://") {
+    if let Err(first_err) = fs::write(&target_path, bytes) {
+        // If the previous PDF is locked open by an external viewer (e.g. Adobe Acrobat),
+        // write to a uniquely named copy instead of failing.
+        let stem = Path::new(&clean_name)
+            .file_stem()
+            .and_then(|s| s.to_str())
+            .unwrap_or("flight_plan");
+        let ts = std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .map(|d| d.as_millis())
+            .unwrap_or(0);
+        let fallback_path = temp_dir.join(format!("{}_{}.pdf", stem, ts));
+        fs::write(&fallback_path, bytes)
+            .map_err(|_| format!("Failed to save PDF to temp file: {}", first_err))?;
+        return Ok(fallback_path);
+    }
+
+    Ok(target_path)
+}
+
+#[tauri::command]
+async fn open_pdf_kneeboard(
+    pdf_url: String,
+    file_name: Option<String>,
+    access_token: Option<String>,
+    viewer_path: Option<String>,
+) -> Result<String, String> {
+    let target_path = if pdf_url.starts_with("http://") || pdf_url.starts_with("https://") {
         let client = reqwest::Client::builder()
             .user_agent("GTFO-Companion-App")
             .timeout(std::time::Duration::from_secs(30))
@@ -4624,23 +4724,7 @@ async fn open_pdf_kneeboard(
         }
 
         let bytes = resp.bytes().await.map_err(|e| format!("Failed to read PDF bytes: {}", e))?;
-        if let Err(first_err) = fs::write(&target_path, &bytes) {
-            // If the previous PDF is locked open by an external viewer (e.g. Adobe Acrobat),
-            // write to a uniquely named copy instead of failing.
-            let stem = Path::new(&clean_name)
-                .file_stem()
-                .and_then(|s| s.to_str())
-                .unwrap_or("flight_plan");
-            let ts = std::time::SystemTime::now()
-                .duration_since(std::time::UNIX_EPOCH)
-                .map(|d| d.as_millis())
-                .unwrap_or(0);
-            let fallback_path = temp_dir.join(format!("{}_{}.pdf", stem, ts));
-            fs::write(&fallback_path, &bytes).map_err(|_| {
-                format!("Failed to save PDF to temp file: {}", first_err)
-            })?;
-            target_path = fallback_path;
-        }
+        write_temp_pdf_file(&bytes, file_name)?
     } else {
         let local_path = PathBuf::from(&pdf_url);
         if local_path.exists() {
@@ -4650,8 +4734,25 @@ async fn open_pdf_kneeboard(
             return Ok(path_str);
         }
         return Err(format!("Invalid PDF URL or file path: {}", pdf_url));
-    }
+    };
 
+    let path_str = target_path.to_string_lossy().to_string();
+    open_pdf_file_with_preference(&path_str, viewer_path.as_deref())
+        .map_err(|e| format!("Failed to open PDF viewer: {}", e))?;
+    Ok(path_str)
+}
+
+#[tauri::command]
+fn open_pdf_bytes(
+    pdf_base64: String,
+    file_name: Option<String>,
+    viewer_path: Option<String>,
+) -> Result<String, String> {
+    use base64::Engine;
+    let bytes = base64::engine::general_purpose::STANDARD
+        .decode(&pdf_base64)
+        .map_err(|e| format!("Base64 decode failed: {}", e))?;
+    let target_path = write_temp_pdf_file(&bytes, file_name)?;
     let path_str = target_path.to_string_lossy().to_string();
     open_pdf_file_with_preference(&path_str, viewer_path.as_deref())
         .map_err(|e| format!("Failed to open PDF viewer: {}", e))?;
@@ -5097,12 +5198,9 @@ fn save_binary_file(
 }
 
 #[tauri::command]
-fn install_aircraft_kneeboard_page(
+fn resolve_aircraft_kneeboard_dir(
     dcs_saved_games_path: Option<String>,
     aircraft_folder: String,
-    file_name: String,
-    content_or_base64: String,
-    is_binary: bool,
 ) -> Result<String, String> {
     let base_dcs = match dcs_saved_games_path {
         Some(ref p) if !p.trim().is_empty() => PathBuf::from(p.trim()),
@@ -5112,10 +5210,30 @@ fn install_aircraft_kneeboard_page(
         }
     };
 
-    let target_dir = if aircraft_folder.trim().is_empty() || aircraft_folder == "ALL" {
+    let target_dir = if aircraft_folder.trim().is_empty() || aircraft_folder.trim() == "ALL" {
         base_dcs.join("Kneeboard")
     } else {
         base_dcs.join("Kneeboard").join(aircraft_folder.trim())
+    };
+
+    Ok(target_dir.to_string_lossy().to_string())
+}
+
+#[tauri::command]
+fn install_aircraft_kneeboard_page(
+    dcs_saved_games_path: Option<String>,
+    aircraft_folder: String,
+    file_name: String,
+    content_or_base64: String,
+    is_binary: bool,
+    custom_target_dir: Option<String>,
+) -> Result<String, String> {
+    let target_dir = match custom_target_dir {
+        Some(ref custom_dir) if !custom_dir.trim().is_empty() => PathBuf::from(custom_dir.trim()),
+        _ => PathBuf::from(resolve_aircraft_kneeboard_dir(
+            dcs_saved_games_path,
+            aircraft_folder,
+        )?),
     };
 
     fs::create_dir_all(&target_dir).map_err(|e| {
@@ -5134,7 +5252,531 @@ fn install_aircraft_kneeboard_page(
             .map_err(|e| format!("Failed to write kneeboard file: {}", e))?;
     }
 
+    record_exported_kneeboard_path_in_ledger(&target_file, &kneeboard_exports_ledger_path());
+
     Ok(target_file.to_string_lossy().to_string())
+}
+
+#[derive(Debug, Serialize, Deserialize, Clone)]
+#[serde(rename_all = "camelCase")]
+struct KneeboardExportFileEntry {
+    path: String,
+    file_name: String,
+    folder: String,
+    folder_label: String,
+    plan_prefix: String,
+    extension: String,
+    size_bytes: u64,
+    modified_ms: u64,
+}
+
+#[derive(Debug, Serialize, Deserialize, Clone)]
+#[serde(rename_all = "camelCase")]
+struct KneeboardExportStats {
+    kneeboard_root: String,
+    export_file_count: u64,
+    export_plan_count: u64,
+    export_total_bytes: u64,
+    temp_pdf_dir: String,
+    temp_pdf_count: u64,
+    temp_pdf_bytes: u64,
+    files: Vec<KneeboardExportFileEntry>,
+}
+
+#[derive(Debug, Serialize, Deserialize, Clone)]
+#[serde(rename_all = "camelCase")]
+struct ClearKneeboardExportsResult {
+    deleted_files: u64,
+    freed_bytes: u64,
+    remaining_files: u64,
+    deleted_temp_pdfs: u64,
+    freed_temp_bytes: u64,
+}
+
+fn kneeboard_exports_ledger_path() -> PathBuf {
+    get_app_data_dir().join("kneeboard_exports.json")
+}
+
+fn is_gtfo_flight_plan_export_file(path: &Path) -> bool {
+    if !path.is_file() {
+        return false;
+    }
+    let file_name = match path.file_name().and_then(|s| s.to_str()) {
+        Some(name) => name.trim(),
+        None => return false,
+    };
+    let lower_name = file_name.to_lowercase();
+    if !lower_name.starts_with("fp-") {
+        return false;
+    }
+    match path.extension().and_then(|s| s.to_str()).map(|s| s.to_lowercase()) {
+        Some(ext) if ext == "png" || ext == "pdf" || ext == "svg" => true,
+        _ => false,
+    }
+}
+
+fn extract_plan_prefix_from_filename(file_name: &str) -> String {
+    let stem = Path::new(file_name)
+        .file_stem()
+        .and_then(|s| s.to_str())
+        .unwrap_or(file_name)
+        .trim();
+    let lower = stem.to_lowercase();
+    let markers = [" - page ", " - dark", " (pages ", " ("];
+    let cut_idx = markers
+        .iter()
+        .filter_map(|m| lower.find(m))
+        .min()
+        .unwrap_or(stem.len());
+    stem[..cut_idx].trim().to_string()
+}
+
+fn normalize_path_dedup_key(path: &Path) -> String {
+    let s = path.to_string_lossy().replace('/', "\\");
+    if cfg!(target_os = "windows") {
+        s.to_lowercase()
+    } else {
+        s
+    }
+}
+
+fn load_kneeboard_ledger(ledger_path: &Path) -> Vec<String> {
+    if let Ok(raw) = fs::read_to_string(ledger_path) {
+        if let Ok(list) = serde_json::from_str::<Vec<String>>(&raw) {
+            return list;
+        }
+    }
+    Vec::new()
+}
+
+fn save_kneeboard_ledger(ledger_path: &Path, paths: &[String]) {
+    if let Some(parent) = ledger_path.parent() {
+        let _ = fs::create_dir_all(parent);
+    }
+    if let Ok(json) = serde_json::to_string_pretty(paths) {
+        let _ = fs::write(ledger_path, json);
+    }
+}
+
+fn record_exported_kneeboard_path_in_ledger(path: &Path, ledger_path: &Path) {
+    if !is_gtfo_flight_plan_export_file(path) {
+        return;
+    }
+    let mut seen = std::collections::HashSet::new();
+    let mut cleaned: Vec<String> = Vec::new();
+    for existing in load_kneeboard_ledger(ledger_path) {
+        let p = PathBuf::from(&existing);
+        if is_gtfo_flight_plan_export_file(&p) {
+            let key = normalize_path_dedup_key(&p);
+            if seen.insert(key) {
+                cleaned.push(p.to_string_lossy().to_string());
+            }
+        }
+    }
+    let target_key = normalize_path_dedup_key(path);
+    if seen.insert(target_key) {
+        cleaned.push(path.to_string_lossy().to_string());
+    }
+    save_kneeboard_ledger(ledger_path, &cleaned);
+}
+
+fn modified_ms_from_metadata(meta: &fs::Metadata) -> u64 {
+    meta.modified()
+        .ok()
+        .and_then(|t| t.duration_since(std::time::UNIX_EPOCH).ok())
+        .map(|d| d.as_millis() as u64)
+        .unwrap_or(0)
+}
+
+fn now_epoch_ms() -> u64 {
+    std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map(|d| d.as_millis() as u64)
+        .unwrap_or(0)
+}
+
+fn prune_temp_pdf_cache_in_dir(dir: &Path, older_than_days: Option<u64>) -> (u64, u64, u64) {
+    if !dir.exists() {
+        return (0, 0, 0);
+    }
+    let cutoff_ms = older_than_days.map(|days| {
+        now_epoch_ms().saturating_sub(days.saturating_mul(86_400_000))
+    });
+    let mut deleted: u64 = 0;
+    let mut freed: u64 = 0;
+    let mut remaining: u64 = 0;
+
+    if let Ok(entries) = fs::read_dir(dir) {
+        for entry in entries.flatten() {
+            let path = entry.path();
+            if let Ok(meta) = entry.metadata() {
+                if !meta.is_file() {
+                    continue;
+                }
+                let is_pdf = path
+                    .extension()
+                    .and_then(|s| s.to_str())
+                    .map(|s| s.eq_ignore_ascii_case("pdf"))
+                    .unwrap_or(false);
+                if !is_pdf {
+                    continue;
+                }
+                if let Some(cutoff) = cutoff_ms {
+                    let mod_ms = modified_ms_from_metadata(&meta);
+                    if mod_ms >= cutoff {
+                        continue;
+                    }
+                }
+                let len = meta.len();
+                match fs::remove_file(&path) {
+                    Ok(_) => {
+                        deleted += 1;
+                        freed += len;
+                    }
+                    Err(_) => {
+                        remaining += 1;
+                    }
+                }
+            }
+        }
+    }
+
+    (deleted, freed, remaining)
+}
+
+fn push_kneeboard_export_entry(
+    file_path: &Path,
+    folder_label: String,
+    seen_keys: &mut std::collections::HashSet<String>,
+    out_files: &mut Vec<KneeboardExportFileEntry>,
+) {
+    if !is_gtfo_flight_plan_export_file(file_path) {
+        return;
+    }
+    let dedup_key = normalize_path_dedup_key(file_path);
+    if !seen_keys.insert(dedup_key) {
+        return;
+    }
+    let meta = match fs::metadata(file_path) {
+        Ok(m) => m,
+        Err(_) => return,
+    };
+    let file_name = file_path
+        .file_name()
+        .and_then(|s| s.to_str())
+        .unwrap_or_default()
+        .to_string();
+    let folder = file_path
+        .parent()
+        .map(|p| p.to_string_lossy().to_string())
+        .unwrap_or_default();
+    let extension = file_path
+        .extension()
+        .and_then(|s| s.to_str())
+        .map(|s| s.to_lowercase())
+        .unwrap_or_default();
+    let plan_prefix = extract_plan_prefix_from_filename(&file_name);
+
+    out_files.push(KneeboardExportFileEntry {
+        path: file_path.to_string_lossy().to_string(),
+        file_name,
+        folder,
+        folder_label,
+        plan_prefix,
+        extension,
+        size_bytes: meta.len(),
+        modified_ms: modified_ms_from_metadata(&meta),
+    });
+}
+
+fn scan_kneeboard_exports_in_dirs(
+    kneeboard_root: Option<&Path>,
+    target_dir: Option<&Path>,
+    ledger_path: &Path,
+    temp_dir: &Path,
+) -> KneeboardExportStats {
+    let mut seen_keys = std::collections::HashSet::new();
+    let mut files: Vec<KneeboardExportFileEntry> = Vec::new();
+
+    if let Some(dir) = target_dir {
+        let label = dir
+            .file_name()
+            .and_then(|s| s.to_str())
+            .unwrap_or("Target Folder")
+            .to_string();
+        if let Ok(entries) = fs::read_dir(dir) {
+            for entry in entries.flatten() {
+                let p = entry.path();
+                if p.is_file() {
+                    push_kneeboard_export_entry(&p, label.clone(), &mut seen_keys, &mut files);
+                }
+            }
+        }
+    } else {
+        if let Some(root) = kneeboard_root {
+            if root.is_dir() {
+                if let Ok(entries) = fs::read_dir(root) {
+                    for entry in entries.flatten() {
+                        let p = entry.path();
+                        if p.is_file() {
+                            push_kneeboard_export_entry(
+                                &p,
+                                "General Kneeboard".to_string(),
+                                &mut seen_keys,
+                                &mut files,
+                            );
+                        } else if p.is_dir() {
+                            let child_label = p
+                                .file_name()
+                                .and_then(|s| s.to_str())
+                                .unwrap_or("Aircraft")
+                                .to_string();
+                            if let Ok(sub_entries) = fs::read_dir(&p) {
+                                for sub in sub_entries.flatten() {
+                                    let sp = sub.path();
+                                    if sp.is_file() {
+                                        push_kneeboard_export_entry(
+                                            &sp,
+                                            child_label.clone(),
+                                            &mut seen_keys,
+                                            &mut files,
+                                        );
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        }
+
+        // Also scan custom-folder exports tracked in the JSON ledger and prune missing files
+        let ledger_entries = load_kneeboard_ledger(ledger_path);
+        if !ledger_entries.is_empty() {
+            let mut pruned_ledger = Vec::new();
+            let mut ledger_changed = false;
+            for raw_path in ledger_entries {
+                let p = PathBuf::from(&raw_path);
+                if is_gtfo_flight_plan_export_file(&p) {
+                    let label = p
+                        .parent()
+                        .and_then(|par| par.file_name())
+                        .and_then(|s| s.to_str())
+                        .unwrap_or("Custom Folder")
+                        .to_string();
+                    push_kneeboard_export_entry(&p, label, &mut seen_keys, &mut files);
+                    pruned_ledger.push(raw_path);
+                } else {
+                    ledger_changed = true;
+                }
+            }
+            if ledger_changed {
+                save_kneeboard_ledger(ledger_path, &pruned_ledger);
+            }
+        }
+    }
+
+    files.sort_by(|a, b| b.modified_ms.cmp(&a.modified_ms));
+
+    let export_file_count = files.len() as u64;
+    let export_total_bytes: u64 = files.iter().map(|f| f.size_bytes).sum();
+    let distinct_plans: std::collections::HashSet<(String, String)> = files
+        .iter()
+        .map(|f| (f.folder.to_lowercase(), f.plan_prefix.to_lowercase()))
+        .collect();
+    let export_plan_count = distinct_plans.len() as u64;
+
+    let mut temp_pdf_count: u64 = 0;
+    let mut temp_pdf_bytes: u64 = 0;
+    if temp_dir.is_dir() {
+        if let Ok(entries) = fs::read_dir(temp_dir) {
+            for entry in entries.flatten() {
+                let p = entry.path();
+                if let Ok(meta) = entry.metadata() {
+                    if meta.is_file()
+                        && p.extension()
+                            .and_then(|s| s.to_str())
+                            .map(|s| s.eq_ignore_ascii_case("pdf"))
+                            .unwrap_or(false)
+                    {
+                        temp_pdf_count += 1;
+                        temp_pdf_bytes += meta.len();
+                    }
+                }
+            }
+        }
+    }
+
+    KneeboardExportStats {
+        kneeboard_root: kneeboard_root
+            .map(|p| p.to_string_lossy().to_string())
+            .unwrap_or_default(),
+        export_file_count,
+        export_plan_count,
+        export_total_bytes,
+        temp_pdf_dir: temp_dir.to_string_lossy().to_string(),
+        temp_pdf_count,
+        temp_pdf_bytes,
+        files,
+    }
+}
+
+#[allow(clippy::too_many_arguments)]
+fn clear_kneeboard_exports_in_dirs(
+    kneeboard_root: Option<&Path>,
+    target_dir: Option<&Path>,
+    ledger_path: &Path,
+    temp_dir: &Path,
+    plan_prefix: Option<&str>,
+    extensions: Option<&[String]>,
+    older_than_days: Option<u64>,
+    clear_exports: bool,
+    include_temp_pdfs: bool,
+) -> ClearKneeboardExportsResult {
+    let mut deleted_files: u64 = 0;
+    let mut freed_bytes: u64 = 0;
+    let mut remaining_files: u64 = 0;
+    let mut deleted_temp_pdfs: u64 = 0;
+    let mut freed_temp_bytes: u64 = 0;
+
+    if clear_exports {
+        let stats = scan_kneeboard_exports_in_dirs(kneeboard_root, target_dir, ledger_path, temp_dir);
+        let cutoff_ms = older_than_days.map(|days| {
+            now_epoch_ms().saturating_sub(days.saturating_mul(86_400_000))
+        });
+        let prefix_filter = plan_prefix
+            .map(|s| s.trim().to_lowercase())
+            .filter(|s| !s.is_empty());
+        let ext_filter: Option<Vec<String>> = extensions.map(|list| {
+            list.iter()
+                .map(|e| e.trim().trim_start_matches('.').to_lowercase())
+                .filter(|e| !e.is_empty())
+                .collect()
+        });
+
+        for entry in stats.files {
+            if let Some(ref wanted_prefix) = prefix_filter {
+                if entry.plan_prefix.to_lowercase() != *wanted_prefix {
+                    continue;
+                }
+            }
+            if let Some(ref wanted_exts) = ext_filter {
+                if !wanted_exts.iter().any(|e| *e == entry.extension) {
+                    continue;
+                }
+            }
+            if let Some(cutoff) = cutoff_ms {
+                if entry.modified_ms >= cutoff {
+                    continue;
+                }
+            }
+
+            let path = PathBuf::from(&entry.path);
+            if !is_gtfo_flight_plan_export_file(&path) {
+                continue;
+            }
+            match fs::remove_file(&path) {
+                Ok(_) => {
+                    deleted_files += 1;
+                    freed_bytes += entry.size_bytes;
+                }
+                Err(_) => {
+                    remaining_files += 1;
+                }
+            }
+        }
+
+        // Prune removed / missing files out of ledger
+        let existing_ledger = load_kneeboard_ledger(ledger_path);
+        if !existing_ledger.is_empty() {
+            let kept: Vec<String> = existing_ledger
+                .into_iter()
+                .filter(|raw| is_gtfo_flight_plan_export_file(Path::new(raw)))
+                .collect();
+            save_kneeboard_ledger(ledger_path, &kept);
+        }
+    }
+
+    if include_temp_pdfs {
+        let (del_temp, freed_temp, rem_temp) =
+            prune_temp_pdf_cache_in_dir(temp_dir, older_than_days);
+        deleted_temp_pdfs = del_temp;
+        freed_temp_bytes = freed_temp;
+        remaining_files += rem_temp;
+    }
+
+    ClearKneeboardExportsResult {
+        deleted_files,
+        freed_bytes,
+        remaining_files,
+        deleted_temp_pdfs,
+        freed_temp_bytes,
+    }
+}
+
+fn resolve_optional_kneeboard_root(dcs_saved_games_path: Option<String>) -> Option<PathBuf> {
+    resolve_aircraft_kneeboard_dir(dcs_saved_games_path, "ALL".to_string())
+        .ok()
+        .map(PathBuf::from)
+}
+
+#[tauri::command]
+fn get_kneeboard_export_stats(
+    dcs_saved_games_path: Option<String>,
+    target_dir: Option<String>,
+) -> Result<KneeboardExportStats, String> {
+    let root = resolve_optional_kneeboard_root(dcs_saved_games_path);
+    let target = target_dir
+        .map(|s| s.trim().to_string())
+        .filter(|s| !s.is_empty())
+        .map(PathBuf::from);
+    Ok(scan_kneeboard_exports_in_dirs(
+        root.as_deref(),
+        target.as_deref(),
+        &kneeboard_exports_ledger_path(),
+        &temp_pdf_cache_dir(),
+    ))
+}
+
+#[tauri::command]
+#[allow(clippy::too_many_arguments)]
+fn clear_kneeboard_exports(
+    dcs_saved_games_path: Option<String>,
+    target_dir: Option<String>,
+    plan_prefix: Option<String>,
+    extensions: Option<Vec<String>>,
+    older_than_days: Option<u64>,
+    clear_exports: Option<bool>,
+    include_temp_pdfs: Option<bool>,
+) -> Result<ClearKneeboardExportsResult, String> {
+    let root = resolve_optional_kneeboard_root(dcs_saved_games_path);
+    let target = target_dir
+        .map(|s| s.trim().to_string())
+        .filter(|s| !s.is_empty())
+        .map(PathBuf::from);
+    Ok(clear_kneeboard_exports_in_dirs(
+        root.as_deref(),
+        target.as_deref(),
+        &kneeboard_exports_ledger_path(),
+        &temp_pdf_cache_dir(),
+        plan_prefix.as_deref(),
+        extensions.as_deref(),
+        older_than_days,
+        clear_exports.unwrap_or(true),
+        include_temp_pdfs.unwrap_or(false),
+    ))
+}
+
+#[tauri::command]
+fn track_kneeboard_export_file(file_path: String) -> Result<(), String> {
+    let trimmed = file_path.trim();
+    if !trimmed.is_empty() {
+        record_exported_kneeboard_path_in_ledger(
+            Path::new(trimmed),
+            &kneeboard_exports_ledger_path(),
+        );
+    }
+    Ok(())
 }
 
 #[tauri::command]
@@ -6926,10 +7568,15 @@ pub fn run() {
             install_dcs_route_preset,
             get_dcs_route_presets_path,
             install_atc_kneeboard,
+            resolve_aircraft_kneeboard_dir,
             install_aircraft_kneeboard_page,
             install_jf17_custom_airspace,
             get_jf17_custom_airspace_path,
             open_pdf_kneeboard,
+            open_pdf_bytes,
+            get_kneeboard_export_stats,
+            clear_kneeboard_exports,
+            track_kneeboard_export_file,
             save_binary_file,
             fetch_portal_api,
             send_portal_api_request,
@@ -7329,5 +7976,256 @@ nicknames =
         assert_eq!(hook_path, hook_path_2);
 
         let _ = fs::remove_dir_all(&base);
+    }
+
+    #[test]
+    fn test_migrate_legacy_app_data_dir_moves_files_and_cleans_up() {
+        let root = std::env::temp_dir().join(format!(
+            "gtfo_appdata_migration_test_{}",
+            std::time::SystemTime::now()
+                .duration_since(std::time::UNIX_EPOCH)
+                .unwrap()
+                .as_nanos()
+        ));
+        let _ = fs::remove_dir_all(&root);
+
+        let legacy = root.join(LEGACY_APP_DATA_DIR_NAME);
+        let target = root.join(APP_DATA_DIR_NAME);
+
+        fs::create_dir_all(legacy.join("logs")).unwrap();
+        fs::write(legacy.join("installed_assets.json"), r#"[{"id":"a1"}]"#).unwrap();
+        fs::write(legacy.join("window_preferences.json"), r#"{"minimizeToTray":true}"#).unwrap();
+        fs::write(legacy.join("cached_manifest.json"), r#"{"assets":[]}"#).unwrap();
+        fs::write(legacy.join("logs").join("gtfo-app.log"), "boot ok\n").unwrap();
+        fs::write(legacy.join("asset.tmp.zip"), "partial").unwrap();
+
+        migrate_legacy_app_data_dir(&legacy, &target);
+
+        assert_eq!(
+            fs::read_to_string(target.join("installed_assets.json")).unwrap(),
+            r#"[{"id":"a1"}]"#
+        );
+        assert_eq!(
+            fs::read_to_string(target.join("window_preferences.json")).unwrap(),
+            r#"{"minimizeToTray":true}"#
+        );
+        assert_eq!(
+            fs::read_to_string(target.join("cached_manifest.json")).unwrap(),
+            r#"{"assets":[]}"#
+        );
+        assert_eq!(
+            fs::read_to_string(target.join("logs").join("gtfo-app.log")).unwrap(),
+            "boot ok\n"
+        );
+        assert!(!legacy.exists());
+
+        let _ = fs::remove_dir_all(&root);
+    }
+
+    #[test]
+    fn test_migrate_legacy_app_data_dir_preserves_existing_target_files() {
+        let root = std::env::temp_dir().join(format!(
+            "gtfo_appdata_preserve_test_{}",
+            std::time::SystemTime::now()
+                .duration_since(std::time::UNIX_EPOCH)
+                .unwrap()
+                .as_nanos()
+        ));
+        let _ = fs::remove_dir_all(&root);
+
+        let legacy = root.join(LEGACY_APP_DATA_DIR_NAME);
+        let target = root.join(APP_DATA_DIR_NAME);
+
+        fs::create_dir_all(&legacy).unwrap();
+        fs::create_dir_all(&target).unwrap();
+        fs::write(legacy.join("installed_assets.json"), r#"["old"]"#).unwrap();
+        fs::write(target.join("installed_assets.json"), r#"["new"]"#).unwrap();
+
+        migrate_legacy_app_data_dir(&legacy, &target);
+
+        assert_eq!(
+            fs::read_to_string(target.join("installed_assets.json")).unwrap(),
+            r#"["new"]"#
+        );
+
+        let _ = fs::remove_dir_all(&root);
+    }
+
+    #[test]
+    fn test_sanitize_pdf_temp_filename_and_write_temp_pdf_file() {
+        assert_eq!(sanitize_pdf_temp_filename(None), "flight_plan.pdf");
+        assert_eq!(sanitize_pdf_temp_filename(Some("   ".to_string())), "flight_plan.pdf");
+        assert_eq!(
+            sanitize_pdf_temp_filename(Some("VIPER:1-1/Dark*Pages".to_string())),
+            "VIPER_1-1_Dark_Pages.pdf"
+        );
+        assert_eq!(
+            sanitize_pdf_temp_filename(Some("brief_p1-2.PDF".to_string())),
+            "brief_p1-2.PDF"
+        );
+
+        let unique_name = format!(
+            "gtfo_pdf_temp_test_{}",
+            std::time::SystemTime::now()
+                .duration_since(std::time::UNIX_EPOCH)
+                .unwrap()
+                .as_nanos()
+        );
+        let sample_bytes = b"%PDF-1.4\n%test\n%%EOF\n";
+        let written_path = write_temp_pdf_file(sample_bytes, Some(unique_name.clone())).unwrap();
+        assert!(written_path.exists());
+        assert_eq!(
+            written_path.file_name().and_then(|s| s.to_str()).unwrap(),
+            format!("{}.pdf", unique_name)
+        );
+        assert_eq!(fs::read(&written_path).unwrap(), sample_bytes);
+
+        let _ = fs::remove_file(&written_path);
+    }
+
+    #[test]
+    fn test_is_gtfo_flight_plan_export_file_and_prefix_extraction() {
+        let root = std::env::temp_dir().join(format!(
+            "gtfo_kb_prefix_test_{}",
+            std::time::SystemTime::now()
+                .duration_since(std::time::UNIX_EPOCH)
+                .unwrap()
+                .as_nanos()
+        ));
+        let _ = fs::remove_dir_all(&root);
+        fs::create_dir_all(&root).unwrap();
+
+        let valid_png = root.join("FP-VIPER 1-1 - Page 1.png");
+        let valid_pdf = root.join("fp-tarcap - Dark (Pages 1-2).pdf");
+        let personal_png = root.join("MyChecklist.png");
+        let chart_pdf = root.join("Syria_Charts.pdf");
+        let notes_txt = root.join("FP-NOTES.txt");
+
+        fs::write(&valid_png, b"png").unwrap();
+        fs::write(&valid_pdf, b"pdf").unwrap();
+        fs::write(&personal_png, b"png").unwrap();
+        fs::write(&chart_pdf, b"pdf").unwrap();
+        fs::write(&notes_txt, b"txt").unwrap();
+
+        assert!(is_gtfo_flight_plan_export_file(&valid_png));
+        assert!(is_gtfo_flight_plan_export_file(&valid_pdf));
+        assert!(!is_gtfo_flight_plan_export_file(&personal_png));
+        assert!(!is_gtfo_flight_plan_export_file(&chart_pdf));
+        assert!(!is_gtfo_flight_plan_export_file(&notes_txt));
+
+        assert_eq!(
+            extract_plan_prefix_from_filename("FP-VIPER 1-1 - Page 1.png"),
+            "FP-VIPER 1-1"
+        );
+        assert_eq!(
+            extract_plan_prefix_from_filename("FP-VIPER 1-1 - Dark (Pages 1-3, 5).pdf"),
+            "FP-VIPER 1-1"
+        );
+        assert_eq!(
+            extract_plan_prefix_from_filename("FP-TARCAP (Pages 2).pdf"),
+            "FP-TARCAP"
+        );
+
+        let _ = fs::remove_dir_all(&root);
+    }
+
+    #[test]
+    fn test_scan_and_clear_kneeboard_exports_preserves_personal_files() {
+        let root = std::env::temp_dir().join(format!(
+            "gtfo_kb_cleanup_test_{}",
+            std::time::SystemTime::now()
+                .duration_since(std::time::UNIX_EPOCH)
+                .unwrap()
+                .as_nanos()
+        ));
+        let _ = fs::remove_dir_all(&root);
+
+        let kb_root = root.join("DCS").join("Kneeboard");
+        let hornet_dir = kb_root.join("FA-18C_hornet");
+        let custom_dir = root.join("CustomExports");
+        let temp_dir = root.join("TempPdfs");
+        let ledger_path = root.join("kneeboard_exports.json");
+
+        fs::create_dir_all(&hornet_dir).unwrap();
+        fs::create_dir_all(&custom_dir).unwrap();
+        fs::create_dir_all(&temp_dir).unwrap();
+
+        let viper_p1 = hornet_dir.join("FP-VIPER - Page 1.png");
+        let viper_p2 = hornet_dir.join("FP-VIPER - Page 2.png");
+        let viper_pdf = hornet_dir.join("FP-VIPER - Dark.pdf");
+        let old_p1 = hornet_dir.join("FP-OLD - Page 1.png");
+        let personal_checklist = hornet_dir.join("MyChecklist.png");
+        let personal_chart = hornet_dir.join("AirportChart.pdf");
+        let custom_pdf = custom_dir.join("FP-CUSTOM - Dark.pdf");
+        let temp_pdf = temp_dir.join("VIPER_Kneeboard.pdf");
+
+        fs::write(&viper_p1, b"111").unwrap();
+        fs::write(&viper_p2, b"2222").unwrap();
+        fs::write(&viper_pdf, b"33333").unwrap();
+        fs::write(&old_p1, b"44").unwrap();
+        fs::write(&personal_checklist, b"keep-png").unwrap();
+        fs::write(&personal_chart, b"keep-pdf").unwrap();
+        fs::write(&custom_pdf, b"555555").unwrap();
+        fs::write(&temp_pdf, b"6666666").unwrap();
+
+        record_exported_kneeboard_path_in_ledger(&custom_pdf, &ledger_path);
+
+        // Scan full kneeboard root + ledger + temp
+        let initial_stats = scan_kneeboard_exports_in_dirs(
+            Some(&kb_root),
+            None,
+            &ledger_path,
+            &temp_dir,
+        );
+        assert_eq!(initial_stats.export_file_count, 5);
+        assert_eq!(initial_stats.export_plan_count, 3);
+        assert_eq!(initial_stats.temp_pdf_count, 1);
+
+        // 1. Same-plan PNG clear removes ONLY FP-VIPER PNGs
+        let exts = vec!["png".to_string()];
+        let same_plan_res = clear_kneeboard_exports_in_dirs(
+            Some(&kb_root),
+            Some(&hornet_dir),
+            &ledger_path,
+            &temp_dir,
+            Some("FP-VIPER"),
+            Some(&exts),
+            None,
+            true,
+            false,
+        );
+        assert_eq!(same_plan_res.deleted_files, 2);
+        assert!(!viper_p1.exists());
+        assert!(!viper_p2.exists());
+        assert!(viper_pdf.exists());
+        assert!(old_p1.exists());
+        assert!(personal_checklist.exists());
+        assert!(personal_chart.exists());
+        assert!(custom_pdf.exists());
+        assert!(temp_pdf.exists());
+
+        // 2. Full clear removes remaining FP-* exports across Hornet + custom ledger + temp PDFs,
+        // while never touching personal files
+        let full_res = clear_kneeboard_exports_in_dirs(
+            Some(&kb_root),
+            None,
+            &ledger_path,
+            &temp_dir,
+            None,
+            None,
+            None,
+            true,
+            true,
+        );
+        assert_eq!(full_res.deleted_files, 3);
+        assert_eq!(full_res.deleted_temp_pdfs, 1);
+        assert!(!viper_pdf.exists());
+        assert!(!old_p1.exists());
+        assert!(!custom_pdf.exists());
+        assert!(!temp_pdf.exists());
+        assert!(personal_checklist.exists());
+        assert!(personal_chart.exists());
+
+        let _ = fs::remove_dir_all(&root);
     }
 }

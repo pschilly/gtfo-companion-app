@@ -50,6 +50,7 @@ import {
   installJf17CustomAirspaceCommand,
   getJf17CustomAirspacePathCommand,
   appendAppLogCommand,
+  clearKneeboardExportsCommand,
 } from '../services/tauriBridge';
 import {
   ActiveSortie,
@@ -2275,6 +2276,56 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
   useEffect(() => {
     updateTrayNotificationBadgeCommand(unreadNotificationsCount);
   }, [unreadNotificationsCount]);
+
+  // One-shot startup auto-cleanup for temp Open-PDF cache (3d) and stale FP-* exports
+  const hasRunKneeboardAutoCleanRef = useRef(false);
+  useEffect(() => {
+    if (hasRunKneeboardAutoCleanRef.current || !isTauriRuntime()) return;
+    const activePath = settings.dcsSavedGamesPath || dcsEnv?.activeSavedGamesPath;
+    if (!activePath) return;
+
+    hasRunKneeboardAutoCleanRef.current = true;
+    const retentionDays =
+      typeof settings.kneeboardAutoCleanDays === 'number' &&
+      Number.isFinite(settings.kneeboardAutoCleanDays)
+        ? settings.kneeboardAutoCleanDays
+        : 14;
+
+    void (async () => {
+      try {
+        const tempResult = await clearKneeboardExportsCommand({
+          dcsSavedGamesPath: activePath,
+          olderThanDays: 3,
+          clearExports: false,
+          includeTempPdfs: true,
+        });
+        const exportResult =
+          retentionDays > 0
+            ? await clearKneeboardExportsCommand({
+                dcsSavedGamesPath: activePath,
+                olderThanDays: retentionDays,
+                clearExports: true,
+                includeTempPdfs: false,
+              })
+            : { deletedFiles: 0, freedBytes: 0, remainingFiles: 0, deletedTempPdfs: 0, freedTempBytes: 0 };
+
+        if (exportResult.deletedFiles > 0 || tempResult.deletedTempPdfs > 0) {
+          addLog(
+            'info',
+            'ATC',
+            `Startup cleanup removed ${exportResult.deletedFiles} old flight plan export(s) (> ${retentionDays}d) and ${tempResult.deletedTempPdfs} stale temp PDF(s).`
+          );
+        }
+      } catch (err) {
+        console.warn('Startup kneeboard cleanup skipped:', err);
+      }
+    })();
+  }, [
+    addLog,
+    dcsEnv?.activeSavedGamesPath,
+    settings.dcsSavedGamesPath,
+    settings.kneeboardAutoCleanDays,
+  ]);
 
   const checkForAppUpdateAction = useCallback(async (): Promise<AppUpdateInfo> => {
     if (isCheckingAppUpdateRef.current) {

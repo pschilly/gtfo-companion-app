@@ -785,10 +785,8 @@ export const TaskForceRosterView: React.FC = () => {
     loadApplicants,
   ]);
 
-  // Local filter initialized from user settings (default false = CORE only)
-  const [showAllMembers, setShowAllMembers] = useState<boolean>(
-    settings.rosterShowAllMembers ?? false
-  );
+  // Default filter always starts on CORE Members Only
+  const [showAllMembers, setShowAllMembers] = useState<boolean>(false);
   const [searchQuery, setSearchQuery] = useState('');
   const [selectedSquadron, setSelectedSquadron] = useState<string>('all');
   const [selectedAdminPosition, setSelectedAdminPosition] = useState<string>('all');
@@ -824,11 +822,6 @@ export const TaskForceRosterView: React.FC = () => {
       setCurrentPage(1);
     }
   }, [rosterSquadronFilter, availableSquadrons]);
-
-  // Keep local toggle in sync if setting changes externally
-  React.useEffect(() => {
-    setShowAllMembers(settings.rosterShowAllMembers ?? false);
-  }, [settings.rosterShowAllMembers]);
 
   // Reset page to 1 whenever filters or search change
   React.useEffect(() => {

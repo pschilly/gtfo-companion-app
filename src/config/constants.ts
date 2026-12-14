@@ -47,7 +47,6 @@ export const DEFAULT_SETTINGS: AppSettings = {
   calendarReminderMinutes: [1440, 120, 30],
   calendarRemindOnlyAttending: true,
   pollingIntervalMinutes: 30,
-  rosterShowAllMembers: false,
   trackedQualificationIds: [],
   completedQualificationCheckpoints: {},
   pinnedCampaignId: null,
@@ -55,6 +54,7 @@ export const DEFAULT_SETTINGS: AppSettings = {
   mapRouteTicks: { type: 'off', interval: 5 },
   mapDoghouses: 'on',
   pdfViewerPath: '',
+  kneeboardAutoCleanDays: 14,
   tacviewExecutablePath: '',
   replaysDownloadPath: '',
 };

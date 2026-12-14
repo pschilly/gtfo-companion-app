@@ -4,6 +4,7 @@ import {
   GradingBoardType,
   GradingPassDetailResponse,
   InvalidatedPassRecord,
+  PlayerSortiesResponse,
   StatisticsOverviewResponse,
 } from '../types';
 import { normalizeCompanionBaseUrl } from './flightPlanService';
@@ -49,6 +50,42 @@ export async function fetchStatisticsOverview(
   const query = params.toString() ? `?${params.toString()}` : '';
   return await fetchPortalGetEndpoint<StatisticsOverviewResponse>(
     `${cleanBase}/statistics/overview${query}`,
+    token
+  );
+}
+
+export interface FetchPlayerSortiesOptions {
+  discordId?: string;
+  memberId?: number;
+  serverName?: string;
+  airframe?: string;
+  dateFrom?: string;
+  dateTo?: string;
+  limit?: number;
+  offset?: number;
+}
+
+export async function fetchPlayerSorties(
+  portalBaseUrl: string,
+  options: FetchPlayerSortiesOptions = {},
+  token?: string
+): Promise<PlayerSortiesResponse> {
+  const cleanBase = normalizeCompanionBaseUrl(portalBaseUrl);
+  const params = new URLSearchParams();
+  if (options.discordId) params.set('discord_id', options.discordId);
+  if (typeof options.memberId === 'number' && Number.isFinite(options.memberId)) {
+    params.set('member_id', String(options.memberId));
+  }
+  if (options.serverName) params.set('server_name', options.serverName);
+  if (options.airframe) params.set('airframe', options.airframe);
+  if (options.dateFrom) params.set('date_from', options.dateFrom);
+  if (options.dateTo) params.set('date_to', options.dateTo);
+  if (typeof options.limit === 'number') params.set('limit', String(options.limit));
+  if (typeof options.offset === 'number') params.set('offset', String(options.offset));
+
+  const query = params.toString() ? `?${params.toString()}` : '';
+  return await fetchPortalGetEndpoint<PlayerSortiesResponse>(
+    `${cleanBase}/statistics/sorties${query}`,
     token
   );
 }

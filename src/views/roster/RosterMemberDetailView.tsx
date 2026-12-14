@@ -43,6 +43,7 @@ import { AvatarImage } from '../../components/AvatarImage';
 import { PageHeader } from '../../components/PageHeader';
 import { PaginationBar } from '../../components/PaginationBar';
 import { PersonalFlightRecordSection } from '../../components/PersonalFlightRecordSection';
+import { PlayerSortiesSection } from '../../components/PlayerSortiesSection';
 import { RibbonRack } from '../../components/RibbonRack';
 import { ShareLinkButton } from '../../components/ShareLinkButton';
 import { AugmenteeBadge } from '../../components/SortieAarWorkbench';
@@ -1922,15 +1923,25 @@ export const RosterMemberDetailView: React.FC<RosterMemberDetailViewProps> = ({
       )}
 
       {activeSubTab === 'flight_log' && (
-        <PersonalFlightRecordSection
-          title={`${displayMember.callsign}'s Flight Log`}
-          subtitle="DCSServerBot flight telemetry, combat record, and operational sortie attendance"
-          personal={detail?.flightStats ?? null}
-          dcsAvailable={detail?.dcsAvailable ?? true}
-          isLoading={isLoading && !detail}
-          emptyUcidMessage="This member has not linked a DCS UCID via the DCS Server Bot yet."
-          variant="expanded"
-        />
+        <div className="space-y-6">
+          <PersonalFlightRecordSection
+            title={`${displayMember.callsign}'s Flight Log`}
+            subtitle="DCSServerBot flight telemetry, combat record, and operational sortie attendance"
+            personal={detail?.flightStats ?? null}
+            dcsAvailable={detail?.dcsAvailable ?? true}
+            isLoading={isLoading && !detail}
+            emptyUcidMessage="This member has not linked a DCS UCID via the DCS Server Bot yet."
+            variant="expanded"
+          />
+
+          <PlayerSortiesSection
+            memberId={detail?.id ?? memberId}
+            hasUcid={detail?.flightStats?.has_ucid ?? detail?.hasDcsUcid ?? true}
+            title={`${displayMember.callsign}'s Sortie Log`}
+            subtitle="Individual DCSServerBot flight sorties across GTFO servers"
+            emptyUcidMessage="This member has not linked a DCS UCID via the DCS Server Bot yet."
+          />
+        </div>
       )}
     </div>
   );
