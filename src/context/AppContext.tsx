@@ -3,6 +3,7 @@ import { DEFAULT_SETTINGS, EMPTY_MANIFEST, STATIC_CONFIG } from '../config/const
 import {
   buildDefaultCompanionPermissions,
   buildFallbackMemberProfile,
+  computeGradeTierPercentage,
   GTFO_GRADE_META,
   GTFO_SQUADRONS,
   normalizeCompanionPermissions,
@@ -1742,6 +1743,15 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
             ? GTFO_SQUADRONS[patch.secondarySquadronCode] || null
             : prev.secondarySquadronAssignment;
 
+        const nextGradeXpRequired = nextStepKey
+          ? GTFO_GRADE_META[nextStepKey].xpRequired
+          : undefined;
+        const nextTierPercentage = computeGradeTierPercentage(
+          prev.xp,
+          meta.xpRequired,
+          nextGradeXpRequired
+        );
+
         const next: MemberPortalProfile = {
           ...prev,
           rosterTier: patch.rosterTier ?? prev.rosterTier,
@@ -1750,13 +1760,15 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
           gradeTitle: meta.title,
           gradeIconUrl: meta.iconUrl,
           currentGradeXpRequired: meta.xpRequired,
+          gradePercentage: nextTierPercentage,
+          tierPercentage: nextTierPercentage,
           timeServedMonths:
             patch.timeServedMonths ??
             (patch.grade !== undefined ? Math.max(1, meta.monthsRequired) : prev.timeServedMonths),
           nextGrade: nextStepKey
             ? {
                 grade: nextStepKey,
-                xpRequired: GTFO_GRADE_META[nextStepKey].xpRequired,
+                xpRequired: nextGradeXpRequired!,
                 monthsRequired: GTFO_GRADE_META[nextStepKey].monthsRequired,
               }
             : undefined,

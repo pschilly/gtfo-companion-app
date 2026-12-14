@@ -24,7 +24,7 @@ import { PageHeader } from '../components/PageHeader';
 import { PersonalFlightRecordSection } from '../components/PersonalFlightRecordSection';
 import { STATIC_CONFIG } from '../config/constants';
 import { useApp } from '../context/AppContext';
-import { GTFO_GRADE_META } from '../data/portalData';
+import { computeGradeTierPercentage, GTFO_GRADE_META } from '../data/portalData';
 import { fetchStatisticsOverview } from '../services/statisticsService';
 import { MemberGradeLevel, StatisticsOverviewResponse } from '../types';
 import { partitionMemberCertificates } from '../utils/qualifications';
@@ -119,17 +119,13 @@ export const DashboardView: React.FC = () => {
   const currentGradeIdx = gradeList.indexOf(memberProfile.grade);
   const currentGradeMeta = GTFO_GRADE_META[memberProfile.grade] || GTFO_GRADE_META.G1;
 
-  const xpProgressPercent = (() => {
-    if (!memberProfile.nextGrade) return 100;
-    if (typeof memberProfile.gradePercentage === 'number' && memberProfile.gradePercentage > 0) {
-      return Math.min(100, Math.max(4, memberProfile.gradePercentage));
-    }
-    if (typeof memberProfile.tierPercentage === 'number' && memberProfile.tierPercentage > 0) {
-      return Math.min(100, Math.max(4, memberProfile.tierPercentage));
-    }
-    const nextCeiling = memberProfile.nextGrade.xpRequired || 1;
-    return Math.min(100, Math.max(4, ((memberProfile.xp || 0) / nextCeiling) * 100));
-  })();
+  const xpProgressPercent = !memberProfile.nextGrade
+    ? 100
+    : computeGradeTierPercentage(
+        memberProfile.xp || 0,
+        memberProfile.currentGradeXpRequired ?? currentGradeMeta.xpRequired,
+        memberProfile.nextGrade.xpRequired
+      );
 
   const avatarSrc = memberProfile.avatarUrl || userSession?.avatarUrl || null;
   const fallbackAvatarSrc =

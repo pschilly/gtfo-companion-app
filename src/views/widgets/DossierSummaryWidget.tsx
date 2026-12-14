@@ -1,7 +1,7 @@
 import React, { useMemo } from 'react';
 import { AirplaneTilt, ArrowRight, SquaresFour } from '@phosphor-icons/react';
 import { useApp } from '../../context/AppContext';
-import { GTFO_GRADE_META } from '../../data/portalData';
+import { computeGradeTierPercentage, GTFO_GRADE_META } from '../../data/portalData';
 import { partitionMemberCertificates } from '../../utils/qualifications';
 import { getWidgetListLayout, HomeWidgetProps } from './types';
 
@@ -13,15 +13,12 @@ export const DossierSummaryWidget: React.FC<HomeWidgetProps> = ({ colSpan }) => 
 
   const xpProgressPercent = useMemo(() => {
     if (!memberProfile.nextGrade) return 100;
-    if (typeof memberProfile.gradePercentage === 'number' && memberProfile.gradePercentage > 0) {
-      return Math.min(100, Math.max(4, memberProfile.gradePercentage));
-    }
-    if (typeof memberProfile.tierPercentage === 'number' && memberProfile.tierPercentage > 0) {
-      return Math.min(100, Math.max(4, memberProfile.tierPercentage));
-    }
-    const nextCeiling = memberProfile.nextGrade.xpRequired || 1;
-    return Math.min(100, Math.max(4, ((memberProfile.xp || 0) / nextCeiling) * 100));
-  }, [memberProfile]);
+    return computeGradeTierPercentage(
+      memberProfile.xp || 0,
+      memberProfile.currentGradeXpRequired ?? currentGradeMeta.xpRequired,
+      memberProfile.nextGrade.xpRequired
+    );
+  }, [memberProfile, currentGradeMeta.xpRequired]);
 
   const sq = memberProfile.squadronAssignment;
   const certsCount = partitionMemberCertificates(memberProfile.certificates).issued.length;

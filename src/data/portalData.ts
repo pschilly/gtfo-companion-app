@@ -124,6 +124,22 @@ export const GTFO_GRADE_META: Record<
   },
 };
 
+export function computeGradeTierPercentage(
+  currentXp: number,
+  currentGradeXp: number,
+  nextGradeXp?: number | null
+): number {
+  if (nextGradeXp === null || nextGradeXp === undefined) {
+    return 100;
+  }
+  const tierSpan = nextGradeXp - currentGradeXp;
+  if (tierSpan <= 0) {
+    return 100;
+  }
+  const xpInTier = Math.max(0, currentXp - currentGradeXp);
+  return Math.min(100, Number(((xpInTier / tierSpan) * 100).toFixed(2)));
+}
+
 export const GTFO_SQUADRONS: Record<string, SquadronAssignment> = {
   '507th FS': {
     code: '507th FS',
@@ -492,9 +508,10 @@ export function normalizeMemberPortalProfile(
   session: DiscordUserSession | null,
   effectiveTier: UserTier
 ): MemberPortalProfile {
+  const rawGp = raw.gradeProgression ?? raw.grade_progression;
   const gp =
-    raw.gradeProgression && typeof raw.gradeProgression === 'object'
-      ? (raw.gradeProgression as Record<string, unknown>)
+    rawGp && typeof rawGp === 'object'
+      ? (rawGp as Record<string, unknown>)
       : null;
 
   const rawGradeStr = String(gp?.currentGrade || raw.grade || raw.rank || 'G1')
@@ -575,17 +592,11 @@ export function normalizeMemberPortalProfile(
       ? Math.max(0, nextGradeXpRequired - xp)
       : 0;
 
-  // Use overall percentage toward nextGradeXp (e.g. 57.31% for 515,760 / 900,000 XP)
+  const rawTierPercentage = gp?.tierPercentage ?? gp?.tier_percentage;
   const tierPercentage =
-    typeof gp?.percentage === 'number'
-      ? gp.percentage
-      : typeof raw.gradePercentage === 'number'
-      ? raw.gradePercentage
-      : typeof gp?.tierPercentage === 'number'
-      ? gp.tierPercentage
-      : nextGradeXpRequired && nextGradeXpRequired > 0
-      ? Number(((xp / nextGradeXpRequired) * 100).toFixed(2))
-      : undefined;
+    typeof rawTierPercentage === 'number' && Number.isFinite(rawTierPercentage)
+      ? Math.min(100, Math.max(0, rawTierPercentage))
+      : computeGradeTierPercentage(xp, currentGradeXpRequired, nextGradeXpRequired);
 
   const liveEmblem =
     (typeof raw.squadronEmblemUrl === 'string' && raw.squadronEmblemUrl) ||

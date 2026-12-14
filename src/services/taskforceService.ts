@@ -1,4 +1,4 @@
-import { GTFO_SQUADRONS, normalizePortalCdnUrl } from '../data/portalData';
+import { computeGradeTierPercentage, GTFO_SQUADRONS, normalizePortalCdnUrl } from '../data/portalData';
 import { stripHtml } from '../utils/formatters';
 import { normalizeMemberCertificate } from '../utils/qualifications';
 import {
@@ -392,29 +392,49 @@ async function fetchCompanionJson<T>(endpoint: string, token?: string): Promise<
 
 function normalizeRosterMemberDetail(raw: any): RosterMemberDetail {
   const gp = raw.gradeProgression || raw.grade_progression || null;
-  const normalizedGp = gp
-    ? {
-        currentGrade: String(gp.currentGrade || raw.grade || 'G0'),
-        currentGradeName: String(gp.currentGradeName || raw.gradeName || 'Grade 0'),
-        currentXp: Number(gp.currentXp ?? raw.xp ?? 0),
-        currentGradeXp: Number(gp.currentGradeXp ?? 0),
-        currentInsigniaUrl: gp.currentInsigniaUrl
-          ? normalizePortalCdnUrl(gp.currentInsigniaUrl, '')
-          : null,
-        nextGrade: gp.nextGrade ? String(gp.nextGrade) : null,
-        nextGradeName: gp.nextGradeName ? String(gp.nextGradeName) : null,
-        nextGradeXp: gp.nextGradeXp !== null && gp.nextGradeXp !== undefined ? Number(gp.nextGradeXp) : null,
-        nextInsigniaUrl: gp.nextInsigniaUrl
-          ? normalizePortalCdnUrl(gp.nextInsigniaUrl, '')
-          : null,
-        remainingXp: Number(gp.remainingXp ?? 0),
-        percentage: Number(gp.percentage ?? 100),
-        tierPercentage: Number(gp.tierPercentage ?? 100),
-        isMaxGrade: Boolean(gp.isMaxGrade),
-        perks: Array.isArray(gp.perks) ? gp.perks.map(String) : [],
-        nextPerks: Array.isArray(gp.nextPerks) ? gp.nextPerks.map(String) : [],
-      }
-    : null;
+  let normalizedGp: RosterMemberDetail['gradeProgression'] = null;
+  if (gp) {
+    const currentXp = Number(gp.currentXp ?? gp.current_xp ?? raw.xp ?? 0);
+    const currentGradeXp = Number(gp.currentGradeXp ?? gp.current_grade_xp ?? 0);
+    const rawNextGradeXp = gp.nextGradeXp ?? gp.next_grade_xp;
+    const nextGradeXp =
+      rawNextGradeXp !== null && rawNextGradeXp !== undefined ? Number(rawNextGradeXp) : null;
+    const isMaxGrade = Boolean(gp.isMaxGrade ?? gp.is_max_grade);
+    const rawTierPct = gp.tierPercentage ?? gp.tier_percentage;
+    const tierPercentage =
+      typeof rawTierPct === 'number' && Number.isFinite(rawTierPct)
+        ? Math.min(100, Math.max(0, rawTierPct))
+        : isMaxGrade
+        ? 100
+        : computeGradeTierPercentage(currentXp, currentGradeXp, nextGradeXp);
+    const rawPct = gp.percentage;
+    const percentage =
+      typeof rawPct === 'number' && Number.isFinite(rawPct) ? rawPct : tierPercentage;
+
+    normalizedGp = {
+      currentGrade: String(gp.currentGrade || gp.current_grade || raw.grade || 'G0'),
+      currentGradeName: String(
+        gp.currentGradeName || gp.current_grade_name || raw.gradeName || 'Grade 0'
+      ),
+      currentXp,
+      currentGradeXp,
+      currentInsigniaUrl: gp.currentInsigniaUrl
+        ? normalizePortalCdnUrl(gp.currentInsigniaUrl, '')
+        : null,
+      nextGrade: gp.nextGrade ? String(gp.nextGrade) : null,
+      nextGradeName: gp.nextGradeName ? String(gp.nextGradeName) : null,
+      nextGradeXp,
+      nextInsigniaUrl: gp.nextInsigniaUrl
+        ? normalizePortalCdnUrl(gp.nextInsigniaUrl, '')
+        : null,
+      remainingXp: Number(gp.remainingXp ?? gp.remaining_xp ?? 0),
+      percentage,
+      tierPercentage,
+      isMaxGrade,
+      perks: Array.isArray(gp.perks) ? gp.perks.map(String) : [],
+      nextPerks: Array.isArray(gp.nextPerks) ? gp.nextPerks.map(String) : [],
+    };
+  }
 
   const adminPositions = Array.isArray(raw.adminPositions ?? raw.admin_positions)
     ? (raw.adminPositions ?? raw.admin_positions).map(String).filter(Boolean)

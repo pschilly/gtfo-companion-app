@@ -49,7 +49,7 @@ import { ShareLinkButton } from '../../components/ShareLinkButton';
 import { AugmenteeBadge } from '../../components/SortieAarWorkbench';
 import { STATIC_CONFIG } from '../../config/constants';
 import { useApp } from '../../context/AppContext';
-import { GTFO_GRADE_META } from '../../data/portalData';
+import { computeGradeTierPercentage, GTFO_GRADE_META } from '../../data/portalData';
 import { fetchRosterMemberDetail } from '../../services/taskforceService';
 import {
   MemberGradeLevel,
@@ -372,14 +372,24 @@ export const RosterMemberDetailView: React.FC<RosterMemberDetailViewProps> = ({
 
   const xpProgressPercent = useMemo(() => {
     if (!gradeProgression) return 0;
-    if (gradeProgression.isMaxGrade) return 100;
-    if (typeof gradeProgression.tierPercentage === 'number' && gradeProgression.tierPercentage > 0) {
-      return Math.min(100, Math.max(4, gradeProgression.tierPercentage));
+    if (
+      gradeProgression.isMaxGrade ||
+      gradeProgression.nextGradeXp === null ||
+      gradeProgression.nextGradeXp === undefined
+    ) {
+      return 100;
     }
-    if (typeof gradeProgression.percentage === 'number' && gradeProgression.percentage > 0) {
-      return Math.min(100, Math.max(4, gradeProgression.percentage));
+    if (
+      typeof gradeProgression.tierPercentage === 'number' &&
+      Number.isFinite(gradeProgression.tierPercentage)
+    ) {
+      return Math.min(100, Math.max(0, gradeProgression.tierPercentage));
     }
-    return 0;
+    return computeGradeTierPercentage(
+      gradeProgression.currentXp,
+      gradeProgression.currentGradeXp,
+      gradeProgression.nextGradeXp
+    );
   }, [gradeProgression]);
 
   const airframes = detail?.qualifiedAirframes || [];
