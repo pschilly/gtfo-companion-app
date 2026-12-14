@@ -6,7 +6,6 @@ import {
   ArrowDown,
   ArrowSquareOut,
   ArrowsClockwise,
-  ArrowsInSimple,
   ArrowsOutSimple,
   ArrowUp,
   Binoculars,
@@ -340,7 +339,6 @@ export const CampaignMissionModal: React.FC<CampaignMissionModalProps> = ({
 
   // Floating draggable / collapsible window state (matching FloatingToolWindow)
   const [minimized, setMinimized] = useState(false);
-  const [compactSize, setCompactSize] = useState(false);
   const [pos, setPos] = useState<{ x: number; y: number }>(() => {
     if (typeof window === 'undefined') return { x: 48, y: 56 };
     const defaultW = Math.min(1080, window.innerWidth - 32);
@@ -395,7 +393,7 @@ export const CampaignMissionModal: React.FC<CampaignMissionModalProps> = ({
       window.removeEventListener('mouseup', handleUp);
       window.removeEventListener('resize', clampToViewport);
     };
-  }, [minimized, compactSize]);
+  }, [minimized]);
 
   // Inline Markdown Editing State (Council & Super Admin)
   const [inlineEditKey, setInlineEditKey] = useState<
@@ -971,9 +969,7 @@ export const CampaignMissionModal: React.FC<CampaignMissionModalProps> = ({
         className={`fixed flex flex-col bg-stone-900/95 backdrop-blur-md border border-stone-700/90 shadow-[0_24px_70px_rgba(0,0,0,0.85)] overflow-hidden transition-[width,height,border-radius] duration-150 ${
           minimized
             ? 'w-[440px] max-w-[92vw] rounded-2xl'
-            : compactSize
-              ? 'w-[720px] max-w-[94vw] h-[74vh] max-h-[760px] rounded-2xl'
-              : 'w-[1080px] max-w-[95vw] h-[86vh] max-h-[880px] rounded-3xl'
+            : 'w-[1080px] max-w-[95vw] h-[86vh] max-h-[880px] rounded-3xl'
         }`}
       >
         {/* ==================== DRAGGABLE WINDOW HEADER ==================== */}
@@ -1136,19 +1132,6 @@ export const CampaignMissionModal: React.FC<CampaignMissionModalProps> = ({
                     <span className="hidden sm:inline">Open on Map</span>
                   </button>
                 )}
-
-                <button
-                  type="button"
-                  onClick={() => setCompactSize((c) => !c)}
-                  className="p-2 rounded-xl bg-stone-900 hover:bg-stone-800 border border-stone-800 text-stone-400 hover:text-stone-100 transition-colors cursor-pointer"
-                  title={compactSize ? 'Expand to Wide View' : 'Compact Reference Size'}
-                >
-                  {compactSize ? (
-                    <ArrowsOutSimple className="w-4 h-4" />
-                  ) : (
-                    <ArrowsInSimple className="w-4 h-4" />
-                  )}
-                </button>
               </>
             )}
 

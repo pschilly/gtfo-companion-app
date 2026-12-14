@@ -3,6 +3,7 @@ import {
   AirplaneInFlight,
   ArrowsClockwise,
   CalendarBlank,
+  CaretRight,
   Clock,
   Crosshair,
   Funnel,
@@ -14,7 +15,16 @@ import {
 import { useApp } from '../context/AppContext';
 import { fetchPlayerSorties } from '../services/statisticsService';
 import { PlayerSortieRecord, StatisticsServerOption } from '../types';
+import { DateRangePicker } from './DateRangePicker';
 import { PaginationBar } from './PaginationBar';
+import { UnitPositionMultiSelect } from './UnitPositionMultiSelect';
+import {
+  formatSortieDuration,
+  formatSortieTimeOnly,
+  formatSortieTimestamp,
+  renderSortieOutcomeBadge,
+  SortieDetailModal,
+} from './SortieDetailModal';
 
 export interface PlayerSortiesSectionProps {
   memberId?: number;
@@ -28,105 +38,6 @@ export interface PlayerSortiesSectionProps {
 }
 
 const PAGE_SIZE = 10;
-
-function formatSortieDuration(seconds: number | null | undefined): string {
-  if (seconds === null || seconds === undefined || !Number.isFinite(seconds) || seconds <= 0) {
-    return '—';
-  }
-  const total = Math.round(seconds);
-  const hrs = Math.floor(total / 3600);
-  const mins = Math.floor((total % 3600) / 60);
-  const secs = total % 60;
-  if (hrs > 0) return `${hrs}h ${mins}m`;
-  if (mins > 0) return `${mins}m`;
-  return `${secs}s`;
-}
-
-function formatSortieTimestamp(iso: string | null | undefined): string {
-  if (!iso) return 'Unknown';
-  const parsed = new Date(iso);
-  if (Number.isNaN(parsed.getTime())) return iso;
-  return parsed.toLocaleString(undefined, {
-    year: 'numeric',
-    month: 'short',
-    day: 'numeric',
-    hour: '2-digit',
-    minute: '2-digit',
-  });
-}
-
-function formatSortieTimeOnly(iso: string | null | undefined): string {
-  if (!iso) return 'In Flight';
-  const parsed = new Date(iso);
-  if (Number.isNaN(parsed.getTime())) return iso;
-  return parsed.toLocaleTimeString(undefined, {
-    hour: '2-digit',
-    minute: '2-digit',
-  });
-}
-
-function renderOutcomeBadge(outcome: string): React.ReactNode {
-  const normalized = (outcome || 'completed').toLowerCase();
-  const styles: Record<string, { label: string; cls: string }> = {
-    landed: {
-      label: 'Landed',
-      cls: 'bg-emerald-500/15 text-emerald-300 border-emerald-500/40',
-    },
-    landing: {
-      label: 'Landed',
-      cls: 'bg-emerald-500/15 text-emerald-300 border-emerald-500/40',
-    },
-    active: {
-      label: 'In Flight',
-      cls: 'bg-sky-500/15 text-sky-300 border-sky-500/40',
-    },
-    ejected: {
-      label: 'Ejected',
-      cls: 'bg-amber-500/15 text-amber-300 border-amber-500/40',
-    },
-    eject: {
-      label: 'Ejected',
-      cls: 'bg-amber-500/15 text-amber-300 border-amber-500/40',
-    },
-    crashed: {
-      label: 'Crashed',
-      cls: 'bg-rose-500/15 text-rose-300 border-rose-500/40',
-    },
-    crash: {
-      label: 'Crashed',
-      cls: 'bg-rose-500/15 text-rose-300 border-rose-500/40',
-    },
-    kia: {
-      label: 'KIA',
-      cls: 'bg-rose-500/20 text-rose-300 border-rose-500/45',
-    },
-    pilot_dead: {
-      label: 'KIA',
-      cls: 'bg-rose-500/20 text-rose-300 border-rose-500/45',
-    },
-    disconnect: {
-      label: 'Disconnect',
-      cls: 'bg-slate-800/80 text-slate-300 border-slate-600/70',
-    },
-    completed: {
-      label: 'Completed',
-      cls: 'bg-stone-800 text-stone-300 border-stone-700',
-    },
-  };
-
-  const badge = styles[normalized] || {
-    label: outcome || 'Completed',
-    cls: 'bg-stone-800 text-stone-300 border-stone-700',
-  };
-
-  return (
-    <span
-      className={`inline-flex items-center px-2 py-0.5 rounded-full text-[11px] font-semibold border whitespace-nowrap ${badge.cls}`}
-    >
-      {badge.label}
-    </span>
-  );
-}
 
 function buildCombatBreakdownTitle(sortie: PlayerSortieRecord): string {
   const parts: string[] = [];
@@ -155,7 +66,7 @@ export const PlayerSortiesSection: React.FC<PlayerSortiesSectionProps> = ({
   const { settings, userSession } = useApp();
 
   const [selectedServer, setSelectedServer] = useState(defaultServer);
-  const [selectedAirframe, setSelectedAirframe] = useState('');
+  const [selectedAirframes, setSelectedAirframes] = useState<string[]>([]);
   const [dateFrom, setDateFrom] = useState('');
   const [dateTo, setDateTo] = useState('');
   const [currentPage, setCurrentPage] = useState(1);
@@ -169,6 +80,10 @@ export const PlayerSortiesSection: React.FC<PlayerSortiesSectionProps> = ({
   const [isLoading, setIsLoading] = useState(true);
   const [isRefreshing, setIsRefreshing] = useState(false);
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
+  const [selectedSortie, setSelectedSortie] = useState<{
+    sortie: PlayerSortieRecord;
+    serverLabel: string;
+  } | null>(null);
   const requestIdRef = useRef(0);
 
   useEffect(() => {
@@ -206,7 +121,7 @@ export const PlayerSortiesSection: React.FC<PlayerSortiesSectionProps> = ({
             memberId,
             discordId,
             serverName: selectedServer || undefined,
-            airframe: selectedAirframe || undefined,
+            airframes: selectedAirframes.length > 0 ? selectedAirframes : undefined,
             dateFrom: dateFrom || undefined,
             dateTo: dateTo || undefined,
             limit: PAGE_SIZE,
@@ -249,7 +164,7 @@ export const PlayerSortiesSection: React.FC<PlayerSortiesSectionProps> = ({
       discordId,
       hasUcid,
       memberId,
-      selectedAirframe,
+      selectedAirframes,
       selectedServer,
       settings.memberPortalApiUrl,
       userSession?.accessToken,
@@ -273,11 +188,13 @@ export const PlayerSortiesSection: React.FC<PlayerSortiesSectionProps> = ({
     return Array.from(merged.entries()).map(([value, label]) => ({ value, label }));
   }, [apiServers, serverOptions]);
 
-  const hasActiveFilters = Boolean(selectedServer || selectedAirframe || dateFrom || dateTo);
+  const hasActiveFilters = Boolean(
+    selectedServer || selectedAirframes.length > 0 || dateFrom || dateTo
+  );
 
   const handleClearFilters = () => {
     setSelectedServer('');
-    setSelectedAirframe('');
+    setSelectedAirframes([]);
     setDateFrom('');
     setDateTo('');
     setCurrentPage(1);
@@ -333,7 +250,7 @@ export const PlayerSortiesSection: React.FC<PlayerSortiesSectionProps> = ({
       ) : (
         <>
           {/* Filters */}
-          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3 rounded-xl border border-stone-800/90 bg-stone-950/60 p-3.5">
+          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3 rounded-xl border border-stone-800/90 bg-stone-950/60 p-3.5">
             <label className="space-y-1">
               <span className="flex items-center gap-1 text-[11px] font-semibold uppercase tracking-wider text-stone-400">
                 <HardDrives className="w-3.5 h-3.5 text-sky-400" />
@@ -356,61 +273,36 @@ export const PlayerSortiesSection: React.FC<PlayerSortiesSectionProps> = ({
               </select>
             </label>
 
-            <label className="space-y-1">
+            <div className="space-y-1">
               <span className="flex items-center gap-1 text-[11px] font-semibold uppercase tracking-wider text-stone-400">
                 <Funnel className="w-3.5 h-3.5 text-amber-400" />
-                Airframe
+                Unit / Position
               </span>
-              <select
-                value={selectedAirframe}
-                onChange={(e) => {
-                  setSelectedAirframe(e.target.value);
+              <UnitPositionMultiSelect
+                options={airframes}
+                value={selectedAirframes}
+                onChange={(next) => {
+                  setSelectedAirframes(next);
                   setCurrentPage(1);
                 }}
-                className="w-full h-9 px-2.5 rounded-lg bg-stone-900 border border-stone-800 text-xs text-stone-200 focus:outline-none focus:border-amber-500/60"
-              >
-                <option value="">All Airframes</option>
-                {airframes.map((af) => (
-                  <option key={af} value={af}>
-                    {af}
-                  </option>
-                ))}
-              </select>
-            </label>
+                placeholder="All Units / Positions"
+              />
+            </div>
 
-            <label className="space-y-1">
+            <div className="space-y-1">
               <span className="flex items-center gap-1 text-[11px] font-semibold uppercase tracking-wider text-stone-400">
                 <CalendarBlank className="w-3.5 h-3.5 text-emerald-400" />
-                Date From
+                Date Range
               </span>
-              <input
-                type="date"
-                value={dateFrom}
-                max={dateTo || undefined}
-                onChange={(e) => {
-                  setDateFrom(e.target.value);
+              <DateRangePicker
+                value={{ from: dateFrom, to: dateTo }}
+                onChange={(next) => {
+                  setDateFrom(next.from);
+                  setDateTo(next.to);
                   setCurrentPage(1);
                 }}
-                className="w-full h-9 px-2.5 rounded-lg bg-stone-900 border border-stone-800 text-xs text-stone-200 focus:outline-none focus:border-amber-500/60"
               />
-            </label>
-
-            <label className="space-y-1">
-              <span className="flex items-center gap-1 text-[11px] font-semibold uppercase tracking-wider text-stone-400">
-                <CalendarBlank className="w-3.5 h-3.5 text-emerald-400" />
-                Date To
-              </span>
-              <input
-                type="date"
-                value={dateTo}
-                min={dateFrom || undefined}
-                onChange={(e) => {
-                  setDateTo(e.target.value);
-                  setCurrentPage(1);
-                }}
-                className="w-full h-9 px-2.5 rounded-lg bg-stone-900 border border-stone-800 text-xs text-stone-200 focus:outline-none focus:border-amber-500/60"
-              />
-            </label>
+            </div>
           </div>
 
           {!dcsAvailable && (
@@ -438,7 +330,7 @@ export const PlayerSortiesSection: React.FC<PlayerSortiesSectionProps> = ({
               <p className="text-sm font-semibold text-stone-300">No sorties found</p>
               <p className="text-xs text-stone-400">
                 {hasActiveFilters
-                  ? 'Try adjusting or clearing your server, airframe, or date range filters.'
+                  ? 'Try adjusting or clearing your server, unit/position, or date range filters.'
                   : 'No recorded flight sorties were returned for this pilot yet.'}
               </p>
             </div>
@@ -450,11 +342,12 @@ export const PlayerSortiesSection: React.FC<PlayerSortiesSectionProps> = ({
                     <tr className="border-b border-stone-800 bg-stone-950/90 text-[11px] font-semibold uppercase tracking-wider text-stone-400">
                       <th className="py-2.5 px-3.5">Date / Window</th>
                       <th className="py-2.5 px-3.5">Server &amp; Mission</th>
-                      <th className="py-2.5 px-3.5">Airframe</th>
+                      <th className="py-2.5 px-3.5">Unit / Position</th>
                       <th className="py-2.5 px-3.5">Duration</th>
                       <th className="py-2.5 px-3.5">Route</th>
                       <th className="py-2.5 px-3.5">Combat</th>
                       <th className="py-2.5 px-3.5 text-right">Outcome</th>
+                      <th className="py-2.5 px-3.5 text-right">Debrief</th>
                     </tr>
                   </thead>
                   <tbody className="divide-y divide-stone-800/75">
@@ -468,7 +361,8 @@ export const PlayerSortiesSection: React.FC<PlayerSortiesSectionProps> = ({
                       return (
                         <tr
                           key={sortie.id}
-                          className="hover:bg-stone-900/60 transition-colors align-middle"
+                          onClick={() => setSelectedSortie({ sortie, serverLabel })}
+                          className="hover:bg-stone-900/60 transition-colors align-middle cursor-pointer group"
                         >
                           <td className="py-2.5 px-3.5 whitespace-nowrap">
                             <div className="font-medium text-stone-200">
@@ -515,6 +409,9 @@ export const PlayerSortiesSection: React.FC<PlayerSortiesSectionProps> = ({
                                 <span className="inline-flex items-center gap-1 text-[10px] font-mono text-cyan-300">
                                   <GasPump className="w-3 h-3 shrink-0" />
                                   {sortie.refuelings} AAR
+                                  {(sortie.total_fuel_taken_lbs ?? 0) > 0
+                                    ? ` · ${sortie.total_fuel_taken_lbs!.toLocaleString()} lbs`
+                                    : ''}
                                 </span>
                               )}
                             </div>
@@ -540,7 +437,21 @@ export const PlayerSortiesSection: React.FC<PlayerSortiesSectionProps> = ({
                           </td>
 
                           <td className="py-2.5 px-3.5 text-right whitespace-nowrap">
-                            {renderOutcomeBadge(sortie.outcome)}
+                            {renderSortieOutcomeBadge(sortie.outcome)}
+                          </td>
+
+                          <td className="py-2.5 px-3.5 text-right whitespace-nowrap">
+                            <button
+                              type="button"
+                              onClick={(e) => {
+                                e.stopPropagation();
+                                setSelectedSortie({ sortie, serverLabel });
+                              }}
+                              className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-stone-900 group-hover:bg-stone-800 border border-stone-700/80 group-hover:border-amber-500/40 text-[11px] font-semibold text-stone-300 group-hover:text-amber-300 transition-colors cursor-pointer"
+                            >
+                              <span>Open</span>
+                              <CaretRight className="w-3 h-3" />
+                            </button>
                           </td>
                         </tr>
                       );
@@ -560,6 +471,12 @@ export const PlayerSortiesSection: React.FC<PlayerSortiesSectionProps> = ({
           )}
         </>
       )}
+
+      <SortieDetailModal
+        sortie={selectedSortie?.sortie ?? null}
+        serverLabel={selectedSortie?.serverLabel}
+        onClose={() => setSelectedSortie(null)}
+      />
     </section>
   );
 };

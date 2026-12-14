@@ -3182,8 +3182,64 @@ export interface StatisticsOverviewResponse {
   };
 }
 
+export interface PlayerSortieKillEvent {
+  id: string | null;
+  time: string | null;
+  target_type: string | null;
+  target_cat: string | null;
+  weapon: string | null;
+  place: string | null;
+  is_pvp: boolean;
+  is_teamkill: boolean;
+}
+
+export interface PlayerSortieRefuelingEvent {
+  id: string | null;
+  time: string | null;
+  tanker: string | null;
+  fuel_taken_lbs: number | null;
+  transfer_time_seconds: number | null;
+  transfer_complete: boolean | null;
+  total_fuel_lbs: number | null;
+  gauge_from: number | null;
+  gauge_to: number | null;
+  external_bags: boolean | null;
+}
+
+export interface PlayerSortieWeaponSummary {
+  weapon: string;
+  shots: number;
+  hits: number;
+  kills: number;
+}
+
+export interface PlayerSortieFuelMeta {
+  lbs: number | null;
+  total_lbs: number | null;
+  secs: number | null;
+  gauge_from: number | null;
+  gauge_to: number | null;
+  bags: boolean | null;
+}
+
+export interface PlayerSortieTimelineEvent {
+  id: string | null;
+  time: string | null;
+  event: string;
+  target_type: string | null;
+  target_cat: string | null;
+  weapon: string | null;
+  place: string | null;
+  comment: string | null;
+  is_pvp: boolean;
+  is_teamkill: boolean;
+  fuel_meta: PlayerSortieFuelMeta | null;
+}
+
 export interface PlayerSortieRecord {
   id: string;
+  mission_id?: number | null;
+  side?: string | null;
   server_name: string | null;
   mission_name: string | null;
   theatre: string | null;
@@ -3208,6 +3264,13 @@ export interface PlayerSortieRecord {
   kills_sams: number;
   teamkills: number;
   refuelings?: number;
+  total_fuel_taken_lbs?: number;
+  shots_fired?: number;
+  hits_landed?: number;
+  kill_events?: PlayerSortieKillEvent[];
+  refueling_events?: PlayerSortieRefuelingEvent[];
+  weapons_employed?: PlayerSortieWeaponSummary[];
+  timeline_events?: PlayerSortieTimelineEvent[];
   outcome: 'landed' | 'active' | 'ejected' | 'crashed' | 'kia' | 'disconnect' | 'completed' | string;
 }
 
