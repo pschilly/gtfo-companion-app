@@ -2,6 +2,17 @@
 
 All notable changes to the GTFO Companion App are documented in this file.
 
+## [0.0.43] - 2026-12-15
+- **LSO & RSO Grading Board Upgrades**:
+  - Added personal **LSO Board**, **RSO Board**, and **Sortie Log** sub-tabs directly inside **Your Dossier → Flight Log** and **Roster Member Detail**, grouped by airframe for quick individual grading review.
+  - Upgraded the **LSO & RSO Grading Boards** with custom **Date Range Picker** presets, period-over-period average comparisons (`This Month vs Last`, `This Quarter vs Last`, `This Year vs Last`, `All Time`) with delta indicators, and configurable pass/trap display limits (`10`, `15`, `20`, `25`).
+- **Event Calendar Expansion & Attendance Management**:
+  - Added full creation and editing support for non-sortie calendar events (Meetings, Community, Administrative, and more) with recurring schedules, XP rewards, Discord channel/role pings, a custom **Date & Time Picker**, and Discord event cover image cropping.
+  - Added an interactive **Event Attendance** panel with RSVP presence toggles, walk-in roster member lookup, and XP reward awarding.
+  - Extracted and streamlined the **Training Mission** creation/edit modal across **Event Calendar** and **Training Missions**.
+- **24-Hour Sortie Check-In Banner**:
+  - Added a live **Upcoming Sortie Check-In Banner** on **Home** featuring real-time T-minus countdowns, one-click sortie check-in, and direct DTC cartridge, JF-17 airspace, and PDF kneeboard download/install actions.
+
 ## [0.0.42] - 2026-12-14
 - **Dark Mode Flight Plan Kneeboards & Export Modal** *(Credit: **OneAway**)*:
   - Added **Dark Mode / Light Mode** flight plan kneeboard & PDF export themes *(special thanks to **OneAway** for the dark mode flight plan kneeboards)*.
