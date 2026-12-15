@@ -47,9 +47,11 @@ import {
   UserList,
   UsersFour,
   Warehouse,
+  X,
 } from '@phosphor-icons/react';
 import { STATIC_CONFIG } from '../config/constants';
 import { useApp } from '../context/AppContext';
+import { isTauriRuntime } from '../services/tauriBridge';
 import { CampaignSubTab, CompanionSectionKey, NavigationTab, StatisticsSubTab } from '../types';
 import { partitionMemberCertificates } from '../utils/qualifications';
 import { getCampaignTotalIntelCount } from '../views/campaigns/utils';
@@ -58,7 +60,13 @@ import { LogoutConfirmModal } from './LogoutConfirmModal';
 
 const SIDEBAR_COLLAPSED_KEY = 'gtfo_sidebar_collapsed_v1';
 
-export const Sidebar: React.FC = () => {
+interface SidebarProps {
+  mobileOpen?: boolean;
+  onCloseMobile?: () => void;
+}
+
+export const Sidebar: React.FC<SidebarProps> = ({ mobileOpen = false, onCloseMobile }) => {
+  const isDesktop = isTauriRuntime();
   const {
     activeTab,
     setActiveTab,
@@ -124,6 +132,11 @@ export const Sidebar: React.FC = () => {
       localStorage.setItem(SIDEBAR_COLLAPSED_KEY, String(next));
       return next;
     });
+  };
+  const effectiveCollapsed = mobileOpen ? false : isCollapsed;
+  const navigateToTab = (tab: NavigationTab) => {
+    setActiveTab(tab);
+    onCloseMobile?.();
   };
   // User manual collapse/expand overrides (collapsed by default unless active tab is inside)
   const [sectionOpenOverrides, setSectionOpenOverrides] = useState<Record<string, boolean>>({});
@@ -430,17 +443,21 @@ export const Sidebar: React.FC = () => {
       title: 'S4 - Logistics',
       icon: <Warehouse className="w-4 h-4" />,
       items: [
-        {
-          id: 'library',
-          sectionKey: 'assets',
-          label: 'Asset Manager',
-          icon: <Package className="w-[18px] h-[18px]" />,
-          badge: outdatedAssets.length > 0 ? outdatedAssets.length : totalAssetsCount,
-          badgeColor:
-            outdatedAssets.length > 0
-              ? 'bg-amber-500 text-stone-950 font-bold animate-pulse'
-              : 'bg-stone-800 text-stone-300',
-        },
+        ...(isDesktop
+          ? [
+              {
+                id: 'library' as NavigationTab,
+                sectionKey: 'assets' as CompanionSectionKey,
+                label: 'Asset Manager',
+                icon: <Package className="w-[18px] h-[18px]" />,
+                badge: outdatedAssets.length > 0 ? outdatedAssets.length : totalAssetsCount,
+                badgeColor:
+                  outdatedAssets.length > 0
+                    ? 'bg-amber-500 text-stone-950 font-bold animate-pulse'
+                    : 'bg-stone-800 text-stone-300',
+              },
+            ]
+          : []),
         {
           id: 'hero_images',
           label: 'Hero Gallery',
@@ -513,15 +530,27 @@ export const Sidebar: React.FC = () => {
       : null;
 
   return (
-    <aside
-      ref={sidebarRef}
-      className={`${
-        isCollapsed ? 'w-[68px]' : 'w-[272px]'
-      } bg-stone-950/95 border-r border-stone-800/80 flex flex-col justify-between shrink-0 select-none transition-all duration-200 relative z-50`}
-    >
-      {/* Top Community Branding Header */}
-      <div className="flex-1 flex flex-col min-h-0">
-        {isCollapsed ? (
+    <>
+      {mobileOpen && (
+        <div
+          onClick={() => onCloseMobile?.()}
+          className="fixed inset-0 z-[65] bg-black/65 backdrop-blur-sm lg:hidden"
+          aria-hidden="true"
+        />
+      )}
+      <aside
+        ref={sidebarRef}
+        className={`${
+          mobileOpen
+            ? 'fixed inset-y-0 left-0 z-[70] flex w-[280px] max-w-[85vw] lg:static'
+            : 'hidden lg:flex'
+        } ${
+          effectiveCollapsed ? 'lg:w-[68px]' : 'lg:w-[272px]'
+        } bg-stone-950/95 border-r border-stone-800/80 flex flex-col justify-between shrink-0 select-none transition-all duration-200 relative z-50`}
+      >
+        {/* Top Community Branding Header */}
+        <div className="flex-1 flex flex-col min-h-0">
+          {effectiveCollapsed ? (
           <div className="h-16 px-2 border-b border-stone-800/80 flex items-center justify-center shrink-0">
             <button
               type="button"
@@ -549,35 +578,44 @@ export const Sidebar: React.FC = () => {
               </div>
               <div className="min-w-0">
                 <div className="font-display font-bold tracking-wide text-base bg-gradient-to-r from-amber-200 via-amber-400 to-amber-200 bg-clip-text text-transparent leading-tight">
-                  GTFO Companion
+                  {isDesktop ? 'GTFO Companion' : 'GTFO Member Portal'}
                 </div>
-                {/* <p className="text-[11px] text-stone-500 truncate uppercase tracking-wider mt-0.5">
-                  Global Task Force Overlord
-                </p> */}
               </div>
             </div>
 
             <button
               type="button"
               onClick={toggleSidebarCollapsed}
-              className="p-1.5 rounded-lg bg-stone-900/80 hover:bg-stone-800 border border-stone-800/90 text-stone-400 hover:text-amber-400 transition-colors shrink-0"
+              className="hidden lg:inline-flex p-1.5 rounded-lg bg-stone-900/80 hover:bg-stone-800 border border-stone-800/90 text-stone-400 hover:text-amber-400 transition-colors shrink-0"
               title="Collapse sidebar"
               aria-label="Collapse sidebar"
             >
               <SidebarSimple className="w-4 h-4" />
             </button>
+
+            {mobileOpen && (
+              <button
+                type="button"
+                onClick={() => onCloseMobile?.()}
+                className="lg:hidden p-1.5 rounded-lg bg-stone-900/80 hover:bg-stone-800 border border-stone-800/90 text-stone-400 hover:text-amber-400 transition-colors shrink-0"
+                title="Close menu"
+                aria-label="Close navigation menu"
+              >
+                <X className="w-4 h-4" />
+              </button>
+            )}
           </div>
         )}
 
         {/* Navigation Links — Styled after kb.globaltaskforceoverlord.org left-border list */}
         <nav
           className={`flex-1 ${
-            isCollapsed
+            effectiveCollapsed
               ? 'overflow-visible py-3 px-2 space-y-1.5'
               : 'overflow-y-auto overflow-x-hidden p-4 space-y-4'
           }`}
         >
-          {isCollapsed ? (
+          {effectiveCollapsed ? (
             <>
               {/* Expand Sidebar & Standalone Home / Event Calendar Icon Buttons */}
               <div className="space-y-1.5">
@@ -903,7 +941,7 @@ export const Sidebar: React.FC = () => {
               {/* Standalone Home & Event Calendar Navigation Items */}
               <div className="mb-1 space-y-1">
                 <button
-                  onClick={() => setActiveTab('home')}
+                  onClick={() => navigateToTab('home')}
                   className={`w-full flex items-center justify-between px-3 py-2 rounded-lg text-[15px] transition-all duration-150 relative ${
                     activeTab === 'home'
                       ? 'font-semibold text-amber-400 bg-amber-500/10 shadow-sm'
@@ -920,7 +958,7 @@ export const Sidebar: React.FC = () => {
 
                 {canViewSection('calendar') && (
                   <button
-                    onClick={() => setActiveTab('calendar')}
+                    onClick={() => navigateToTab('calendar')}
                     className={`w-full flex items-center justify-between px-3 py-2 rounded-lg text-[15px] transition-all duration-150 relative ${
                       activeTab === 'calendar'
                         ? 'font-semibold text-amber-400 bg-amber-500/10 shadow-sm'
@@ -940,7 +978,7 @@ export const Sidebar: React.FC = () => {
                   <button
                     onClick={() => {
                       setSelectedAnnouncementId(null);
-                      setActiveTab('news');
+                      navigateToTab('news');
                     }}
                     className={`w-full flex items-center justify-between px-3 py-2 rounded-lg text-[15px] transition-all duration-150 relative ${
                       activeTab === 'news'
@@ -959,7 +997,7 @@ export const Sidebar: React.FC = () => {
 
                 {canViewSection('servers') && (
                   <button
-                    onClick={() => setActiveTab('servers')}
+                    onClick={() => navigateToTab('servers')}
                     className={`w-full flex items-center justify-between px-3 py-2 rounded-lg text-[15px] transition-all duration-150 relative ${
                       activeTab === 'servers'
                         ? 'font-semibold text-amber-400 bg-amber-500/10 shadow-sm'
@@ -1042,7 +1080,7 @@ export const Sidebar: React.FC = () => {
                               <button
                                 onClick={() => {
                                   if (item.id === 'roster') setSelectedRosterMemberId(null);
-                                  if (item.id) setActiveTab(item.id);
+                                  if (item.id) navigateToTab(item.id);
                                 }}
                                 className={`w-full flex items-center justify-between gap-2 px-3 py-2 rounded-lg text-[15px] transition-all duration-150 relative ${
                                   isActive
@@ -1080,7 +1118,7 @@ export const Sidebar: React.FC = () => {
                                           type="button"
                                           onClick={() => {
                                             setActiveCampaignSubTab(sub.subTab);
-                                            setActiveTab('campaigns');
+                                            navigateToTab('campaigns');
                                           }}
                                           className={`w-full flex items-center justify-between px-2.5 py-1.5 rounded-lg text-sm transition-all ${
                                             isSubActive
@@ -1121,7 +1159,7 @@ export const Sidebar: React.FC = () => {
                                             type="button"
                                             onClick={() => {
                                               setSelectedTrainingMapId(tm.id);
-                                              setActiveTab('training_maps');
+                                              navigateToTab('training_maps');
                                             }}
                                             className={`w-full flex items-center justify-between px-2.5 py-1.5 rounded-lg text-sm transition-all ${
                                               isSubActive
@@ -1163,7 +1201,7 @@ export const Sidebar: React.FC = () => {
                                           type="button"
                                           onClick={() => {
                                             setActiveStatisticsSubTab(sub.subTab);
-                                            setActiveTab('statistics');
+                                            navigateToTab('statistics');
                                           }}
                                           className={`w-full flex items-center justify-between px-2.5 py-1.5 rounded-lg text-sm transition-all ${
                                             isSubActive
@@ -1201,11 +1239,23 @@ export const Sidebar: React.FC = () => {
       </div>
 
       {/* Bottom Section: Settings Action + Member Identity Card */}
-      {isCollapsed ? (
+      {effectiveCollapsed ? (
         <div className="p-2 space-y-2.5 border-t border-stone-800/80 bg-stone-950 shrink-0 flex flex-col items-center">
+          {!isDesktop && (
+            <a
+              href={STATIC_CONFIG.desktopDownloadUrl}
+              target="_blank"
+              rel="noreferrer"
+              title="Download GTFO Companion Desktop App"
+              aria-label="Download Desktop App"
+              className="w-10 h-10 mx-auto rounded-xl bg-amber-500/10 hover:bg-amber-500/20 border border-amber-500/30 text-amber-300 flex items-center justify-center transition-colors"
+            >
+              <ArrowSquareOut className="w-4 h-4" />
+            </a>
+          )}
           {/* Collapsed Settings Icon Button */}
           <button
-            onClick={() => setActiveTab('settings')}
+            onClick={() => navigateToTab('settings')}
             className={`w-10 h-10 mx-auto rounded-xl border flex items-center justify-center transition-all group ${
               activeTab === 'settings'
                 ? 'bg-amber-500/20 border-amber-500/50 text-amber-300 shadow-md shadow-amber-500/10'
@@ -1258,9 +1308,22 @@ export const Sidebar: React.FC = () => {
         </div>
       ) : (
         <div className="p-3 space-y-3 border-t border-stone-800/80 bg-stone-950 shrink-0">
+          {!isDesktop && (
+            <a
+              href={STATIC_CONFIG.desktopDownloadUrl}
+              target="_blank"
+              rel="noreferrer"
+              className="w-full px-3 py-2 rounded-xl bg-amber-500/10 hover:bg-amber-500/20 border border-amber-500/30 text-amber-300 text-xs font-semibold flex items-center justify-between transition-colors"
+              title="Download Windows Desktop App for DCS Mod/Livery Sync & One-Click Launch"
+            >
+              <span>Get Desktop App</span>
+              <ArrowSquareOut className="w-3.5 h-3.5 shrink-0" />
+            </a>
+          )}
+
           {/* Settings Navigation Button */}
           <button
-            onClick={() => setActiveTab('settings')}
+            onClick={() => navigateToTab('settings')}
             className={`w-full p-2.5 rounded-xl border flex items-center justify-between text-xs transition-all group ${
               activeTab === 'settings'
                 ? 'bg-amber-500/20 border-amber-500/50 text-amber-300 shadow-md shadow-amber-500/10'
@@ -1370,5 +1433,6 @@ export const Sidebar: React.FC = () => {
         fallbackAvatarUrl={secondaryAvatarUrl}
       />
     </aside>
+    </>
   );
 };

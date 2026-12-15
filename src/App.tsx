@@ -10,7 +10,7 @@ import { RepairPromptModal } from './components/RepairPromptModal';
 import { Sidebar } from './components/Sidebar';
 import { TopBar } from './components/TopBar';
 import { AppProvider, useApp } from './context/AppContext';
-import { openExternalUrl } from './services/tauriBridge';
+import { isTauriRuntime, openExternalUrl } from './services/tauriBridge';
 import { CompanionSectionKey, NavigationTab } from './types';
 import { AirframesView } from './views/AirframesView';
 import { AssetManagerView } from './views/AssetManagerView';
@@ -76,13 +76,21 @@ const MainShell: React.FC = () => {
     goBack,
     goForward,
   } = useApp();
+  const isDesktop = isTauriRuntime();
   const [searchQuery, setSearchQuery] = useState('');
+  const [mobileNavOpen, setMobileNavOpen] = useState(false);
   const requiredSection = TAB_SECTION_MAP[activeTab];
   const isTabRestricted = Boolean(requiredSection && !canViewSection(requiredSection));
   const isFullHeightMapView =
     !isTabRestricted &&
     ((activeTab === 'campaigns' && activeCampaignSubTab === 'map') ||
       (activeTab === 'training_maps' && trainingMapsList.length > 0));
+
+  useEffect(() => {
+    if (!isDesktop && (activeTab === 'library' || activeTab === 'liveries' || activeTab === 'mods')) {
+      setActiveTab('home');
+    }
+  }, [isDesktop, activeTab, setActiveTab]);
 
   useEffect(() => {
     const handleDocumentClick = (e: MouseEvent) => {
@@ -169,7 +177,7 @@ const MainShell: React.FC = () => {
   }, [goBack, goForward]);
 
   // Block both login gate and main app when a mandatory update is required
-  if (appUpdate?.available && appUpdate.required) {
+  if (isDesktop && appUpdate?.available && appUpdate.required) {
     return <AppUpdateModal blocking />;
   }
 
@@ -190,17 +198,21 @@ const MainShell: React.FC = () => {
   };
 
   return (
-    <div className="h-screen w-screen flex overflow-hidden bg-stone-950 text-stone-200">
-      <Sidebar />
+    <div className="h-[100dvh] w-screen flex overflow-hidden bg-stone-950 text-stone-200">
+      <Sidebar mobileOpen={mobileNavOpen} onCloseMobile={() => setMobileNavOpen(false)} />
 
       <div className="flex-1 flex flex-col min-w-0 overflow-hidden bg-topo">
-        <TopBar searchQuery={searchQuery} onSearchChange={handleSearchChange} />
+        <TopBar
+          searchQuery={searchQuery}
+          onSearchChange={handleSearchChange}
+          onOpenMobileNav={() => setMobileNavOpen(true)}
+        />
 
         <main
           className={
             isFullHeightMapView
-              ? 'flex-1 overflow-hidden p-3 sm:p-4 flex flex-col min-h-0'
-              : 'flex-1 overflow-y-auto p-4 sm:p-6'
+              ? 'flex-1 overflow-hidden p-2 sm:p-4 flex flex-col min-h-0'
+              : 'flex-1 overflow-y-auto p-3 sm:p-6'
           }
         >
           {isTabRestricted ? (
@@ -249,9 +261,8 @@ const MainShell: React.FC = () => {
               {activeTab === 'service_record' && <ServiceRecordView />}
               {activeTab === 'campaigns' && <CampaignsView />}
               {activeTab === 'atc' && <AtcView />}
-              {(activeTab === 'library' || activeTab === 'liveries' || activeTab === 'mods') && (
-                <AssetManagerView searchQuery={searchQuery} />
-              )}
+              {(activeTab === 'library' || activeTab === 'liveries' || activeTab === 'mods') &&
+                (isDesktop ? <AssetManagerView searchQuery={searchQuery} /> : <HomeView />)}
               {activeTab === 'hero_images' && <HeroGalleryManageView />}
               {activeTab === 'awards_manage' && <AwardsManageView />}
               {activeTab === 'admin_campaign_assets' && (
@@ -268,12 +279,12 @@ const MainShell: React.FC = () => {
         </main>
       </div>
 
-      <AssetDetailsModal />
-      <ManualDownloadModal />
-      <RepairPromptModal />
+      {isDesktop && <AssetDetailsModal />}
+      {isDesktop && <ManualDownloadModal />}
+      {isDesktop && <RepairPromptModal />}
       <LoginModal />
-      <PathOnboardingModal />
-      <AppUpdateModal />
+      {isDesktop && <PathOnboardingModal />}
+      {isDesktop && <AppUpdateModal />}
       <BugReportModal />
     </div>
   );

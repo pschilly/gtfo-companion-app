@@ -74,9 +74,9 @@ export const CampaignMapHudFooter: React.FC<CampaignMapHudFooterProps> = ({
       : '---';
 
   return (
-    <div className="px-3 py-2 bg-[#110f0d] border-t border-stone-800 flex flex-wrap justify-between items-center gap-3 select-none">
+    <div className="px-2.5 sm:px-3 py-2 bg-[#110f0d] border-t border-stone-800 flex flex-wrap justify-between items-center gap-1.5 sm:gap-3 select-none">
       {/* Left Prefixed Read-Only Coordinates Bar */}
-      <div className="flex flex-wrap items-center gap-3">
+      <div className="flex flex-wrap items-center gap-1.5 sm:gap-3">
         <button
           type="button"
           onClick={onToggleCoordMode}
@@ -84,18 +84,18 @@ export const CampaignMapHudFooter: React.FC<CampaignMapHudFooterProps> = ({
           className="flex items-center bg-stone-900 border border-stone-700/80 rounded-lg overflow-hidden shadow-sm hover:border-stone-500 transition cursor-pointer"
         >
           <span
-            className={`px-2.5 py-1.5 bg-stone-950/70 border-r border-stone-800 font-semibold text-xs ${
+            className={`px-2 sm:px-2.5 py-1.5 bg-stone-950/70 border-r border-stone-800 font-semibold text-xs ${
               coordMode === 'ddm' ? 'text-emerald-400' : 'text-sky-400'
             }`}
           >
             {coordMode === 'ddm' ? 'LLDM' : 'LLDMS'}
           </span>
-          <span className="px-2.5 py-1.5 text-xs font-mono text-stone-200 min-w-[175px] text-left">
+          <span className="px-2 sm:px-2.5 py-1.5 text-xs font-mono text-stone-200 min-w-[130px] sm:min-w-[175px] text-left">
             {llValue}
           </span>
         </button>
 
-        <div className="flex items-center bg-stone-900 border border-stone-700/80 rounded-lg overflow-hidden shadow-sm">
+        <div className="hidden sm:flex items-center bg-stone-900 border border-stone-700/80 rounded-lg overflow-hidden shadow-sm">
           <span className="px-2.5 py-1.5 bg-stone-950/70 border-r border-stone-800 font-semibold text-xs text-amber-400">
             MGRS
           </span>
@@ -113,7 +113,7 @@ export const CampaignMapHudFooter: React.FC<CampaignMapHudFooterProps> = ({
                 ? `Click to cycle Bullseye (${beName} active, ${bullseyes.length} available)`
                 : `Active Bullseye: ${beName}`
             }
-            className="flex items-center bg-stone-900 border border-stone-700/80 rounded-lg overflow-hidden shadow-sm hover:border-stone-500 transition cursor-pointer"
+            className="hidden md:flex items-center bg-stone-900 border border-stone-700/80 rounded-lg overflow-hidden shadow-sm hover:border-stone-500 transition cursor-pointer"
           >
             <span
               className={`px-2.5 py-1.5 bg-stone-950/70 border-r border-stone-800 font-bold text-xs flex items-center gap-1 ${
@@ -129,7 +129,7 @@ export const CampaignMapHudFooter: React.FC<CampaignMapHudFooterProps> = ({
           </button>
         )}
 
-        <div className="flex items-center bg-stone-900 border border-stone-700/80 rounded-lg overflow-hidden shadow-sm">
+        <div className="hidden md:flex items-center bg-stone-900 border border-stone-700/80 rounded-lg overflow-hidden shadow-sm">
           <span className="px-2.5 py-1.5 bg-stone-950/70 border-r border-stone-800 font-semibold text-xs text-stone-400">
             ELV
           </span>
@@ -140,7 +140,7 @@ export const CampaignMapHudFooter: React.FC<CampaignMapHudFooterProps> = ({
       </div>
 
       {/* Right Control Buttons */}
-      <div className="flex items-center gap-2">
+      <div className="flex items-center gap-1.5 sm:gap-2">
         <button
           type="button"
           onClick={onToggleUnit}

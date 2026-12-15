@@ -2617,6 +2617,40 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
 
   const handleDeepLinkUrlRef = useRef(handleDeepLinkUrl);
   handleDeepLinkUrlRef.current = handleDeepLinkUrl;
+  const hasProcessedWebDeepLinkRef = useRef(false);
+
+  useEffect(() => {
+    if (isTauriRuntime()) return;
+    if (hasProcessedWebDeepLinkRef.current) return;
+
+    const isVerifiedUser =
+      userSession &&
+      userSession.isGuildMember &&
+      userSession.tier !== 'guest' &&
+      Boolean(userSession.hasPortalToken);
+    if (!isVerifiedUser) return;
+
+    let pendingPath: string | null = null;
+    try {
+      const saved = window.sessionStorage?.getItem('gtfo_pending_web_path_v1');
+      if (saved && saved.trim() && saved.trim() !== '/') {
+        pendingPath = saved.trim();
+        window.sessionStorage.removeItem('gtfo_pending_web_path_v1');
+      }
+    } catch {
+      // ignore storage errors
+    }
+
+    if (!pendingPath && window.location.pathname && window.location.pathname !== '/') {
+      pendingPath = `${window.location.pathname}${window.location.search}`;
+    }
+
+    hasProcessedWebDeepLinkRef.current = true;
+    if (pendingPath) {
+      handleDeepLinkUrlRef.current(`${window.location.origin}${pendingPath}`);
+      window.history.replaceState({}, document.title, '/');
+    }
+  }, [userSession]);
 
   useEffect(() => {
     if (!isTauriRuntime()) return;
@@ -2746,8 +2780,10 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
 
   useEffect(() => {
     addLog('info', 'SYSTEM', `${STATIC_CONFIG.appTitle} initialized.`);
-    refreshDcsEnv();
-    checkForAppUpdateAction();
+    if (isTauriRuntime()) {
+      refreshDcsEnv();
+      checkForAppUpdateAction();
+    }
 
     const baseUrl = settings.memberPortalApiUrl || STATIC_CONFIG.portalBaseUrl;
 
@@ -3286,6 +3322,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
   }, [dcsNicknameInfo?.currentNickname, expectedDcsNickname]);
 
   const refreshDcsNickname = useCallback(async () => {
+    if (!isTauriRuntime()) return;
     const activePath = settings.dcsSavedGamesPath || dcsEnv?.activeSavedGamesPath;
     if (!activePath) return;
     setIsLoadingNickname(true);
@@ -3646,6 +3683,25 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
   }, [installAsset, missingRequiredAssets]);
 
   const checklistSummary: ChecklistSummary = useMemo(() => {
+    const isDcsBotLinked = Boolean(
+      memberProfile?.dcsUcid && memberProfile.dcsUcid.trim().length > 0
+    );
+
+    if (!isTauriRuntime()) {
+      const totalSteps = 1;
+      const completedSteps = isDcsBotLinked ? 1 : 0;
+      return {
+        isModsComplete: true,
+        isLiveriesComplete: true,
+        isNickComplete: true,
+        isDcsBotLinked,
+        completedSteps,
+        totalSteps,
+        pendingCount: totalSteps - completedSteps,
+        allComplete: completedSteps === totalSteps,
+      };
+    }
+
     const requiredMods = manifest.assets.filter(
       (a) => a.category === 'mod' && isRequiredForCurrentUser(a) && canAccessAsset(a)
     );
@@ -3675,9 +3731,6 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         : installedLiveriesCount > 0;
 
     const isNickComplete = isNicknameMatching;
-    const isDcsBotLinked = Boolean(
-      memberProfile?.dcsUcid && memberProfile.dcsUcid.trim().length > 0
-    );
 
     const totalSteps = 4;
     const completedSteps =
@@ -4675,7 +4728,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         'AUTH',
         `Authenticated as ${sanitized.globalName} (@${sanitized.username}) — Clearance: ${sanitized.tier.toUpperCase()}`
       );
-      if (!hasConfirmedDcsPath) {
+      if (isTauriRuntime() && !hasConfirmedDcsPath) {
         setPathOnboardingOpen(true);
       }
       return;
@@ -4702,7 +4755,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       userSession.tier !== 'guest' &&
       userSession.hasPortalToken;
 
-    if (isVerifiedUser && !hasConfirmedDcsPath) {
+    if (isTauriRuntime() && isVerifiedUser && !hasConfirmedDcsPath) {
       setPathOnboardingOpen(true);
     }
   }, [userSession, hasConfirmedDcsPath]);

@@ -3094,8 +3094,8 @@ export const CampaignMapTab: React.FC<CampaignMapTabProps> = ({
   const ringDashOffset = ringCircumference * (1 - refreshProgress);
 
   const wrapperClasses = isFocusMode
-    ? 'fixed inset-0 !m-0 z-[1050] h-screen w-screen bg-stone-950 flex flex-col'
-    : 'relative isolate z-0 w-full flex-1 min-h-[480px] rounded-xl overflow-hidden border border-stone-800 bg-stone-950 flex flex-col shadow-2xl';
+    ? 'fixed inset-0 !m-0 z-[1050] h-[100dvh] w-screen bg-stone-950 flex flex-col'
+    : 'relative isolate z-0 w-full flex-1 min-h-[360px] sm:min-h-[480px] rounded-xl overflow-hidden border border-stone-800 bg-stone-950 flex flex-col shadow-2xl';
 
   return (
     <>

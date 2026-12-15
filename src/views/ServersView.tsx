@@ -42,6 +42,7 @@ import {
 } from '../services/serverBrowserService';
 import {
   getDcsNicknameCommand,
+  isTauriRuntime,
   launchDcsAndConnectCommand,
   onDcsLaunchStatus,
   resolveDcsExecutableCommand,
@@ -167,6 +168,7 @@ function getStatusPresentation(status: string): {
 }
 
 export const ServersView: React.FC = () => {
+  const isDesktop = isTauriRuntime();
   const {
     settings,
     userSession,
@@ -292,8 +294,9 @@ export const ServersView: React.FC = () => {
   }, [loadServers]);
 
   useEffect(() => {
+    if (!isDesktop) return;
     void checkLocalDcsExecutable();
-  }, [checkLocalDcsExecutable]);
+  }, [isDesktop, checkLocalDcsExecutable]);
 
   useEffect(() => {
     if (!autoRefresh) return;
@@ -304,6 +307,7 @@ export const ServersView: React.FC = () => {
   }, [autoRefresh, loadServers]);
 
   useEffect(() => {
+    if (!isDesktop) return;
     let isMounted = true;
     let unlisten: (() => void) | undefined;
 
@@ -622,7 +626,11 @@ export const ServersView: React.FC = () => {
           },
         ]}
         title="Task Force Servers"
-        subtitle="Live DCS Server Bot cluster telemetry, active missions, player counts, and one-click DCS launch & connect."
+        subtitle={
+          isDesktop
+            ? 'Live DCS Server Bot cluster telemetry, active missions, player counts, and one-click DCS launch & connect.'
+            : 'Live DCS Server Bot cluster telemetry, active missions, player counts, and server connection details.'
+        }
         badges={
           <>
             {summary && (
@@ -642,34 +650,36 @@ export const ServersView: React.FC = () => {
               </span>
             )}
 
-            <button
-              type="button"
-              onClick={() => {
-                if (!isNicknameMatching) {
-                  void handleQuickSyncCallsign();
+            {isDesktop && (
+              <button
+                type="button"
+                onClick={() => {
+                  if (!isNicknameMatching) {
+                    void handleQuickSyncCallsign();
+                  }
+                }}
+                disabled={isSyncingCallsign}
+                title={
+                  isNicknameMatching
+                    ? `DCS nicknames.lua matches "${expectedDcsNickname}"`
+                    : `Click to sync DCS nicknames.lua to "${expectedDcsNickname}"`
                 }
-              }}
-              disabled={isSyncingCallsign}
-              title={
-                isNicknameMatching
-                  ? `DCS nicknames.lua matches "${expectedDcsNickname}"`
-                  : `Click to sync DCS nicknames.lua to "${expectedDcsNickname}"`
-              }
-              className={`inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full border text-[11px] font-semibold transition-colors ${
-                isNicknameMatching
-                  ? 'bg-emerald-500/10 border-emerald-500/30 text-emerald-300 cursor-default'
-                  : 'bg-amber-500/15 border-amber-500/40 text-amber-300 hover:bg-amber-500/25 cursor-pointer'
-              }`}
-            >
-              <Tag className="w-3 h-3" />
-              <span>
-                {isSyncingCallsign
-                  ? 'Syncing Callsign...'
-                  : isNicknameMatching
-                    ? `Callsign Ready: ${dcsNicknameInfo?.currentNickname}`
-                    : `Callsign Mismatch (${dcsNicknameInfo?.currentNickname || 'Unset'} → ${expectedDcsNickname})`}
-              </span>
-            </button>
+                className={`inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full border text-[11px] font-semibold transition-colors ${
+                  isNicknameMatching
+                    ? 'bg-emerald-500/10 border-emerald-500/30 text-emerald-300 cursor-default'
+                    : 'bg-amber-500/15 border-amber-500/40 text-amber-300 hover:bg-amber-500/25 cursor-pointer'
+                }`}
+              >
+                <Tag className="w-3 h-3" />
+                <span>
+                  {isSyncingCallsign
+                    ? 'Syncing Callsign...'
+                    : isNicknameMatching
+                      ? `Callsign Ready: ${dcsNicknameInfo?.currentNickname}`
+                      : `Callsign Mismatch (${dcsNicknameInfo?.currentNickname || 'Unset'} → ${expectedDcsNickname})`}
+                </span>
+              </button>
+            )}
           </>
         }
         actions={
@@ -1175,7 +1185,7 @@ export const ServersView: React.FC = () => {
                       <PauseCircle className="w-4 h-4" />
                       <span>Address Not Configured</span>
                     </div>
-                  ) : (
+                  ) : isDesktop ? (
                     <button
                       type="button"
                       onClick={() => void handleLaunchClick(srv)}
@@ -1191,6 +1201,24 @@ export const ServersView: React.FC = () => {
                         <>
                           <RocketLaunch className="w-4 h-4" weight="bold" />
                           <span>Launch DCS &amp; Connect</span>
+                        </>
+                      )}
+                    </button>
+                  ) : (
+                    <button
+                      type="button"
+                      onClick={() => void handleCopy(`addr-${srv.server_name}`, srv.connect_address!)}
+                      className="h-9 px-4 rounded-xl bg-amber-500 hover:bg-amber-400 text-stone-950 text-xs font-bold inline-flex items-center gap-2 shadow-md shadow-amber-500/15 transition-all cursor-pointer"
+                    >
+                      {copiedKey === `addr-${srv.server_name}` ? (
+                        <>
+                          <Check className="w-4 h-4" weight="bold" />
+                          <span>Connect IP Copied</span>
+                        </>
+                      ) : (
+                        <>
+                          <Copy className="w-4 h-4" weight="bold" />
+                          <span>Copy Connect IP</span>
                         </>
                       )}
                     </button>
@@ -1744,7 +1772,8 @@ export const ServersView: React.FC = () => {
                       <span>CORE Members Only</span>
                     </div>
                   ) : (
-                    detailServer.connect_address && (
+                    detailServer.connect_address &&
+                    (isDesktop ? (
                       <button
                         type="button"
                         onClick={() => {
@@ -1757,7 +1786,30 @@ export const ServersView: React.FC = () => {
                         <RocketLaunch className="w-4 h-4" weight="bold" />
                         <span>Launch DCS &amp; Connect</span>
                       </button>
-                    )
+                    ) : (
+                      <button
+                        type="button"
+                        onClick={() =>
+                          void handleCopy(
+                            `modal-addr-${detailServer.server_name}`,
+                            detailServer.connect_address!
+                          )
+                        }
+                        className="h-9 px-4 rounded-xl bg-amber-500 hover:bg-amber-400 text-stone-950 text-xs font-bold inline-flex items-center gap-2 cursor-pointer"
+                      >
+                        {copiedKey === `modal-addr-${detailServer.server_name}` ? (
+                          <>
+                            <Check className="w-4 h-4" weight="bold" />
+                            <span>Connect IP Copied</span>
+                          </>
+                        ) : (
+                          <>
+                            <Copy className="w-4 h-4" weight="bold" />
+                            <span>Copy Connect IP</span>
+                          </>
+                        )}
+                      </button>
+                    ))
                   )}
                 </div>
               </div>

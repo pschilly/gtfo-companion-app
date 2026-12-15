@@ -205,7 +205,9 @@ export function buildProtocolUrl(target: ShareLinkTarget): string {
 }
 
 export function buildShareUrl(target: ShareLinkTarget, portalApiUrl?: string): string {
-  return `${getPortalOrigin(portalApiUrl)}/open/${buildDeepLinkPath(target)}`;
+  const shareBase = STATIC_CONFIG.shareBaseUrl.trim();
+  const origin = shareBase ? getPortalOrigin(shareBase) : getPortalOrigin(portalApiUrl);
+  return `${origin}/open/${buildDeepLinkPath(target)}`;
 }
 
 export async function copyShareLinkToClipboard(
@@ -237,10 +239,14 @@ export function parseDeepLinkUrl(rawUrl: string): ShareLinkTarget | null {
     }
   } else if (parsed.protocol === 'https:' || parsed.protocol === 'http:') {
     const pathSegments = parsed.pathname.split('/').filter(Boolean);
-    if (pathSegments[0]?.toLowerCase() !== 'open') {
+    if (pathSegments.length === 0) {
       return null;
     }
-    segments = pathSegments.slice(1);
+    if (pathSegments[0]?.toLowerCase() === 'open') {
+      segments = pathSegments.slice(1);
+    } else {
+      segments = pathSegments;
+    }
   } else {
     return null;
   }

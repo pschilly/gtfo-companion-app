@@ -1,0 +1,16 @@
+{
+  "$schema": "node_modules/wrangler/config-schema.json",
+  "name": "gtfo-member-portal",
+  "compatibility_date": "2026-12-15",
+  "workers_dev": true,
+  "routes": [
+    {
+      "pattern": "portal.globaltaskforceoverlord.org",
+      "custom_domain": true
+    }
+  ],
+  "assets": {
+    "directory": "./dist",
+    "not_found_handling": "single-page-application"
+  }
+}

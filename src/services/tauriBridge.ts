@@ -57,7 +57,12 @@ export function isTauriRuntime(): boolean {
   return typeof window !== 'undefined' && '__TAURI_INTERNALS__' in window;
 }
 
+export function isWebRuntime(): boolean {
+  return !isTauriRuntime();
+}
+
 const BROWSER_PORTAL_TOKEN_KEY = 'gtfo_portal_token_v1';
+const PENDING_WEB_PATH_KEY = 'gtfo_pending_web_path_v1';
 
 type UnauthorizedListener = (reason: string) => void;
 const unauthorizedListeners = new Set<UnauthorizedListener>();
@@ -91,37 +96,60 @@ export function isUnauthorizedError(err: unknown): boolean {
 }
 
 export function getBrowserPortalToken(): string | null {
-  if (typeof window === 'undefined' || !window.sessionStorage) {
+  if (typeof window === 'undefined') {
     return null;
   }
   try {
-    const val = window.sessionStorage.getItem(BROWSER_PORTAL_TOKEN_KEY);
-    return val && val.trim() ? val.trim() : null;
+    const persisted = window.localStorage?.getItem(BROWSER_PORTAL_TOKEN_KEY);
+    if (persisted && persisted.trim()) {
+      return persisted.trim();
+    }
+    const legacySession = window.sessionStorage?.getItem(BROWSER_PORTAL_TOKEN_KEY);
+    if (legacySession && legacySession.trim()) {
+      const token = legacySession.trim();
+      try {
+        window.localStorage?.setItem(BROWSER_PORTAL_TOKEN_KEY, token);
+        window.sessionStorage?.removeItem(BROWSER_PORTAL_TOKEN_KEY);
+      } catch {
+        // ignore storage quota errors
+      }
+      return token;
+    }
+    return null;
   } catch {
     return null;
   }
 }
 
 export function setBrowserPortalToken(token: string): void {
-  if (typeof window === 'undefined' || !window.sessionStorage) {
+  if (typeof window === 'undefined') {
     return;
   }
+  const trimmed = token.trim();
+  if (!trimmed) return;
   try {
-    const trimmed = token.trim();
-    if (trimmed) {
-      window.sessionStorage.setItem(BROWSER_PORTAL_TOKEN_KEY, trimmed);
-    }
+    window.localStorage?.setItem(BROWSER_PORTAL_TOKEN_KEY, trimmed);
+    window.sessionStorage?.removeItem(BROWSER_PORTAL_TOKEN_KEY);
   } catch {
-    // ignore storage quota errors
+    try {
+      window.sessionStorage?.setItem(BROWSER_PORTAL_TOKEN_KEY, trimmed);
+    } catch {
+      // ignore storage quota errors
+    }
   }
 }
 
 export function clearBrowserPortalToken(): void {
-  if (typeof window === 'undefined' || !window.sessionStorage) {
+  if (typeof window === 'undefined') {
     return;
   }
   try {
-    window.sessionStorage.removeItem(BROWSER_PORTAL_TOKEN_KEY);
+    window.localStorage?.removeItem(BROWSER_PORTAL_TOKEN_KEY);
+  } catch {
+    // ignore
+  }
+  try {
+    window.sessionStorage?.removeItem(BROWSER_PORTAL_TOKEN_KEY);
   } catch {
     // ignore
   }
@@ -204,7 +232,7 @@ export async function exchangeDiscordTokenForPortalToken(
     },
     body: JSON.stringify({
       discord_access_token: discordAccessToken,
-      device_name: 'GTFO Companion Web Dev',
+      device_name: import.meta.env.DEV ? 'GTFO Companion Web Dev' : 'GTFO Companion Web',
       ...(timezone ? { timezone } : {}),
     }),
   });
@@ -1187,7 +1215,16 @@ export async function startDiscordOAuthCommand(): Promise<DiscordUserSession> {
     });
   }
 
-  // Browser OAuth2 redirect flow when testing via Vite dev server (http://localhost:1420)
+  // Browser OAuth2 redirect flow when running on Web / Vite dev server
+  try {
+    const pendingPath = `${window.location.pathname}${window.location.search}`;
+    if (window.location.pathname && window.location.pathname !== '/') {
+      window.sessionStorage?.setItem(PENDING_WEB_PATH_KEY, pendingPath);
+    }
+  } catch {
+    // ignore storage errors
+  }
+
   const redirectUri = window.location.origin;
   const authUrl = `https://discord.com/oauth2/authorize?client_id=${
     STATIC_CONFIG.discordClientId
@@ -1456,6 +1493,9 @@ export async function downloadReplayFileCommand(options: {
   destinationDir?: string | null;
   accessToken?: string;
 }): Promise<ReplayDownloadResult> {
+  if (!isTauriRuntime()) {
+    throw new Error('Saving replays directly to disk requires the desktop Companion App.');
+  }
   return await invoke<ReplayDownloadResult>('download_replay_file', {
     downloadUrl: options.downloadUrl,
     fileName: options.fileName || null,
@@ -1471,6 +1511,9 @@ export async function openReplayInTacviewCommand(options: {
   tacviewPath?: string | null;
   destinationDir?: string | null;
 }): Promise<ReplayDownloadResult> {
+  if (!isTauriRuntime()) {
+    throw new Error('Opening replays directly in Tacview requires the desktop Companion App.');
+  }
   return await invoke<ReplayDownloadResult>('open_replay_in_tacview', {
     downloadUrl: options.downloadUrl,
     fileName: options.fileName || null,
@@ -1486,6 +1529,9 @@ export async function getReplayCacheStatsCommand(): Promise<ReplayCacheStats | n
 }
 
 export async function clearReplayCacheCommand(): Promise<ClearReplayCacheResult> {
+  if (!isTauriRuntime()) {
+    return { deletedFiles: 0, freedBytes: 0, remainingFiles: 0 };
+  }
   return await invoke<ClearReplayCacheResult>('clear_replay_cache');
 }
 

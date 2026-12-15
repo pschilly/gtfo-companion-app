@@ -15,6 +15,7 @@ import {
   Cpu,
   Crosshair,
   GraduationCap,
+  List,
   ListChecks,
   MagnifyingGlass,
   MapTrifold,
@@ -25,6 +26,7 @@ import {
   X,
 } from '@phosphor-icons/react';
 import { useApp } from '../context/AppContext';
+import { isTauriRuntime } from '../services/tauriBridge';
 import { isCertificateIssued } from '../utils/qualifications';
 import { DevPermissionsDropdown } from './DevPermissionsDropdown';
 import { NotificationCenterDropdown } from './NotificationCenterDropdown';
@@ -42,6 +44,7 @@ import {
 interface TopBarProps {
   searchQuery: string;
   onSearchChange: (q: string) => void;
+  onOpenMobileNav?: () => void;
 }
 
 type SearchCategoryFilter =
@@ -54,7 +57,12 @@ type SearchCategoryFilter =
   | 'mods'
   | 'awards';
 
-export const TopBar: React.FC<TopBarProps> = ({ searchQuery, onSearchChange }) => {
+export const TopBar: React.FC<TopBarProps> = ({
+  searchQuery,
+  onSearchChange,
+  onOpenMobileNav,
+}) => {
+  const isDesktop = isTauriRuntime();
   const {
     activeTab,
     manifest,
@@ -163,7 +171,7 @@ export const TopBar: React.FC<TopBarProps> = ({ searchQuery, onSearchChange }) =
 
   // 4. Matching Liveries
   const matchingLiveries = useMemo<AssetItem[]>(() => {
-    if (!q) return [];
+    if (!isDesktop || !q) return [];
     return manifest.assets
       .filter((asset) => {
         if (asset.category !== 'livery') return false;
@@ -176,11 +184,11 @@ export const TopBar: React.FC<TopBarProps> = ({ searchQuery, onSearchChange }) =
         );
       })
       .slice(0, 5);
-  }, [q, manifest.assets]);
+  }, [isDesktop, q, manifest.assets]);
 
   // 5. Matching Technical Mods
   const matchingMods = useMemo<AssetItem[]>(() => {
-    if (!q) return [];
+    if (!isDesktop || !q) return [];
     return manifest.assets
       .filter((asset) => {
         if (asset.category !== 'mod') return false;
@@ -192,7 +200,7 @@ export const TopBar: React.FC<TopBarProps> = ({ searchQuery, onSearchChange }) =
         );
       })
       .slice(0, 4);
-  }, [q, manifest.assets]);
+  }, [isDesktop, q, manifest.assets]);
 
   // 6. Matching Airframes
   const matchingAirframes = useMemo<QualifiedAirframe[]>(() => {
@@ -331,10 +339,22 @@ export const TopBar: React.FC<TopBarProps> = ({ searchQuery, onSearchChange }) =
   };
 
   return (
-    <header className="relative z-40 h-16 bg-stone-950/95 backdrop-blur-md border-b border-stone-800/80 px-6 flex items-center justify-between gap-4 shrink-0">
-      <div className="flex items-center gap-2.5 flex-1 min-w-0">
+    <header className="relative z-40 h-16 bg-stone-950/95 backdrop-blur-md border-b border-stone-800/80 px-3 sm:px-6 flex items-center justify-between gap-2 sm:gap-4 shrink-0">
+      <div className="flex items-center gap-2 sm:gap-2.5 flex-1 min-w-0">
+        {onOpenMobileNav && (
+          <button
+            type="button"
+            onClick={onOpenMobileNav}
+            title="Open navigation menu"
+            aria-label="Open navigation menu"
+            className="lg:hidden w-9 h-9 rounded-xl bg-stone-900/90 hover:bg-stone-800 border border-stone-800 text-stone-300 hover:text-amber-300 flex items-center justify-center shrink-0 cursor-pointer"
+          >
+            <List className="w-5 h-5" />
+          </button>
+        )}
+
         {/* History Back / Forward Buttons */}
-        <div className="flex items-center gap-1 shrink-0">
+        <div className="hidden md:flex items-center gap-1 shrink-0">
           <button
             type="button"
             onClick={goBack}
@@ -376,8 +396,12 @@ export const TopBar: React.FC<TopBarProps> = ({ searchQuery, onSearchChange }) =
             }
           }}
           onKeyDown={handleKeyDown}
-          placeholder="Search campaigns, flight plans, certificates, liveries, mods..."
-          className="w-full pl-10 pr-10 py-2 rounded-xl bg-stone-900/90 border border-stone-800 text-sm text-stone-100 placeholder:text-stone-500 focus:outline-none focus:border-amber-500/60 focus:ring-1 focus:ring-amber-500/30 transition-all font-sans"
+          placeholder={
+            isDesktop
+              ? 'Search campaigns, flight plans, certificates, liveries, mods...'
+              : 'Search campaigns, flight plans, certs...'
+          }
+          className="w-full pl-9 sm:pl-10 pr-8 sm:pr-10 py-2 rounded-xl bg-stone-900/90 border border-stone-800 text-sm text-stone-100 placeholder:text-stone-500 focus:outline-none focus:border-amber-500/60 focus:ring-1 focus:ring-amber-500/30 transition-all font-sans"
         />
         {searchQuery ? (
           <button
@@ -385,20 +409,20 @@ export const TopBar: React.FC<TopBarProps> = ({ searchQuery, onSearchChange }) =
               onSearchChange('');
               setIsSearchOpen(false);
             }}
-            className="absolute right-3 top-1/2 -translate-y-1/2 text-xs text-stone-400 hover:text-stone-200 p-1"
+            className="absolute right-2.5 top-1/2 -translate-y-1/2 text-xs text-stone-400 hover:text-stone-200 p-1"
             title="Clear search"
           >
             <X className="w-3.5 h-3.5" />
           </button>
         ) : (
-          <span className="absolute right-3 top-1/2 -translate-y-1/2 text-[11px] font-mono text-stone-500 border border-stone-800 bg-stone-950 px-1.5 py-0.5 rounded">
+          <span className="hidden sm:inline absolute right-3 top-1/2 -translate-y-1/2 text-[11px] font-mono text-stone-500 border border-stone-800 bg-stone-950 px-1.5 py-0.5 rounded">
             ESC
           </span>
         )}
 
         {/* Global Omnisearch Results Dropdown */}
         {isSearchOpen && q && (
-          <div className="absolute left-0 top-full mt-2 w-full min-w-[340px] sm:min-w-[560px] max-w-2xl bg-stone-950/98 backdrop-blur-xl border border-stone-800 rounded-2xl shadow-2xl shadow-stone-950/90 overflow-hidden z-50 divide-y divide-stone-800/80 animate-in fade-in zoom-in-95 duration-100">
+          <div className="fixed inset-x-3 top-[4.25rem] sm:absolute sm:inset-x-auto sm:left-0 sm:top-full sm:mt-2 sm:w-full sm:min-w-[520px] max-w-2xl bg-stone-950/98 backdrop-blur-xl border border-stone-800 rounded-2xl shadow-2xl shadow-stone-950/90 overflow-hidden z-50 divide-y divide-stone-800/80 animate-in fade-in zoom-in-95 duration-100">
             {/* Filter Tabs Header */}
             <div className="p-2.5 bg-stone-900/95 border-b border-stone-800 flex items-center justify-between gap-2 text-xs">
               <div className="flex items-center gap-1 overflow-x-auto scrollbar-none">
@@ -953,9 +977,9 @@ export const TopBar: React.FC<TopBarProps> = ({ searchQuery, onSearchChange }) =
       </div>
 
       {/* Right Action Controls */}
-      <div className="flex items-center gap-3">
+      <div className="flex items-center gap-1.5 sm:gap-3 shrink-0">
         {/* App Update Available Alert Button */}
-        {appUpdate?.available && (
+        {isDesktop && appUpdate?.available && (
           <button
             onClick={() => setIsUpdateModalOpen(true)}
             className={`flex items-center gap-2 px-3 py-1.5 rounded-xl text-xs font-bold transition-all shadow-md ${
@@ -974,7 +998,7 @@ export const TopBar: React.FC<TopBarProps> = ({ searchQuery, onSearchChange }) =
         )}
 
         {/* Outdated Assets Alert Button */}
-        {outdatedAssets.length > 0 && (
+        {isDesktop && outdatedAssets.length > 0 && (
           <button
             onClick={() => {
               setActiveTab('library');

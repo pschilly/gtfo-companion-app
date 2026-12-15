@@ -51,6 +51,7 @@ export const NotificationCenterDropdown: React.FC<NotificationCenterDropdownProp
     syncServerNotifications,
   } = useApp();
 
+  const isDesktop = isTauriRuntime();
   const [isOpen, setIsOpen] = useState(false);
   const [categoryFilter, setCategoryFilter] = useState<'all' | NotificationCategory>('all');
   const dropdownRef = useRef<HTMLDivElement>(null);
@@ -261,11 +262,13 @@ export const NotificationCenterDropdown: React.FC<NotificationCenterDropdownProp
         (strippedTitle
           ? manifest.assets.find((a) => a.name.toLowerCase() === strippedTitle)
           : undefined);
-      if (match) {
-        setSelectedAsset(match);
-      }
-      if (item.actionTab) {
-        setActiveTab(item.actionTab);
+      if (isDesktop) {
+        if (match) {
+          setSelectedAsset(match);
+        }
+        if (item.actionTab) {
+          setActiveTab(item.actionTab);
+        }
       }
       setIsOpen(false);
       return;
@@ -337,7 +340,7 @@ export const NotificationCenterDropdown: React.FC<NotificationCenterDropdownProp
 
       {/* Popover Dropdown Panel */}
       {isOpen && (
-        <div className="absolute right-0 mt-2 w-[460px] sm:w-[500px] max-w-[calc(100vw-2rem)] rounded-2xl bg-stone-950 border border-stone-800 shadow-2xl shadow-black z-[100] flex flex-col overflow-hidden ring-1 ring-white/10 animate-in fade-in zoom-in-95 duration-150">
+        <div className="fixed inset-x-3 top-[4.25rem] sm:absolute sm:inset-x-auto sm:right-0 sm:top-auto sm:mt-2 sm:w-[460px] lg:w-[500px] rounded-2xl bg-stone-950 border border-stone-800 shadow-2xl shadow-black z-[100] flex flex-col overflow-hidden ring-1 ring-white/10 animate-in fade-in zoom-in-95 duration-150">
           {/* Header */}
           <div className="p-3.5 border-b border-stone-800 flex items-center justify-between gap-2 bg-stone-900">
             <div className="flex items-center gap-2">
@@ -423,30 +426,34 @@ export const NotificationCenterDropdown: React.FC<NotificationCenterDropdownProp
               <span>Flight Plans</span>
               <span className="text-[11px] tabular-nums opacity-80">({counts.flightPlan})</span>
             </button>
-            <button
-              onClick={() => setCategoryFilter('livery')}
-              className={`px-2.5 py-1 rounded-lg transition-all shrink-0 whitespace-nowrap flex items-center gap-1.5 ${
-                categoryFilter === 'livery'
-                  ? 'bg-amber-500 text-stone-950 font-bold shadow-sm'
-                  : 'text-stone-400 hover:text-stone-200 hover:bg-stone-800 border border-transparent'
-              }`}
-            >
-              <Package className="w-3 h-3" />
-              <span>Liveries &amp; Mods</span>
-              <span className="text-[11px] tabular-nums opacity-80">({counts.assets})</span>
-            </button>
-            <button
-              onClick={() => setCategoryFilter('app')}
-              className={`px-2.5 py-1 rounded-lg transition-all shrink-0 whitespace-nowrap flex items-center gap-1.5 ${
-                categoryFilter === 'app'
-                  ? 'bg-amber-500 text-stone-950 font-bold shadow-sm'
-                  : 'text-stone-400 hover:text-stone-200 hover:bg-stone-800 border border-transparent'
-              }`}
-            >
-              <Sparkle className="w-3 h-3" />
-              <span>App</span>
-              <span className="text-[11px] tabular-nums opacity-80">({counts.app})</span>
-            </button>
+            {(isDesktop || counts.assets > 0) && (
+              <button
+                onClick={() => setCategoryFilter('livery')}
+                className={`px-2.5 py-1 rounded-lg transition-all shrink-0 whitespace-nowrap flex items-center gap-1.5 ${
+                  categoryFilter === 'livery'
+                    ? 'bg-amber-500 text-stone-950 font-bold shadow-sm'
+                    : 'text-stone-400 hover:text-stone-200 hover:bg-stone-800 border border-transparent'
+                }`}
+              >
+                <Package className="w-3 h-3" />
+                <span>Liveries &amp; Mods</span>
+                <span className="text-[11px] tabular-nums opacity-80">({counts.assets})</span>
+              </button>
+            )}
+            {(isDesktop || counts.app > 0) && (
+              <button
+                onClick={() => setCategoryFilter('app')}
+                className={`px-2.5 py-1 rounded-lg transition-all shrink-0 whitespace-nowrap flex items-center gap-1.5 ${
+                  categoryFilter === 'app'
+                    ? 'bg-amber-500 text-stone-950 font-bold shadow-sm'
+                    : 'text-stone-400 hover:text-stone-200 hover:bg-stone-800 border border-transparent'
+                }`}
+              >
+                <Sparkle className="w-3 h-3" />
+                <span>App</span>
+                <span className="text-[11px] tabular-nums opacity-80">({counts.app})</span>
+              </button>
+            )}
           </div>
 
           {/* Notification List */}

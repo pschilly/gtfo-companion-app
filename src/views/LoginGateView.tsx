@@ -10,8 +10,10 @@ import {
 } from '@phosphor-icons/react';
 import { STATIC_CONFIG } from '../config/constants';
 import { useApp } from '../context/AppContext';
+import { isTauriRuntime } from '../services/tauriBridge';
 
 export const LoginGateView: React.FC = () => {
+  const isDesktop = isTauriRuntime();
   const { userSession, loginWithDiscordOAuth, logoutDiscord } = useApp();
   const [isLoading, setIsLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -32,14 +34,14 @@ export const LoginGateView: React.FC = () => {
     userSession && (!userSession.isGuildMember || userSession.tier === 'guest');
 
   return (
-    <div className="h-screen w-screen bg-stone-950 bg-topo flex flex-col items-center justify-center p-6 select-none relative overflow-hidden">
+    <div className="min-h-[100dvh] w-full bg-stone-950 bg-topo flex flex-col items-center justify-center p-4 sm:p-6 select-none relative overflow-x-hidden overflow-y-auto">
       {/* Subtle Ambient KB Glow */}
       <div className="absolute -top-40 left-1/2 -translate-x-1/2 w-[640px] h-[320px] bg-amber-500/10 blur-[120px] pointer-events-none rounded-full" />
 
       <div className="w-full max-w-md rounded-2xl bg-stone-900/95 backdrop-blur-md border border-stone-800 shadow-2xl overflow-hidden z-10">
         {/* Top Branding Section */}
-        <div className="p-8 pb-6 text-center border-b border-stone-800/80 bg-gradient-to-b from-stone-950/60 to-transparent">
-          <div className="size-48 mx-auto mb-4 rounded-2xl flex items-center justify-center">
+        <div className="p-6 sm:p-8 pb-5 sm:pb-6 text-center border-b border-stone-800/80 bg-gradient-to-b from-stone-950/60 to-transparent">
+          <div className="size-36 sm:size-48 mx-auto mb-4 rounded-2xl flex items-center justify-center">
             <img
               src={STATIC_CONFIG.logoUrl}
               alt={STATIC_CONFIG.fullName}
@@ -127,9 +129,9 @@ export const LoginGateView: React.FC = () => {
                   <span>Member Authentication Required</span>
                 </div>
                 <p className="text-xs text-stone-400 leading-relaxed">
-                  Sign in with Discord to verify your Global Task Force Overlord membership, access
-                  your Member Dossier, download ATC flight plans, and synchronize DCS liveries &amp;
-                  modifications.
+                  {isDesktop
+                    ? 'Sign in with Discord to verify your Global Task Force Overlord membership, access your Member Dossier, download ATC flight plans, and synchronize DCS liveries & modifications.'
+                    : 'Sign in with Discord to verify your Global Task Force Overlord membership, view your Member Dossier, explore campaign maps, RSVP on the Event Calendar, and access flight plans.'}
                 </p>
               </div>
 
@@ -156,7 +158,7 @@ export const LoginGateView: React.FC = () => {
 
         {/* Footer */}
         <div className="px-7 py-4 bg-stone-950 border-t border-stone-800/80 flex items-center justify-between text-xs text-stone-500">
-          <span>GTFO COMPANION APP</span>
+          <span>{isDesktop ? 'GTFO COMPANION APP' : 'GTFO MEMBER PORTAL'}</span>
           <span>DISCORD OAUTH2</span>
         </div>
       </div>

@@ -65,7 +65,7 @@ import {
   PdfExportTheme,
   setStoredPdfExportTheme,
 } from '../services/pdfKneeboardService';
-import { openLocalPath } from '../services/tauriBridge';
+import { isTauriRuntime, openLocalPath } from '../services/tauriBridge';
 import {
   FlightPlanDetail,
   FlightPlanDivert,
@@ -265,6 +265,7 @@ function sortPlans(plans: FlightPlanSummary[], mode: PlanSortMode): FlightPlanSu
 }
 
 export const AtcView: React.FC = () => {
+  const isDesktop = isTauriRuntime();
   const {
     memberFlightPlans,
     memberFlightPlansMeta,
@@ -1954,11 +1955,17 @@ export const AtcView: React.FC = () => {
                       {selectedDetail.airframe?.dcs_entity}
                     </div>
                     <div className="text-xs text-stone-400 truncate">
-                      {isJf17
-                        ? 'Route, Kneeboard & Airspace'
+                      {isDesktop
+                        ? isJf17
+                          ? 'Route, Kneeboard & Airspace'
+                          : hasDtc
+                          ? 'Route, Kneeboard & DTC'
+                          : 'Route & Kneeboard'
+                        : isJf17
+                        ? 'Kneeboard & Airspace'
                         : hasDtc
-                        ? 'Route, Kneeboard & DTC'
-                        : 'Route & Kneeboard'}
+                        ? 'Kneeboard & DTC'
+                        : 'Kneeboard PDF'}
                     </div>
                   </div>
                 </div>
@@ -1984,60 +1991,68 @@ export const AtcView: React.FC = () => {
                 {/* --- Action Integration Cards: Route Preset, Kneeboard PDF, + optional DTC or JF-17 Custom Airspace --- */}
                 <div
                   className={`grid grid-cols-1 ${
-                    isJf17 || hasDtc ? 'md:grid-cols-3' : 'md:grid-cols-2'
+                    isDesktop
+                      ? isJf17 || hasDtc
+                        ? 'md:grid-cols-3'
+                        : 'md:grid-cols-2'
+                      : isJf17 || hasDtc
+                      ? 'md:grid-cols-2'
+                      : 'md:grid-cols-1'
                   } gap-3.5 pt-2`}
                 >
                   {/* 1. One-Click Save Route to DCS */}
-                  <div className="p-4 rounded-xl bg-stone-950/90 border border-stone-800 flex flex-col justify-between gap-3">
-                    <div>
-                      <div className="flex items-center justify-between gap-2 mb-1.5">
-                        <span className="inline-flex items-center gap-1.5 text-xs font-display font-semibold text-stone-200">
-                          <Path className="w-4 h-4 text-amber-400" />
-                          Save Route to DCS
+                  {isDesktop && (
+                    <div className="p-4 rounded-xl bg-stone-950/90 border border-stone-800 flex flex-col justify-between gap-3">
+                      <div>
+                        <div className="flex items-center justify-between gap-2 mb-1.5">
+                          <span className="inline-flex items-center gap-1.5 text-xs font-display font-semibold text-stone-200">
+                            <Path className="w-4 h-4 text-amber-400" />
+                            Save Route to DCS
+                          </span>
+                          {routeSavedPath && (
+                            <CheckCircle className="w-4 h-4 text-emerald-400 shrink-0" />
+                          )}
+                        </div>
+                        <span className="inline-block mt-1.5 px-2 py-0.5 rounded bg-stone-900 border border-stone-800 text-[11px] font-medium text-amber-300">
+                          Prepends route preset
                         </span>
-                        {routeSavedPath && (
-                          <CheckCircle className="w-4 h-4 text-emerald-400 shrink-0" />
-                        )}
                       </div>
-                      <span className="inline-block mt-1.5 px-2 py-0.5 rounded bg-stone-900 border border-stone-800 text-[11px] font-medium text-amber-300">
-                        Prepends route preset
-                      </span>
+
+                      <div className="space-y-1.5">
+                        <button
+                          onClick={handleSaveRouteToDcs}
+                          disabled={isSavingRoute}
+                          className="w-full py-2 px-3 rounded-lg bg-amber-500 hover:bg-amber-400 text-stone-950 font-semibold text-xs transition-all flex items-center justify-center gap-1.5 shadow-md shadow-amber-500/10 disabled:opacity-50"
+                        >
+                          <DownloadSimple className="w-3.5 h-3.5" />
+                          <span>{isSavingRoute ? 'Saving Route...' : 'Save Route to DCS'}</span>
+                        </button>
+
+                        <button
+                          onClick={handleCopyPresetsPath}
+                          className="w-full py-1.5 px-3 rounded-lg bg-stone-900 hover:bg-stone-800 text-stone-300 text-xs font-medium transition-all flex items-center justify-center gap-1.5 border border-stone-800"
+                        >
+                          {hasCopiedPath ? (
+                            <>
+                              <Check className="w-3.5 h-3.5 text-emerald-400" />
+                              <span className="text-emerald-400">Path Copied!</span>
+                            </>
+                          ) : (
+                            <>
+                              <Copy className="w-3.5 h-3.5 text-stone-400" />
+                              <span>Copy RouteToolPresets Path</span>
+                            </>
+                          )}
+                        </button>
+                      </div>
+
+                      {routeSavedPath && (
+                        <p className="text-[11px] font-mono text-emerald-400 truncate mt-1">
+                          Saved to: {routeSavedPath}
+                        </p>
+                      )}
                     </div>
-
-                    <div className="space-y-1.5">
-                      <button
-                        onClick={handleSaveRouteToDcs}
-                        disabled={isSavingRoute}
-                        className="w-full py-2 px-3 rounded-lg bg-amber-500 hover:bg-amber-400 text-stone-950 font-semibold text-xs transition-all flex items-center justify-center gap-1.5 shadow-md shadow-amber-500/10 disabled:opacity-50"
-                      >
-                        <DownloadSimple className="w-3.5 h-3.5" />
-                        <span>{isSavingRoute ? 'Saving Route...' : 'Save Route to DCS'}</span>
-                      </button>
-
-                      <button
-                        onClick={handleCopyPresetsPath}
-                        className="w-full py-1.5 px-3 rounded-lg bg-stone-900 hover:bg-stone-800 text-stone-300 text-xs font-medium transition-all flex items-center justify-center gap-1.5 border border-stone-800"
-                      >
-                        {hasCopiedPath ? (
-                          <>
-                            <Check className="w-3.5 h-3.5 text-emerald-400" />
-                            <span className="text-emerald-400">Path Copied!</span>
-                          </>
-                        ) : (
-                          <>
-                            <Copy className="w-3.5 h-3.5 text-stone-400" />
-                            <span>Copy RouteToolPresets Path</span>
-                          </>
-                        )}
-                      </button>
-                    </div>
-
-                    {routeSavedPath && (
-                      <p className="text-[11px] font-mono text-emerald-400 truncate mt-1">
-                        Saved to: {routeSavedPath}
-                      </p>
-                    )}
-                  </div>
+                  )}
 
                   {/* 1b. JF-17 Custom Airspace (Specific to JF-17) */}
                   {isJf17 && (
@@ -2059,44 +2074,54 @@ export const AtcView: React.FC = () => {
                         </div>
                       </div>
 
-                      <div className="space-y-1.5">
-                        <button
-                          onClick={handleSaveAirspaceToDcs}
-                          disabled={isSavingAirspace}
-                          className="w-full py-2 px-3 rounded-lg bg-cyan-500 hover:bg-cyan-400 text-stone-950 font-semibold text-xs transition-all flex items-center justify-center gap-1.5 shadow-md shadow-cyan-500/10 disabled:opacity-50 cursor-pointer"
-                        >
-                          <DownloadSimple className="w-3.5 h-3.5" />
-                          <span>{isSavingAirspace ? 'Saving Airspace...' : 'Save Airspace to DCS'}</span>
-                        </button>
+                      {isDesktop ? (
+                        <div className="space-y-1.5">
+                          <button
+                            onClick={handleSaveAirspaceToDcs}
+                            disabled={isSavingAirspace}
+                            className="w-full py-2 px-3 rounded-lg bg-cyan-500 hover:bg-cyan-400 text-stone-950 font-semibold text-xs transition-all flex items-center justify-center gap-1.5 shadow-md shadow-cyan-500/10 disabled:opacity-50 cursor-pointer"
+                          >
+                            <DownloadSimple className="w-3.5 h-3.5" />
+                            <span>{isSavingAirspace ? 'Saving Airspace...' : 'Save Airspace to DCS'}</span>
+                          </button>
 
-                        <div className="flex items-center gap-1.5">
-                          <button
-                            onClick={handleDownloadAirspaceFile}
-                            className="w-1/2 py-1.5 px-2 rounded-lg bg-stone-900 hover:bg-stone-800 text-stone-300 text-xs font-medium transition-all flex items-center justify-center gap-1 border border-stone-800 cursor-pointer"
-                            title="Download .lua file for manual placement"
-                          >
-                            <FileCode className="w-3.5 h-3.5 text-cyan-400" />
-                            <span>Download</span>
-                          </button>
-                          <button
-                            onClick={handleCopyAirspacePath}
-                            className="w-1/2 py-1.5 px-2 rounded-lg bg-stone-900 hover:bg-stone-800 text-stone-300 text-xs font-medium transition-all flex items-center justify-center gap-1 border border-stone-800 cursor-pointer"
-                            title="Copy target airspace folder path"
-                          >
-                            {hasCopiedAirspacePath ? (
-                              <>
-                                <Check className="w-3.5 h-3.5 text-emerald-400" />
-                                <span className="text-emerald-400">Copied!</span>
-                              </>
-                            ) : (
-                              <>
-                                <Copy className="w-3.5 h-3.5 text-stone-400" />
-                                <span>Copy Path</span>
-                              </>
-                            )}
-                          </button>
+                          <div className="flex items-center gap-1.5">
+                            <button
+                              onClick={handleDownloadAirspaceFile}
+                              className="w-1/2 py-1.5 px-2 rounded-lg bg-stone-900 hover:bg-stone-800 text-stone-300 text-xs font-medium transition-all flex items-center justify-center gap-1 border border-stone-800 cursor-pointer"
+                              title="Download .lua file for manual placement"
+                            >
+                              <FileCode className="w-3.5 h-3.5 text-cyan-400" />
+                              <span>Download</span>
+                            </button>
+                            <button
+                              onClick={handleCopyAirspacePath}
+                              className="w-1/2 py-1.5 px-2 rounded-lg bg-stone-900 hover:bg-stone-800 text-stone-300 text-xs font-medium transition-all flex items-center justify-center gap-1 border border-stone-800 cursor-pointer"
+                              title="Copy target airspace folder path"
+                            >
+                              {hasCopiedAirspacePath ? (
+                                <>
+                                  <Check className="w-3.5 h-3.5 text-emerald-400" />
+                                  <span className="text-emerald-400">Copied!</span>
+                                </>
+                              ) : (
+                                <>
+                                  <Copy className="w-3.5 h-3.5 text-stone-400" />
+                                  <span>Copy Path</span>
+                                </>
+                              )}
+                            </button>
+                          </div>
                         </div>
-                      </div>
+                      ) : (
+                        <button
+                          onClick={handleDownloadAirspaceFile}
+                          className="w-full py-2 px-3 rounded-lg bg-cyan-500 hover:bg-cyan-400 text-stone-950 font-semibold text-xs transition-all flex items-center justify-center gap-1.5 shadow-md shadow-cyan-500/10 cursor-pointer"
+                        >
+                          <FileCode className="w-3.5 h-3.5" />
+                          <span>Download Airspace (.lua)</span>
+                        </button>
+                      )}
 
                       {airspaceSavedPath && (
                         <p className="text-[11px] font-mono text-emerald-400 truncate mt-1">
@@ -2124,24 +2149,34 @@ export const AtcView: React.FC = () => {
                         </span>
                       </div>
 
-                      <div className="space-y-1.5">
-                        <button
-                          onClick={handleSaveDtcToDcs}
-                          disabled={isSavingDtc}
-                          className="w-full py-2 px-3 rounded-lg bg-stone-800 hover:bg-stone-700 disabled:opacity-40 text-stone-200 font-semibold text-xs transition-all flex items-center justify-center gap-1.5 border border-stone-700"
-                        >
-                          <DownloadSimple className="w-3.5 h-3.5 text-amber-400" />
-                          <span>{isSavingDtc ? 'Saving DTC...' : 'Save DTC to DCS'}</span>
-                        </button>
+                      {isDesktop ? (
+                        <div className="space-y-1.5">
+                          <button
+                            onClick={handleSaveDtcToDcs}
+                            disabled={isSavingDtc}
+                            className="w-full py-2 px-3 rounded-lg bg-stone-800 hover:bg-stone-700 disabled:opacity-40 text-stone-200 font-semibold text-xs transition-all flex items-center justify-center gap-1.5 border border-stone-700"
+                          >
+                            <DownloadSimple className="w-3.5 h-3.5 text-amber-400" />
+                            <span>{isSavingDtc ? 'Saving DTC...' : 'Save DTC to DCS'}</span>
+                          </button>
 
+                          <button
+                            onClick={handleDownloadDtc}
+                            className="w-full py-1.5 px-3 rounded-lg bg-stone-900 hover:bg-stone-800 text-stone-300 text-xs font-medium transition-all flex items-center justify-center gap-1.5 border border-stone-800"
+                          >
+                            <FileCode className="w-3.5 h-3.5 text-stone-400" />
+                            <span>Download .dtc File</span>
+                          </button>
+                        </div>
+                      ) : (
                         <button
                           onClick={handleDownloadDtc}
-                          className="w-full py-1.5 px-3 rounded-lg bg-stone-900 hover:bg-stone-800 text-stone-300 text-xs font-medium transition-all flex items-center justify-center gap-1.5 border border-stone-800"
+                          className="w-full py-2 px-3 rounded-lg bg-amber-500 hover:bg-amber-400 text-stone-950 font-semibold text-xs transition-all flex items-center justify-center gap-1.5 shadow-md shadow-amber-500/10 cursor-pointer"
                         >
-                          <FileCode className="w-3.5 h-3.5 text-stone-400" />
+                          <FileCode className="w-3.5 h-3.5" />
                           <span>Download .dtc File</span>
                         </button>
-                      </div>
+                      )}
 
                       {dtcSavedPath && (
                         <p className="text-[11px] font-mono text-emerald-400 truncate mt-1">

@@ -20,7 +20,7 @@ import {
 } from '@phosphor-icons/react';
 import { STATIC_CONFIG } from '../config/constants';
 import { useApp } from '../context/AppContext';
-import { openExternalUrl } from '../services/tauriBridge';
+import { isTauriRuntime, openExternalUrl } from '../services/tauriBridge';
 
 export interface NewMemberChecklistProps {
   alwaysOpen?: boolean;
@@ -29,6 +29,7 @@ export interface NewMemberChecklistProps {
 export const NewMemberChecklist: React.FC<NewMemberChecklistProps> = ({
   alwaysOpen = false,
 }) => {
+  const isDesktop = isTauriRuntime();
   const {
     manifest,
     installedAssets,
@@ -191,7 +192,9 @@ export const NewMemberChecklist: React.FC<NewMemberChecklistProps> = ({
               )}
             </div>
             <p className="text-xs text-stone-400 mt-0.5">
-              Mandatory flight line onboarding: mods, liveries, DCS callsign tag, and server bot linkage.
+              {isDesktop
+                ? 'Mandatory flight line onboarding: mods, liveries, DCS callsign tag, and server bot linkage.'
+                : 'Verify your DCS Server Bot (UCID) linkage; local mods, liveries, and callsign sync are managed in the Desktop App.'}
             </p>
           </div>
         </div>
@@ -247,20 +250,29 @@ export const NewMemberChecklist: React.FC<NewMemberChecklistProps> = ({
       {/* CHECKLIST BODY */}
       {!isCollapsed && (
         <div className="p-5 space-y-4">
-          {/* SUCCESS BANNER WHEN 4/4 */}
+          {/* SUCCESS BANNER WHEN COMPLETE */}
           {allComplete && (
             <div className="p-3.5 rounded-xl bg-emerald-500/10 border border-emerald-500/30 flex items-center justify-between gap-3 text-xs text-emerald-300">
               <div className="flex items-center gap-2.5">
                 <CheckCircle className="w-4 h-4 text-emerald-400 shrink-0" />
                 <span>
-                  <strong>Outstanding, Pilot!</strong> You have installed required mods, liveries, verified your DCS callsign &amp; tag, and linked your DCS Server Bot account. You are combat-ready for GTFO operations.
+                  {isDesktop ? (
+                    <>
+                      <strong>Outstanding, Pilot!</strong> You have installed required mods, liveries, verified your DCS callsign &amp; tag, and linked your DCS Server Bot account. You are combat-ready for GTFO operations.
+                    </>
+                  ) : (
+                    <>
+                      <strong>Server Bot Linked!</strong> Your DCS UCID is verified. Use the Windows Companion Desktop App to sync required mods, liveries, and your DCS callsign automatically.
+                    </>
+                  )}
                 </span>
               </div>
             </div>
           )}
 
-          <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-4 gap-4">
+          <div className={`grid grid-cols-1 ${isDesktop ? 'md:grid-cols-2 lg:grid-cols-4' : 'md:grid-cols-2'} gap-4`}>
             {/* STEP 1: REQUIRED MODS */}
+            {isDesktop && (
             <div
               className={`p-4 rounded-xl border transition-all flex flex-col justify-between ${
                 isModsComplete
@@ -344,8 +356,10 @@ export const NewMemberChecklist: React.FC<NewMemberChecklistProps> = ({
                 </button>
               </div>
             </div>
+            )}
 
             {/* STEP 2: LIVERIES */}
+            {isDesktop && (
             <div
               className={`p-4 rounded-xl border transition-all flex flex-col justify-between ${
                 isLiveriesComplete
@@ -426,8 +440,10 @@ export const NewMemberChecklist: React.FC<NewMemberChecklistProps> = ({
                 </button>
               </div>
             </div>
+            )}
 
             {/* STEP 3: CALLSIGN & TAG */}
+            {isDesktop && (
             <div
               className={`p-4 rounded-xl border transition-all flex flex-col justify-between ${
                 isNickComplete
@@ -528,6 +544,41 @@ export const NewMemberChecklist: React.FC<NewMemberChecklistProps> = ({
                 )}
               </div>
             </div>
+            )}
+
+            {!isDesktop && (
+              <div className="p-4 rounded-xl border bg-stone-950/50 border-stone-800 flex flex-col justify-between">
+                <div className="space-y-3">
+                  <div className="flex items-center justify-between gap-2">
+                    <div className="flex items-center gap-2">
+                      <span className="w-5 h-5 rounded-full bg-amber-500/15 border border-amber-500/30 text-amber-300 text-[11px] font-bold flex items-center justify-center">
+                        <DownloadSimple className="w-3 h-3" />
+                      </span>
+                      <h3 className="font-display font-semibold text-stone-100 text-base">
+                        Desktop DCS Sync
+                      </h3>
+                    </div>
+                    <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md bg-stone-900 border border-stone-700 text-stone-300 text-[11px] font-bold uppercase">
+                      Windows App
+                    </span>
+                  </div>
+                  <p className="text-xs text-stone-400 leading-relaxed">
+                    Mods, squadron liveries, automatic <code className="font-mono text-stone-300">nicknames.lua</code> callsign sync, DTC installation, and one-click DCS launch run in the native Windows Companion App.
+                  </p>
+                </div>
+                <div className="pt-4 mt-2 border-t border-stone-800/80">
+                  <a
+                    href={STATIC_CONFIG.desktopDownloadUrl}
+                    target="_blank"
+                    rel="noreferrer"
+                    className="w-full py-2 px-3 rounded-lg bg-amber-500 hover:bg-amber-400 text-stone-950 font-bold text-xs flex items-center justify-center gap-1.5 transition-colors"
+                  >
+                    <span>Download Desktop App</span>
+                    <ArrowSquareOut className="w-3.5 h-3.5" />
+                  </a>
+                </div>
+              </div>
+            )}
 
             {/* STEP 4: DCS SERVER BOT (UCID LINKAGE) */}
             <div
@@ -541,7 +592,7 @@ export const NewMemberChecklist: React.FC<NewMemberChecklistProps> = ({
                 <div className="flex items-center justify-between gap-2">
                   <div className="flex items-center gap-2">
                     <span className="w-5 h-5 rounded-full bg-stone-800 border border-stone-700 text-stone-300 text-[11px] font-bold tabular-nums flex items-center justify-center">
-                      4
+                      {isDesktop ? 4 : 1}
                     </span>
                     <h3 className="font-display font-semibold text-stone-100 text-base">
                       DCS Server Bot

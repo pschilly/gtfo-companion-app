@@ -583,8 +583,9 @@ export const FlightPlanExportModal: React.FC<FlightPlanExportModalProps> = ({
               </p>
             </div>
 
-            {/* Destination Folder */}
-            <div className="lg:col-span-7 rounded-2xl border border-stone-800 bg-stone-950/70 p-4 space-y-2.5">
+            {/* Destination Folder (Desktop Only) */}
+            {isTauriRuntime() && (
+              <div className="lg:col-span-7 rounded-2xl border border-stone-800 bg-stone-950/70 p-4 space-y-2.5">
               <div className="flex flex-wrap items-center justify-between gap-2">
                 <span className="text-[11px] font-semibold uppercase tracking-wider text-stone-400">
                   2. Destination Folder
@@ -765,6 +766,7 @@ export const FlightPlanExportModal: React.FC<FlightPlanExportModalProps> = ({
                 </div>
               )}
             </div>
+            )}
           </div>
 
           {/* 3. Page Selection */}
@@ -1011,10 +1013,14 @@ export const FlightPlanExportModal: React.FC<FlightPlanExportModalProps> = ({
               <FilePdf className="w-4 h-4 text-rose-400" />
               <span>
                 {isSavingPdf
-                  ? 'Saving PDF...'
+                  ? isTauriRuntime()
+                    ? 'Saving PDF...'
+                    : 'Downloading PDF...'
                   : isSubsetSelection
-                    ? `Save PDF (${parsedRange.pages.length} ${parsedRange.pages.length === 1 ? 'Page' : 'Pages'})`
-                    : 'Save PDF to Folder'}
+                    ? `${isTauriRuntime() ? 'Save' : 'Download'} PDF (${parsedRange.pages.length} ${parsedRange.pages.length === 1 ? 'Page' : 'Pages'})`
+                    : isTauriRuntime()
+                      ? 'Save PDF to Folder'
+                      : 'Download PDF'}
               </span>
             </button>
           </div>
@@ -1029,24 +1035,26 @@ export const FlightPlanExportModal: React.FC<FlightPlanExportModalProps> = ({
               Close
             </button>
 
-            <button
-              type="button"
-              onClick={() => void handleExportKneeboardImages()}
-              disabled={!canExportPages}
-              className="px-4 py-2 rounded-xl bg-amber-500 hover:bg-amber-400 text-stone-950 font-display font-bold text-xs inline-flex items-center gap-2 shadow-md shadow-amber-500/20 transition-all cursor-pointer disabled:opacity-50"
-            >
-              {isExportingPngs ? (
-                <>
-                  <ArrowsClockwise className="w-4 h-4 animate-spin" />
-                  <span>{exportStatus || 'Exporting...'}</span>
-                </>
-              ) : (
-                <>
-                  <FolderSimple className="w-4 h-4" weight="bold" />
-                  <span>Export {exportPageCountLabel}</span>
-                </>
-              )}
-            </button>
+            {isTauriRuntime() && (
+              <button
+                type="button"
+                onClick={() => void handleExportKneeboardImages()}
+                disabled={!canExportPages}
+                className="px-4 py-2 rounded-xl bg-amber-500 hover:bg-amber-400 text-stone-950 font-display font-bold text-xs inline-flex items-center gap-2 shadow-md shadow-amber-500/20 transition-all cursor-pointer disabled:opacity-50"
+              >
+                {isExportingPngs ? (
+                  <>
+                    <ArrowsClockwise className="w-4 h-4 animate-spin" />
+                    <span>{exportStatus || 'Exporting...'}</span>
+                  </>
+                ) : (
+                  <>
+                    <FolderSimple className="w-4 h-4" weight="bold" />
+                    <span>Export {exportPageCountLabel}</span>
+                  </>
+                )}
+              </button>
+            )}
           </div>
         </div>
       </div>

@@ -62,6 +62,7 @@ type SettingsSubTab = 'app' | 'map' | 'dcs' | 'window' | 'notifications' | 'upda
 const CHANGELOG_PAGE_SIZE = 5;
 
 export const SettingsView: React.FC = () => {
+  const isDesktop = isTauriRuntime();
   const {
     settings,
     updateSettings,
@@ -176,20 +177,16 @@ export const SettingsView: React.FC = () => {
   );
 
   useEffect(() => {
-    const validTabs: SettingsSubTab[] = [
-      'app',
-      'map',
-      'dcs',
-      'window',
-      'notifications',
-      'updates',
-      'about',
-    ];
+    const validTabs: SettingsSubTab[] = isDesktop
+      ? ['app', 'map', 'dcs', 'window', 'notifications', 'updates', 'about']
+      : ['app', 'map', 'notifications', 'about'];
     if (requestedSettingsSubTab && validTabs.includes(requestedSettingsSubTab as SettingsSubTab)) {
       setActiveSubTab(requestedSettingsSubTab as SettingsSubTab);
       clearRequestedSettingsSubTab();
+    } else if (!validTabs.includes(activeSubTab)) {
+      setActiveSubTab('app');
     }
-  }, [requestedSettingsSubTab, clearRequestedSettingsSubTab]);
+  }, [isDesktop, requestedSettingsSubTab, clearRequestedSettingsSubTab, activeSubTab]);
 
   useEffect(() => {
     return () => {
@@ -472,7 +469,7 @@ export const SettingsView: React.FC = () => {
     }
   };
 
-  const tabs: { id: SettingsSubTab; label: string; icon: React.ReactNode; badge?: React.ReactNode }[] = [
+  const allTabs: { id: SettingsSubTab; label: string; icon: React.ReactNode; badge?: React.ReactNode; desktopOnly?: boolean }[] = [
     {
       id: 'app',
       label: 'App Settings',
@@ -487,11 +484,13 @@ export const SettingsView: React.FC = () => {
       id: 'dcs',
       label: 'DCS Paths',
       icon: <HardDrive className="w-4 h-4" />,
+      desktopOnly: true,
     },
     {
       id: 'window',
       label: 'Window & Tray',
       icon: <Desktop className="w-4 h-4" />,
+      desktopOnly: true,
     },
     {
       id: 'notifications',
@@ -507,6 +506,7 @@ export const SettingsView: React.FC = () => {
       id: 'updates',
       label: 'Updates',
       icon: <ArrowsClockwise className="w-4 h-4" />,
+      desktopOnly: true,
       badge: appUpdate?.available ? (
         <span className="w-2 h-2 rounded-full bg-amber-400 animate-ping" />
       ) : undefined,
@@ -517,6 +517,7 @@ export const SettingsView: React.FC = () => {
       icon: <Info className="w-4 h-4" />,
     },
   ];
+  const tabs = allTabs.filter((tab) => isDesktop || !tab.desktopOnly);
 
   return (
     <div className="space-y-6 pb-12 w-full max-w-[2400px] mx-auto">
@@ -539,7 +540,11 @@ export const SettingsView: React.FC = () => {
           },
         ]}
         title="System Settings"
-        subtitle="Simulator directory paths, application updates, and runtime specifications."
+        subtitle={
+          isDesktop
+            ? 'Simulator directory paths, application updates, and runtime specifications.'
+            : 'Application preferences, map display options, notifications, and changelog.'
+        }
         actions={
           savedBanner ? (
             <span className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-emerald-500/20 border border-emerald-500/40 text-emerald-300 text-xs font-medium">
@@ -584,7 +589,9 @@ export const SettingsView: React.FC = () => {
                 <span>Application &amp; Companion Preferences</span>
               </h2>
               <p className="text-xs text-stone-400 mt-1 leading-relaxed">
-                Configure background data sync, flight plan PDFs, Tacview replays, and portal connectivity.
+                {isDesktop
+                  ? 'Configure background data sync, flight plan PDFs, Tacview replays, and portal connectivity.'
+                  : 'Configure background data sync, issue reporting, and portal connectivity.'}
               </p>
             </div>
 
@@ -605,18 +612,24 @@ export const SettingsView: React.FC = () => {
                     onChange={(e) => updateSettings({ autoSyncOnStartup: e.target.checked })}
                     className="rounded border-stone-700 bg-stone-950 text-amber-500 focus:ring-amber-500"
                   />
-                  <span>Automatically sync Portal Dossier &amp; Asset Manifest on application startup</span>
+                  <span>
+                    {isDesktop
+                      ? 'Automatically sync Portal Dossier & Asset Manifest on application startup'
+                      : 'Automatically sync Portal Dossier on startup'}
+                  </span>
                 </label>
 
-                <label className="flex items-center gap-2 text-xs text-stone-300 cursor-pointer">
-                  <input
-                    type="checkbox"
-                    checked={settings.verifyFileHash}
-                    onChange={(e) => updateSettings({ verifyFileHash: e.target.checked })}
-                    className="rounded border-stone-700 bg-stone-950 text-amber-500 focus:ring-amber-500"
-                  />
-                  <span>Verify file integrity hashes (Git Blob SHA-1 / SHA-256) on mod/livery deployments</span>
-                </label>
+                {isDesktop && (
+                  <label className="flex items-center gap-2 text-xs text-stone-300 cursor-pointer">
+                    <input
+                      type="checkbox"
+                      checked={settings.verifyFileHash}
+                      onChange={(e) => updateSettings({ verifyFileHash: e.target.checked })}
+                      className="rounded border-stone-700 bg-stone-950 text-amber-500 focus:ring-amber-500"
+                    />
+                    <span>Verify file integrity hashes (Git Blob SHA-1 / SHA-256) on mod/livery deployments</span>
+                  </label>
+                )}
               </div>
 
               {/* Polling Interval */}
@@ -642,18 +655,26 @@ export const SettingsView: React.FC = () => {
                 </select>
               </div>
 
-              {/* Application Logs Folder */}
+              {/* Application Logs / Issue Reporting */}
               <div className="pt-2 flex flex-col sm:flex-row sm:items-center justify-between gap-3 p-3.5 rounded-xl bg-stone-950/80 border border-stone-800">
                 <div className="space-y-0.5 min-w-0">
                   <span className="text-xs font-semibold text-stone-200">
-                    Application Logs
+                    {isDesktop ? 'Application Logs' : 'Issue Reporting'}
                   </span>
-                  <p className="text-xs text-stone-400">
-                    Telemetry is written to <code className="font-mono text-stone-300">gtfo-app.log</code> and rotated on startup (keeping the 10 most recent log files).
-                  </p>
-                  <p className="text-[11px] font-mono text-stone-500 truncate">
-                    {logsDir || 'Desktop app only (install directory /logs)'}
-                  </p>
+                  {isDesktop ? (
+                    <>
+                      <p className="text-xs text-stone-400">
+                        Telemetry is written to <code className="font-mono text-stone-300">gtfo-app.log</code> and rotated on startup (keeping the 10 most recent log files).
+                      </p>
+                      <p className="text-[11px] font-mono text-stone-500 truncate">
+                        {logsDir || 'Desktop app only (install directory /logs)'}
+                      </p>
+                    </>
+                  ) : (
+                    <p className="text-xs text-stone-400">
+                      Found a problem in the Member Portal? Submit a bug report with screenshots directly to the dev team.
+                    </p>
+                  )}
                 </div>
                 <div className="flex flex-wrap items-center gap-2 shrink-0">
                   <button
@@ -664,23 +685,27 @@ export const SettingsView: React.FC = () => {
                     <Bug className="w-3.5 h-3.5" />
                     <span>Report a Bug</span>
                   </button>
-                  <button
-                    type="button"
-                    disabled={!logsDir}
-                    onClick={() => {
-                      if (logsDir) {
-                        void openLocalPath(logsDir);
-                      }
-                    }}
-                    className="px-3 py-1.5 rounded-xl bg-stone-900 hover:bg-stone-800 border border-stone-700 text-xs font-medium text-amber-300 disabled:opacity-40 disabled:cursor-default inline-flex items-center gap-1.5 shrink-0 cursor-pointer transition-colors"
-                  >
-                    <span>Open Logs Folder</span>
-                    <ArrowSquareOut className="w-3.5 h-3.5" />
-                  </button>
+                  {isDesktop && (
+                    <button
+                      type="button"
+                      disabled={!logsDir}
+                      onClick={() => {
+                        if (logsDir) {
+                          void openLocalPath(logsDir);
+                        }
+                      }}
+                      className="px-3 py-1.5 rounded-xl bg-stone-900 hover:bg-stone-800 border border-stone-700 text-xs font-medium text-amber-300 disabled:opacity-40 disabled:cursor-default inline-flex items-center gap-1.5 shrink-0 cursor-pointer transition-colors"
+                    >
+                      <span>Open Logs Folder</span>
+                      <ArrowSquareOut className="w-3.5 h-3.5" />
+                    </button>
+                  )}
                 </div>
               </div>
             </div>
 
+            {isDesktop && (
+            <>
             {/* Section 4: Kneeboard & Flight Plan PDF Viewer */}
             <div className="pt-6 border-t border-stone-800/80 space-y-4">
               <div className="flex items-center gap-2">
@@ -1058,6 +1083,8 @@ export const SettingsView: React.FC = () => {
                 )}
               </div>
             </div>
+            </>
+            )}
           </div>
         </div>
       )}
@@ -1648,61 +1675,67 @@ export const SettingsView: React.FC = () => {
 
             <div className="space-y-4 divide-y divide-stone-800/80">
               {/* Master Desktop Toast Toggle */}
-              <div className="pt-2 flex items-start justify-between gap-4">
-                <div className="space-y-0.5">
-                  <label htmlFor="desktopNotifToggle" className="text-xs font-semibold text-stone-200 cursor-pointer">
-                    Windows Desktop Toast Notifications
-                  </label>
-                  <p className="text-xs text-stone-400 leading-relaxed">
-                    Trigger native Windows notifications in the Windows Action Center when important updates are detected, even while the app is minimized to the system tray.
-                  </p>
+              {isDesktop && (
+                <div className="pt-2 flex items-start justify-between gap-4">
+                  <div className="space-y-0.5">
+                    <label htmlFor="desktopNotifToggle" className="text-xs font-semibold text-stone-200 cursor-pointer">
+                      Windows Desktop Toast Notifications
+                    </label>
+                    <p className="text-xs text-stone-400 leading-relaxed">
+                      Trigger native Windows notifications in the Windows Action Center when important updates are detected, even while the app is minimized to the system tray.
+                    </p>
+                  </div>
+                  <input
+                    id="desktopNotifToggle"
+                    type="checkbox"
+                    checked={settings.enableDesktopNotifications}
+                    onChange={(e) => updateSettings({ enableDesktopNotifications: e.target.checked })}
+                    className="mt-1 h-4 w-4 rounded border-stone-700 bg-stone-950 text-amber-500 focus:ring-amber-500 cursor-pointer"
+                  />
                 </div>
-                <input
-                  id="desktopNotifToggle"
-                  type="checkbox"
-                  checked={settings.enableDesktopNotifications}
-                  onChange={(e) => updateSettings({ enableDesktopNotifications: e.target.checked })}
-                  className="mt-1 h-4 w-4 rounded border-stone-700 bg-stone-950 text-amber-500 focus:ring-amber-500 cursor-pointer"
-                />
-              </div>
+              )}
 
               {/* Notify on App Updates */}
-              <div className="pt-4 flex items-start justify-between gap-4">
-                <div className="space-y-0.5">
-                  <label htmlFor="notifyAppUpdatesToggle" className="text-xs font-semibold text-stone-200 cursor-pointer">
-                    Companion App Versions
-                  </label>
-                  <p className="text-xs text-stone-400 leading-relaxed">
-                    Receive notifications whenever a new version of the GTFO Companion App is published and ready for auto-updating.
-                  </p>
+              {isDesktop && (
+                <div className="pt-4 flex items-start justify-between gap-4">
+                  <div className="space-y-0.5">
+                    <label htmlFor="notifyAppUpdatesToggle" className="text-xs font-semibold text-stone-200 cursor-pointer">
+                      Companion App Versions
+                    </label>
+                    <p className="text-xs text-stone-400 leading-relaxed">
+                      Receive notifications whenever a new version of the GTFO Companion App is published and ready for auto-updating.
+                    </p>
+                  </div>
+                  <input
+                    id="notifyAppUpdatesToggle"
+                    type="checkbox"
+                    checked={settings.notifyAppUpdates}
+                    onChange={(e) => updateSettings({ notifyAppUpdates: e.target.checked })}
+                    className="mt-1 h-4 w-4 rounded border-stone-700 bg-stone-950 text-amber-500 focus:ring-amber-500 cursor-pointer"
+                  />
                 </div>
-                <input
-                  id="notifyAppUpdatesToggle"
-                  type="checkbox"
-                  checked={settings.notifyAppUpdates}
-                  onChange={(e) => updateSettings({ notifyAppUpdates: e.target.checked })}
-                  className="mt-1 h-4 w-4 rounded border-stone-700 bg-stone-950 text-amber-500 focus:ring-amber-500 cursor-pointer"
-                />
-              </div>
+              )}
 
               {/* Notify on Livery & Mod Updates */}
-              <div className="pt-4 flex items-start justify-between gap-4">
-                <div className="space-y-0.5">
-                  <label htmlFor="notifyAssetUpdatesToggle" className="text-xs font-semibold text-stone-200 cursor-pointer">
-                    Liveries &amp; Mods Updates
-                  </label>
-                  <p className="text-xs text-stone-400 leading-relaxed">
-                    Receive notifications when new versions of your installed aircraft liveries or DCS technical mods become available in the manifest.
-                  </p>
+              {isDesktop && (
+                <div className="pt-4 flex items-start justify-between gap-4">
+                  <div className="space-y-0.5">
+                    <label htmlFor="notifyAssetUpdatesToggle" className="text-xs font-semibold text-stone-200 cursor-pointer">
+                      Liveries &amp; Mods Updates
+                    </label>
+                    <p className="text-xs text-stone-400 leading-relaxed">
+                      Receive notifications when new versions of your installed aircraft liveries or DCS technical mods become available in the manifest.
+                    </p>
+                  </div>
+                  <input
+                    id="notifyAssetUpdatesToggle"
+                    type="checkbox"
+                    checked={settings.notifyAssetUpdates}
+                    onChange={(e) => updateSettings({ notifyAssetUpdates: e.target.checked })}
+                    className="mt-1 h-4 w-4 rounded border-stone-700 bg-stone-950 text-amber-500 focus:ring-amber-500 cursor-pointer"
+                  />
                 </div>
-                <input
-                  id="notifyAssetUpdatesToggle"
-                  type="checkbox"
-                  checked={settings.notifyAssetUpdates}
-                  onChange={(e) => updateSettings({ notifyAssetUpdates: e.target.checked })}
-                  className="mt-1 h-4 w-4 rounded border-stone-700 bg-stone-950 text-amber-500 focus:ring-amber-500 cursor-pointer"
-                />
-              </div>
+              )}
 
               {/* Notify on Flight Plans */}
               <div className="pt-4 flex items-start justify-between gap-4">

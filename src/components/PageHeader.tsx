@@ -65,7 +65,7 @@ export const PageHeader: React.FC<PageHeaderProps> = ({
                 )}
 
                 {isLast ? (
-                  <span className="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full bg-amber-500/15 border border-amber-500/30 text-amber-300 font-bold max-w-[340px]">
+                  <span className="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full bg-amber-500/15 border border-amber-500/30 text-amber-300 font-bold max-w-[200px] sm:max-w-[340px]">
                     {item.icon && <span className="shrink-0">{item.icon}</span>}
                     <span className="truncate">{item.label}</span>
                     {item.badge !== undefined && item.badge !== null && (
@@ -142,7 +142,9 @@ export const PageHeader: React.FC<PageHeaderProps> = ({
       </div>
 
       {footer && (
-        <div className="pt-4 border-t border-stone-800/80">{footer}</div>
+        <div className="pt-4 border-t border-stone-800/80 overflow-x-auto max-w-full">
+          {footer}
+        </div>
       )}
     </div>
   );

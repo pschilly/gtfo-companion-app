@@ -11,8 +11,10 @@ import { NewMemberChecklist } from '../components/NewMemberChecklist';
 import { PageHeader } from '../components/PageHeader';
 import { STATIC_CONFIG } from '../config/constants';
 import { useApp } from '../context/AppContext';
+import { isTauriRuntime } from '../services/tauriBridge';
 
 export const ChecklistView: React.FC = () => {
+  const isDesktop = isTauriRuntime();
   const {
     checklistSummary,
     syncMemberPortal,
@@ -55,7 +57,7 @@ export const ChecklistView: React.FC = () => {
           checklistSummary.allComplete ? (
             <span className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full bg-emerald-500/15 border border-emerald-500/30 text-emerald-300 text-[11px] font-bold uppercase tracking-wider">
               <CheckCircle className="w-3 h-3 text-emerald-400" />
-              Combat Ready (4/4)
+              Combat Ready ({checklistSummary.completedSteps}/{checklistSummary.totalSteps})
             </span>
           ) : (
             <span className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full bg-amber-500/20 border border-amber-500/40 text-amber-300 text-[11px] font-bold uppercase tracking-wider animate-pulse">
@@ -65,7 +67,11 @@ export const ChecklistView: React.FC = () => {
           )
         }
         title="Member Readiness"
-        subtitle="Complete these 4 mandatory onboarding steps to prepare your DCS World simulator environment for official GTFO squadron sorties, training missions, and automated sortie logging."
+        subtitle={
+          isDesktop
+            ? 'Complete these 4 mandatory onboarding steps to prepare your DCS World simulator environment for official GTFO squadron sorties, training missions, and automated sortie logging.'
+            : 'Verify your DCS Server Bot linkage and readiness status. Local DCS mod, livery, and callsign sync are managed through the Windows Companion Desktop App.'
+        }
         actions={
           <>
             <button

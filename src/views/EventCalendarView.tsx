@@ -554,7 +554,9 @@ export const EventCalendarView: React.FC = () => {
     initialTargetDate ? initialTargetDate.getMonth() + 1 : now.getMonth() + 1
   ); // 1-12
   const [filterType, setFilterType] = useState<EventFilterType>('all');
-  const [layoutMode, setLayoutMode] = useState<ViewLayoutMode>('grid');
+  const [layoutMode, setLayoutMode] = useState<ViewLayoutMode>(() =>
+    typeof window !== 'undefined' && window.innerWidth < 768 ? 'agenda' : 'grid'
+  );
 
   const [events, setEvents] = useState<CalendarEventItem[]>([]);
   const [rsvpOptions, setRsvpOptions] = useState<CalendarRsvpOptions>({
@@ -1815,20 +1817,22 @@ export const EventCalendarView: React.FC = () => {
       {/* CALENDAR GRID VIEW */}
       {layoutMode === 'grid' ? (
         <div className="rounded-2xl overflow-hidden border border-stone-800 bg-stone-900/90 shadow-2xl">
-          {/* 7-Day Weekday Header */}
-          <div className="grid grid-cols-7 bg-stone-950/90 border-b border-stone-800">
-            {WEEKDAYS.map((dayName) => (
-              <div
-                key={dayName}
-                className="py-2.5 px-2 text-center text-[11px] font-semibold uppercase tracking-wider text-stone-400 border-r last:border-r-0 border-stone-800/60"
-              >
-                {dayName}
+          <div className="overflow-x-auto">
+            <div className="min-w-[680px]">
+              {/* 7-Day Weekday Header */}
+              <div className="grid grid-cols-7 bg-stone-950/90 border-b border-stone-800">
+                {WEEKDAYS.map((dayName) => (
+                  <div
+                    key={dayName}
+                    className="py-2.5 px-2 text-center text-[11px] font-semibold uppercase tracking-wider text-stone-400 border-r last:border-r-0 border-stone-800/60"
+                  >
+                    {dayName}
+                  </div>
+                ))}
               </div>
-            ))}
-          </div>
 
-          {/* Weeks Grid */}
-          <div className="divide-y divide-stone-800/80">
+              {/* Weeks Grid */}
+              <div className="divide-y divide-stone-800/80">
             {calendarWeeks.map((week, wIdx) => (
               <div key={wIdx} className="grid grid-cols-7 divide-x divide-stone-800/70">
                 {week.map((day) => (
@@ -1968,6 +1972,8 @@ export const EventCalendarView: React.FC = () => {
                 ))}
               </div>
             ))}
+              </div>
+            </div>
           </div>
 
           {/* Calendar Legend Footer */}

@@ -11,6 +11,8 @@ export const STATIC_CONFIG = {
   kbUrl: import.meta.env.VITE_KB_URL || 'https://kb.globaltaskforceoverlord.org',
   portalBaseUrl: import.meta.env.VITE_PORTAL_BASE_URL || 'https://members.globaltaskforceoverlord.org/api/v1/companion',
   manifestUrl: import.meta.env.VITE_MANIFEST_URL || 'https://members.globaltaskforceoverlord.org/api/v1/companion/manifest',
+  shareBaseUrl: (import.meta.env.VITE_SHARE_BASE_URL as string | undefined) || '',
+  desktopDownloadUrl: 'https://github.com/pschilly/gtfo-companion-app/releases/latest',
   discordClientId: import.meta.env.VITE_DISCORD_CLIENT_ID || '',
   discordGuildId: import.meta.env.VITE_DISCORD_GUILD_ID || '',
   communityRoleId: import.meta.env.VITE_DISCORD_COMMUNITY_ROLE_ID || '',

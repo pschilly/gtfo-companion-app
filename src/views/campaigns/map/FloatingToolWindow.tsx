@@ -42,6 +42,9 @@ export const FloatingToolWindow: React.FC<FloatingToolWindowProps> = ({
 }) => {
   const [pos, setPos] = useState(initialPos);
   const [minimized, setMinimized] = useState(false);
+  const [isMobileViewport, setIsMobileViewport] = useState(() =>
+    typeof window !== 'undefined' ? window.innerWidth < 640 : false
+  );
   const dragStateRef = useRef<{
     active: boolean;
     offsetX: number;
@@ -50,9 +53,18 @@ export const FloatingToolWindow: React.FC<FloatingToolWindowProps> = ({
   const winRef = useRef<HTMLDivElement | null>(null);
 
   useEffect(() => {
+    const syncViewport = () => {
+      setIsMobileViewport(window.innerWidth < 640);
+    };
+    window.addEventListener('resize', syncViewport);
+    return () => window.removeEventListener('resize', syncViewport);
+  }, []);
+
+  useEffect(() => {
     if (!isOpen) return;
 
     const clampToViewport = () => {
+      if (window.innerWidth < 640) return;
       const winWidth = winRef.current?.offsetWidth || 380;
       const maxX = Math.max(8, window.innerWidth - Math.min(winWidth, 240));
       const maxY = Math.max(8, window.innerHeight - 52);
@@ -95,13 +107,20 @@ export const FloatingToolWindow: React.FC<FloatingToolWindowProps> = ({
     <div
       ref={winRef}
       onMouseDown={() => onFocus?.()}
-      style={{ left: pos.x, top: pos.y, zIndex }}
-      className={`fixed ${widthClass} bg-stone-900/95 backdrop-blur-md border border-stone-700/90 rounded-xl shadow-[0_18px_50px_rgba(0,0,0,0.85)] flex flex-col overflow-hidden ${
-        minimized ? '' : maxHeightClass
-      }`}
+      style={isMobileViewport ? { zIndex } : { left: pos.x, top: pos.y, zIndex }}
+      className={
+        isMobileViewport
+          ? `fixed inset-x-2 top-16 ${
+              minimized ? '' : 'bottom-2'
+            } bg-stone-900/95 backdrop-blur-md border border-stone-700/90 rounded-xl shadow-[0_18px_50px_rgba(0,0,0,0.85)] flex flex-col overflow-hidden`
+          : `fixed ${widthClass} bg-stone-900/95 backdrop-blur-md border border-stone-700/90 rounded-xl shadow-[0_18px_50px_rgba(0,0,0,0.85)] flex flex-col overflow-hidden ${
+              minimized ? '' : maxHeightClass
+            }`
+      }
     >
       <div
         onMouseDown={(e) => {
+          if (isMobileViewport) return;
           if ((e.target as HTMLElement).closest('button')) return;
           onFocus?.();
           dragStateRef.current = {
@@ -110,7 +129,9 @@ export const FloatingToolWindow: React.FC<FloatingToolWindowProps> = ({
             offsetY: e.clientY - pos.y,
           };
         }}
-        className="px-3.5 py-2.5 bg-stone-950/85 border-b border-stone-800 flex items-center justify-between gap-2 cursor-move select-none shrink-0"
+        className={`px-3.5 py-2.5 bg-stone-950/85 border-b border-stone-800 flex items-center justify-between gap-2 select-none shrink-0 ${
+          isMobileViewport ? '' : 'cursor-move'
+        }`}
       >
         <div className="flex items-center gap-2 min-w-0">
           {icon}

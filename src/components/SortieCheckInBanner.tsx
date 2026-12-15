@@ -506,17 +506,27 @@ export const SortieCheckInBanner: React.FC = () => {
                                     ? 'bg-red-500/20 border-red-500/40 text-red-300'
                                     : 'bg-amber-500/15 hover:bg-amber-500/25 border-amber-500/40 text-amber-300'
                               }`}
-                              title="Install DTC directly into DCS Saved Games"
+                              title={
+                                isTauriRuntime()
+                                  ? 'Install DTC directly into DCS Saved Games'
+                                  : 'Download .dtc file'
+                              }
                             >
                               <DownloadSimple className="w-3.5 h-3.5" />
                               <span>
                                 {dtcState === 'loading'
-                                  ? 'Installing...'
+                                  ? isTauriRuntime()
+                                    ? 'Installing...'
+                                    : 'Downloading...'
                                   : dtcState === 'done'
-                                    ? 'DTC Installed ✓'
+                                    ? isTauriRuntime()
+                                      ? 'DTC Installed ✓'
+                                      : 'DTC Downloaded ✓'
                                     : dtcState === 'error'
                                       ? 'Retry DTC'
-                                      : 'Install DTC'}
+                                      : isTauriRuntime()
+                                        ? 'Install DTC'
+                                        : 'Download DTC'}
                               </span>
                             </button>
                           )}
@@ -531,11 +541,21 @@ export const SortieCheckInBanner: React.FC = () => {
                                   ? 'bg-emerald-500/20 border-emerald-500/40 text-emerald-300'
                                   : 'bg-amber-500/15 hover:bg-amber-500/25 border-amber-500/40 text-amber-300'
                               }`}
-                              title="Install JF-17 Custom Airspace"
+                              title={
+                                isTauriRuntime()
+                                  ? 'Install JF-17 Custom Airspace'
+                                  : 'Download JF-17 Custom Airspace'
+                              }
                             >
                               <DownloadSimple className="w-3.5 h-3.5" />
                               <span>
-                                {dtcState === 'done' ? 'Airspace Installed ✓' : 'JF-17 Airspace'}
+                                {dtcState === 'done'
+                                  ? isTauriRuntime()
+                                    ? 'Airspace Installed ✓'
+                                    : 'Airspace Downloaded ✓'
+                                  : isTauriRuntime()
+                                    ? 'JF-17 Airspace'
+                                    : 'Download Airspace'}
                               </span>
                             </button>
                           )}
