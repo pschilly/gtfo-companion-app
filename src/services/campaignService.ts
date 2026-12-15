@@ -180,6 +180,13 @@ function normalizeSortie(raw: unknown): CampaignMissionSortieBrief {
     atcCount: Number(s.atcCount ?? s.atc_count ?? 0),
     gciSlots: Number(s.gciSlots ?? s.gci_slots ?? 0),
     gciCount: Number(s.gciCount ?? s.gci_count ?? 0),
+    xpReward:
+      s.xpReward !== undefined && s.xpReward !== null
+        ? Number(s.xpReward)
+        : s.xp_reward !== undefined && s.xp_reward !== null
+        ? Number(s.xp_reward)
+        : 500,
+    checkInEnabled: Boolean(s.checkInEnabled ?? s.check_in_enabled ?? true),
     attendeesCount: Number(s.attendeesCount ?? s.attendees_count ?? rawAttendees.length),
     attendedCount: Number(s.attendedCount ?? s.attended_count ?? 0),
     absentCount: Number(s.absentCount ?? s.absent_count ?? 0),

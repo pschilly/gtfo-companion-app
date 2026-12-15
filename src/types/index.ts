@@ -412,6 +412,9 @@ export interface CompanionPermissions {
       can_rsvp_campaign_blufor: boolean;
       can_rsvp_campaign_opfor: boolean;
       can_manage_callsigns: boolean;
+      can_create_event: boolean;
+      can_manage_events: boolean;
+      can_manage_event_attendance: boolean;
     };
     flight_plans: {
       can_create: boolean;
@@ -1452,7 +1455,20 @@ export interface ChecklistSummary {
   allComplete: boolean;
 }
 
-export type CalendarEventType = 'campaign' | 'training';
+export type CalendarEventType = 'campaign' | 'training' | 'event';
+
+export type CalendarEventCategory = 'meeting' | 'community' | 'administrative' | 'briefing';
+
+export type EventXpRewardOption = 0 | 100 | 500 | 1000 | 2500 | 5000;
+
+export const EVENT_XP_REWARD_OPTIONS: readonly EventXpRewardOption[] = [
+  0,
+  100,
+  500,
+  1000,
+  2500,
+  5000,
+] as const;
 
 export interface CalendarEventAttendee {
   id: number;
@@ -1470,6 +1486,7 @@ export interface CalendarEventAttendee {
   is_present?: boolean | null;
   xp_awarded?: boolean;
   is_augmentee?: boolean;
+  checked_in_at?: string | null;
   squadron_name?: string | null;
   squadron_abbreviation?: string | null;
   notes?: string | null;
@@ -1486,6 +1503,7 @@ export interface CalendarEventMyRsvp {
   is_opfor: boolean;
   callsign?: string | null;
   flight_callsign?: string | null;
+  checked_in_at?: string | null;
   notes?: string | null;
 }
 
@@ -1621,6 +1639,26 @@ export interface CalendarEventItem {
   notes_html?: string | null;
   can_edit?: boolean;
   can_delete?: boolean;
+  event_category?: CalendarEventCategory | null;
+  category_color?: string | null;
+  ends_at?: string | null;
+  location?: string | null;
+  hero_image_mode?: CalendarEventHeroImageMode | null;
+  hero_image_url?: string | null;
+  description?: string | null;
+  xp_reward?: number;
+  check_in_enabled?: boolean;
+  requires_aar?: boolean;
+  recurrence_group_id?: string | null;
+  recurrence_frequency?: string | null;
+  discord_scheduled_event_id?: string | null;
+  post_discord_announcement?: boolean;
+  discord_announcement_channel?: string | null;
+  discord_announcement_mentions?: string[];
+  creator_name?: string | null;
+  creator_discord_id?: string | null;
+  can_manage_attendance?: boolean;
+  can_rsvp_event?: boolean;
 }
 
 export interface CalendarAugmenteeSubmission {
@@ -1655,6 +1693,7 @@ export interface CalendarEventsResponse {
   total: number;
   campaign_count: number;
   training_count: number;
+  event_count?: number;
   attending_count: number;
   rsvp_options: CalendarRsvpOptions;
   events: CalendarEventItem[];
@@ -1666,6 +1705,162 @@ export interface CalendarRsvpResponse {
   error?: string;
   event?: CalendarEventItem;
   rsvp_options?: CalendarRsvpOptions;
+}
+
+export interface CalendarDiscordChannelOption {
+  value: string;
+  key: string;
+  label: string;
+  group: string;
+  image_url?: string | null;
+}
+
+export interface CalendarDiscordRoleMentionOption {
+  target_key: string;
+  label: string;
+  description?: string | null;
+}
+
+export interface CalendarDiscordSquadronOption {
+  id: number;
+  target_key: string;
+  name: string;
+  abbreviation?: string | null;
+  nickname?: string | null;
+  emblem_url?: string | null;
+  has_discord_role: boolean;
+}
+
+export interface CalendarDiscordMemberOption {
+  id: number;
+  target_key: string;
+  name: string;
+  discord_id: string;
+  squadron_abbreviation?: string | null;
+}
+
+export interface CalendarDiscordOptionsResponse {
+  success: boolean;
+  channels: CalendarDiscordChannelOption[];
+  role_mentions: CalendarDiscordRoleMentionOption[];
+  squadrons: CalendarDiscordSquadronOption[];
+  members: CalendarDiscordMemberOption[];
+  xp_options: number[];
+  default_hero_image_url?: string;
+  event_categories: Array<{
+    value: CalendarEventCategory;
+    label: string;
+    badge: string;
+    color: string;
+  }>;
+}
+
+export type RecurrenceFrequency = 'daily' | 'weekly' | 'biweekly' | 'monthly';
+
+export type CalendarEventHeroImageMode = 'default' | 'custom' | 'none';
+
+export interface CalendarEventWritePayload {
+  type: CalendarEventCategory;
+  title: string;
+  description?: string | null;
+  location?: string | null;
+  hero_image_mode?: CalendarEventHeroImageMode;
+  hero_image_data_url?: string | null;
+  scheduled_at: string;
+  ends_at?: string | null;
+  signup_cutoff_at?: string | null;
+  xp_reward: number;
+  is_recurring?: boolean;
+  recurrence_frequency?: RecurrenceFrequency | null;
+  recurrence_end_mode?: 'count' | 'until' | null;
+  recurrence_count?: number | null;
+  recurrence_until?: string | null;
+  post_discord_announcement?: boolean;
+  discord_announcement_channel?: string | null;
+  discord_announcement_mentions?: string[];
+  scope?: 'single' | 'future';
+}
+
+export interface CalendarEventAttendancePayload {
+  attendance: Record<number, boolean>;
+  additional_user_ids?: number[];
+  finalize?: boolean;
+}
+
+export interface UpcomingCheckInFlightPlan {
+  id: number;
+  identifier: string;
+  name: string;
+  callsign?: string | null;
+  airframe_id?: number | null;
+  airframe_name?: string | null;
+  airframe_abbreviation?: string | null;
+  squadron_id?: number | null;
+  squadron_name?: string | null;
+  squadron_abbreviation?: string | null;
+  departure_airfield?: string | null;
+  destination_airfield?: string | null;
+  theatre?: string | null;
+  match_reason: 'assigned' | 'airframe' | 'squadron' | 'sortie';
+  is_dtc_compatible: boolean;
+  is_jf17_airspace_compatible: boolean;
+  dtc_url?: string | null;
+  dcs_route_url?: string | null;
+  custom_airspace_url?: string | null;
+  pdf_url?: string | null;
+}
+
+export interface UpcomingSortieCheckInItem {
+  uid: string;
+  type: 'campaign' | 'training';
+  event_id: number;
+  title: string;
+  subtitle?: string | null;
+  scheduled_at: string;
+  theatre?: string | null;
+  server?: string | null;
+  checked_in_at?: string | null;
+  is_checked_in: boolean;
+  rsvp: {
+    id: number;
+    role: string;
+    role_label: string;
+    callsign?: string | null;
+    is_opfor: boolean;
+    airframe_id?: number | null;
+    airframe_name?: string | null;
+    airframe_abbreviation?: string | null;
+    squadron_id?: number | null;
+    squadron_name?: string | null;
+    squadron_abbreviation?: string | null;
+  };
+  mission_assets: {
+    briefing: {
+      campaign_id?: number | null;
+      campaign_name?: string | null;
+      campaign_slug?: string | null;
+      mission_id?: number | null;
+      mission_name?: string | null;
+      training_map_id?: number | null;
+      training_map_name?: string | null;
+      portal_url?: string | null;
+      discord_thread_url?: string | null;
+      discord_event_url?: string | null;
+    };
+    flight_plans: UpcomingCheckInFlightPlan[];
+  };
+}
+
+export interface UpcomingCheckInsResponse {
+  checkins: UpcomingSortieCheckInItem[];
+  count: number;
+  window_hours: number;
+}
+
+export interface SortieCheckInResponse {
+  success: boolean;
+  message: string;
+  checkin?: UpcomingSortieCheckInItem;
 }
 
 export type HomeWidgetId =
@@ -1756,6 +1951,8 @@ export interface CampaignMissionSortieBrief {
   atcCount: number;
   gciSlots: number;
   gciCount: number;
+  xpReward?: number;
+  checkInEnabled?: boolean;
   attendeesCount: number;
   attendedCount: number;
   absentCount: number;
@@ -2780,6 +2977,8 @@ export interface TrainingSortieWritePayload {
   server?: string | null;
   signup_cutoff_at?: string | null;
   notes?: string | null;
+  xp_reward?: number;
+  check_in_enabled?: boolean;
   is_concluded?: boolean;
   ping_core?: boolean;
   ping_targets?: string[];

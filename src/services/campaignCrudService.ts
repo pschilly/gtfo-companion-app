@@ -87,6 +87,8 @@ export interface SortieMutationPayload {
   atc_slots?: number;
   gci_slots?: number;
   notes?: string | null;
+  xp_reward?: number;
+  check_in_enabled?: boolean;
 }
 
 export interface IntelAttachmentInput {

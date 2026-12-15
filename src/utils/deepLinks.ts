@@ -264,7 +264,7 @@ export function parseDeepLinkUrl(rawUrl: string): ShareLinkTarget | null {
 
   if (root === 'calendar') {
     const uid = decoded[1];
-    if (uid && /^(campaign|training)-\d+$/i.test(uid)) {
+    if (uid && /^(campaign|training|event)-\d+$/i.test(uid)) {
       return { type: 'calendar', eventUid: uid.toLowerCase() };
     }
     return { type: 'calendar' };

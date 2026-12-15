@@ -5,6 +5,7 @@ import {
   ArrowClockwise,
   ArrowSquareOut,
   CalendarBlank,
+  CalendarPlus,
   CaretLeft,
   CaretRight,
   CheckCircle,
@@ -21,9 +22,12 @@ import {
   MapPin,
   MapTrifold,
   Note,
+  PencilSimple,
   Radio,
+  Repeat,
   ShieldCheck,
   ShieldWarning,
+  Sparkle,
   SquaresFour,
   Sword,
   Target,
@@ -35,12 +39,16 @@ import {
 } from '@phosphor-icons/react';
 import { useApp } from '../context/AppContext';
 import { AttendeeCallsignControl } from '../components/AttendeeCallsignControl';
+import { CalendarEventAttendancePanel } from '../components/CalendarEventAttendancePanel';
+import { CalendarEventFormModal } from '../components/CalendarEventFormModal';
 import { PageHeader } from '../components/PageHeader';
 import { ShareLinkButton } from '../components/ShareLinkButton';
 import { AugmenteeBadge, SortieAarWorkbench } from '../components/SortieAarWorkbench';
+import { TrainingMissionFormModal } from '../components/TrainingMissionFormModal';
 import { applyDevOverridesToCalendarEvent } from '../utils/devPermissions';
 import { compareFlightCallsigns } from '../utils/sortieCallsigns';
 import {
+  deleteCalendarEvent,
   fetchCalendarEventDetail,
   fetchCalendarEvents,
   submitCalendarEventRsvp,
@@ -49,13 +57,99 @@ import { openExternalUrl } from '../services/tauriBridge';
 import {
   CalendarAuthorizedCallsignOption,
   CalendarEventAttendee,
+  CalendarEventCategory,
   CalendarEventItem,
   CalendarRsvpAirframeOption,
   CalendarRsvpOptions,
 } from '../types';
 
-type EventFilterType = 'all' | 'campaign' | 'training' | 'attending';
+type EventFilterType = 'all' | 'campaign' | 'training' | 'event' | 'attending';
 type ViewLayoutMode = 'grid' | 'agenda';
+
+type CalendarContextMenuState =
+  | {
+      kind: 'day';
+      x: number;
+      y: number;
+      dateKey: string;
+      dateLabel: string;
+    }
+  | {
+      kind: 'event';
+      x: number;
+      y: number;
+      event: CalendarEventItem;
+    };
+
+function getEventVisualMeta(ev: CalendarEventItem): {
+  badge: string;
+  label: string;
+  pillBg: string;
+  badgeClass: string;
+  agendaBoxClass: string;
+  dotClass: string;
+} {
+  if (ev.type === 'campaign') {
+    return {
+      badge: 'OP',
+      label: ev.type_label || 'Operation',
+      pillBg: 'bg-amber-500/10 border-amber-500/30 hover:border-amber-400/70 hover:bg-amber-500/15',
+      badgeClass: 'bg-amber-500/20 text-amber-300 border border-amber-500/30',
+      agendaBoxClass: 'bg-amber-500/10 border-amber-500/30 text-amber-300',
+      dotClass: 'bg-amber-400',
+    };
+  }
+  if (ev.type === 'training') {
+    return {
+      badge: 'TRG',
+      label: ev.type_label || 'Training',
+      pillBg: 'bg-sky-500/10 border-sky-500/30 hover:border-sky-400/70 hover:bg-sky-500/15',
+      badgeClass: 'bg-sky-500/20 text-sky-300 border border-sky-500/30',
+      agendaBoxClass: 'bg-sky-500/10 border-sky-500/30 text-sky-300',
+      dotClass: 'bg-sky-400',
+    };
+  }
+
+  switch (ev.event_category) {
+    case 'community':
+      return {
+        badge: ev.category_badge || 'COM',
+        label: ev.type_label || 'Community',
+        pillBg: 'bg-teal-500/10 border-teal-500/30 hover:border-teal-400/70 hover:bg-teal-500/15',
+        badgeClass: 'bg-teal-500/20 text-teal-300 border border-teal-500/30',
+        agendaBoxClass: 'bg-teal-500/10 border-teal-500/30 text-teal-300',
+        dotClass: 'bg-teal-400',
+      };
+    case 'administrative':
+      return {
+        badge: ev.category_badge || 'ADM',
+        label: ev.type_label || 'Administrative',
+        pillBg: 'bg-slate-500/10 border-slate-500/30 hover:border-slate-400/70 hover:bg-slate-500/15',
+        badgeClass: 'bg-slate-500/20 text-slate-300 border border-slate-500/30',
+        agendaBoxClass: 'bg-slate-500/10 border-slate-500/30 text-slate-300',
+        dotClass: 'bg-slate-400',
+      };
+    case 'briefing':
+      return {
+        badge: ev.category_badge || 'BRF',
+        label: ev.type_label || 'Briefing',
+        pillBg: 'bg-indigo-500/10 border-indigo-500/30 hover:border-indigo-400/70 hover:bg-indigo-500/15',
+        badgeClass: 'bg-indigo-500/20 text-indigo-300 border border-indigo-500/30',
+        agendaBoxClass: 'bg-indigo-500/10 border-indigo-500/30 text-indigo-300',
+        dotClass: 'bg-indigo-400',
+      };
+    case 'meeting':
+    default:
+      return {
+        badge: ev.category_badge || 'MTG',
+        label: ev.type_label || 'Meeting',
+        pillBg: 'bg-violet-500/10 border-violet-500/30 hover:border-violet-400/70 hover:bg-violet-500/15',
+        badgeClass: 'bg-violet-500/20 text-violet-300 border border-violet-500/30',
+        agendaBoxClass: 'bg-violet-500/10 border-violet-500/30 text-violet-300',
+        dotClass: 'bg-violet-400',
+      };
+  }
+}
 
 interface CalendarDayCell {
   dateKey: string;
@@ -437,6 +531,7 @@ export const EventCalendarView: React.FC = () => {
     refreshTrainingMaps,
     syncCalendarEvents,
     syncMemberPortal,
+    permissions,
     effectiveTier,
     devPermissionOverrides,
   } = useApp();
@@ -477,6 +572,7 @@ export const EventCalendarView: React.FC = () => {
 
   const handleCloseEventModal = useCallback(() => {
     setSelectedEventUid(null);
+    setConfirmDeleteEvent(false);
     if (calendarReturnContext) {
       returnFromCalendarEvent();
     }
@@ -499,6 +595,49 @@ export const EventCalendarView: React.FC = () => {
     type: 'success' | 'error';
     message: string;
   } | null>(null);
+
+  // Non-sortie event create/edit/delete state
+  const [eventFormModal, setEventFormModal] = useState<{
+    mode: 'create' | 'edit';
+    event?: CalendarEventItem | null;
+    initialDate?: string | null;
+    initialCategory?: CalendarEventCategory | null;
+  } | null>(null);
+  const [confirmDeleteEvent, setConfirmDeleteEvent] = useState(false);
+  const [isDeletingEvent, setIsDeletingEvent] = useState(false);
+  const [trainingFormModal, setTrainingFormModal] = useState<{
+    mode: 'create' | 'edit';
+    sortie?: CalendarEventItem | null;
+    initialDate?: string | null;
+  } | null>(null);
+  const [contextMenu, setContextMenu] = useState<CalendarContextMenuState | null>(null);
+
+  const canCreateCalendarEvent = Boolean(permissions.crud.calendar.can_create_event);
+  const canCreateTrainingSortie = Boolean(permissions.crud.training_sorties.can_create);
+  const hasDayContextMenuActions = canCreateCalendarEvent || canCreateTrainingSortie;
+
+  useEffect(() => {
+    if (!contextMenu) return;
+
+    const closeMenu = () => setContextMenu(null);
+    const handleKeyDown = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') {
+        setContextMenu(null);
+      }
+    };
+
+    window.addEventListener('click', closeMenu);
+    window.addEventListener('scroll', closeMenu, true);
+    window.addEventListener('resize', closeMenu);
+    window.addEventListener('keydown', handleKeyDown);
+
+    return () => {
+      window.removeEventListener('click', closeMenu);
+      window.removeEventListener('scroll', closeMenu, true);
+      window.removeEventListener('resize', closeMenu);
+      window.removeEventListener('keydown', handleKeyDown);
+    };
+  }, [contextMenu]);
 
   const loadCalendar = useCallback(
     async (year?: number, month?: number, silent = false) => {
@@ -601,10 +740,10 @@ export const EventCalendarView: React.FC = () => {
     if (!selectedEventUid || selectedEvent || isLoading) return;
     if (attemptedDetailFetchRef.current.has(selectedEventUid)) return;
 
-    const match = selectedEventUid.match(/^(campaign|training)-(\d+)$/i);
+    const match = selectedEventUid.match(/^(campaign|training|event)-(\d+)$/i);
     if (!match) return;
 
-    const evType = match[1].toLowerCase() as 'campaign' | 'training';
+    const evType = match[1].toLowerCase() as 'campaign' | 'training' | 'event';
     const evId = Number(match[2]);
     if (!Number.isFinite(evId) || evId <= 0) return;
 
@@ -891,6 +1030,11 @@ export const EventCalendarView: React.FC = () => {
 
   const canRsvpSelectedEvent = useMemo(() => {
     if (!selectedEvent) return false;
+    if (selectedEvent.type === 'event') {
+      return selectedEvent.can_rsvp_event !== undefined
+        ? Boolean(selectedEvent.can_rsvp_event)
+        : hasBasicMembership;
+    }
     if (selectedEvent.type === 'campaign') {
       return (
         isCoreMember &&
@@ -1134,6 +1278,7 @@ export const EventCalendarView: React.FC = () => {
     return events.filter((ev) => {
       if (filterType === 'campaign') return ev.type === 'campaign';
       if (filterType === 'training') return ev.type === 'training';
+      if (filterType === 'event') return ev.type === 'event';
       if (filterType === 'attending') return ev.is_attending;
       return true;
     });
@@ -1202,11 +1347,13 @@ export const EventCalendarView: React.FC = () => {
   const stats = useMemo(() => {
     const campaignCount = events.filter((e) => e.type === 'campaign').length;
     const trainingCount = events.filter((e) => e.type === 'training').length;
+    const eventCount = events.filter((e) => e.type === 'event').length;
     const attendingCount = events.filter((e) => e.is_attending).length;
     return {
       total: events.length,
       campaignCount,
       trainingCount,
+      eventCount,
       attendingCount,
     };
   }, [events]);
@@ -1229,7 +1376,9 @@ export const EventCalendarView: React.FC = () => {
   const handleSubmitRsvp = async (action: 'attend' | 'cancel') => {
     if (!selectedEvent) return;
 
-    if (action === 'attend' && !isSupportRole && !rsvpAirframeId) {
+    const isCustomEvent = selectedEvent.type === 'event';
+
+    if (!isCustomEvent && action === 'attend' && !isSupportRole && !rsvpAirframeId) {
       setRsvpFeedback({
         type: 'error',
         message: 'Please select a qualified aircraft before confirming your RSVP.',
@@ -1242,7 +1391,7 @@ export const EventCalendarView: React.FC = () => {
 
     try {
       const submittedCallsign =
-        action === 'attend' ? rsvpCallsign.trim() || null : null;
+        !isCustomEvent && action === 'attend' ? rsvpCallsign.trim() || null : null;
 
       const response = await submitCalendarEventRsvp(
         settings.memberPortalApiUrl,
@@ -1251,15 +1400,18 @@ export const EventCalendarView: React.FC = () => {
         {
           discord_id: userSession?.id || '',
           action,
-          airframe_id: action === 'attend' && !isSupportRole && rsvpAirframeId ? Number(rsvpAirframeId) : null,
-          role: action === 'attend' ? rsvpRole : undefined,
+          airframe_id:
+            !isCustomEvent && action === 'attend' && !isSupportRole && rsvpAirframeId
+              ? Number(rsvpAirframeId)
+              : null,
+          role: !isCustomEvent && action === 'attend' ? rsvpRole : undefined,
           is_opfor:
             action === 'attend' && selectedEvent.type === 'campaign' && !isSupportRole
               ? rsvpSide === 'opfor'
               : false,
           callsign: submittedCallsign,
           notes:
-            action === 'attend' && selectedEvent.type === 'training'
+            action === 'attend' && (selectedEvent.type === 'training' || isCustomEvent)
               ? rsvpNotes.trim() || null
               : null,
         },
@@ -1435,16 +1587,44 @@ export const EventCalendarView: React.FC = () => {
           ) : undefined
         }
         title="Taskforce Event Calendar"
-        subtitle="Unified schedule for official Campaign Operations and Training Sorties. Click any sortie to inspect the flight roster, briefing notes, and submit or update your aircraft RSVP."
+        subtitle="Unified schedule for Campaign Operations, Training Sorties, and Taskforce Events. Click any item to inspect details, RSVP, or manage attendance."
         actions={
-          <ShareLinkButton
-            target={{ type: 'calendar' }}
-            label="Share Calendar"
-            className="h-10"
-          />
+          <div className="flex flex-wrap items-center gap-2">
+            {canCreateCalendarEvent && (
+              <button
+                type="button"
+                onClick={() => setEventFormModal({ mode: 'create', event: null })}
+                className="h-10 px-3.5 rounded-xl bg-amber-500 hover:bg-amber-400 text-stone-950 font-bold text-xs flex items-center gap-1.5 shadow-md shadow-amber-500/20 transition-all cursor-pointer"
+              >
+                <CalendarPlus className="w-4 h-4" weight="bold" />
+                <span>Create Event</span>
+              </button>
+            )}
+            {canCreateTrainingSortie && (
+              <button
+                type="button"
+                onClick={() =>
+                  setTrainingFormModal({
+                    mode: 'create',
+                    sortie: null,
+                    initialDate: null,
+                  })
+                }
+                className="h-10 px-3.5 rounded-xl bg-sky-500/15 hover:bg-sky-500/25 border border-sky-500/40 text-sky-300 font-semibold text-xs flex items-center gap-1.5 transition-all cursor-pointer"
+              >
+                <GraduationCap className="w-4 h-4" weight="bold" />
+                <span>Schedule Training</span>
+              </button>
+            )}
+            <ShareLinkButton
+              target={{ type: 'calendar' }}
+              label="Share Calendar"
+              className="h-10"
+            />
+          </div>
         }
         footer={
-          <div className="grid grid-cols-2 sm:grid-cols-4 gap-2.5">
+          <div className="grid grid-cols-2 sm:grid-cols-5 gap-2.5">
             <div className="px-3.5 py-2.5 rounded-2xl bg-stone-950/80 border border-stone-800/90 text-center">
               <p className="text-[11px] font-semibold tracking-wider uppercase text-stone-400">Total Window</p>
               <p className="text-lg font-display font-bold tabular-nums text-stone-100 mt-0.5">{stats.total}</p>
@@ -1457,7 +1637,11 @@ export const EventCalendarView: React.FC = () => {
               <p className="text-[11px] font-semibold tracking-wider uppercase text-sky-300/90">Training</p>
               <p className="text-lg font-display font-bold tabular-nums text-sky-400 mt-0.5">{stats.trainingCount}</p>
             </div>
-            <div className="px-3.5 py-2.5 rounded-2xl bg-emerald-500/10 border border-emerald-500/30 text-center">
+            <div className="px-3.5 py-2.5 rounded-2xl bg-violet-500/10 border border-violet-500/30 text-center">
+              <p className="text-[11px] font-semibold tracking-wider uppercase text-violet-300/90">Events</p>
+              <p className="text-lg font-display font-bold tabular-nums text-violet-300 mt-0.5">{stats.eventCount}</p>
+            </div>
+            <div className="px-3.5 py-2.5 rounded-2xl bg-emerald-500/10 border border-emerald-500/30 text-center col-span-2 sm:col-span-1">
               <p className="text-[11px] font-semibold tracking-wider uppercase text-emerald-300/90">My RSVPs</p>
               <p className="text-lg font-display font-bold tabular-nums text-emerald-400 mt-0.5">{stats.attendingCount}</p>
             </div>
@@ -1510,6 +1694,19 @@ export const EventCalendarView: React.FC = () => {
             <GraduationCap className="w-3.5 h-3.5" />
             <span>Training</span>
             <span className="text-[11px] opacity-80">({stats.trainingCount})</span>
+          </button>
+
+          <button
+            onClick={() => setFilterType('event')}
+            className={`px-3 py-1.5 rounded-xl text-xs font-medium transition-all flex items-center gap-1.5 tabular-nums ${
+              filterType === 'event'
+                ? 'bg-violet-500 text-stone-950 font-bold shadow-sm'
+                : 'bg-stone-950 text-violet-300/90 hover:bg-violet-500/10 border border-violet-500/30'
+            }`}
+          >
+            <CalendarBlank className="w-3.5 h-3.5" />
+            <span>Events</span>
+            <span className="text-[11px] opacity-80">({stats.eventCount})</span>
           </button>
 
           <button
@@ -1637,6 +1834,25 @@ export const EventCalendarView: React.FC = () => {
                 {week.map((day) => (
                   <div
                     key={day.dateKey}
+                    onContextMenu={(e) => {
+                      if (!hasDayContextMenuActions) return;
+                      e.preventDefault();
+                      const menuWidth = 240;
+                      const menuHeight = 290;
+                      const x = Math.min(e.clientX, window.innerWidth - menuWidth - 12);
+                      const y = Math.min(e.clientY, window.innerHeight - menuHeight - 12);
+                      setContextMenu({
+                        kind: 'day',
+                        x: Math.max(12, x),
+                        y: Math.max(12, y),
+                        dateKey: day.dateKey,
+                        dateLabel: day.date.toLocaleDateString([], {
+                          weekday: 'short',
+                          month: 'short',
+                          day: 'numeric',
+                        }),
+                      });
+                    }}
                     className={`min-h-[104px] p-1.5 flex flex-col gap-1 transition-colors ${
                       !day.isCurrentMonth
                         ? 'bg-stone-950/60 opacity-50'
@@ -1669,14 +1885,14 @@ export const EventCalendarView: React.FC = () => {
                     {/* Day Events Stack (Compact Single-Row Items) */}
                     <div className="flex flex-col gap-1">
                       {day.events.map((ev) => {
-                        const isCampaign = ev.type === 'campaign';
+                        const visual = getEventVisualMeta(ev);
                         const displayLabel =
                           ev.name &&
                           !/^sortie\s+\d+$/i.test(ev.name.trim())
                             ? ev.name
                             : ev.mission_name || ev.name;
                         const hoverTooltip = [
-                          `[${isCampaign ? 'OP' : 'TRG'}] ${ev.title || ev.name}`,
+                          `[${visual.badge}] ${ev.title || ev.name}`,
                           ev.subtitle || '',
                           `${formatLocalTime(ev.scheduled_at)} • ${ev.attendee_count} Attending`,
                           ev.is_attending
@@ -1691,26 +1907,40 @@ export const EventCalendarView: React.FC = () => {
                             key={ev.uid}
                             type="button"
                             onClick={() => setSelectedEventUid(ev.uid)}
+                            onContextMenu={(e) => {
+                              const canContextMenuEvent =
+                                (ev.type === 'event' &&
+                                  (ev.can_edit || ev.can_delete || ev.can_manage_attendance)) ||
+                                (ev.type === 'training' && ev.can_edit);
+                              if (canContextMenuEvent) {
+                                e.preventDefault();
+                                e.stopPropagation();
+                                const menuWidth = 220;
+                                const menuHeight = 210;
+                                const x = Math.min(e.clientX, window.innerWidth - menuWidth - 12);
+                                const y = Math.min(e.clientY, window.innerHeight - menuHeight - 12);
+                                setContextMenu({
+                                  kind: 'event',
+                                  x: Math.max(12, x),
+                                  y: Math.max(12, y),
+                                  event: ev,
+                                });
+                              }
+                            }}
                             title={hoverTooltip}
                             className={`w-full text-left px-1.5 py-1 rounded-lg border flex items-center justify-between gap-1.5 transition-all group cursor-pointer ${
                               ev.is_attending
                                 ? 'bg-emerald-950/50 border-emerald-500/50 hover:border-emerald-400'
                                 : ev.is_concluded
                                 ? 'bg-stone-950/80 border-stone-800/90 opacity-75 hover:opacity-100 hover:border-stone-700'
-                                : isCampaign
-                                ? 'bg-amber-500/10 border-amber-500/30 hover:border-amber-400/70 hover:bg-amber-500/15'
-                                : 'bg-sky-500/10 border-sky-500/30 hover:border-sky-400/70 hover:bg-sky-500/15'
+                                : visual.pillBg
                             }`}
                           >
                             <div className="flex items-center gap-1.5 min-w-0 flex-1">
                               <span
-                                className={`px-1 py-0.2 rounded text-[11px] font-bold uppercase leading-tight shrink-0 ${
-                                  isCampaign
-                                    ? 'bg-amber-500/20 text-amber-300 border border-amber-500/30'
-                                    : 'bg-sky-500/20 text-sky-300 border border-sky-500/30'
-                                }`}
+                                className={`px-1 py-0.2 rounded text-[11px] font-bold uppercase leading-tight shrink-0 ${visual.badgeClass}`}
                               >
-                                {isCampaign ? 'OP' : 'TRG'}
+                                {visual.badge}
                               </span>
                               <span className="font-display font-semibold text-xs text-stone-100 truncate group-hover:text-amber-300 transition-colors">
                                 {displayLabel}
@@ -1752,12 +1982,18 @@ export const EventCalendarView: React.FC = () => {
                 <span>Training</span>
               </span>
               <span className="flex items-center gap-1.5">
+                <span className="w-2.5 h-2.5 rounded-full bg-violet-400" />
+                <span>Meetings / Events</span>
+              </span>
+              <span className="flex items-center gap-1.5">
                 <span className="w-2.5 h-2.5 rounded-full bg-emerald-400" />
                 <span>Attending (Your RSVP)</span>
               </span>
             </div>
             <span className="text-xs text-stone-500">
-              Times shown in your local system timezone
+              {hasDayContextMenuActions
+                ? 'Right-click any date to schedule • Times shown in your local timezone'
+                : 'Times shown in your local system timezone'}
             </span>
           </div>
         </div>
@@ -1777,6 +2013,7 @@ export const EventCalendarView: React.FC = () => {
           ) : (
             filteredEvents.map((ev) => {
               const isCampaign = ev.type === 'campaign';
+              const visual = getEventVisualMeta(ev);
               return (
                 <div
                   key={ev.uid}
@@ -1789,19 +2026,17 @@ export const EventCalendarView: React.FC = () => {
                 >
                   <div className="flex items-start gap-4 min-w-0">
                     <div
-                      className={`w-12 h-12 rounded-2xl border flex flex-col items-center justify-center shrink-0 ${
-                        isCampaign
-                          ? 'bg-amber-500/10 border-amber-500/30 text-amber-300'
-                          : 'bg-sky-500/10 border-sky-500/30 text-sky-300'
-                      }`}
+                      className={`w-12 h-12 rounded-2xl border flex flex-col items-center justify-center shrink-0 ${visual.agendaBoxClass}`}
                     >
                       {isCampaign ? (
                         <Crosshair className="w-5 h-5" />
-                      ) : (
+                      ) : ev.type === 'training' ? (
                         <GraduationCap className="w-5 h-5" />
+                      ) : (
+                        <CalendarBlank className="w-5 h-5" />
                       )}
                       <span className="text-[11px] font-bold uppercase leading-none mt-0.5">
-                        {isCampaign ? 'OP' : 'TRG'}
+                        {visual.badge}
                       </span>
                     </div>
 
@@ -1812,7 +2047,10 @@ export const EventCalendarView: React.FC = () => {
                         </h3>
                         {ev.is_attending && (
                           <span className="px-2 py-0.5 rounded-full text-[11px] font-semibold bg-emerald-500/20 text-emerald-300 border border-emerald-500/40">
-                            ✓ Attending • {ev.my_rsvp?.airframe_name} ({ev.my_rsvp?.role_label})
+                            ✓ Attending
+                            {ev.my_rsvp?.airframe_name
+                              ? ` • ${ev.my_rsvp.airframe_name} (${ev.my_rsvp.role_label})`
+                              : ''}
                           </span>
                         )}
                       </div>
@@ -1865,7 +2103,7 @@ export const EventCalendarView: React.FC = () => {
 
           <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4">
             {upcomingEvents.slice(0, 6).map((ev) => {
-              const isCampaign = ev.type === 'campaign';
+              const visual = getEventVisualMeta(ev);
               return (
                 <div
                   key={ev.uid}
@@ -1878,16 +2116,19 @@ export const EventCalendarView: React.FC = () => {
                 >
                   <div className="flex items-center justify-between gap-2">
                     <span
-                      className={`px-2 py-0.5 rounded text-[11px] font-semibold uppercase tracking-wider ${
-                        isCampaign
-                          ? 'bg-amber-500/20 text-amber-300 border border-amber-500/30'
-                          : 'bg-sky-500/20 text-sky-300 border border-sky-500/30'
-                      }`}
+                      className={`px-2 py-0.5 rounded text-[11px] font-semibold uppercase tracking-wider ${visual.badgeClass}`}
                     >
-                      {isCampaign ? 'Operation' : 'Training'}
+                      {visual.label}
                     </span>
                     <span className="text-xs tabular-nums text-stone-400">
-                      {ev.attendee_count} Pilot{ev.attendee_count === 1 ? '' : 's'}
+                      {ev.attendee_count}{' '}
+                      {ev.type === 'event'
+                        ? ev.attendee_count === 1
+                          ? 'Member'
+                          : 'Members'
+                        : ev.attendee_count === 1
+                          ? 'Pilot'
+                          : 'Pilots'}
                     </span>
                   </div>
 
@@ -1931,25 +2172,41 @@ export const EventCalendarView: React.FC = () => {
             <div className="p-5 sm:p-6 bg-stone-950/90 border-b border-stone-800 flex items-start justify-between gap-4">
               <div className="space-y-1.5 min-w-0">
                 <div className="flex flex-wrap items-center gap-2">
-                  <span
-                    className={`inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full text-[11px] font-semibold uppercase tracking-wider border ${
-                      selectedEvent.type === 'campaign'
-                        ? 'bg-amber-500/20 text-amber-300 border-amber-500/40'
-                        : 'bg-sky-500/20 text-sky-300 border-sky-500/40'
-                    }`}
-                  >
-                    {selectedEvent.type === 'campaign' ? (
-                      <>
-                        <Crosshair className="w-3 h-3" />
-                        <span>Operation</span>
-                      </>
-                    ) : (
-                      <>
-                        <GraduationCap className="w-3 h-3" />
-                        <span>Training</span>
-                      </>
-                    )}
-                  </span>
+                  {(() => {
+                    const visual = getEventVisualMeta(selectedEvent);
+                    return (
+                      <span
+                        className={`inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full text-[11px] font-semibold uppercase tracking-wider ${visual.badgeClass}`}
+                      >
+                        {selectedEvent.type === 'campaign' ? (
+                          <Crosshair className="w-3 h-3" />
+                        ) : selectedEvent.type === 'training' ? (
+                          <GraduationCap className="w-3 h-3" />
+                        ) : (
+                          <CalendarBlank className="w-3 h-3" />
+                        )}
+                        <span>{visual.label}</span>
+                      </span>
+                    );
+                  })()}
+
+                  {typeof selectedEvent.xp_reward === 'number' && (
+                    <span className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full text-[11px] font-semibold bg-amber-500/15 text-amber-300 border border-amber-500/35 tabular-nums">
+                      <Sparkle className="w-3 h-3" weight="fill" />
+                      <span>
+                        {selectedEvent.xp_reward === 0
+                          ? '0 XP'
+                          : `${selectedEvent.xp_reward.toLocaleString()} XP`}
+                      </span>
+                    </span>
+                  )}
+
+                  {selectedEvent.recurrence_group_id && (
+                    <span className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full text-[11px] font-semibold bg-stone-800 text-stone-300 border border-stone-700">
+                      <Repeat className="w-3 h-3 text-amber-400" />
+                      <span>Recurring</span>
+                    </span>
+                  )}
 
                   {selectedEvent.has_aar ? (
                     <span className="px-2.5 py-0.5 rounded-full text-[11px] font-semibold uppercase tracking-wider bg-amber-500/20 text-amber-300 border border-amber-500/40">
@@ -1992,6 +2249,40 @@ export const EventCalendarView: React.FC = () => {
                   label="Share"
                   size="sm"
                 />
+                {selectedEvent.type === 'event' && selectedEvent.can_edit && (
+                  <button
+                    type="button"
+                    onClick={() =>
+                      setEventFormModal({ mode: 'edit', event: selectedEvent })
+                    }
+                    className="p-2 rounded-xl bg-stone-900 hover:bg-stone-800 border border-stone-800 text-stone-300 hover:text-amber-300 transition-colors cursor-pointer"
+                    title="Edit Event"
+                  >
+                    <PencilSimple className="w-4 h-4" />
+                  </button>
+                )}
+                {selectedEvent.type === 'training' && selectedEvent.can_edit && (
+                  <button
+                    type="button"
+                    onClick={() =>
+                      setTrainingFormModal({ mode: 'edit', sortie: selectedEvent })
+                    }
+                    className="p-2 rounded-xl bg-stone-900 hover:bg-stone-800 border border-stone-800 text-stone-300 hover:text-amber-300 transition-colors cursor-pointer"
+                    title="Edit Training Mission"
+                  >
+                    <PencilSimple className="w-4 h-4" />
+                  </button>
+                )}
+                {selectedEvent.type === 'event' && selectedEvent.can_delete && (
+                  <button
+                    type="button"
+                    onClick={() => setConfirmDeleteEvent((prev) => !prev)}
+                    className="p-2 rounded-xl bg-stone-900 hover:bg-red-500/15 border border-stone-800 hover:border-red-500/40 text-stone-300 hover:text-red-300 transition-colors cursor-pointer"
+                    title="Delete Event"
+                  >
+                    <Trash className="w-4 h-4" />
+                  </button>
+                )}
                 {selectedEvent.type === 'campaign' && selectedEvent.mission_id && (
                   <button
                     type="button"
@@ -2021,6 +2312,119 @@ export const EventCalendarView: React.FC = () => {
 
             {/* Scrollable Modal Body */}
             <div className="p-5 sm:p-6 overflow-y-auto space-y-6 flex-1">
+              {selectedEvent.type === 'event' && selectedEvent.hero_image_url && (
+                selectedEvent.hero_image_mode === 'custom' ? (
+                  <div className="relative rounded-2xl overflow-hidden border border-stone-800/90 bg-stone-950 aspect-[5/2] max-h-56 w-full">
+                    <img
+                      src={selectedEvent.hero_image_url}
+                      alt={selectedEvent.title}
+                      className="w-full h-full object-cover"
+                    />
+                    <div className="absolute inset-0 bg-gradient-to-t from-stone-950/75 via-transparent to-transparent pointer-events-none" />
+                  </div>
+                ) : (
+                  <div className="relative rounded-2xl overflow-hidden border border-stone-800/90 bg-gradient-to-br from-stone-950 via-stone-900 to-amber-950/25 h-28 sm:h-32 flex items-center justify-center p-4">
+                    <img
+                      src={selectedEvent.hero_image_url}
+                      onError={(e) => {
+                        e.currentTarget.src = '/GTFO-Logo.png';
+                      }}
+                      alt={selectedEvent.title}
+                      className="max-h-full max-w-full object-contain drop-shadow-lg"
+                    />
+                  </div>
+                )
+              )}
+
+              {selectedEvent.type === 'event' && confirmDeleteEvent && (
+                <div className="p-3.5 rounded-2xl bg-red-500/10 border border-red-500/40 flex flex-wrap items-center justify-between gap-3 text-xs">
+                  <div className="flex items-center gap-2 text-red-200">
+                    <WarningCircle className="w-4 h-4 text-red-400 shrink-0" />
+                    <span>
+                      Delete <strong>{selectedEvent.title}</strong> and remove its Discord Scheduled Event?
+                    </span>
+                  </div>
+                  <div className="flex flex-wrap items-center gap-2">
+                    <button
+                      type="button"
+                      disabled={isDeletingEvent}
+                      onClick={() => setConfirmDeleteEvent(false)}
+                      className="px-3 py-1.5 rounded-xl bg-stone-900 hover:bg-stone-800 border border-stone-700 text-stone-300 cursor-pointer"
+                    >
+                      Cancel
+                    </button>
+                    <button
+                      type="button"
+                      disabled={isDeletingEvent}
+                      onClick={async () => {
+                        setIsDeletingEvent(true);
+                        try {
+                          await deleteCalendarEvent(
+                            settings.memberPortalApiUrl,
+                            selectedEvent.id,
+                            'single',
+                            userSession?.accessToken
+                          );
+                          setConfirmDeleteEvent(false);
+                          setSelectedEventUid(null);
+                          await Promise.all([
+                            loadCalendar(currentYear, currentMonth, true),
+                            syncCalendarEvents(),
+                          ]);
+                        } catch (err) {
+                          setRsvpFeedback({
+                            type: 'error',
+                            message:
+                              err instanceof Error ? err.message : 'Failed to delete event.',
+                          });
+                        } finally {
+                          setIsDeletingEvent(false);
+                        }
+                      }}
+                      className="px-3 py-1.5 rounded-xl bg-red-500 hover:bg-red-400 text-stone-950 font-bold cursor-pointer disabled:opacity-50"
+                    >
+                      {isDeletingEvent ? 'Deleting...' : 'Delete Event'}
+                    </button>
+                    {selectedEvent.recurrence_group_id && (
+                      <button
+                        type="button"
+                        disabled={isDeletingEvent}
+                        onClick={async () => {
+                          setIsDeletingEvent(true);
+                          try {
+                            await deleteCalendarEvent(
+                              settings.memberPortalApiUrl,
+                              selectedEvent.id,
+                              'future',
+                              userSession?.accessToken
+                            );
+                            setConfirmDeleteEvent(false);
+                            setSelectedEventUid(null);
+                            await Promise.all([
+                              loadCalendar(currentYear, currentMonth, true),
+                              syncCalendarEvents(),
+                            ]);
+                          } catch (err) {
+                            setRsvpFeedback({
+                              type: 'error',
+                              message:
+                                err instanceof Error
+                                  ? err.message
+                                  : 'Failed to delete recurring series.',
+                            });
+                          } finally {
+                            setIsDeletingEvent(false);
+                          }
+                        }}
+                        className="px-3 py-1.5 rounded-xl bg-red-700 hover:bg-red-600 text-white font-bold cursor-pointer disabled:opacity-50"
+                      >
+                        Delete This &amp; Future
+                      </button>
+                    )}
+                  </div>
+                </div>
+              )}
+
               {/* Key Metadata Grid */}
               <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3">
                 <div className="p-3.5 rounded-2xl bg-stone-950/90 border border-stone-800/90">
@@ -2051,23 +2455,42 @@ export const EventCalendarView: React.FC = () => {
                 <div className="p-3.5 rounded-2xl bg-stone-950/90 border border-stone-800/90">
                   <div className="text-[11px] font-semibold tracking-wider uppercase text-stone-400 flex items-center gap-1.5">
                     <GlobeHemisphereWest className="w-3.5 h-3.5 text-sky-400" />
-                    <span>Theatre &amp; Server</span>
+                    <span>{selectedEvent.type === 'event' ? 'Location / Channel' : 'Theatre & Server'}</span>
                   </div>
-                  <div className="text-xs font-semibold text-stone-100 mt-1 truncate">
-                    {selectedEvent.theatre || 'Standard Theatre'}
-                  </div>
-                  <div className="text-xs text-stone-400 mt-0.5 truncate">
-                    {selectedEvent.server || 'GTFO Dedicated Server'}
-                  </div>
+                  {selectedEvent.type === 'event' ? (
+                    <>
+                      <div className="text-xs font-semibold text-stone-100 mt-1 truncate">
+                        {selectedEvent.location || 'GTFO Discord'}
+                      </div>
+                      <div className="text-xs text-stone-400 mt-0.5 truncate">
+                        {selectedEvent.creator_name
+                          ? `Host: ${selectedEvent.creator_name}`
+                          : 'Taskforce Event'}
+                      </div>
+                    </>
+                  ) : (
+                    <>
+                      <div className="text-xs font-semibold text-stone-100 mt-1 truncate">
+                        {selectedEvent.theatre || 'Standard Theatre'}
+                      </div>
+                      <div className="text-xs text-stone-400 mt-0.5 truncate">
+                        {selectedEvent.server || 'GTFO Dedicated Server'}
+                      </div>
+                    </>
+                  )}
                 </div>
 
                 <div className="p-3.5 rounded-2xl bg-stone-950/90 border border-stone-800/90">
                   <div className="text-[11px] font-semibold tracking-wider uppercase text-stone-400 flex items-center gap-1.5">
                     <Users className="w-3.5 h-3.5 text-emerald-400" />
-                    <span>{selectedEvent.has_aar ? 'Sortie Attendance' : 'Confirmed Roster'}</span>
+                    <span>
+                      {selectedEvent.has_aar || (selectedEvent.type === 'event' && selectedEvent.is_concluded)
+                        ? 'Attendance'
+                        : 'Confirmed Roster'}
+                    </span>
                   </div>
                   <div className="text-base font-display font-bold tabular-nums text-emerald-400 mt-1">
-                    {selectedEvent.has_aar
+                    {selectedEvent.has_aar || (selectedEvent.type === 'event' && selectedEvent.is_concluded)
                       ? `${selectedEvent.attendees.filter((a) => a.is_present === true).length} Attended / ${
                           selectedEvent.attendees.filter((a) => a.is_present === false).length
                         } Absent`
@@ -2124,7 +2547,10 @@ export const EventCalendarView: React.FC = () => {
                       </div>
                     ) : (
                       <div className="text-xs tabular-nums text-emerald-400">
-                        {selectedEvent.attendees.filter((a) => a.is_present === true).length} Pilots Attended (+100 XP)
+                        {selectedEvent.attendees.filter((a) => a.is_present === true).length} Pilots Attended
+                        {(selectedEvent.xp_reward ?? 100) > 0
+                          ? ` (+${selectedEvent.xp_reward ?? 100} XP)`
+                          : ''}
                       </div>
                     )}
                   </div>
@@ -2136,8 +2562,25 @@ export const EventCalendarView: React.FC = () => {
                 </div>
               )}
 
+              {/* NON-SORTIE EVENT ATTENDANCE WORKBENCH (No AAR Required) */}
+              {selectedEvent.type === 'event' && selectedEvent.can_manage_attendance && (
+                <CalendarEventAttendancePanel
+                  event={selectedEvent}
+                  portalBaseUrl={settings.memberPortalApiUrl}
+                  accessToken={userSession?.accessToken}
+                  onUpdated={async (updatedEvent) => {
+                    setEvents((prev) =>
+                      prev.map((item) =>
+                        item.uid === updatedEvent.uid ? updatedEvent : item
+                      )
+                    );
+                    await Promise.all([syncCalendarEvents(), syncMemberPortal()]);
+                  }}
+                />
+              )}
+
               {/* AAR & ATTENDANCE COMPLETION WORKBENCH (Campaign & Training) */}
-              {selectedEvent.can_complete && (
+              {selectedEvent.type !== 'event' && selectedEvent.can_complete && (
                 <SortieAarWorkbench
                   event={selectedEvent}
                   onCompleted={async (updatedEvent) => {
@@ -2162,7 +2605,113 @@ export const EventCalendarView: React.FC = () => {
               )}
 
               {/* INTERACTIVE RSVP WORKBENCH */}
-              {!selectedEvent.is_concluded && (
+              {!selectedEvent.is_concluded && selectedEvent.type === 'event' ? (
+                <div className="p-5 rounded-2xl bg-stone-950 border border-stone-800 space-y-4">
+                  <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2 pb-3 border-b border-stone-800">
+                    <div>
+                      <h3 className="font-display font-bold text-sm sm:text-base text-stone-100 flex items-center gap-2">
+                        <UserCheck className="w-4 h-4 text-amber-400" />
+                        <span>
+                          {selectedEvent.is_attending ? 'Your Event RSVP' : 'RSVP to This Event'}
+                        </span>
+                      </h3>
+                      <p className="text-xs text-stone-400 mt-0.5">
+                        Confirm your attendance so leadership can track headcount and distribute{' '}
+                        {typeof selectedEvent.xp_reward === 'number' && selectedEvent.xp_reward > 0
+                          ? `${selectedEvent.xp_reward.toLocaleString()} XP`
+                          : 'attendance credit'}
+                        .
+                      </p>
+                    </div>
+                    {selectedEvent.is_attending && (
+                      <span className="px-3 py-1 rounded-xl bg-emerald-500/15 border border-emerald-500/30 text-emerald-300 text-xs font-semibold">
+                        ✓ Registered
+                      </span>
+                    )}
+                  </div>
+
+                  {rsvpFeedback && (
+                    <div
+                      className={`p-3 rounded-xl border text-xs flex items-center gap-2 ${
+                        rsvpFeedback.type === 'success'
+                          ? 'bg-emerald-500/15 border-emerald-500/40 text-emerald-300'
+                          : 'bg-red-500/15 border-red-500/40 text-red-300'
+                      }`}
+                    >
+                      {rsvpFeedback.type === 'success' ? (
+                        <CheckCircle className="w-4 h-4 text-emerald-400 shrink-0" />
+                      ) : (
+                        <WarningCircle className="w-4 h-4 text-red-400 shrink-0" />
+                      )}
+                      <span>{rsvpFeedback.message}</span>
+                    </div>
+                  )}
+
+                  {!selectedEvent.is_signup_open && !selectedEvent.is_attending ? (
+                    <div className="p-3.5 rounded-xl bg-stone-900 border border-stone-800 text-xs text-stone-400 flex items-center gap-2.5">
+                      <Lock className="w-4 h-4 text-red-400 shrink-0" />
+                      <span>The RSVP cut-off for this event has passed.</span>
+                    </div>
+                  ) : !canRsvpSelectedEvent ? (
+                    <div className="p-3.5 rounded-xl bg-amber-500/10 border border-amber-500/30 text-xs text-amber-200 flex items-center gap-2.5">
+                      <Lock className="w-4 h-4 text-amber-400 shrink-0" />
+                      <span>
+                        {selectedEvent.rsvp_ineligibility_reason ||
+                          'Community Member or CORE Member role is required to RSVP for events.'}
+                      </span>
+                    </div>
+                  ) : (
+                    <div className="space-y-3">
+                      {selectedEvent.is_signup_open && (
+                        <div className="space-y-1.5">
+                          <label className="block text-[11px] font-semibold tracking-wider uppercase text-stone-400">
+                            Optional Note / Remarks
+                          </label>
+                          <input
+                            type="text"
+                            value={rsvpNotes}
+                            onChange={(e) => setRsvpNotes(e.target.value)}
+                            maxLength={500}
+                            placeholder="e.g. Will join 10 minutes late, bringing agenda item..."
+                            className="w-full px-3.5 py-2 rounded-xl bg-stone-900 border border-stone-800 text-xs text-stone-100 placeholder:text-stone-500 focus:outline-none focus:border-amber-500"
+                          />
+                        </div>
+                      )}
+
+                      <div className="flex flex-wrap items-center justify-end gap-3">
+                        {selectedEvent.is_attending && (
+                          <button
+                            type="button"
+                            disabled={isSubmittingRsvp}
+                            onClick={() => handleSubmitRsvp('cancel')}
+                            className="px-4 py-2 rounded-xl bg-red-500/15 hover:bg-red-500/25 border border-red-500/40 text-red-300 font-semibold text-xs flex items-center gap-1.5 transition-all disabled:opacity-50 cursor-pointer"
+                          >
+                            <Trash className="w-3.5 h-3.5" />
+                            <span>Cancel RSVP</span>
+                          </button>
+                        )}
+                        {selectedEvent.is_signup_open && (
+                          <button
+                            type="button"
+                            disabled={isSubmittingRsvp}
+                            onClick={() => handleSubmitRsvp('attend')}
+                            className="px-5 py-2 rounded-xl bg-amber-500 hover:bg-amber-400 text-stone-950 font-semibold text-xs flex items-center gap-2 transition-all shadow-md shadow-amber-500/20 disabled:opacity-50 cursor-pointer"
+                          >
+                            <CheckCircle weight="bold" className="w-4 h-4" />
+                            <span>
+                              {isSubmittingRsvp
+                                ? 'Saving RSVP...'
+                                : selectedEvent.is_attending
+                                  ? 'Update RSVP'
+                                  : 'Confirm RSVP'}
+                            </span>
+                          </button>
+                        )}
+                      </div>
+                    </div>
+                  )}
+                </div>
+              ) : !selectedEvent.is_concluded && (
                 <div className="p-5 rounded-2xl bg-stone-950 border border-stone-800 space-y-4">
                   <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2 pb-3 border-b border-stone-800">
                     <div>
@@ -2658,9 +3207,13 @@ export const EventCalendarView: React.FC = () => {
                   <h3 className="font-display font-bold text-sm sm:text-base text-stone-100 flex items-center gap-2">
                     <Users className="w-4 h-4 text-amber-400" />
                     <span>
-                      {selectedEvent.has_aar
-                        ? `Flight Attendance (${selectedEvent.attendees.filter((a) => a.is_present === true).length} Attended / ${selectedEvent.attendees.filter((a) => a.is_present === false).length} Absent)`
-                        : `Registered Flight Roster (${selectedEvent.attendee_count})`}
+                      {selectedEvent.type === 'event'
+                        ? selectedEvent.is_concluded
+                          ? `Attendance (${selectedEvent.attendees.filter((a) => a.is_present === true).length} Attended / ${selectedEvent.attendees.filter((a) => a.is_present === false).length} Absent)`
+                          : `Registered Attendees (${selectedEvent.attendee_count})`
+                        : selectedEvent.has_aar
+                          ? `Flight Attendance (${selectedEvent.attendees.filter((a) => a.is_present === true).length} Attended / ${selectedEvent.attendees.filter((a) => a.is_present === false).length} Absent)`
+                          : `Registered Flight Roster (${selectedEvent.attendee_count})`}
                     </span>
                   </h3>
                 </div>
@@ -2695,7 +3248,10 @@ export const EventCalendarView: React.FC = () => {
                                 (att.id
                                   ? resolvedAttendeeCallsigns.get(att.id)
                                   : undefined);
-                              const isAbsent = selectedEvent.has_aar && att.is_present === false;
+                              const isAbsent =
+                                (selectedEvent.has_aar ||
+                                  (selectedEvent.type === 'event' && selectedEvent.is_concluded)) &&
+                                att.is_present === false;
                               return (
                                 <div
                                   key={`${att.callsign}-${idx}`}
@@ -2704,12 +3260,14 @@ export const EventCalendarView: React.FC = () => {
                                   }`}
                                 >
                                   <div className="flex flex-wrap items-center gap-2">
-                                    {att.is_support || ['game_master', 'gm', 'jtac', 'atc', 'gci'].includes((att.role || '').toLowerCase()) ? (
+                                    {selectedEvent.type === 'event' ? (
+                                      <Users className={`w-4 h-4 shrink-0 ${isAbsent ? 'text-stone-600' : 'text-violet-400'}`} />
+                                    ) : att.is_support || ['game_master', 'gm', 'jtac', 'atc', 'gci'].includes((att.role || '').toLowerCase()) ? (
                                       <Radio className={`w-4 h-4 shrink-0 ${isAbsent ? 'text-stone-600' : 'text-amber-400'}`} />
                                     ) : (
                                       <AirplaneTilt className={`w-4 h-4 shrink-0 ${isAbsent ? 'text-stone-600' : 'text-stone-400'}`} />
                                     )}
-                                    {(resolvedFlightCs || selectedEvent.can_manage_callsigns) && (
+                                    {selectedEvent.type !== 'event' && (resolvedFlightCs || selectedEvent.can_manage_callsigns) && (
                                       <AttendeeCallsignControl
                                         eventType={selectedEvent.type}
                                         sortieId={selectedEvent.id}
@@ -2721,7 +3279,7 @@ export const EventCalendarView: React.FC = () => {
                                         onSaved={(newCs, updatedEvent) =>
                                           handleAttendeeCallsignSaved(
                                             selectedEvent.uid,
-                                            selectedEvent.type,
+                                            selectedEvent.type as 'campaign' | 'training',
                                             att.id,
                                             newCs,
                                             updatedEvent
@@ -2742,14 +3300,19 @@ export const EventCalendarView: React.FC = () => {
                                       {att.role_label}
                                     </span>
                                     {att.is_augmentee && <AugmenteeBadge />}
-                                    {selectedEvent.has_aar && (
+                                    {selectedEvent.check_in_enabled && att.checked_in_at && (
+                                      <span className="px-1.5 py-0.2 rounded bg-emerald-500/20 text-emerald-300 border border-emerald-500/35 text-[10px] font-semibold uppercase">
+                                        Checked In ✓
+                                      </span>
+                                    )}
+                                    {(selectedEvent.has_aar || (selectedEvent.type === 'event' && selectedEvent.is_concluded)) && (
                                       att.is_present === false ? (
                                         <span className="px-1.5 py-0.2 rounded bg-rose-500/20 text-rose-300 border border-rose-500/30 text-[11px] font-semibold uppercase">
                                           Not Present
                                         </span>
                                       ) : att.xp_awarded ? (
                                         <span className="px-1.5 py-0.2 rounded bg-emerald-500/20 text-emerald-300 border border-emerald-500/30 text-[11px] font-bold font-mono">
-                                          {selectedEvent.type === 'training' ? '+100 XP' : '+500 XP'}
+                                          +{selectedEvent.xp_reward ?? (selectedEvent.type === 'training' ? 100 : 500)} XP
                                         </span>
                                       ) : (
                                         <span className="px-1.5 py-0.2 rounded bg-emerald-500/15 text-emerald-300 border border-emerald-500/30 text-[11px] font-semibold uppercase">
@@ -2764,15 +3327,17 @@ export const EventCalendarView: React.FC = () => {
                                         &ldquo;{att.notes}&rdquo;
                                       </span>
                                     )}
-                                    <span className={`px-2 py-0.5 rounded border text-[11px] font-medium ${
-                                      isAbsent
-                                        ? 'bg-stone-900/60 border-stone-800/60 text-stone-500 line-through'
-                                        : 'bg-stone-900 border-stone-800 text-amber-300'
-                                    }`}>
-                                      {att.is_support || ['game_master', 'gm', 'jtac', 'atc', 'gci'].includes((att.role || '').toLowerCase())
-                                        ? (att.role_label || 'Support Slot')
-                                        : (att.airframe_name || att.airframe_abbreviation || 'TBD')}
-                                    </span>
+                                    {selectedEvent.type !== 'event' && (
+                                      <span className={`px-2 py-0.5 rounded border text-[11px] font-medium ${
+                                        isAbsent
+                                          ? 'bg-stone-900/60 border-stone-800/60 text-stone-500 line-through'
+                                          : 'bg-stone-900 border-stone-800 text-amber-300'
+                                      }`}>
+                                        {att.is_support || ['game_master', 'gm', 'jtac', 'atc', 'gci'].includes((att.role || '').toLowerCase())
+                                          ? (att.role_label || 'Support Slot')
+                                          : (att.airframe_name || att.airframe_abbreviation || 'TBD')}
+                                      </span>
+                                    )}
                                   </div>
                                 </div>
                               );
@@ -2811,7 +3376,7 @@ export const EventCalendarView: React.FC = () => {
                                 }`}
                               >
                                 <div className="flex items-center gap-2">
-                                  {(resolvedOpforCs || selectedEvent.can_manage_callsigns) && (
+                                  {selectedEvent.type !== 'event' && (resolvedOpforCs || selectedEvent.can_manage_callsigns) && (
                                     <AttendeeCallsignControl
                                       eventType={selectedEvent.type}
                                       sortieId={selectedEvent.id}
@@ -2824,7 +3389,7 @@ export const EventCalendarView: React.FC = () => {
                                       onSaved={(newCs, updatedEvent) =>
                                         handleAttendeeCallsignSaved(
                                           selectedEvent.uid,
-                                          selectedEvent.type,
+                                          selectedEvent.type as 'campaign' | 'training',
                                           att.id,
                                           newCs,
                                           updatedEvent
@@ -2838,6 +3403,11 @@ export const EventCalendarView: React.FC = () => {
                                     {att.callsign}
                                   </span>
                                   {att.is_augmentee && <AugmenteeBadge />}
+                                  {selectedEvent.check_in_enabled && att.checked_in_at && (
+                                    <span className="px-1.5 py-0.2 rounded bg-emerald-500/20 text-emerald-300 border border-emerald-500/35 text-[10px] font-semibold uppercase">
+                                      Checked In ✓
+                                    </span>
+                                  )}
                                   {selectedEvent.has_aar && (
                                     att.is_present === false ? (
                                       <span className="px-1.5 py-0.2 rounded bg-rose-500/20 text-rose-300 border border-rose-500/30 text-[11px] font-semibold uppercase">
@@ -2845,7 +3415,7 @@ export const EventCalendarView: React.FC = () => {
                                       </span>
                                     ) : att.xp_awarded ? (
                                       <span className="px-1.5 py-0.2 rounded bg-emerald-500/20 text-emerald-300 border border-emerald-500/30 text-[11px] font-bold font-mono">
-                                        {selectedEvent.type === 'training' ? '+100 XP' : '+500 XP'}
+                                        +{selectedEvent.xp_reward ?? 500} XP
                                       </span>
                                     ) : (
                                       <span className="px-1.5 py-0.2 rounded bg-emerald-500/15 text-emerald-300 border border-emerald-500/30 text-[11px] font-semibold uppercase">
@@ -2990,6 +3560,239 @@ export const EventCalendarView: React.FC = () => {
         </div>,
           document.body
         )}
+
+      {/* RIGHT-CLICK CONTEXT MENU */}
+      {contextMenu &&
+        typeof document !== 'undefined' &&
+        createPortal(
+          <div
+            onClick={(e) => e.stopPropagation()}
+            onContextMenu={(e) => e.preventDefault()}
+            style={{ left: `${contextMenu.x}px`, top: `${contextMenu.y}px` }}
+            className="fixed z-[1500] w-60 rounded-2xl bg-stone-900/95 backdrop-blur-md border border-stone-700/90 shadow-2xl overflow-hidden py-1.5 text-xs"
+          >
+            {contextMenu.kind === 'day' ? (
+              <>
+                <div className="px-3 py-1.5 border-b border-stone-800 flex items-center justify-between gap-2">
+                  <span className="text-[11px] font-semibold uppercase tracking-wider text-amber-400">
+                    {contextMenu.dateLabel}
+                  </span>
+                  <span className="text-[10px] font-mono text-stone-500">
+                    {contextMenu.dateKey}
+                  </span>
+                </div>
+
+                {canCreateCalendarEvent && (
+                  <div className="py-1">
+                    <button
+                      type="button"
+                      onClick={() => {
+                        const dateKey = contextMenu.dateKey;
+                        setContextMenu(null);
+                        setEventFormModal({
+                          mode: 'create',
+                          event: null,
+                          initialDate: dateKey,
+                          initialCategory: 'meeting',
+                        });
+                      }}
+                      className="w-full px-3 py-2 text-left text-stone-100 hover:bg-amber-500/15 hover:text-amber-300 flex items-center gap-2 font-semibold transition-colors cursor-pointer"
+                    >
+                      <CalendarPlus className="w-4 h-4 text-amber-400" />
+                      <span>New Event...</span>
+                    </button>
+
+                    <div className="px-3 pt-1.5 pb-1 text-[10px] font-semibold uppercase tracking-wider text-stone-500">
+                      Quick Create
+                    </div>
+                    {(
+                      [
+                        { cat: 'meeting', label: 'Meeting', dot: 'bg-violet-400' },
+                        { cat: 'community', label: 'Community Event', dot: 'bg-teal-400' },
+                        { cat: 'administrative', label: 'Administrative', dot: 'bg-slate-400' },
+                        { cat: 'briefing', label: 'Briefing', dot: 'bg-indigo-400' },
+                      ] as const
+                    ).map((item) => (
+                      <button
+                        key={item.cat}
+                        type="button"
+                        onClick={() => {
+                          const dateKey = contextMenu.dateKey;
+                          setContextMenu(null);
+                          setEventFormModal({
+                            mode: 'create',
+                            event: null,
+                            initialDate: dateKey,
+                            initialCategory: item.cat,
+                          });
+                        }}
+                        className="w-full px-3 py-1.5 text-left text-stone-300 hover:bg-stone-800 hover:text-stone-100 flex items-center gap-2 transition-colors cursor-pointer"
+                      >
+                        <span className={`w-2 h-2 rounded-full ${item.dot}`} />
+                        <span>{item.label}</span>
+                      </button>
+                    ))}
+                  </div>
+                )}
+
+                {canCreateTrainingSortie && (
+                  <div className="border-t border-stone-800 pt-1 mt-1">
+                    <button
+                      type="button"
+                      onClick={() => {
+                        const dateKey = contextMenu.dateKey;
+                        setContextMenu(null);
+                        setTrainingFormModal({
+                          mode: 'create',
+                          sortie: null,
+                          initialDate: dateKey,
+                        });
+                      }}
+                      className="w-full px-3 py-2 text-left text-sky-300 hover:bg-sky-500/15 flex items-center gap-2 font-medium transition-colors cursor-pointer"
+                    >
+                      <GraduationCap className="w-4 h-4 text-sky-400" />
+                      <span>Schedule Training Sortie</span>
+                    </button>
+                  </div>
+                )}
+              </>
+            ) : (
+              <>
+                <div className="px-3 py-1.5 border-b border-stone-800">
+                  <div className="text-[11px] font-semibold text-stone-100 truncate">
+                    {contextMenu.event.title}
+                  </div>
+                  <div className="text-[10px] text-stone-400">
+                    {contextMenu.event.type_label} • {formatLocalTime(contextMenu.event.scheduled_at)}
+                  </div>
+                </div>
+
+                <div className="py-1">
+                  <button
+                    type="button"
+                    onClick={() => {
+                      const uid = contextMenu.event.uid;
+                      setContextMenu(null);
+                      setConfirmDeleteEvent(false);
+                      setSelectedEventUid(uid);
+                    }}
+                    className="w-full px-3 py-1.5 text-left text-stone-200 hover:bg-stone-800 flex items-center gap-2 transition-colors cursor-pointer"
+                  >
+                    <Info className="w-4 h-4 text-sky-400" />
+                    <span>Inspect / RSVP</span>
+                  </button>
+
+                  {contextMenu.event.can_manage_attendance && (
+                    <button
+                      type="button"
+                      onClick={() => {
+                        const uid = contextMenu.event.uid;
+                        setContextMenu(null);
+                        setConfirmDeleteEvent(false);
+                        setSelectedEventUid(uid);
+                      }}
+                      className="w-full px-3 py-1.5 text-left text-stone-200 hover:bg-stone-800 flex items-center gap-2 transition-colors cursor-pointer"
+                    >
+                      <UserCheck className="w-4 h-4 text-emerald-400" />
+                      <span>Manage Attendance</span>
+                    </button>
+                  )}
+
+                  {contextMenu.event.can_edit && (
+                    <button
+                      type="button"
+                      onClick={() => {
+                        const target = contextMenu.event;
+                        setContextMenu(null);
+                        if (target.type === 'training') {
+                          setTrainingFormModal({ mode: 'edit', sortie: target });
+                        } else {
+                          setEventFormModal({ mode: 'edit', event: target });
+                        }
+                      }}
+                      className="w-full px-3 py-1.5 text-left text-stone-200 hover:bg-stone-800 flex items-center gap-2 transition-colors cursor-pointer"
+                    >
+                      <PencilSimple className="w-4 h-4 text-amber-400" />
+                      <span>
+                        {contextMenu.event.type === 'training'
+                          ? 'Edit Training Mission'
+                          : 'Edit Event'}
+                      </span>
+                    </button>
+                  )}
+
+                  {contextMenu.event.can_delete && (
+                    <button
+                      type="button"
+                      onClick={() => {
+                        const uid = contextMenu.event.uid;
+                        setContextMenu(null);
+                        setSelectedEventUid(uid);
+                        setConfirmDeleteEvent(true);
+                      }}
+                      className="w-full px-3 py-1.5 text-left text-red-300 hover:bg-red-500/15 flex items-center gap-2 transition-colors cursor-pointer"
+                    >
+                      <Trash className="w-4 h-4 text-red-400" />
+                      <span>Delete Event</span>
+                    </button>
+                  )}
+                </div>
+              </>
+            )}
+          </div>,
+          document.body
+        )}
+
+      {/* CREATE / EDIT NON-SORTIE EVENT MODAL */}
+      <CalendarEventFormModal
+        isOpen={Boolean(eventFormModal)}
+        mode={eventFormModal?.mode || 'create'}
+        editingEvent={eventFormModal?.event || null}
+        initialDate={eventFormModal?.initialDate || null}
+        initialCategory={eventFormModal?.initialCategory || null}
+        portalBaseUrl={settings.memberPortalApiUrl}
+        accessToken={userSession?.accessToken}
+        onClose={() => setEventFormModal(null)}
+        onSaved={async ({ primaryEvent, message }) => {
+          addLog('success', 'PORTAL', message);
+          if (primaryEvent?.scheduled_at) {
+            const dt = new Date(primaryEvent.scheduled_at);
+            if (!Number.isNaN(dt.getTime())) {
+              setCurrentYear(dt.getFullYear());
+              setCurrentMonth(dt.getMonth() + 1);
+            }
+          }
+          await Promise.all([
+            loadCalendar(currentYear, currentMonth, true),
+            syncCalendarEvents(),
+          ]);
+          if (primaryEvent?.uid) {
+            setSelectedEventUid(primaryEvent.uid);
+          }
+        }}
+      />
+
+      {/* INLINE CREATE / EDIT TRAINING MISSION MODAL */}
+      <TrainingMissionFormModal
+        isOpen={Boolean(trainingFormModal)}
+        mode={trainingFormModal?.mode || 'create'}
+        editingSortie={trainingFormModal?.sortie || null}
+        initialDate={trainingFormModal?.initialDate || null}
+        onClose={() => setTrainingFormModal(null)}
+        onSaved={async (savedSortie) => {
+          if (savedSortie?.scheduled_at) {
+            const dt = new Date(savedSortie.scheduled_at);
+            if (!Number.isNaN(dt.getTime())) {
+              setCurrentYear(dt.getFullYear());
+              setCurrentMonth(dt.getMonth() + 1);
+            }
+          }
+          await loadCalendar(currentYear, currentMonth, true);
+          if (savedSortie?.uid) {
+            setSelectedEventUid(savedSortie.uid);
+          }
+        }}
+      />
     </div>
   );
 };

@@ -30,6 +30,12 @@ export interface HeroImageCropperProps {
   aspectRatio?: number;
   stageHeightClass?: string;
   disabled?: boolean;
+  frameLabel?: string;
+  aspectLabel?: string;
+  minRecommendedWidth?: number;
+  minRecommendedHeight?: number;
+  showBannerGuideToggle?: boolean;
+  lowResWarningText?: string;
 }
 
 interface DragState {
@@ -50,6 +56,12 @@ export const HeroImageCropper: React.FC<HeroImageCropperProps> = ({
   aspectRatio = HERO_ASPECT_RATIO,
   stageHeightClass = 'h-[320px] sm:h-[360px]',
   disabled = false,
+  frameLabel = '16:9 FRAME',
+  aspectLabel = '16:9',
+  minRecommendedWidth = MIN_RECOMMENDED_WIDTH_PX,
+  minRecommendedHeight = Math.round(MIN_RECOMMENDED_WIDTH_PX / HERO_ASPECT_RATIO),
+  showBannerGuideToggle = true,
+  lowResWarningText,
 }) => {
   const stageRef = useRef<HTMLDivElement | null>(null);
   const dragRef = useRef<DragState | null>(null);
@@ -58,7 +70,7 @@ export const HeroImageCropper: React.FC<HeroImageCropperProps> = ({
     height: 340,
   });
   const [isDragging, setIsDragging] = useState(false);
-  const [showBannerSafeZone, setShowBannerSafeZone] = useState(true);
+  const [showBannerSafeZone, setShowBannerSafeZone] = useState(showBannerGuideToggle);
 
   const clampedTransform = useMemo(
     () => clampHeroCropTransform(transform, naturalWidth, naturalHeight, aspectRatio),
@@ -220,7 +232,9 @@ export const HeroImageCropper: React.FC<HeroImageCropperProps> = ({
     [naturalWidth, naturalHeight, clampedTransform, aspectRatio]
   );
 
-  const isLowResCrop = outputDims.outputWidth < MIN_RECOMMENDED_WIDTH_PX;
+  const isLowResCrop =
+    outputDims.outputWidth < minRecommendedWidth ||
+    outputDims.outputHeight < minRecommendedHeight;
   const isModified =
     Math.abs(clampedTransform.offsetX) > 0.001 ||
     Math.abs(clampedTransform.offsetY) > 0.001 ||
@@ -293,9 +307,9 @@ export const HeroImageCropper: React.FC<HeroImageCropperProps> = ({
             </div>
           )}
 
-          {/* 16:9 Reference Badge */}
+          {/* Frame Reference Badge */}
           <div className="absolute top-1.5 right-1.5 px-1.5 py-0.5 rounded bg-stone-950/85 border border-amber-400/50 text-[10px] font-mono font-bold text-amber-300">
-            16:9 FRAME
+            {frameLabel}
           </div>
         </div>
       </div>
@@ -411,23 +425,25 @@ export const HeroImageCropper: React.FC<HeroImageCropperProps> = ({
               <span>Flip H</span>
             </button>
 
-            <button
-              type="button"
-              onClick={() => setShowBannerSafeZone((prev) => !prev)}
-              className={`px-2.5 py-1 rounded-lg border text-[11px] font-semibold flex items-center gap-1.5 transition-colors cursor-pointer ${
-                showBannerSafeZone
-                  ? 'bg-amber-500/15 border-amber-500/40 text-amber-300'
-                  : 'bg-stone-900 border-stone-800 text-stone-400 hover:text-stone-200'
-              }`}
-              title="Toggle Home Banner safe-zone guides"
-            >
-              {showBannerSafeZone ? (
-                <Eye className="w-3.5 h-3.5" />
-              ) : (
-                <EyeSlash className="w-3.5 h-3.5" />
-              )}
-              <span>Banner Guide</span>
-            </button>
+            {showBannerGuideToggle && (
+              <button
+                type="button"
+                onClick={() => setShowBannerSafeZone((prev) => !prev)}
+                className={`px-2.5 py-1 rounded-lg border text-[11px] font-semibold flex items-center gap-1.5 transition-colors cursor-pointer ${
+                  showBannerSafeZone
+                    ? 'bg-amber-500/15 border-amber-500/40 text-amber-300'
+                    : 'bg-stone-900 border-stone-800 text-stone-400 hover:text-stone-200'
+                }`}
+                title="Toggle Home Banner safe-zone guides"
+              >
+                {showBannerSafeZone ? (
+                  <Eye className="w-3.5 h-3.5" />
+                ) : (
+                  <EyeSlash className="w-3.5 h-3.5" />
+                )}
+                <span>Banner Guide</span>
+              </button>
+            )}
 
             <button
               type="button"
@@ -453,7 +469,7 @@ export const HeroImageCropper: React.FC<HeroImageCropperProps> = ({
           <Crop className="w-3.5 h-3.5 text-amber-400" />
           <span>
             Drag image to position &bull; Scroll wheel or use sliders to scale &amp; rotate inside
-            the <strong className="text-stone-200">16:9</strong> container
+            the <strong className="text-stone-200">{aspectLabel}</strong> container
           </span>
         </span>
       </div>
@@ -462,9 +478,8 @@ export const HeroImageCropper: React.FC<HeroImageCropperProps> = ({
         <div className="px-3 py-2 rounded-xl bg-amber-500/10 border border-amber-500/35 text-[11px] text-amber-200 flex items-center gap-2">
           <WarningCircle className="w-4 h-4 text-amber-400 shrink-0" />
           <span>
-            Current zoom produces {outputDims.outputWidth}&times;{outputDims.outputHeight}px.
-            Scaling out slightly for at least 1280&times;720px is recommended so the Home banner
-            stays crisp.
+            {lowResWarningText ||
+              `Current zoom produces ${outputDims.outputWidth}×${outputDims.outputHeight}px. Scaling out slightly for at least ${minRecommendedWidth}×${minRecommendedHeight}px is recommended so the banner stays crisp.`}
           </span>
         </div>
       )}

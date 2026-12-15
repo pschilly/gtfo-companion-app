@@ -1,11 +1,17 @@
 import { invoke } from '@tauri-apps/api/core';
 import {
+  CalendarDiscordOptionsResponse,
+  CalendarEventAttendancePayload,
+  CalendarEventCategory,
   CalendarEventItem,
   CalendarEventsResponse,
   CalendarEventType,
+  CalendarEventWritePayload,
   CalendarRsvpOptions,
   CalendarRsvpResponse,
+  SortieCheckInResponse,
   SubmitCalendarCompletePayload,
+  UpcomingCheckInsResponse,
 } from '../types';
 import { normalizeCompanionBaseUrl } from './flightPlanService';
 import { isTauriRuntime, sendPortalApiRequest } from './tauriBridge';
@@ -15,7 +21,7 @@ export interface FetchCalendarEventsOptions {
   month?: number;
   start?: string;
   end?: string;
-  type?: 'all' | 'campaign' | 'training';
+  type?: 'all' | 'campaign' | 'training' | 'event' | CalendarEventCategory;
   discord_id?: string;
 }
 
@@ -191,6 +197,147 @@ export async function updateCalendarAttendeeCallsign(
     endpoint,
     'PATCH',
     payload,
+    token
+  );
+}
+
+/**
+ * GET /api/v1/companion/calendar/discord-options
+ */
+export async function fetchCalendarDiscordOptions(
+  baseUrl: string,
+  token?: string,
+  discordId?: string
+): Promise<CalendarDiscordOptionsResponse> {
+  const cleanBase = normalizeCompanionBaseUrl(baseUrl);
+  const query = discordId ? `?discord_id=${encodeURIComponent(discordId)}` : '';
+  return await sendPortalApiRequest<CalendarDiscordOptionsResponse>(
+    `${cleanBase}/calendar/discord-options${query}`,
+    'GET',
+    undefined,
+    token
+  );
+}
+
+/**
+ * POST /api/v1/companion/calendar/events
+ */
+export async function createCalendarEvent(
+  baseUrl: string,
+  payload: CalendarEventWritePayload,
+  token?: string
+): Promise<{
+  success: boolean;
+  message?: string;
+  count: number;
+  recurrence_group_id?: string | null;
+  event: CalendarEventItem;
+  events: CalendarEventItem[];
+}> {
+  const cleanBase = normalizeCompanionBaseUrl(baseUrl);
+  return await sendPortalApiRequest(
+    `${cleanBase}/calendar/events`,
+    'POST',
+    payload,
+    token
+  );
+}
+
+/**
+ * PATCH /api/v1/companion/calendar/events/{id}
+ */
+export async function updateCalendarEvent(
+  baseUrl: string,
+  id: number,
+  payload: Partial<CalendarEventWritePayload>,
+  token?: string
+): Promise<{
+  success: boolean;
+  message?: string;
+  updated_count: number;
+  event: CalendarEventItem;
+}> {
+  const cleanBase = normalizeCompanionBaseUrl(baseUrl);
+  return await sendPortalApiRequest(
+    `${cleanBase}/calendar/events/${id}`,
+    'PATCH',
+    payload,
+    token
+  );
+}
+
+/**
+ * DELETE /api/v1/companion/calendar/events/{id}
+ */
+export async function deleteCalendarEvent(
+  baseUrl: string,
+  id: number,
+  scope: 'single' | 'future' | 'series' = 'single',
+  token?: string
+): Promise<{ success: boolean; deleted_id: number; deleted_count: number }> {
+  const cleanBase = normalizeCompanionBaseUrl(baseUrl);
+  const query = scope !== 'single' ? `?scope=${encodeURIComponent(scope)}` : '';
+  return await sendPortalApiRequest(
+    `${cleanBase}/calendar/events/${id}${query}`,
+    'DELETE',
+    undefined,
+    token
+  );
+}
+
+/**
+ * POST /api/v1/companion/calendar/events/{id}/attendance
+ */
+export async function submitCalendarEventAttendance(
+  baseUrl: string,
+  id: number,
+  payload: CalendarEventAttendancePayload,
+  token?: string
+): Promise<{
+  success: boolean;
+  message: string;
+  xp_reward: number;
+  event?: CalendarEventItem;
+}> {
+  const cleanBase = normalizeCompanionBaseUrl(baseUrl);
+  return await sendPortalApiRequest(
+    `${cleanBase}/calendar/events/${id}/attendance`,
+    'POST',
+    payload,
+    token
+  );
+}
+
+/**
+ * GET /api/v1/companion/upcoming-checkins
+ */
+export async function fetchUpcomingCheckins(
+  baseUrl: string,
+  token?: string
+): Promise<UpcomingCheckInsResponse> {
+  const cleanBase = normalizeCompanionBaseUrl(baseUrl);
+  return await sendPortalApiRequest<UpcomingCheckInsResponse>(
+    `${cleanBase}/upcoming-checkins`,
+    'GET',
+    undefined,
+    token
+  );
+}
+
+/**
+ * POST /api/v1/companion/events/{type}/{id}/check-in
+ */
+export async function submitSortieCheckIn(
+  baseUrl: string,
+  type: 'campaign' | 'training',
+  id: number,
+  token?: string
+): Promise<SortieCheckInResponse> {
+  const cleanBase = normalizeCompanionBaseUrl(baseUrl);
+  return await sendPortalApiRequest<SortieCheckInResponse>(
+    `${cleanBase}/events/${encodeURIComponent(type)}/${id}/check-in`,
+    'POST',
+    {},
     token
   );
 }

@@ -976,6 +976,9 @@ export function buildDefaultCompanionPermissions(
         can_rsvp_campaign_blufor: isCore,
         can_rsvp_campaign_opfor: false,
         can_manage_callsigns: false,
+        can_create_event: isCouncil || isSquadronLeader,
+        can_manage_events: isCouncil || isSquadronLeader,
+        can_manage_event_attendance: isCouncil || isSquadronLeader,
       },
       flight_plans: {
         can_create: isCore,

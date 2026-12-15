@@ -562,6 +562,24 @@ export function applyDevOverridesToCalendarEvent(
         : overrides.forceRecordsReadOnly
           ? false
           : event.can_manage_callsigns;
+  } else if (event.type === 'event') {
+    const canManageEvents =
+      (overrides.presetId === 'council_member' ||
+        overrides.presetId === 'super_admin' ||
+        overrides.presetId === 'squadron_leadership' ||
+        overrides.mapPermissions?.isCouncil === true ||
+        overrides.mapPermissions?.isSuperAdmin === true) &&
+      !overrides.forceRecordsReadOnly;
+
+    if (overrides.presetId !== 'default' || overrides.forceRecordsReadOnly) {
+      next.can_edit = canManageEvents;
+      next.can_delete = canManageEvents;
+      next.can_manage_attendance = canManageEvents;
+      next.can_complete = canManageEvents;
+    }
+    if (overrides.tierOverride !== 'default') {
+      next.can_rsvp_event = effectiveTier === 'community' || effectiveTier === 'core';
+    }
   }
 
   return next;

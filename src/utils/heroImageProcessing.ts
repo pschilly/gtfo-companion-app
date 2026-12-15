@@ -2,6 +2,9 @@ import { invoke } from '@tauri-apps/api/core';
 import { isTauriRuntime } from '../services/tauriBridge';
 
 export const HERO_ASPECT_RATIO = 16 / 9;
+export const DISCORD_EVENT_COVER_ASPECT_RATIO = 800 / 320; // 5:2 Discord Scheduled Event banner
+export const DISCORD_EVENT_MIN_WIDTH_PX = 800;
+export const DISCORD_EVENT_MIN_HEIGHT_PX = 320;
 
 export const ALLOWED_HERO_MIME_TYPES = [
   'image/jpeg',
@@ -12,7 +15,7 @@ export const ALLOWED_HERO_MIME_TYPES = [
 
 export const ALLOWED_HERO_EXTENSIONS = ['.jpg', '.jpeg', '.png', '.webp'] as const;
 
-export const HERO_FILE_ACCEPT = '.jpg,.jpeg,.png,.webp,image/jpeg,image/png,image/webp';
+export const HERO_FILE_ACCEPT = '.jpg,.jpeg,.png,.webp';
 
 export const MAX_RAW_HERO_BYTES = 20 * 1024 * 1024; // 20 MB raw input cap (supports 4K DCS PNGs)
 export const MAX_OPTIMIZED_WIDTH_PX = 3840; // 4K UHD 16:9 ceiling (3840x2160)
@@ -445,7 +448,8 @@ export function computeTargetOutputDimensions(
   naturalWidth: number,
   naturalHeight: number,
   transform: HeroCropTransform,
-  aspectRatio = HERO_ASPECT_RATIO
+  aspectRatio = HERO_ASPECT_RATIO,
+  options?: { minOutputWidth?: number; minOutputHeight?: number }
 ): {
   effectiveSourceWidth: number;
   effectiveSourceHeight: number;
@@ -464,15 +468,28 @@ export function computeTargetOutputDimensions(
   const effectiveSourceHeight = Math.max(1, Math.round(1 / effectiveScale));
   const effectiveSourceWidth = Math.max(1, Math.round(aspectRatio / effectiveScale));
 
-  // Never upscale; cap at 4K UHD (3840x2160) to preserve full native screenshot sharpness
-  const outputHeight = Math.max(
+  // Never upscale unless an explicit minimum output size (e.g. Discord 800x320) is requested; cap at 4K UHD
+  let outputHeight = Math.max(
     1,
     Math.min(MAX_OPTIMIZED_HEIGHT_PX, effectiveSourceHeight)
   );
-  const outputWidth = Math.max(
+  let outputWidth = Math.max(
     1,
     Math.min(MAX_OPTIMIZED_WIDTH_PX, Math.round(outputHeight * aspectRatio))
   );
+
+  const minW = Math.max(0, options?.minOutputWidth ?? 0);
+  const minH = Math.max(0, options?.minOutputHeight ?? 0);
+  if (minW > 0 || minH > 0) {
+    if (outputWidth < minW) {
+      outputWidth = minW;
+      outputHeight = Math.max(1, Math.round(outputWidth / aspectRatio));
+    }
+    if (outputHeight < minH) {
+      outputHeight = minH;
+      outputWidth = Math.max(1, Math.round(outputHeight * aspectRatio));
+    }
+  }
 
   return {
     effectiveSourceWidth,
@@ -498,7 +515,8 @@ export async function renderCroppedOptimizedHeroImage(
   src: string,
   transform: HeroCropTransform,
   originalSizeBytes?: number,
-  aspectRatio = HERO_ASPECT_RATIO
+  aspectRatio = HERO_ASPECT_RATIO,
+  options?: { minOutputWidth?: number; minOutputHeight?: number }
 ): Promise<PreparedHeroImage> {
   const img = await loadImageElement(src);
   const naturalWidth = img.naturalWidth || img.width;
@@ -507,8 +525,8 @@ export async function renderCroppedOptimizedHeroImage(
   const clamped = clampHeroCropTransform(transform, naturalWidth, naturalHeight, aspectRatio);
 
   // If the user made no crop/pan/zoom/rotate/flip changes and the source is already a
-  // cleanly-sized 16:9 PNG, WEBP, or JPEG within our resolution and byte budget, pass it through
-  // completely untouched to avoid any re-encoding quality loss.
+  // cleanly-sized matching-aspect PNG, WEBP, or JPEG within our resolution and byte budget,
+  // pass it through untouched to avoid any re-encoding quality loss.
   const isUntouchedTransform =
     Math.abs(clamped.offsetX) < 0.001 &&
     Math.abs(clamped.offsetY) < 0.001 &&
@@ -517,6 +535,9 @@ export async function renderCroppedOptimizedHeroImage(
     !clamped.flipX;
   const sourceAspect = naturalWidth / Math.max(1, naturalHeight);
   const isMatchingAspect = Math.abs(sourceAspect - aspectRatio) / aspectRatio < 0.01;
+  const meetsMinDims =
+    naturalWidth >= (options?.minOutputWidth ?? 0) &&
+    naturalHeight >= (options?.minOutputHeight ?? 0);
   const isAlreadyPng = src.startsWith('data:image/png;base64,');
   const isAlreadyWebp = src.startsWith('data:image/webp;base64,');
   const isAlreadyJpeg =
@@ -525,6 +546,7 @@ export async function renderCroppedOptimizedHeroImage(
   if (
     isUntouchedTransform &&
     isMatchingAspect &&
+    meetsMinDims &&
     (isAlreadyPng || isAlreadyWebp || isAlreadyJpeg) &&
     naturalWidth <= MAX_OPTIMIZED_WIDTH_PX &&
     naturalHeight <= MAX_OPTIMIZED_HEIGHT_PX
@@ -555,7 +577,8 @@ export async function renderCroppedOptimizedHeroImage(
     naturalWidth,
     naturalHeight,
     clamped,
-    aspectRatio
+    aspectRatio,
+    options
   );
 
   const canvas = document.createElement('canvas');

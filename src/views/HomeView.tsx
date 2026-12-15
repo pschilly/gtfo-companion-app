@@ -21,6 +21,7 @@ import {
   X,
 } from '@phosphor-icons/react';
 import { HeroImageSubmitModal } from '../components/HeroImageSubmitModal';
+import { SortieCheckInBanner } from '../components/SortieCheckInBanner';
 import { STATIC_CONFIG } from '../config/constants';
 import { useApp } from '../context/AppContext';
 import { GTFO_GRADE_META } from '../data/portalData';
@@ -568,6 +569,9 @@ export const HomeView: React.FC = () => {
           </div>
         )}
       </div>
+
+      {/* 24-HOUR SORTIE CHECK-IN ALERT BANNER */}
+      <SortieCheckInBanner />
 
       {/* PENDING ONBOARDING ACTION NOTIFICATION (If incomplete) */}
       {!checklistSummary.allComplete && (

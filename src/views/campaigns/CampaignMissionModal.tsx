@@ -63,6 +63,7 @@ import {
   CampaignMissionAor,
   CampaignMissionItem,
   CampaignSortieAttendeeItem,
+  EVENT_XP_REWARD_OPTIONS,
 } from '../../types';
 import {
   formatDateTimeShort,
@@ -539,6 +540,7 @@ export const CampaignMissionModal: React.FC<CampaignMissionModalProps> = ({
     jtac_slots: '0',
     atc_slots: '0',
     gci_slots: '0',
+    xp_reward: '500',
     notes: '',
   });
   const [isSavingSortie, setIsSavingSortie] = useState(false);
@@ -664,6 +666,7 @@ export const CampaignMissionModal: React.FC<CampaignMissionModalProps> = ({
       jtac_slots: '0',
       atc_slots: '0',
       gci_slots: '0',
+      xp_reward: '500',
       notes: '',
     });
     setSortieEditorOpen(true);
@@ -682,6 +685,7 @@ export const CampaignMissionModal: React.FC<CampaignMissionModalProps> = ({
       jtac_slots: String(s.jtacSlots ?? 0),
       atc_slots: String(s.atcSlots ?? 0),
       gci_slots: String(s.gciSlots ?? 0),
+      xp_reward: String(s.xpReward ?? 500),
       notes: s.notes || '',
     });
     setSortieEditorOpen(true);
@@ -714,6 +718,8 @@ export const CampaignMissionModal: React.FC<CampaignMissionModalProps> = ({
       jtac_slots: Math.max(0, Number(sortieForm.jtac_slots) || 0),
       atc_slots: Math.max(0, Number(sortieForm.atc_slots) || 0),
       gci_slots: Math.max(0, Number(sortieForm.gci_slots) || 0),
+      xp_reward: Number(sortieForm.xp_reward ?? 500),
+      check_in_enabled: true,
       notes: sortieForm.notes.trim() || null,
     };
     try {
@@ -3175,6 +3181,32 @@ export const CampaignMissionModal: React.FC<CampaignMissionModalProps> = ({
                   <p className="text-[11px] text-stone-500 mt-1">
                     Leave blank to default to midnight 2 days prior to the scheduled date.
                   </p>
+                </div>
+
+                <div>
+                  <label className="block text-[11px] font-semibold uppercase tracking-wider text-stone-400 mb-1">
+                    XP Award *
+                  </label>
+                  <select
+                    value={sortieForm.xp_reward}
+                    onChange={(e) =>
+                      setSortieForm((p) => ({ ...p, xp_reward: e.target.value }))
+                    }
+                    className="w-full h-9 px-3 rounded-xl bg-stone-950 border border-stone-800 text-xs text-stone-100 focus:outline-none focus:border-amber-500/60"
+                  >
+                    {EVENT_XP_REWARD_OPTIONS.map((xp) => (
+                      <option key={xp} value={String(xp)}>
+                        {xp === 0 ? '0 XP (No XP Award)' : `${xp.toLocaleString()} XP`}
+                      </option>
+                    ))}
+                  </select>
+                </div>
+
+                <div className="flex items-end">
+                  <div className="w-full px-3 py-2 rounded-xl bg-emerald-500/10 border border-emerald-500/30 text-[11px] text-emerald-300 flex items-center gap-2">
+                    <CheckCircle className="w-3.5 h-3.5 shrink-0" weight="fill" />
+                    <span>24h Pre-Sortie Check-In enabled automatically</span>
+                  </div>
                 </div>
               </div>
 

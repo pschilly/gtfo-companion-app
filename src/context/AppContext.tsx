@@ -1349,6 +1349,12 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         can_delete: isSqLeaderOverride,
         can_manage: isSqLeaderOverride,
       };
+      next.crud.calendar = {
+        ...next.crud.calendar,
+        can_create_event: isSqLeaderOverride,
+        can_manage_events: isSqLeaderOverride,
+        can_manage_event_attendance: isSqLeaderOverride,
+      };
       next.crud.missions = {
         can_create: false,
         can_update: false,
@@ -1408,6 +1414,12 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         can_update: true,
         can_delete: true,
         can_manage: true,
+      };
+      next.crud.calendar = {
+        ...next.crud.calendar,
+        can_create_event: true,
+        can_manage_events: true,
+        can_manage_event_attendance: true,
       };
       next.crud.missions = {
         can_create: true,
@@ -1507,6 +1519,12 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         can_reject: false,
         can_view_queue: false,
         can_view_all: false,
+      };
+      next.crud.calendar = {
+        ...next.crud.calendar,
+        can_create_event: false,
+        can_manage_events: false,
+        can_manage_event_attendance: false,
       };
     }
 
