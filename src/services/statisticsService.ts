@@ -1,5 +1,7 @@
 import { invoke } from '@tauri-apps/api/core';
 import {
+  GradingAveragePeriod,
+  GradingBoardGroupBy,
   GradingBoardResponse,
   GradingBoardType,
   GradingPassDetailResponse,
@@ -97,6 +99,13 @@ export async function fetchPlayerSorties(
 
 export interface FetchGradingBoardOptions {
   discordId?: string;
+  memberId?: number;
+  mine?: boolean;
+  groupBy?: GradingBoardGroupBy;
+  avgPeriod?: GradingAveragePeriod;
+  dateFrom?: string;
+  dateTo?: string;
+  limit?: number;
   search?: string;
   facility?: string;
   aircraft?: string;
@@ -114,6 +123,17 @@ export async function fetchGradingBoard(
   const cleanBase = normalizeCompanionBaseUrl(portalBaseUrl);
   const params = new URLSearchParams();
   if (options.discordId) params.set('discord_id', options.discordId);
+  if (typeof options.memberId === 'number' && Number.isFinite(options.memberId)) {
+    params.set('member_id', String(options.memberId));
+  }
+  if (options.mine) params.set('mine', '1');
+  if (options.groupBy) params.set('group_by', options.groupBy);
+  if (options.avgPeriod) params.set('avg_period', options.avgPeriod);
+  if (options.dateFrom) params.set('date_from', options.dateFrom);
+  if (options.dateTo) params.set('date_to', options.dateTo);
+  if (typeof options.limit === 'number' && Number.isFinite(options.limit)) {
+    params.set('limit', String(options.limit));
+  }
   if (options.search) params.set('search', options.search);
   if (options.facility) params.set('facility', options.facility);
   if (options.aircraft) params.set('aircraft', options.aircraft);

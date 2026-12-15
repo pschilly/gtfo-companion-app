@@ -6,6 +6,7 @@ import {
   ArrowRight,
   ArrowsClockwise,
   ChartBar,
+  ListBullets,
   Scroll,
   SquaresFour,
 } from '@phosphor-icons/react';
@@ -15,6 +16,9 @@ import { PlayerSortiesSection } from '../components/PlayerSortiesSection';
 import { useApp } from '../context/AppContext';
 import { fetchStatisticsOverview } from '../services/statisticsService';
 import { StatisticsOverviewResponse } from '../types';
+import { GradingBoardTab } from './statistics/GradingBoardTab';
+
+type FlightLogSubTab = 'overview' | 'sorties' | 'lso_board' | 'rso_board';
 
 export const FlightLogView: React.FC = () => {
   const {
@@ -23,8 +27,10 @@ export const FlightLogView: React.FC = () => {
     memberProfile,
     setActiveTab,
     setActiveStatisticsSubTab,
+    canViewSection,
   } = useApp();
 
+  const [activeSubTab, setActiveSubTab] = useState<FlightLogSubTab>('overview');
   const [selectedServers, setSelectedServers] = useState<string[]>([]);
   const [overview, setOverview] = useState<StatisticsOverviewResponse | null>(null);
   const [isLoading, setIsLoading] = useState(true);
@@ -80,6 +86,49 @@ export const FlightLogView: React.FC = () => {
 
   const personal = overview?.personal ?? null;
 
+  const tabs: Array<{
+    id: FlightLogSubTab;
+    label: string;
+    icon: React.ReactNode;
+    breadcrumbIcon: React.ReactNode;
+    subtitle: string;
+  }> = [
+    {
+      id: 'overview',
+      label: 'Overview',
+      icon: <AirplaneInFlight className="w-4 h-4" />,
+      breadcrumbIcon: <AirplaneInFlight className="w-3.5 h-3.5" />,
+      subtitle:
+        'DCSServerBot flight telemetry, combat record, and operational sortie attendance across GTFO servers.',
+    },
+    {
+      id: 'sorties',
+      label: 'Sortie Log',
+      icon: <ListBullets className="w-4 h-4" />,
+      breadcrumbIcon: <ListBullets className="w-3.5 h-3.5" />,
+      subtitle:
+        'Individual DCSServerBot flight sorties, weapons usage, and aerial refueling logs across GTFO servers.',
+    },
+    {
+      id: 'lso_board',
+      label: 'LSO Board',
+      icon: <Anchor className="w-4 h-4" />,
+      breadcrumbIcon: <Anchor className="w-3.5 h-3.5" />,
+      subtitle:
+        'Your personal carrier landing grades, traps, and interactive deck replays grouped by airframe.',
+    },
+    {
+      id: 'rso_board',
+      label: 'RSO Board',
+      icon: <AirplaneLanding className="w-4 h-4" />,
+      breadcrumbIcon: <AirplaneLanding className="w-3.5 h-3.5" />,
+      subtitle:
+        'Your personal airfield landing grades, pattern analytics, and radar replays grouped by airframe.',
+    },
+  ];
+
+  const activeTabMeta = tabs.find((t) => t.id === activeSubTab) ?? tabs[0];
+
   return (
     <div className="space-y-6 pb-8 w-full max-w-[2400px] mx-auto">
       <PageHeader
@@ -92,102 +141,158 @@ export const FlightLogView: React.FC = () => {
           },
           {
             label: 'Flight Log',
-            icon: <AirplaneInFlight className="w-3.5 h-3.5" />,
-            badge: personal ? `${personal.flight_hours.toLocaleString()}h` : undefined,
+            onClick: () => setActiveSubTab('overview'),
+          },
+          {
+            label: activeTabMeta.label,
+            icon: activeTabMeta.breadcrumbIcon,
+            badge:
+              activeSubTab === 'overview' && personal
+                ? `${personal.flight_hours.toLocaleString()}h`
+                : undefined,
           },
         ]}
         title="Personal Flight Log"
-        subtitle="DCSServerBot flight telemetry, combat record, and operational sortie attendance across GTFO servers."
+        subtitle={activeTabMeta.subtitle}
         actions={
           <>
-            <button
-              type="button"
-              onClick={() => loadFlightStats(true)}
-              disabled={isRefreshing}
-              className="h-10 px-3.5 rounded-xl bg-stone-950 hover:bg-stone-800 border border-stone-800 hover:border-amber-500/40 text-stone-300 hover:text-amber-300 text-xs font-medium flex items-center gap-1.5 transition-all cursor-pointer disabled:opacity-50"
-            >
-              <ArrowsClockwise
-                className={`w-3.5 h-3.5 text-amber-400 ${isRefreshing ? 'animate-spin' : ''}`}
-              />
-              <span>Refresh</span>
-            </button>
+            {activeSubTab === 'overview' && (
+              <button
+                type="button"
+                onClick={() => loadFlightStats(true)}
+                disabled={isRefreshing}
+                className="h-10 px-3.5 rounded-xl bg-stone-950 hover:bg-stone-800 border border-stone-800 hover:border-amber-500/40 text-stone-300 hover:text-amber-300 text-xs font-medium flex items-center gap-1.5 transition-all cursor-pointer disabled:opacity-50"
+              >
+                <ArrowsClockwise
+                  className={`w-3.5 h-3.5 text-amber-400 ${isRefreshing ? 'animate-spin' : ''}`}
+                />
+                <span>Refresh</span>
+              </button>
+            )}
 
-            <button
-              type="button"
-              onClick={() => {
-                setActiveStatisticsSubTab('overview');
-                setActiveTab('statistics');
-              }}
-              className="h-10 px-3.5 rounded-xl bg-stone-950 hover:bg-stone-800 border border-stone-800 hover:border-sky-500/40 text-sky-300 text-xs font-medium flex items-center gap-1.5 transition-all cursor-pointer"
-            >
-              <ChartBar className="w-3.5 h-3.5" />
-              <span>Statistics Centre</span>
-            </button>
+            {activeSubTab === 'lso_board' && canViewSection('statistics_lso') && (
+              <button
+                type="button"
+                onClick={() => {
+                  setActiveStatisticsSubTab('lso_board');
+                  setActiveTab('statistics');
+                }}
+                className="h-10 px-3.5 rounded-xl bg-stone-950 hover:bg-stone-800 border border-stone-800 hover:border-sky-500/40 text-sky-300 text-xs font-medium flex items-center gap-1.5 transition-all cursor-pointer"
+              >
+                <Anchor className="w-3.5 h-3.5" />
+                <span>Full LSO Board</span>
+              </button>
+            )}
+
+            {activeSubTab === 'rso_board' && canViewSection('statistics_rso') && (
+              <button
+                type="button"
+                onClick={() => {
+                  setActiveStatisticsSubTab('rso_board');
+                  setActiveTab('statistics');
+                }}
+                className="h-10 px-3.5 rounded-xl bg-stone-950 hover:bg-stone-800 border border-stone-800 hover:border-amber-500/40 text-amber-300 text-xs font-medium flex items-center gap-1.5 transition-all cursor-pointer"
+              >
+                <AirplaneLanding className="w-3.5 h-3.5" />
+                <span>Full RSO Board</span>
+              </button>
+            )}
+
+            {(activeSubTab === 'overview' || activeSubTab === 'sorties') &&
+              canViewSection('statistics') && (
+                <button
+                  type="button"
+                  onClick={() => {
+                    setActiveStatisticsSubTab('overview');
+                    setActiveTab('statistics');
+                  }}
+                  className="h-10 px-3.5 rounded-xl bg-stone-950 hover:bg-stone-800 border border-stone-800 hover:border-sky-500/40 text-sky-300 text-xs font-medium flex items-center gap-1.5 transition-all cursor-pointer"
+                >
+                  <ChartBar className="w-3.5 h-3.5" />
+                  <span>Statistics Centre</span>
+                </button>
+              )}
           </>
+        }
+        footer={
+          <div className="flex flex-wrap items-center gap-1.5 p-1 rounded-2xl bg-stone-950/90 border border-stone-800 shadow-sm w-fit">
+            {tabs.map((tab) => {
+              const isActive = activeSubTab === tab.id;
+              return (
+                <button
+                  key={tab.id}
+                  type="button"
+                  onClick={() => setActiveSubTab(tab.id)}
+                  className={`flex items-center gap-2 px-4 py-2 rounded-xl text-xs font-medium transition-all cursor-pointer ${
+                    isActive
+                      ? 'bg-amber-500 text-stone-950 font-bold shadow-md shadow-amber-500/20'
+                      : 'text-stone-400 hover:text-stone-200 hover:bg-stone-800/80'
+                  }`}
+                >
+                  <span className={isActive ? 'text-stone-950' : 'text-amber-400'}>
+                    {tab.icon}
+                  </span>
+                  <span>{tab.label}</span>
+                </button>
+              );
+            })}
+          </div>
         }
       />
 
-      {/* Server Scope Filter Bar */}
-      <div className="flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-stone-800 bg-stone-900/75 px-4 py-3">
-        <div className="flex flex-wrap items-center gap-2">
-          <span className="text-xs font-semibold uppercase tracking-wider text-stone-400 mr-1">
-            Server Scope:
-          </span>
-          <button
-            type="button"
-            onClick={() => setSelectedServers([])}
-            className={`px-3 py-1.5 rounded-xl text-xs font-semibold border transition ${
-              selectedServers.length === 0
-                ? 'bg-amber-500 text-stone-950 border-amber-400'
-                : 'bg-stone-950 border-stone-800 text-stone-300 hover:border-stone-700'
-            }`}
-          >
-            All Servers
-          </button>
-          {(overview?.servers || []).map((srv) => {
-            const active = selectedServers.includes(srv.value);
-            return (
+      {activeSubTab === 'overview' && (
+        <>
+          {/* Server Scope Filter Bar */}
+          <div className="flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-stone-800 bg-stone-900/75 px-4 py-3">
+            <div className="flex flex-wrap items-center gap-2">
+              <span className="text-xs font-semibold uppercase tracking-wider text-stone-400 mr-1">
+                Server Scope:
+              </span>
               <button
-                key={srv.value}
                 type="button"
-                onClick={() => toggleServer(srv.value)}
-                className={`px-3 py-1.5 rounded-xl text-xs font-semibold border transition ${
-                  active
-                    ? 'bg-sky-500/20 text-sky-300 border-sky-500/50'
-                    : 'bg-stone-950 border-stone-800 text-stone-400 hover:text-stone-200 hover:border-stone-700'
+                onClick={() => setSelectedServers([])}
+                className={`px-3 py-1.5 rounded-xl text-xs font-semibold border transition cursor-pointer ${
+                  selectedServers.length === 0
+                    ? 'bg-amber-500 text-stone-950 border-amber-400'
+                    : 'bg-stone-950 border-stone-800 text-stone-300 hover:border-stone-700'
                 }`}
               >
-                {srv.label}
+                All Servers
               </button>
-            );
-          })}
-        </div>
-      </div>
+              {(overview?.servers || []).map((srv) => {
+                const active = selectedServers.includes(srv.value);
+                return (
+                  <button
+                    key={srv.value}
+                    type="button"
+                    onClick={() => toggleServer(srv.value)}
+                    className={`px-3 py-1.5 rounded-xl text-xs font-semibold border transition cursor-pointer ${
+                      active
+                        ? 'bg-sky-500/20 text-sky-300 border-sky-500/50'
+                        : 'bg-stone-950 border-stone-800 text-stone-400 hover:text-stone-200 hover:border-stone-700'
+                    }`}
+                  >
+                    {srv.label}
+                  </button>
+                );
+              })}
+            </div>
+          </div>
 
-      {/* Expanded Personal Flight Record */}
-      <PersonalFlightRecordSection
-        personal={personal}
-        dcsAvailable={overview?.dcs_available ?? true}
-        isLoading={isLoading && !overview}
-        errorMessage={errorMessage}
-        variant="expanded"
-      />
+          {/* Expanded Personal Flight Record */}
+          <PersonalFlightRecordSection
+            personal={personal}
+            dcsAvailable={overview?.dcs_available ?? true}
+            isLoading={isLoading && !overview}
+            errorMessage={errorMessage}
+            variant="expanded"
+          />
 
-      {/* Individual Sortie Log */}
-      <PlayerSortiesSection
-        discordId={userSession?.id || memberProfile.discordId}
-        hasUcid={personal?.has_ucid ?? true}
-        defaultServer={selectedServers.length === 1 ? selectedServers[0] : ''}
-        serverOptions={overview?.servers}
-      />
-
-      {/* Quick Navigation Footer Cards */}
-      <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
-        <div
-          onClick={() => setActiveTab('service_record')}
-          className="p-5 rounded-2xl bg-stone-900/90 border border-stone-800 hover:border-amber-500/50 cursor-pointer transition-all flex flex-col justify-between space-y-3 group shadow-lg"
-        >
-          <div className="flex items-start justify-between">
+          {/* Service Record Quick Navigation Footer Card */}
+          <div
+            onClick={() => setActiveTab('service_record')}
+            className="p-5 rounded-2xl bg-stone-900/90 border border-stone-800 hover:border-amber-500/50 cursor-pointer transition-all flex flex-col sm:flex-row sm:items-center justify-between gap-4 group shadow-lg"
+          >
             <div className="flex items-center gap-3">
               <div className="w-10 h-10 rounded-xl bg-amber-500/10 border border-amber-500/30 flex items-center justify-center shrink-0">
                 <Scroll className="w-5 h-5 text-amber-400" weight="duotone" />
@@ -199,81 +304,44 @@ export const FlightLogView: React.FC = () => {
                 <p className="text-xs text-stone-400">Sorties, Promotions &amp; Citations</p>
               </div>
             </div>
-            <span className="px-2 py-0.5 rounded-full bg-stone-950 border border-stone-800 text-amber-300 font-mono text-xs font-bold shrink-0">
-              {memberProfile.serviceRecordStats?.totalEntries ??
-                memberProfile.serviceRecords?.length ??
-                0}
-            </span>
-          </div>
-          <div className="flex items-center justify-between text-xs text-stone-400 pt-2.5 border-t border-stone-800/80">
-            <span>
-              Attendance:{' '}
-              <strong className="text-stone-200">
-                {memberProfile.serviceRecordStats?.rateFormatted || 'N/A'}
-              </strong>
-            </span>
-            <span className="text-amber-400 flex items-center gap-1 font-semibold group-hover:translate-x-0.5 transition-transform">
-              View Record <ArrowRight className="w-3.5 h-3.5" />
-            </span>
-          </div>
-        </div>
 
-        <div
-          onClick={() => {
-            setActiveStatisticsSubTab('lso_board');
-            setActiveTab('statistics');
-          }}
-          className="p-5 rounded-2xl bg-stone-900/90 border border-stone-800 hover:border-sky-500/50 cursor-pointer transition-all flex flex-col justify-between space-y-3 group shadow-lg"
-        >
-          <div className="flex items-start justify-between">
-            <div className="flex items-center gap-3">
-              <div className="w-10 h-10 rounded-xl bg-sky-500/10 border border-sky-500/30 flex items-center justify-center shrink-0">
-                <Anchor className="w-5 h-5 text-sky-400" weight="duotone" />
-              </div>
-              <div>
-                <h3 className="font-display font-bold text-stone-100 text-base group-hover:text-sky-300 transition-colors">
-                  LSO Carrier Board
-                </h3>
-                <p className="text-xs text-stone-400">Carrier traps &amp; deck replays</p>
-              </div>
+            <div className="flex items-center gap-4 text-xs text-stone-400">
+              <span className="px-2 py-0.5 rounded-full bg-stone-950 border border-stone-800 text-amber-300 font-mono font-bold shrink-0">
+                {memberProfile.serviceRecordStats?.totalEntries ??
+                  memberProfile.serviceRecords?.length ??
+                  0}{' '}
+                Entries
+              </span>
+              <span>
+                Attendance:{' '}
+                <strong className="text-stone-200">
+                  {memberProfile.serviceRecordStats?.rateFormatted || 'N/A'}
+                </strong>
+              </span>
+              <span className="text-amber-400 flex items-center gap-1 font-semibold group-hover:translate-x-0.5 transition-transform">
+                View Record <ArrowRight className="w-3.5 h-3.5" />
+              </span>
             </div>
           </div>
-          <div className="flex items-center justify-between text-xs text-stone-400 pt-2.5 border-t border-stone-800/80">
-            <span>TF Avg: {(overview?.boards_summary?.lso?.avg_score ?? 0).toFixed(2)}</span>
-            <span className="text-sky-400 flex items-center gap-1 font-semibold group-hover:translate-x-0.5 transition-transform">
-              Open LSO Board <ArrowRight className="w-3.5 h-3.5" />
-            </span>
-          </div>
-        </div>
+        </>
+      )}
 
-        <div
-          onClick={() => {
-            setActiveStatisticsSubTab('rso_board');
-            setActiveTab('statistics');
-          }}
-          className="p-5 rounded-2xl bg-stone-900/90 border border-stone-800 hover:border-amber-500/50 cursor-pointer transition-all flex flex-col justify-between space-y-3 group shadow-lg"
-        >
-          <div className="flex items-start justify-between">
-            <div className="flex items-center gap-3">
-              <div className="w-10 h-10 rounded-xl bg-amber-500/10 border border-amber-500/30 flex items-center justify-center shrink-0">
-                <AirplaneLanding className="w-5 h-5 text-amber-400" weight="duotone" />
-              </div>
-              <div>
-                <h3 className="font-display font-bold text-stone-100 text-base group-hover:text-amber-400 transition-colors">
-                  RSO Airfield Board
-                </h3>
-                <p className="text-xs text-stone-400">Runway patterns &amp; radar replays</p>
-              </div>
-            </div>
-          </div>
-          <div className="flex items-center justify-between text-xs text-stone-400 pt-2.5 border-t border-stone-800/80">
-            <span>TF Avg: {(overview?.boards_summary?.rso?.avg_score ?? 0).toFixed(2)}</span>
-            <span className="text-amber-400 flex items-center gap-1 font-semibold group-hover:translate-x-0.5 transition-transform">
-              Open RSO Board <ArrowRight className="w-3.5 h-3.5" />
-            </span>
-          </div>
-        </div>
-      </div>
+      {activeSubTab === 'sorties' && (
+        <PlayerSortiesSection
+          discordId={userSession?.id || memberProfile.discordId}
+          hasUcid={personal?.has_ucid ?? true}
+          defaultServer={selectedServers.length === 1 ? selectedServers[0] : ''}
+          serverOptions={overview?.servers}
+        />
+      )}
+
+      {activeSubTab === 'lso_board' && (
+        <GradingBoardTab board="lso" scope="personal" groupBy="airframe" />
+      )}
+
+      {activeSubTab === 'rso_board' && (
+        <GradingBoardTab board="rso" scope="personal" groupBy="airframe" />
+      )}
     </div>
   );
 };

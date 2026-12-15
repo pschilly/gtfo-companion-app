@@ -1,8 +1,9 @@
-import React, { useCallback, useEffect, useState } from 'react';
+import React, { useCallback, useEffect, useMemo, useState } from 'react';
 import {
   AirplaneLanding,
   Anchor,
   ArrowsClockwise,
+  CalendarBlank,
   ChartBar,
   Gauge,
   MagnifyingGlass,
@@ -12,6 +13,12 @@ import {
   Trophy,
   X,
 } from '@phosphor-icons/react';
+import {
+  DateRangePicker,
+  DateRangeValue,
+  getDefaultGradingBoardDateRange,
+  getGradingBoardDatePresets,
+} from '../../components/DateRangePicker';
 import { useApp } from '../../context/AppContext';
 import {
   fetchGradingBoard,
@@ -23,6 +30,9 @@ import {
   revalidatePassCircuit,
 } from '../../services/statisticsService';
 import {
+  GradingAveragePeriod,
+  GradingBoardGroupBy,
+  GradingBoardLimit,
   GradingBoardResponse,
   GradingBoardType,
   GradingPassDetail,
@@ -37,20 +47,81 @@ interface GradingBoardTabProps {
   board: GradingBoardType;
   initialPassId?: number | null;
   onInitialPassHandled?: () => void;
+  scope?: 'taskforce' | 'personal' | 'member';
+  memberId?: number;
+  memberLabel?: string;
+  groupBy?: GradingBoardGroupBy;
+  compact?: boolean;
 }
 
 type BoardViewMode = 'board' | 'stats';
 type SortField = 'avg_score' | 'total_passes' | 'best_score' | 'worst_score' | 'perfect_count';
 
+const AVG_PERIOD_OPTIONS: Array<{ value: GradingAveragePeriod; label: string; shortLabel: string }> = [
+  { value: 'month', label: 'This Month vs Last', shortLabel: 'This Month' },
+  { value: 'quarter', label: 'This Quarter vs Last', shortLabel: 'This Quarter' },
+  { value: 'year', label: 'This Year vs Last', shortLabel: 'This Year' },
+  { value: 'all_time', label: 'All Time', shortLabel: 'All Time' },
+];
+
+const TRAPS_LIMIT_OPTIONS: GradingBoardLimit[] = [10, 15, 20, 25];
+
+function formatDeltaDisplay(delta?: number | null): {
+  text: string;
+  colorClass: string;
+  pillClass: string;
+} {
+  if (delta === null || delta === undefined || Number.isNaN(delta)) {
+    return {
+      text: '—',
+      colorClass: 'text-stone-500',
+      pillClass: 'bg-stone-800/80 border-stone-700 text-stone-400',
+    };
+  }
+  if (delta > 0.004) {
+    return {
+      text: `▲ +${delta.toFixed(2)}`,
+      colorClass: 'text-emerald-400',
+      pillClass: 'bg-emerald-500/15 border-emerald-500/30 text-emerald-300',
+    };
+  }
+  if (delta < -0.004) {
+    return {
+      text: `▼ ${delta.toFixed(2)}`,
+      colorClass: 'text-rose-400',
+      pillClass: 'bg-rose-500/15 border-rose-500/30 text-rose-300',
+    };
+  }
+  return {
+    text: '0.00',
+    colorClass: 'text-stone-400',
+    pillClass: 'bg-stone-800/80 border-stone-700 text-stone-300',
+  };
+}
+
 export const GradingBoardTab: React.FC<GradingBoardTabProps> = ({
   board,
   initialPassId,
   onInitialPassHandled,
+  scope = 'taskforce',
+  memberId,
+  memberLabel,
+  groupBy,
+  compact = false,
 }) => {
   const { settings, userSession, devPermissionOverrides } = useApp();
   const isLso = board === 'lso';
+  const isDossierScope = scope !== 'taskforce';
+  const effectiveGroupBy: GradingBoardGroupBy = groupBy ?? (isDossierScope ? 'airframe' : 'pilot');
+  const isAirframeGrouped = effectiveGroupBy === 'airframe';
+
+  const gradingPresets = useMemo(() => getGradingBoardDatePresets(), []);
+  const defaultDateRange = useMemo(() => getDefaultGradingBoardDateRange(), []);
 
   const [activeView, setActiveView] = useState<BoardViewMode>('board');
+  const [avgPeriod, setAvgPeriod] = useState<GradingAveragePeriod>('month');
+  const [dateRange, setDateRange] = useState<DateRangeValue>(() => getDefaultGradingBoardDateRange());
+  const [trapsLimit, setTrapsLimit] = useState<GradingBoardLimit>(10);
   const [searchInput, setSearchInput] = useState('');
   const [debouncedSearch, setDebouncedSearch] = useState('');
   const [facilityFilter, setFacilityFilter] = useState('');
@@ -112,7 +183,14 @@ export const GradingBoardTab: React.FC<GradingBoardTabProps> = ({
           board,
           {
             discordId: userSession?.id,
-            search: debouncedSearch || undefined,
+            memberId: scope === 'member' ? memberId : undefined,
+            mine: scope === 'personal',
+            groupBy: effectiveGroupBy,
+            avgPeriod,
+            dateFrom: dateRange.from || undefined,
+            dateTo: dateRange.to || undefined,
+            limit: trapsLimit,
+            search: !isAirframeGrouped ? debouncedSearch || undefined : undefined,
             facility: facilityFilter || undefined,
             aircraft: aircraftFilter || undefined,
             flightRules: rulesFilter || undefined,
@@ -132,13 +210,21 @@ export const GradingBoardTab: React.FC<GradingBoardTabProps> = ({
     },
     [
       aircraftFilter,
+      avgPeriod,
       board,
+      dateRange.from,
+      dateRange.to,
       debouncedSearch,
+      effectiveGroupBy,
       facilityFilter,
+      isAirframeGrouped,
+      memberId,
       rulesFilter,
+      scope,
       settings.memberPortalApiUrl,
       sortBy,
       sortDirection,
+      trapsLimit,
       userSession?.accessToken,
       userSession?.id,
     ]
@@ -148,15 +234,16 @@ export const GradingBoardTab: React.FC<GradingBoardTabProps> = ({
     loadBoard(false);
   }, [loadBoard]);
 
-  // Live 15-second polling while tab is visible (matching portal wire:poll)
+  // Live 15-second polling while tab is visible for the main Taskforce board
   useEffect(() => {
+    if (isDossierScope) return;
     const interval = window.setInterval(() => {
       if (document.visibilityState === 'visible') {
         loadBoard(true);
       }
     }, 15000);
     return () => window.clearInterval(interval);
-  }, [loadBoard]);
+  }, [isDossierScope, loadBoard]);
 
   const openPassModal = useCallback(
     async (passId: number) => {
@@ -361,33 +448,80 @@ export const GradingBoardTab: React.FC<GradingBoardTabProps> = ({
   const summary = boardData?.summary || {
     total_landings: 0,
     avg_score: 0,
+    avg_passes_count: 0,
+    previous_avg_score: null,
+    previous_passes_count: 0,
+    avg_delta: null,
+    range_avg_score: 0,
+    avg_period: avgPeriod,
+    avg_period_label: 'This Month vs Last Month',
+    avg_comparison_label: 'vs Last Month',
     perfect_passes: 0,
     perfect_percentage: 0,
     top_pilot: '—',
+    top_label: '—',
     top_pilot_avg: 0,
     best_score: 0,
   };
   const pilots = boardData?.pilots || [];
-  const limit = boardData?.limit || 15;
+  const limit = boardData?.limit || trapsLimit;
   const invalidatedCount = boardData?.invalidated_count || 0;
+  const isDefaultDateRange =
+    dateRange.from === defaultDateRange.from && dateRange.to === defaultDateRange.to;
   const hasActiveFilters = Boolean(
-    searchInput || facilityFilter || aircraftFilter || rulesFilter
+    (!isAirframeGrouped && searchInput) ||
+      facilityFilter ||
+      aircraftFilter ||
+      rulesFilter ||
+      avgPeriod !== 'month' ||
+      trapsLimit !== 10 ||
+      !isDefaultDateRange
   );
 
-  const avgColorClass =
-    summary.avg_score >= 4.0
+  const activeDatePresetLabel = useMemo(() => {
+    if (!dateRange.from && !dateRange.to) return 'All Time';
+    const match = gradingPresets.find(
+      (preset) => preset.from === dateRange.from && preset.to === dateRange.to
+    );
+    if (match) return match.label;
+    if (dateRange.from && dateRange.to) return `${dateRange.from} – ${dateRange.to}`;
+    if (dateRange.from) return `From ${dateRange.from}`;
+    return `Up to ${dateRange.to}`;
+  }, [dateRange.from, dateRange.to, gradingPresets]);
+
+  const activeAvgPeriodOption =
+    AVG_PERIOD_OPTIONS.find((opt) => opt.value === avgPeriod) ?? AVG_PERIOD_OPTIONS[0];
+  const hasSummaryCurrentAvg = (summary.avg_passes_count ?? summary.total_landings) > 0;
+  const summaryDelta = formatDeltaDisplay(summary.avg_delta);
+  const topEntryName = summary.top_label ?? summary.top_pilot;
+
+  const avgColorClass = !hasSummaryCurrentAvg
+    ? 'text-stone-400'
+    : summary.avg_score >= 4.0
       ? 'text-emerald-400'
       : summary.avg_score >= 3.0
         ? 'text-amber-400'
-        : summary.total_landings === 0
-          ? 'text-stone-400'
-          : 'text-red-400';
+        : 'text-red-400';
+
+  const avgCardTitle =
+    scope === 'personal'
+      ? 'Your Avg Score'
+      : scope === 'member' && memberLabel
+        ? `${memberLabel}'s Avg Score`
+        : 'TF Avg Score';
+
+  const showAvgComparison = avgPeriod !== 'all_time';
+  const avgColumnWidth = showAvgComparison ? 96 : 70;
 
   return (
-    <div className="space-y-5">
+    <div className={compact ? 'space-y-4' : 'space-y-5'}>
       {/* 4 KPI Summary Cards */}
       <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3.5">
-        <div className="rounded-xl border border-stone-800 bg-stone-900/80 p-4 flex items-start justify-between">
+        <div
+          className={`rounded-xl border border-stone-800 bg-stone-900/80 ${
+            compact ? 'p-3.5' : 'p-4'
+          } flex items-start justify-between`}
+        >
           <div>
             <div className="text-xs font-semibold text-stone-400">
               {isLso ? 'Total Recoveries' : 'Total Landings'}
@@ -396,7 +530,7 @@ export const GradingBoardTab: React.FC<GradingBoardTabProps> = ({
               {summary.total_landings.toLocaleString()}
             </div>
             <div className="text-[11px] text-stone-500 mt-1">
-              {isLso ? 'Carrier traps & passes recorded' : 'Airfield recoveries recorded'}
+              {activeDatePresetLabel} · {isLso ? 'carrier passes' : 'airfield recoveries'}
             </div>
           </div>
           <div className="p-2 rounded-lg bg-sky-500/10 border border-sky-500/20 text-sky-400">
@@ -408,22 +542,46 @@ export const GradingBoardTab: React.FC<GradingBoardTabProps> = ({
           </div>
         </div>
 
-        <div className="rounded-xl border border-stone-800 bg-stone-900/80 p-4 flex items-start justify-between">
-          <div>
-            <div className="text-xs font-semibold text-stone-400">TF Avg Score</div>
-            <div className={`text-2xl font-display font-bold mt-1 tabular-nums ${avgColorClass}`}>
-              {summary.avg_score.toFixed(2)} / 5.00
+        <div
+          className={`rounded-xl border border-stone-800 bg-stone-900/80 ${
+            compact ? 'p-3.5' : 'p-4'
+          } flex items-start justify-between gap-2`}
+        >
+          <div className="min-w-0">
+            <div className="text-xs font-semibold text-stone-400">
+              {avgCardTitle}{' '}
+              <span className="text-stone-500 font-normal">({activeAvgPeriodOption.shortLabel})</span>
             </div>
-            <div className="text-[11px] text-stone-500 mt-1">
-              {isLso ? 'Cumulative score across carrier sorties' : 'Cumulative score across sorties'}
+            <div className="flex flex-wrap items-baseline gap-2 mt-1">
+              <span className={`text-2xl font-display font-bold tabular-nums ${avgColorClass}`}>
+                {hasSummaryCurrentAvg ? `${summary.avg_score.toFixed(2)} / 5.00` : '—'}
+              </span>
+              {showAvgComparison && summary.avg_delta !== null && summary.avg_delta !== undefined && (
+                <span
+                  className={`px-1.5 py-0.5 rounded-md border text-[11px] font-mono font-bold tabular-nums ${summaryDelta.pillClass}`}
+                >
+                  {summaryDelta.text}
+                </span>
+              )}
+            </div>
+            <div className="text-[11px] text-stone-500 mt-1 truncate">
+              {avgPeriod === 'all_time'
+                ? 'All-time cumulative average'
+                : summary.previous_avg_score !== null && summary.previous_avg_score !== undefined
+                  ? `${summary.avg_comparison_label || 'vs Prior'}: ${summary.previous_avg_score.toFixed(2)} (${summary.previous_passes_count ?? 0})`
+                  : `${summary.avg_comparison_label || 'vs Prior'}: No prior records`}
             </div>
           </div>
-          <div className="p-2 rounded-lg bg-amber-500/10 border border-amber-500/20 text-amber-400">
+          <div className="p-2 rounded-lg bg-amber-500/10 border border-amber-500/20 text-amber-400 shrink-0">
             <Gauge className="w-5 h-5" weight="duotone" />
           </div>
         </div>
 
-        <div className="rounded-xl border border-stone-800 bg-stone-900/80 p-4 flex items-start justify-between">
+        <div
+          className={`rounded-xl border border-stone-800 bg-stone-900/80 ${
+            compact ? 'p-3.5' : 'p-4'
+          } flex items-start justify-between`}
+        >
           <div>
             <div className="text-xs font-semibold text-stone-400">_OK_ Perfect Rate</div>
             <div className="text-2xl font-display font-bold text-emerald-400 mt-1 tabular-nums">
@@ -438,16 +596,22 @@ export const GradingBoardTab: React.FC<GradingBoardTabProps> = ({
           </div>
         </div>
 
-        <div className="rounded-xl border border-stone-800 bg-stone-900/80 p-4 flex items-start justify-between">
+        <div
+          className={`rounded-xl border border-stone-800 bg-stone-900/80 ${
+            compact ? 'p-3.5' : 'p-4'
+          } flex items-start justify-between`}
+        >
           <div className="min-w-0">
-            <div className="text-xs font-semibold text-stone-400">Top Rated Pilot</div>
+            <div className="text-xs font-semibold text-stone-400">
+              {isAirframeGrouped ? 'Top Airframe' : 'Top Rated Pilot'}
+            </div>
             <div className="text-xl font-display font-bold text-amber-300 mt-1 truncate">
-              {summary.top_pilot}
+              {topEntryName}
             </div>
             <div className="text-[11px] text-stone-500 mt-1">
-              {summary.top_pilot !== '—'
+              {topEntryName !== '—'
                 ? `Avg ${summary.top_pilot_avg.toFixed(2)} pts`
-                : 'No records yet'}
+                : 'No records in range'}
             </div>
           </div>
           <div className="p-2 rounded-lg bg-amber-500/10 border border-amber-500/20 text-amber-400 shrink-0">
@@ -456,132 +620,223 @@ export const GradingBoardTab: React.FC<GradingBoardTabProps> = ({
         </div>
       </div>
 
-      {/* Top Toolbar: View Switcher, Filters & Admin Invalidated Passes */}
-      <div className="flex flex-col xl:flex-row items-stretch xl:items-center justify-between gap-3">
-        <div className="flex flex-wrap items-center gap-2">
-          <div className="inline-flex p-1 bg-stone-900 rounded-xl border border-stone-800 shadow-sm">
-            <button
-              type="button"
-              onClick={() => setActiveView('board')}
-              className={`px-3.5 py-2 text-xs font-bold rounded-lg transition-all flex items-center gap-2 ${
-                activeView === 'board'
-                  ? 'bg-stone-800 text-amber-400 shadow-sm border border-stone-700'
-                  : 'text-stone-400 hover:text-white'
-              }`}
-            >
-              <SquaresFour className="w-4 h-4" weight="duotone" />
-              <span>{isLso ? 'LSO Board Matrix' : 'RSO Board Matrix'}</span>
-            </button>
-            <button
-              type="button"
-              onClick={() => setActiveView('stats')}
-              className={`px-3.5 py-2 text-xs font-bold rounded-lg transition-all flex items-center gap-2 ${
-                activeView === 'stats'
-                  ? 'bg-stone-800 text-amber-400 shadow-sm border border-stone-700'
-                  : 'text-stone-400 hover:text-white'
-              }`}
-            >
-              <ChartBar className="w-4 h-4" weight="duotone" />
-              <span>Cumulative Stats Table</span>
-            </button>
+      {/* Top Toolbar & Filter Controls */}
+      <div className="rounded-2xl border border-stone-800 bg-stone-900/75 p-3.5 space-y-3">
+        {/* Row 1: View Switcher, Admin Invalidated Passes, Reset & Refresh */}
+        <div className="flex flex-wrap items-center justify-between gap-2.5">
+          <div className="flex flex-wrap items-center gap-2">
+            <div className="inline-flex p-1 bg-stone-950 rounded-xl border border-stone-800 shadow-sm">
+              <button
+                type="button"
+                onClick={() => setActiveView('board')}
+                className={`px-3.5 py-1.5 text-xs font-bold rounded-lg transition-all flex items-center gap-2 cursor-pointer ${
+                  activeView === 'board'
+                    ? 'bg-stone-800 text-amber-400 shadow-sm border border-stone-700'
+                    : 'text-stone-400 hover:text-white'
+                }`}
+              >
+                <SquaresFour className="w-4 h-4" weight="duotone" />
+                <span>{isLso ? 'LSO Board Matrix' : 'RSO Board Matrix'}</span>
+              </button>
+              <button
+                type="button"
+                onClick={() => setActiveView('stats')}
+                className={`px-3.5 py-1.5 text-xs font-bold rounded-lg transition-all flex items-center gap-2 cursor-pointer ${
+                  activeView === 'stats'
+                    ? 'bg-stone-800 text-amber-400 shadow-sm border border-stone-700'
+                    : 'text-stone-400 hover:text-white'
+                }`}
+              >
+                <ChartBar className="w-4 h-4" weight="duotone" />
+                <span>Cumulative Stats Table</span>
+              </button>
+            </div>
+
+            {!isDossierScope && canManage && (
+              <button
+                type="button"
+                onClick={handleOpenInvalidated}
+                className="px-3 py-2 rounded-xl border border-red-800/70 bg-red-950/30 hover:bg-red-950/60 text-red-300 text-xs font-bold flex items-center gap-2 transition cursor-pointer"
+              >
+                <Prohibit className="w-4 h-4 text-red-400" weight="duotone" />
+                <span>Invalidated Passes</span>
+                {invalidatedCount > 0 && (
+                  <span className="px-1.5 py-0.5 rounded-full bg-red-600 text-white text-[10px] font-mono tabular-nums leading-none">
+                    {invalidatedCount}
+                  </span>
+                )}
+              </button>
+            )}
           </div>
 
-          {canManage && (
+          <div className="flex items-center gap-2">
+            {hasActiveFilters && (
+              <button
+                type="button"
+                onClick={() => {
+                  setAvgPeriod('month');
+                  setDateRange(getDefaultGradingBoardDateRange());
+                  setTrapsLimit(10);
+                  setSearchInput('');
+                  setDebouncedSearch('');
+                  setFacilityFilter('');
+                  setAircraftFilter('');
+                  setRulesFilter('');
+                }}
+                className="h-9 px-3 rounded-xl bg-stone-950 hover:bg-stone-800 border border-stone-800 text-xs text-stone-300 flex items-center gap-1.5 transition cursor-pointer"
+                title="Reset all filters to defaults"
+              >
+                <X className="w-3.5 h-3.5" />
+                <span>Reset Filters</span>
+              </button>
+            )}
+
             <button
               type="button"
-              onClick={handleOpenInvalidated}
-              className="px-3 py-2 rounded-xl border border-red-800/70 bg-red-950/30 hover:bg-red-950/60 text-red-300 text-xs font-bold flex items-center gap-2 transition"
+              onClick={() => loadBoard(true)}
+              disabled={isRefreshing}
+              className="h-9 px-3 rounded-xl bg-stone-950 hover:bg-stone-800 border border-stone-800 hover:border-amber-500/40 text-stone-300 hover:text-amber-300 text-xs font-medium flex items-center gap-1.5 transition cursor-pointer disabled:opacity-50"
+              title="Refresh board"
             >
-              <Prohibit className="w-4 h-4 text-red-400" weight="duotone" />
-              <span>Invalidated Passes</span>
-              {invalidatedCount > 0 && (
-                <span className="px-1.5 py-0.5 rounded-full bg-red-600 text-white text-[10px] font-mono tabular-nums leading-none">
-                  {invalidatedCount}
-                </span>
-              )}
+              <ArrowsClockwise
+                className={`w-3.5 h-3.5 text-amber-400 ${isRefreshing ? 'animate-spin' : ''}`}
+              />
+              <span>Refresh</span>
             </button>
-          )}
+          </div>
         </div>
 
-        {/* Filter Controls */}
-        <div className="flex flex-wrap items-center gap-2">
-          <div className="relative flex-1 sm:flex-initial min-w-[180px]">
-            <MagnifyingGlass className="w-3.5 h-3.5 text-stone-400 absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none" />
-            <input
-              type="text"
-              value={searchInput}
-              onChange={(e) => setSearchInput(e.target.value)}
-              placeholder="Search Callsign..."
-              className="w-full pl-8 pr-3 py-2 rounded-xl bg-stone-900 border border-stone-800 text-xs text-stone-100 placeholder:text-stone-500 focus:outline-none focus:border-amber-500/60"
+        {/* Row 2: Averages, Date Range, Traps Count & Facets */}
+        <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 xl:grid-cols-6 gap-2.5 pt-2.5 border-t border-stone-800/80">
+          <label className="space-y-1">
+            <span className="flex items-center gap-1 text-[10px] font-semibold uppercase tracking-wider text-stone-400">
+              <Gauge className="w-3 h-3 text-amber-400" />
+              Averages
+            </span>
+            <select
+              value={avgPeriod}
+              onChange={(e) => setAvgPeriod(e.target.value as GradingAveragePeriod)}
+              className="w-full h-9 px-2.5 rounded-lg bg-stone-900 border border-stone-800 text-xs text-stone-200 focus:outline-none focus:border-amber-500/60"
+            >
+              {AVG_PERIOD_OPTIONS.map((opt) => (
+                <option key={opt.value} value={opt.value}>
+                  {opt.label}
+                </option>
+              ))}
+            </select>
+          </label>
+
+          <div className="space-y-1">
+            <span className="flex items-center gap-1 text-[10px] font-semibold uppercase tracking-wider text-stone-400">
+              <CalendarBlank className="w-3 h-3 text-emerald-400" />
+              {isLso ? 'Board Traps' : 'Board Landings'}
+            </span>
+            <DateRangePicker
+              value={dateRange}
+              onChange={setDateRange}
+              presets={gradingPresets}
+              placeholder="All Time"
+              ariaLabel={isLso ? 'Select Board Traps Date Range' : 'Select Board Landings Date Range'}
             />
           </div>
 
-          <select
-            value={facilityFilter}
-            onChange={(e) => setFacilityFilter(e.target.value)}
-            className="px-3 py-2 rounded-xl bg-stone-900 border border-stone-800 text-xs text-stone-200 focus:outline-none focus:border-amber-500/60"
-          >
-            <option value="">{isLso ? 'All Carriers / Facilities' : 'All Facilities'}</option>
-            {(boardData?.filter_options?.facilities || []).map((fac) => (
-              <option key={fac} value={fac}>
-                {fac}
-              </option>
-            ))}
-          </select>
+          <div className="space-y-1">
+            <span className="flex items-center gap-1 text-[10px] font-semibold uppercase tracking-wider text-stone-400">
+              {isLso ? 'Traps Shown' : 'Landings Shown'}
+            </span>
+            <div className="grid grid-cols-4 gap-1 p-1 h-9 rounded-lg bg-stone-950 border border-stone-800">
+              {TRAPS_LIMIT_OPTIONS.map((countOpt) => {
+                const active = trapsLimit === countOpt;
+                return (
+                  <button
+                    key={countOpt}
+                    type="button"
+                    onClick={() => setTrapsLimit(countOpt)}
+                    className={`rounded-md text-xs font-mono font-bold transition cursor-pointer ${
+                      active
+                        ? 'bg-amber-500 text-stone-950 shadow-sm'
+                        : 'text-stone-400 hover:text-stone-200 hover:bg-stone-800/80'
+                    }`}
+                  >
+                    {countOpt}
+                  </button>
+                );
+              })}
+            </div>
+          </div>
 
-          <select
-            value={aircraftFilter}
-            onChange={(e) => setAircraftFilter(e.target.value)}
-            className="px-3 py-2 rounded-xl bg-stone-900 border border-stone-800 text-xs text-stone-200 focus:outline-none focus:border-amber-500/60"
-          >
-            <option value="">All Aircraft</option>
-            {(boardData?.filter_options?.aircraft || []).map((ac) => (
-              <option key={ac} value={ac}>
-                {ac}
-              </option>
-            ))}
-          </select>
-
-          <select
-            value={rulesFilter}
-            onChange={(e) => setRulesFilter(e.target.value)}
-            className="px-3 py-2 rounded-xl bg-stone-900 border border-stone-800 text-xs text-stone-200 focus:outline-none focus:border-amber-500/60"
-          >
-            <option value="">{isLso ? 'All Recovery Modes' : 'All Flight Rules'}</option>
-            {(boardData?.filter_options?.flight_rules || []).map((opt) => (
-              <option key={opt.value} value={opt.value}>
-                {opt.label}
-              </option>
-            ))}
-          </select>
-
-          {hasActiveFilters && (
-            <button
-              type="button"
-              onClick={() => {
-                setSearchInput('');
-                setDebouncedSearch('');
-                setFacilityFilter('');
-                setAircraftFilter('');
-                setRulesFilter('');
-              }}
-              className="px-2.5 py-2 rounded-xl bg-stone-900 hover:bg-stone-800 border border-stone-800 text-xs text-stone-300 flex items-center gap-1 transition"
-              title="Reset filters"
-            >
-              <X className="w-3.5 h-3.5" />
-              <span>Clear</span>
-            </button>
+          {!isAirframeGrouped && (
+            <label className="space-y-1">
+              <span className="flex items-center gap-1 text-[10px] font-semibold uppercase tracking-wider text-stone-400">
+                <MagnifyingGlass className="w-3 h-3 text-stone-400" />
+                Callsign
+              </span>
+              <div className="relative">
+                <MagnifyingGlass className="w-3.5 h-3.5 text-stone-500 absolute left-2.5 top-1/2 -translate-y-1/2 pointer-events-none" />
+                <input
+                  type="text"
+                  value={searchInput}
+                  onChange={(e) => setSearchInput(e.target.value)}
+                  placeholder="Search Callsign..."
+                  className="w-full h-9 pl-8 pr-2.5 rounded-lg bg-stone-900 border border-stone-800 text-xs text-stone-100 placeholder:text-stone-500 focus:outline-none focus:border-amber-500/60"
+                />
+              </div>
+            </label>
           )}
 
-          <button
-            type="button"
-            onClick={() => loadBoard(true)}
-            disabled={isRefreshing}
-            className="p-2 rounded-xl bg-stone-900 hover:bg-stone-800 border border-stone-800 text-stone-300 hover:text-amber-400 transition"
-            title="Refresh board"
-          >
-            <ArrowsClockwise className={`w-4 h-4 ${isRefreshing ? 'animate-spin text-amber-400' : ''}`} />
-          </button>
+          <label className="space-y-1">
+            <span className="text-[10px] font-semibold uppercase tracking-wider text-stone-400 block">
+              {isLso ? 'Carrier / Facility' : 'Facility'}
+            </span>
+            <select
+              value={facilityFilter}
+              onChange={(e) => setFacilityFilter(e.target.value)}
+              className="w-full h-9 px-2.5 rounded-lg bg-stone-900 border border-stone-800 text-xs text-stone-200 focus:outline-none focus:border-amber-500/60"
+            >
+              <option value="">{isLso ? 'All Carriers / Facilities' : 'All Facilities'}</option>
+              {(boardData?.filter_options?.facilities || []).map((fac) => (
+                <option key={fac} value={fac}>
+                  {fac}
+                </option>
+              ))}
+            </select>
+          </label>
+
+          <label className="space-y-1">
+            <span className="text-[10px] font-semibold uppercase tracking-wider text-stone-400 block">
+              Aircraft
+            </span>
+            <select
+              value={aircraftFilter}
+              onChange={(e) => setAircraftFilter(e.target.value)}
+              className="w-full h-9 px-2.5 rounded-lg bg-stone-900 border border-stone-800 text-xs text-stone-200 focus:outline-none focus:border-amber-500/60"
+            >
+              <option value="">All Aircraft</option>
+              {(boardData?.filter_options?.aircraft || []).map((ac) => (
+                <option key={ac} value={ac}>
+                  {ac}
+                </option>
+              ))}
+            </select>
+          </label>
+
+          <label className="space-y-1">
+            <span className="text-[10px] font-semibold uppercase tracking-wider text-stone-400 block">
+              {isLso ? 'Recovery Mode' : 'Flight Rules'}
+            </span>
+            <select
+              value={rulesFilter}
+              onChange={(e) => setRulesFilter(e.target.value)}
+              className="w-full h-9 px-2.5 rounded-lg bg-stone-900 border border-stone-800 text-xs text-stone-200 focus:outline-none focus:border-amber-500/60"
+            >
+              <option value="">{isLso ? 'All Recovery Modes' : 'All Flight Rules'}</option>
+              {(boardData?.filter_options?.flight_rules || []).map((opt) => (
+                <option key={opt.value} value={opt.value}>
+                  {opt.label}
+                </option>
+              ))}
+            </select>
+          </label>
         </div>
       </div>
 
@@ -643,13 +898,13 @@ export const GradingBoardTab: React.FC<GradingBoardTabProps> = ({
             <div
               className="grid gap-2 pb-2"
               style={{
-                gridTemplateColumns: `160px 60px 70px 55px 55px repeat(${limit}, 44px)`,
-                minWidth: `${160 + 240 + limit * 44}px`,
+                gridTemplateColumns: `160px 60px ${avgColumnWidth}px 55px 55px repeat(${limit}, 44px)`,
+                minWidth: `${160 + 170 + avgColumnWidth + limit * 44}px`,
               }}
             >
               {/* Header */}
               <div className="sticky left-0 z-20 bg-stone-900 font-mono font-bold text-xs tracking-wider border-r border-b border-stone-800 flex items-center justify-center pr-2 py-2 text-stone-300">
-                CALLSIGN
+                {isAirframeGrouped ? 'AIRFRAME' : 'CALLSIGN'}
               </div>
               <div
                 className="text-center font-bold text-xs flex items-center justify-center text-stone-400 py-2 border-b border-stone-800"
@@ -659,7 +914,7 @@ export const GradingBoardTab: React.FC<GradingBoardTabProps> = ({
               </div>
               <div
                 className="text-center font-bold text-xs flex items-center justify-center text-stone-400 py-2 border-b border-stone-800"
-                title="Cumulative Average Score"
+                title={`Average Score (${activeAvgPeriodOption.label})`}
               >
                 AVG
               </div>
@@ -685,7 +940,7 @@ export const GradingBoardTab: React.FC<GradingBoardTabProps> = ({
                 </div>
               ))}
 
-              {/* Pilot Rows */}
+              {/* Pilot / Airframe Rows */}
               {pilots.length === 0 ? (
                 <div className="col-span-full py-12 text-center text-sm text-stone-400">
                   {isLso ? (
@@ -699,15 +954,32 @@ export const GradingBoardTab: React.FC<GradingBoardTabProps> = ({
                 </div>
               ) : (
                 pilots.map((pilot) => {
-                  const avgBadge = getScoreBadgeClass(pilot.avg_score);
+                  const rowDisplayLabel = pilot.row_label || pilot.pilot_name;
+                  const rowKey = pilot.row_key || pilot.pilot_name;
+                  const hasRowCurrentAvg = (pilot.avg_passes_count ?? pilot.total_passes) > 0;
+                  const avgBadge = hasRowCurrentAvg
+                    ? getScoreBadgeClass(pilot.avg_score)
+                    : 'bg-stone-800/70 border-stone-700 text-stone-400';
+                  const rowDelta = formatDeltaDisplay(pilot.avg_delta);
+                  const avgTooltip =
+                    avgPeriod === 'all_time'
+                      ? `All-time avg: ${pilot.avg_score.toFixed(2)} (${pilot.avg_passes_count ?? pilot.total_passes} passes)`
+                      : `${activeAvgPeriodOption.shortLabel}: ${
+                          hasRowCurrentAvg ? pilot.avg_score.toFixed(2) : '—'
+                        } (${pilot.avg_passes_count ?? 0}) · Prior: ${
+                          pilot.previous_avg_score !== null && pilot.previous_avg_score !== undefined
+                            ? `${pilot.previous_avg_score.toFixed(2)} (${pilot.previous_passes_count ?? 0})`
+                            : 'No records'
+                        }`;
+
                   return (
-                    <React.Fragment key={pilot.pilot_name}>
+                    <React.Fragment key={rowKey}>
                       <div
                         className="sticky left-0 z-20 bg-stone-900 font-semibold text-xs h-11 flex items-center truncate border-r border-stone-800 pr-2"
-                        title={pilot.pilot_name}
+                        title={rowDisplayLabel}
                       >
                         <span className="text-stone-100 truncate font-mono font-bold">
-                          {pilot.pilot_name}
+                          {rowDisplayLabel}
                         </span>
                       </div>
 
@@ -715,12 +987,22 @@ export const GradingBoardTab: React.FC<GradingBoardTabProps> = ({
                         {pilot.total_passes}
                       </div>
 
-                      <div className="flex items-center justify-center h-11">
+                      <div
+                        className="flex flex-col items-center justify-center h-11 leading-tight"
+                        title={avgTooltip}
+                      >
                         <span
                           className={`px-2 py-0.5 rounded-md text-xs font-mono font-black border tabular-nums ${avgBadge}`}
                         >
-                          {pilot.avg_score.toFixed(2)}
+                          {hasRowCurrentAvg ? pilot.avg_score.toFixed(2) : '—'}
                         </span>
+                        {showAvgComparison && pilot.avg_delta !== null && pilot.avg_delta !== undefined && (
+                          <span
+                            className={`text-[10px] font-mono font-bold tabular-nums mt-0.5 ${rowDelta.colorClass}`}
+                          >
+                            {rowDelta.text}
+                          </span>
+                        )}
                       </div>
 
                       <div
@@ -739,7 +1021,7 @@ export const GradingBoardTab: React.FC<GradingBoardTabProps> = ({
 
                       {pilot.passes.map((pass, idx) => (
                         <div
-                          key={`${pilot.pilot_name}-${idx}-${pass?.id ?? 'empty'}-${pass?.circuit_num ?? 1}`}
+                          key={`${rowKey}-${idx}-${pass?.id ?? 'empty'}-${pass?.circuit_num ?? 1}`}
                           className="flex items-center justify-center h-11"
                         >
                           {pass ? (
@@ -764,7 +1046,7 @@ export const GradingBoardTab: React.FC<GradingBoardTabProps> = ({
               <thead>
                 <tr className="border-b border-stone-800 text-xs font-bold uppercase tracking-wider text-stone-400 bg-stone-950/70">
                   <th className="py-3 px-4">#</th>
-                  <th className="py-3 px-4">Callsign</th>
+                  <th className="py-3 px-4">{isAirframeGrouped ? 'Airframe' : 'Callsign'}</th>
                   <th
                     className="py-3 px-4 text-center cursor-pointer hover:text-amber-400 transition select-none"
                     onClick={() => handleSort('total_passes')}
@@ -840,25 +1122,42 @@ export const GradingBoardTab: React.FC<GradingBoardTabProps> = ({
                   </tr>
                 ) : (
                   pilots.map((pilot, index) => {
-                    const avgBadge = getScoreBadgeClass(pilot.avg_score);
+                    const rowDisplayLabel = pilot.row_label || pilot.pilot_name;
+                    const rowKey = pilot.row_key || pilot.pilot_name;
+                    const hasRowCurrentAvg = (pilot.avg_passes_count ?? pilot.total_passes) > 0;
+                    const avgBadge = hasRowCurrentAvg
+                      ? getScoreBadgeClass(pilot.avg_score)
+                      : 'bg-stone-800/70 border-stone-700 text-stone-400';
+                    const rowDelta = formatDeltaDisplay(pilot.avg_delta);
                     return (
                       <tr
-                        key={pilot.pilot_name}
+                        key={rowKey}
                         className="hover:bg-stone-800/40 transition"
                       >
                         <td className="py-3.5 px-4 font-bold text-stone-500 text-xs">
                           #{index + 1}
                         </td>
-                        <td className="py-3.5 px-4 font-bold text-white">{pilot.pilot_name}</td>
+                        <td className="py-3.5 px-4 font-bold text-white">{rowDisplayLabel}</td>
                         <td className="py-3.5 px-4 text-center font-bold text-stone-300 tabular-nums">
                           {pilot.total_passes}
                         </td>
                         <td className="py-3.5 px-4 text-center">
-                          <span
-                            className={`px-2.5 py-1 rounded-lg text-xs font-black border tabular-nums ${avgBadge}`}
-                          >
-                            {pilot.avg_score.toFixed(2)}
-                          </span>
+                          <div className="inline-flex flex-col items-center">
+                            <span
+                              className={`px-2.5 py-1 rounded-lg text-xs font-black border tabular-nums ${avgBadge}`}
+                            >
+                              {hasRowCurrentAvg ? pilot.avg_score.toFixed(2) : '—'}
+                            </span>
+                            {showAvgComparison &&
+                              pilot.avg_delta !== null &&
+                              pilot.avg_delta !== undefined && (
+                                <span
+                                  className={`text-[10px] font-mono font-bold tabular-nums mt-1 ${rowDelta.colorClass}`}
+                                >
+                                  {rowDelta.text}
+                                </span>
+                              )}
+                          </div>
                         </td>
                         <td className="py-3.5 px-4 text-center font-bold text-emerald-400 tabular-nums">
                           {pilot.best_grade} ({pilot.best_score.toFixed(1)})

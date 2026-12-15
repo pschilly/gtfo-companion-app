@@ -3297,6 +3297,12 @@ export interface AnnouncementSavePayload {
 
 export type GradingBoardType = 'lso' | 'rso';
 
+export type GradingAveragePeriod = 'month' | 'quarter' | 'year' | 'all_time';
+
+export type GradingBoardGroupBy = 'pilot' | 'airframe';
+
+export type GradingBoardLimit = 10 | 15 | 20 | 25;
+
 export interface StatisticsServerOption {
   value: string;
   label: string;
@@ -3357,9 +3363,18 @@ export interface PersonalFlightStats {
 export interface GradingBoardSummary {
   total_landings: number;
   avg_score: number;
+  avg_passes_count?: number;
+  previous_avg_score?: number | null;
+  previous_passes_count?: number;
+  avg_delta?: number | null;
+  range_avg_score?: number;
+  avg_period?: GradingAveragePeriod;
+  avg_period_label?: string;
+  avg_comparison_label?: string | null;
   perfect_passes: number;
   perfect_percentage: number;
   top_pilot: string;
+  top_label?: string;
   top_pilot_avg: number;
   best_score: number;
 }
@@ -3535,10 +3550,18 @@ export interface GradingPassChip {
 }
 
 export interface GradingBoardPilotRow {
+  row_key?: string;
+  row_label?: string;
+  airframe?: string | null;
   pilot_name: string;
   user_id?: number | null;
   total_passes: number;
   avg_score: number;
+  avg_passes_count?: number;
+  previous_avg_score?: number | null;
+  previous_passes_count?: number;
+  avg_delta?: number | null;
+  range_avg_score?: number;
   best_score: number;
   best_grade: string;
   worst_score: number;
@@ -3555,6 +3578,10 @@ export interface GradingBoardResponse {
   success: boolean;
   board: GradingBoardType;
   limit: number;
+  group_by?: GradingBoardGroupBy;
+  avg_period?: GradingAveragePeriod;
+  date_from?: string | null;
+  date_to?: string | null;
   summary: GradingBoardSummary;
   pilots: GradingBoardPilotRow[];
   filter_options: {

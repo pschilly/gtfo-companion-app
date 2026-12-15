@@ -1,8 +1,10 @@
 import React, { useCallback, useEffect, useMemo, useState } from 'react';
 import {
   AirplaneInFlight,
+  AirplaneLanding,
   AirplaneTakeoff,
   AirplaneTilt,
+  Anchor,
   ArrowLeft,
   ArrowRight,
   ArrowSquareOut,
@@ -18,6 +20,7 @@ import {
   Crown,
   GraduationCap,
   IdentificationBadge,
+  ListBullets,
   MagnifyingGlass,
   Medal,
   NotePencil,
@@ -44,6 +47,7 @@ import { PageHeader } from '../../components/PageHeader';
 import { PaginationBar } from '../../components/PaginationBar';
 import { PersonalFlightRecordSection } from '../../components/PersonalFlightRecordSection';
 import { PlayerSortiesSection } from '../../components/PlayerSortiesSection';
+import { GradingBoardTab } from '../statistics/GradingBoardTab';
 import { RibbonRack } from '../../components/RibbonRack';
 import { ShareLinkButton } from '../../components/ShareLinkButton';
 import { AugmenteeBadge } from '../../components/SortieAarWorkbench';
@@ -233,6 +237,9 @@ export const RosterMemberDetailView: React.FC<RosterMemberDetailViewProps> = ({
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
 
   const [activeSubTab, setActiveSubTab] = useState<MemberDetailSubTab>('overview');
+  const [flightLogSection, setFlightLogSection] = useState<
+    'overview' | 'sorties' | 'lso_board' | 'rso_board'
+  >('overview');
   const [certSearch, setCertSearch] = useState('');
   const [recordFilter, setRecordFilter] = useState<ServiceFilterGroup>('all');
   const [recordSearch, setRecordSearch] = useState('');
@@ -284,6 +291,7 @@ export const RosterMemberDetailView: React.FC<RosterMemberDetailViewProps> = ({
   useEffect(() => {
     setDetail(null);
     setActiveSubTab('overview');
+    setFlightLogSection('overview');
     setCertSearch('');
     setRecordFilter('all');
     setRecordSearch('');
@@ -1933,24 +1941,94 @@ export const RosterMemberDetailView: React.FC<RosterMemberDetailViewProps> = ({
       )}
 
       {activeSubTab === 'flight_log' && (
-        <div className="space-y-6">
-          <PersonalFlightRecordSection
-            title={`${displayMember.callsign}'s Flight Log`}
-            subtitle="DCSServerBot flight telemetry, combat record, and operational sortie attendance"
-            personal={detail?.flightStats ?? null}
-            dcsAvailable={detail?.dcsAvailable ?? true}
-            isLoading={isLoading && !detail}
-            emptyUcidMessage="This member has not linked a DCS UCID via the DCS Server Bot yet."
-            variant="expanded"
-          />
+        <div className="space-y-5">
+          <div className="flex flex-wrap items-center gap-1.5 p-1 rounded-2xl bg-stone-900/90 border border-stone-800 shadow-sm w-fit">
+            {(
+              [
+                {
+                  id: 'overview',
+                  label: 'Overview',
+                  icon: <AirplaneInFlight className="w-4 h-4" />,
+                },
+                {
+                  id: 'sorties',
+                  label: 'Sortie Log',
+                  icon: <ListBullets className="w-4 h-4" />,
+                },
+                {
+                  id: 'lso_board',
+                  label: 'LSO Board',
+                  icon: <Anchor className="w-4 h-4" />,
+                },
+                {
+                  id: 'rso_board',
+                  label: 'RSO Board',
+                  icon: <AirplaneLanding className="w-4 h-4" />,
+                },
+              ] as const
+            ).map((tab) => {
+              const isActive = flightLogSection === tab.id;
+              return (
+                <button
+                  key={tab.id}
+                  type="button"
+                  onClick={() => setFlightLogSection(tab.id)}
+                  className={`flex items-center gap-2 px-4 py-2 rounded-xl text-xs font-medium transition-all cursor-pointer ${
+                    isActive
+                      ? 'bg-amber-500 text-stone-950 font-bold shadow-md shadow-amber-500/20'
+                      : 'text-stone-400 hover:text-stone-200 hover:bg-stone-800/80'
+                  }`}
+                >
+                  <span className={isActive ? 'text-stone-950' : 'text-amber-400'}>
+                    {tab.icon}
+                  </span>
+                  <span>{tab.label}</span>
+                </button>
+              );
+            })}
+          </div>
 
-          <PlayerSortiesSection
-            memberId={detail?.id ?? memberId}
-            hasUcid={detail?.flightStats?.has_ucid ?? detail?.hasDcsUcid ?? true}
-            title={`${displayMember.callsign}'s Sortie Log`}
-            subtitle="Individual DCSServerBot flight sorties across GTFO servers"
-            emptyUcidMessage="This member has not linked a DCS UCID via the DCS Server Bot yet."
-          />
+          {flightLogSection === 'overview' && (
+            <PersonalFlightRecordSection
+              title={`${displayMember.callsign}'s Flight Log`}
+              subtitle="DCSServerBot flight telemetry, combat record, and operational sortie attendance"
+              personal={detail?.flightStats ?? null}
+              dcsAvailable={detail?.dcsAvailable ?? true}
+              isLoading={isLoading && !detail}
+              emptyUcidMessage="This member has not linked a DCS UCID via the DCS Server Bot yet."
+              variant="expanded"
+            />
+          )}
+
+          {flightLogSection === 'sorties' && (
+            <PlayerSortiesSection
+              memberId={detail?.id ?? memberId}
+              hasUcid={detail?.flightStats?.has_ucid ?? detail?.hasDcsUcid ?? true}
+              title={`${displayMember.callsign}'s Sortie Log`}
+              subtitle="Individual DCSServerBot flight sorties across GTFO servers"
+              emptyUcidMessage="This member has not linked a DCS UCID via the DCS Server Bot yet."
+            />
+          )}
+
+          {flightLogSection === 'lso_board' && (
+            <GradingBoardTab
+              board="lso"
+              scope="member"
+              memberId={detail?.id ?? memberId}
+              memberLabel={displayMember.callsign}
+              groupBy="airframe"
+            />
+          )}
+
+          {flightLogSection === 'rso_board' && (
+            <GradingBoardTab
+              board="rso"
+              scope="member"
+              memberId={detail?.id ?? memberId}
+              memberLabel={displayMember.callsign}
+              groupBy="airframe"
+            />
+          )}
         </div>
       )}
     </div>

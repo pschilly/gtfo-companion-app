@@ -7,10 +7,19 @@ export interface DateRangeValue {
   to: string;
 }
 
+export interface DateRangePreset {
+  id: string;
+  label: string;
+  from: string;
+  to: string;
+}
+
 export interface DateRangePickerProps {
   value: DateRangeValue;
   onChange: (next: DateRangeValue) => void;
   placeholder?: string;
+  presets?: DateRangePreset[];
+  ariaLabel?: string;
   className?: string;
 }
 
@@ -55,6 +64,81 @@ function parseYmd(ymd: string): { year: number; month: number; day: number } | n
 
 function dateToYmd(date: Date): string {
   return toYmd(date.getFullYear(), date.getMonth(), date.getDate());
+}
+
+function getCalendarPeriodBounds(reference: Date = new Date()): {
+  todayStr: string;
+  thisMonthStart: string;
+  thisMonthEnd: string;
+  lastMonthStart: string;
+  lastMonthEnd: string;
+  thisQuarterStart: string;
+  thisQuarterEnd: string;
+  lastQuarterStart: string;
+  lastQuarterEnd: string;
+  thisYearStart: string;
+  thisYearEnd: string;
+} {
+  const year = reference.getFullYear();
+  const month = reference.getMonth();
+  const today = new Date(year, month, reference.getDate());
+  const todayStr = dateToYmd(today);
+
+  const thisMonthStart = toYmd(year, month, 1);
+  const thisMonthEnd = dateToYmd(new Date(year, month + 1, 0));
+
+  const lastMonthEndDate = new Date(year, month, 0);
+  const lastMonthStart = toYmd(lastMonthEndDate.getFullYear(), lastMonthEndDate.getMonth(), 1);
+  const lastMonthEnd = dateToYmd(lastMonthEndDate);
+
+  const currentQuarterStartMonth = Math.floor(month / 3) * 3;
+  const thisQuarterStart = toYmd(year, currentQuarterStartMonth, 1);
+  const thisQuarterEnd = dateToYmd(new Date(year, currentQuarterStartMonth + 3, 0));
+
+  const lastQuarterEndDate = new Date(year, currentQuarterStartMonth, 0);
+  const lastQuarterStartDate = new Date(
+    lastQuarterEndDate.getFullYear(),
+    lastQuarterEndDate.getMonth() - 2,
+    1
+  );
+  const lastQuarterStart = dateToYmd(lastQuarterStartDate);
+  const lastQuarterEnd = dateToYmd(lastQuarterEndDate);
+
+  const thisYearStart = toYmd(year, 0, 1);
+  const thisYearEnd = toYmd(year, 11, 31);
+
+  return {
+    todayStr,
+    thisMonthStart,
+    thisMonthEnd,
+    lastMonthStart,
+    lastMonthEnd,
+    thisQuarterStart,
+    thisQuarterEnd,
+    lastQuarterStart,
+    lastQuarterEnd,
+    thisYearStart,
+    thisYearEnd,
+  };
+}
+
+export function getGradingBoardDatePresets(reference: Date = new Date()): DateRangePreset[] {
+  const b = getCalendarPeriodBounds(reference);
+
+  return [
+    { id: 'this_month', label: 'This Month', from: b.thisMonthStart, to: b.thisMonthEnd },
+    { id: 'last_month', label: 'Last Month', from: b.lastMonthStart, to: b.lastMonthEnd },
+    { id: 'this_quarter', label: 'This Quarter', from: b.thisQuarterStart, to: b.thisQuarterEnd },
+    { id: 'last_quarter', label: 'Last Quarter', from: b.lastQuarterStart, to: b.lastQuarterEnd },
+    { id: 'this_year', label: 'This Year', from: b.thisYearStart, to: b.thisYearEnd },
+    { id: 'all_time', label: 'All Time', from: '', to: '' },
+  ];
+}
+
+export function getDefaultGradingBoardDateRange(reference: Date = new Date()): DateRangeValue {
+  const presets = getGradingBoardDatePresets(reference);
+  const first = presets[0];
+  return { from: first.from, to: first.to };
 }
 
 function shiftMonth(coord: MonthCoord, delta: number): MonthCoord {
@@ -104,6 +188,8 @@ export const DateRangePicker: React.FC<DateRangePickerProps> = ({
   value,
   onChange,
   placeholder = 'All Dates',
+  presets: customPresets,
+  ariaLabel = 'Select Date Range',
   className = '',
 }) => {
   const todayYmd = useMemo(() => dateToYmd(new Date()), []);
@@ -146,7 +232,38 @@ export const DateRangePicker: React.FC<DateRangePickerProps> = ({
     return () => window.removeEventListener('keydown', onKeyDown);
   }, [isOpen]);
 
-  const triggerLabel = useMemo(() => {
+  const defaultPresets = useMemo<DateRangePreset[]>(() => {
+    const now = new Date();
+    const today = new Date(now.getFullYear(), now.getMonth(), now.getDate());
+    const daysAgo = (n: number) => {
+      const d = new Date(today.getFullYear(), today.getMonth(), today.getDate() - n);
+      return dateToYmd(d);
+    };
+    const b = getCalendarPeriodBounds(now);
+
+    return [
+      { id: '7d', label: 'Last 7 Days', from: daysAgo(6), to: b.todayStr },
+      { id: '30d', label: 'Last 30 Days', from: daysAgo(29), to: b.todayStr },
+      { id: '90d', label: 'Last 90 Days', from: daysAgo(89), to: b.todayStr },
+      { id: 'this_month', label: 'This Month', from: b.thisMonthStart, to: b.todayStr },
+      { id: 'last_month', label: 'Last Month', from: b.lastMonthStart, to: b.lastMonthEnd },
+      { id: 'this_quarter', label: 'This Quarter', from: b.thisQuarterStart, to: b.thisQuarterEnd },
+      { id: 'last_quarter', label: 'Last Quarter', from: b.lastQuarterStart, to: b.lastQuarterEnd },
+      { id: 'this_year', label: 'This Year', from: b.thisYearStart, to: b.todayStr },
+      { id: 'all', label: 'All Time', from: '', to: '' },
+    ];
+  }, []);
+
+  const activePresets = customPresets && customPresets.length > 0 ? customPresets : defaultPresets;
+
+  const matchedPreset = useMemo(() => {
+    if (!value.from && !value.to) return null;
+    return (
+      activePresets.find((preset) => preset.from === value.from && preset.to === value.to) ?? null
+    );
+  }, [activePresets, value.from, value.to]);
+
+  const rawRangeLabel = useMemo(() => {
     if (value.from && value.to) {
       if (value.from === value.to) {
         return formatReadableYmd(value.from);
@@ -161,6 +278,9 @@ export const DateRangePicker: React.FC<DateRangePickerProps> = ({
     }
     return placeholder;
   }, [placeholder, value.from, value.to]);
+
+  const triggerLabel = matchedPreset ? matchedPreset.label : rawRangeLabel;
+  const triggerTitle = matchedPreset ? `${matchedPreset.label}: ${rawRangeLabel}` : rawRangeLabel;
 
   const hasValue = Boolean(value.from || value.to);
 
@@ -209,30 +329,7 @@ export const DateRangePicker: React.FC<DateRangePickerProps> = ({
     }
   };
 
-  const presets = useMemo(() => {
-    const now = new Date();
-    const today = new Date(now.getFullYear(), now.getMonth(), now.getDate());
-    const daysAgo = (n: number) => {
-      const d = new Date(today.getFullYear(), today.getMonth(), today.getDate() - n);
-      return dateToYmd(d);
-    };
-    const todayStr = dateToYmd(today);
-    const thisMonthStart = toYmd(today.getFullYear(), today.getMonth(), 1);
-    const lastMonthEnd = new Date(today.getFullYear(), today.getMonth(), 0);
-    const lastMonthStart = toYmd(lastMonthEnd.getFullYear(), lastMonthEnd.getMonth(), 1);
-    const lastMonthEndStr = dateToYmd(lastMonthEnd);
-    const thisYearStart = toYmd(today.getFullYear(), 0, 1);
-
-    return [
-      { id: '7d', label: 'Last 7 Days', from: daysAgo(6), to: todayStr },
-      { id: '30d', label: 'Last 30 Days', from: daysAgo(29), to: todayStr },
-      { id: '90d', label: 'Last 90 Days', from: daysAgo(89), to: todayStr },
-      { id: 'this_month', label: 'This Month', from: thisMonthStart, to: todayStr },
-      { id: 'last_month', label: 'Last Month', from: lastMonthStart, to: lastMonthEndStr },
-      { id: 'this_year', label: 'This Year', from: thisYearStart, to: todayStr },
-      { id: 'all', label: 'All Time', from: '', to: '' },
-    ];
-  }, []);
+  const presets = activePresets;
 
   const yearOptions = useMemo(() => {
     const list: number[] = [];
@@ -416,6 +513,7 @@ export const DateRangePicker: React.FC<DateRangePickerProps> = ({
         <button
           type="button"
           onClick={openModal}
+          title={triggerTitle}
           className={`w-full h-9 pl-3 ${
             hasValue ? 'pr-8' : 'pr-3'
           } rounded-lg bg-stone-900 hover:bg-stone-900/90 border border-stone-800 hover:border-stone-700 text-xs text-left flex items-center gap-2 transition-colors cursor-pointer focus:outline-none focus:border-amber-500/60`}
@@ -449,7 +547,7 @@ export const DateRangePicker: React.FC<DateRangePickerProps> = ({
             className="fixed inset-0 !m-0 w-screen h-screen z-[1490] bg-stone-950/80 backdrop-blur-sm flex items-center justify-center p-4 overflow-y-auto"
             role="dialog"
             aria-modal="true"
-            aria-label="Select Sortie Date Range"
+            aria-label={ariaLabel}
           >
             <div
               onClick={(e) => e.stopPropagation()}
