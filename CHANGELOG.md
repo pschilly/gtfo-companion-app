@@ -2,6 +2,21 @@
 
 All notable changes to the GTFO Companion App are documented in this file.
 
+## [0.0.45] - 2026-12-16
+- **Pilot Notes & Bravo Zulu Commendations**:
+  - Added **Pilot Notes** to **Roster Member Detail** with role-scoped visibility categories, note pinning, soft-delete, and audit history.
+  - Added **Bravo Zulu** commendations and peer nomination modals so members can nominate teammates and leadership/Council can publish commendations directly.
+  - Added the **Council Bravo Zulu Review & Audit Queue** in **Task Force Roster** with approve, edit-and-approve, reject, and restore workflows plus Notification Center integration.
+- **S3 Instructor Zone**:
+  - Added the **Instructor Zone** under **S3 - Training** (`gtfo://instructor-zone`) with a live **Training Demand Report** tracking in-training airframes, interested pilots, endorsed instructors, and tracked qualifications, alongside quick access to **Instructor Resources**.
+- **Squadron Management & Administration**:
+  - Added **Squadron Management** for Squadron Leadership (CO/XO) to manage squadron roster positions (`CO`, `XO`, `FL`, `FI`, `AV`) and flight identifiers.
+  - Added **Squadron Administration** covering **Identity**, **Roster**, **Comms**, **Qualifications**, and **Discord** configuration, and expanded **Member Management Controls** on **Roster Member Detail**.
+- **Discord Mentions in Markdown Editor & Viewer**:
+  - Added live `@mention` autocomplete and Discord mention badge rendering across the unified Markdown editor and viewer for **Groups**, **Squadrons**, **Airframes**, and **Members**.
+- **Task Force Roster Styling Polish**:
+  - Refined Council leader and roster member card layout and alignment in **Task Force Roster**.
+
 ## [0.0.44] - 2026-12-16
 - **Cross-Page Floating Authoring Windows**:
   - Added draggable, resizable, and minimizable floating authoring windows (`FloatingWindowHost`) for **News Announcements**, **Calendar Events**, **Training Missions**, **Campaign Missions**, **Intel Reports**, **Qualifications**, **Hero Gallery Submissions**, and **Bug Reports** so drafts persist while navigating across pages.
