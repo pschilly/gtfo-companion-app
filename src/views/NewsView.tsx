@@ -23,9 +23,15 @@ import {
   WarningCircle,
   X,
 } from '@phosphor-icons/react';
+import { DiscordTimestampText } from '../components/DiscordTimestampBadge';
+import { DiscordTimestampPickerModal } from '../components/DiscordTimestampPickerModal';
 import { MarkdownViewer } from '../components/MarkdownViewer';
 import { PageHeader } from '../components/PageHeader';
 import { ShareLinkButton } from '../components/ShareLinkButton';
+import {
+  DiscordTimestampStyle,
+  findDiscordTimestampAtSelection,
+} from '../utils/discordTimestamps';
 import { STATIC_CONFIG } from '../config/constants';
 import { useApp } from '../context/AppContext';
 import {
@@ -193,6 +199,14 @@ export const NewsView: React.FC = () => {
   const [formNewImages, setFormNewImages] = useState<Array<{ filename: string; data_url: string }>>([]);
   const [composerError, setComposerError] = useState<string | null>(null);
   const [isSavingComposer, setIsSavingComposer] = useState(false);
+  const [timestampPickerOpen, setTimestampPickerOpen] = useState(false);
+  const [timestampTargetRange, setTimestampTargetRange] = useState<{
+    start: number;
+    end: number;
+    unixSeconds?: number;
+    style?: DiscordTimestampStyle;
+    isEditingExisting?: boolean;
+  } | null>(null);
 
   const contentTextareaRef = useRef<HTMLTextAreaElement | null>(null);
   const fileInputRef = useRef<HTMLInputElement | null>(null);
@@ -479,19 +493,21 @@ export const NewsView: React.FC = () => {
     setOpenNewsComposerRequested,
   ]);
 
-  // Escape key closes lightbox / composer safely
+  // Escape key closes lightbox / timestamp picker / composer safely
   useEffect(() => {
     const onKeyDown = (e: KeyboardEvent) => {
       if (e.key !== 'Escape') return;
       if (lightboxUrl) {
         setLightboxUrl(null);
+      } else if (timestampPickerOpen) {
+        setTimestampPickerOpen(false);
       } else if (composerOpen && !isSavingComposer) {
         setComposerOpen(false);
       }
     };
     window.addEventListener('keydown', onKeyDown);
     return () => window.removeEventListener('keydown', onKeyDown);
-  }, [lightboxUrl, composerOpen, isSavingComposer]);
+  }, [lightboxUrl, timestampPickerOpen, composerOpen, isSavingComposer]);
 
   const groupedMentions = useMemo(() => {
     const groups = new Map<string, AnnouncementMentionOption[]>();
@@ -519,6 +535,54 @@ export const NewsView: React.FC = () => {
       el.focus();
       const cursorStart = start + prefix.length;
       el.setSelectionRange(cursorStart, cursorStart + selected.length);
+    });
+  };
+
+  const openTimestampPicker = () => {
+    const el = contentTextareaRef.current;
+    const start = el?.selectionStart ?? formContent.length;
+    const end = el?.selectionEnd ?? formContent.length;
+    const existing = findDiscordTimestampAtSelection(formContent, start, end);
+
+    if (existing) {
+      setTimestampTargetRange({
+        start: existing.start,
+        end: existing.end,
+        unixSeconds: existing.parsed.unixSeconds,
+        style: existing.parsed.style,
+        isEditingExisting: true,
+      });
+    } else {
+      setTimestampTargetRange({
+        start,
+        end,
+        isEditingExisting: false,
+      });
+    }
+    setTimestampPickerOpen(true);
+  };
+
+  const handleInsertTimestamp = (tag: string) => {
+    const el = contentTextareaRef.current;
+    const target = timestampTargetRange;
+    if (!target) {
+      setFormContent((prev) => (prev ? `${prev} ${tag}` : tag));
+      setTimestampPickerOpen(false);
+      return;
+    }
+
+    const next =
+      formContent.slice(0, target.start) + tag + formContent.slice(target.end);
+    const nextCaret = target.start + tag.length;
+    setFormContent(next);
+    setTimestampPickerOpen(false);
+    setTimestampTargetRange(null);
+
+    window.requestAnimationFrame(() => {
+      if (el) {
+        el.focus();
+        el.setSelectionRange(nextCaret, nextCaret);
+      }
     });
   };
 
@@ -1436,7 +1500,7 @@ export const NewsView: React.FC = () => {
                     </h2>
 
                     <p className="text-sm text-stone-300 leading-relaxed line-clamp-3">
-                      {leadArticle.excerpt}
+                      <DiscordTimestampText text={leadArticle.excerpt} variant="inline" />
                     </p>
 
                     {leadArticle.mention_labels.length > 0 && (
@@ -1529,7 +1593,7 @@ export const NewsView: React.FC = () => {
                         </h3>
 
                         <p className="text-xs text-stone-400 leading-relaxed line-clamp-3">
-                          {article.excerpt}
+                          <DiscordTimestampText text={article.excerpt} variant="inline" />
                         </p>
                       </div>
                     </div>
@@ -1905,6 +1969,15 @@ export const NewsView: React.FC = () => {
                             {btn.label}
                           </button>
                         ))}
+                        <button
+                          type="button"
+                          onClick={openTimestampPicker}
+                          title="Insert or edit a Discord localized timestamp (<t:UNIX:STYLE>)"
+                          className="px-2 py-1 rounded-lg bg-amber-500/15 hover:bg-amber-500/25 border border-amber-500/40 text-[11px] font-semibold text-amber-300 inline-flex items-center gap-1 cursor-pointer ml-0.5"
+                        >
+                          <Clock className="w-3.5 h-3.5" />
+                          <span>Timestamp</span>
+                        </button>
                       </div>
 
                       <textarea
@@ -2055,6 +2128,18 @@ export const NewsView: React.FC = () => {
           </div>,
           document.body
         )}
+
+      <DiscordTimestampPickerModal
+        isOpen={timestampPickerOpen}
+        onClose={() => {
+          setTimestampPickerOpen(false);
+          setTimestampTargetRange(null);
+        }}
+        onInsert={handleInsertTimestamp}
+        initialUnixSeconds={timestampTargetRange?.unixSeconds}
+        initialStyle={timestampTargetRange?.style}
+        isEditingExisting={Boolean(timestampTargetRange?.isEditingExisting)}
+      />
     </div>
   );
 };

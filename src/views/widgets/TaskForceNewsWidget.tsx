@@ -6,6 +6,7 @@ import {
   Newspaper,
   Plus,
 } from '@phosphor-icons/react';
+import { DiscordTimestampText } from '../../components/DiscordTimestampBadge';
 import { STATIC_CONFIG } from '../../config/constants';
 import { useApp } from '../../context/AppContext';
 import { fetchAnnouncements } from '../../services/announcementService';
@@ -193,7 +194,7 @@ export const TaskForceNewsWidget: React.FC<HomeWidgetProps> = ({ colSpan }) => {
                   </h4>
 
                   <p className="text-xs text-stone-300/90 leading-relaxed line-clamp-3">
-                    {leadPost.excerpt}
+                    <DiscordTimestampText text={leadPost.excerpt} variant="inline" />
                   </p>
                 </div>
 
@@ -250,7 +251,7 @@ export const TaskForceNewsWidget: React.FC<HomeWidgetProps> = ({ colSpan }) => {
                         {post.title}
                       </div>
                       <p className="text-xs text-stone-400 line-clamp-2 leading-relaxed">
-                        {post.excerpt}
+                        <DiscordTimestampText text={post.excerpt} variant="inline" />
                       </p>
                     </div>
                   </div>
@@ -285,7 +286,7 @@ export const TaskForceNewsWidget: React.FC<HomeWidgetProps> = ({ colSpan }) => {
                     {post.title}
                   </div>
                   <p className="text-xs text-stone-400 line-clamp-1">
-                    {post.excerpt}
+                    <DiscordTimestampText text={post.excerpt} variant="inline" />
                   </p>
                 </div>
               </div>

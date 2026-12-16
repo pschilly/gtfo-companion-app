@@ -112,6 +112,7 @@ import {
   fetchSquadrons,
   fetchTaskForceRoster,
 } from '../services/taskforceService';
+import { formatDiscordTimestampsInText } from '../utils/discordTimestamps';
 import { formatExpectedDcsNickname } from '../utils/formatters';
 import {
   buildDefaultHomeLayout,
@@ -3352,7 +3353,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       const annKey = `announcement:${manifest.announcement.title || ''}:${manifest.announcement.message}`;
       addNotification({
         title: manifest.announcement.title || 'GTFO Announcement',
-        message: manifest.announcement.message,
+        message: formatDiscordTimestampsInText(manifest.announcement.message),
         category: 'announcement',
         actionTab: 'home',
         fingerprint: annKey,
@@ -4288,9 +4289,12 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
             (!publishedMs || publishedMs < sevenDaysAgoMs);
 
           if (!isBackfill) {
+            const formattedExcerpt = item.excerpt
+              ? formatDiscordTimestampsInText(item.excerpt)
+              : '';
             addNotification({
               title: `Task Force News: ${item.title}`,
-              message: item.excerpt || 'A new Task Force announcement has been posted.',
+              message: formattedExcerpt || 'A new Task Force announcement has been posted.',
               category: 'announcement',
               actionTab: 'news',
               actionAnnouncementId: item.id,
@@ -4306,10 +4310,13 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
               : titleChanged
               ? 'Headline updated'
               : 'Content updated';
+          const formattedExcerpt = item.excerpt
+            ? formatDiscordTimestampsInText(item.excerpt)
+            : '';
 
           addNotification({
             title: `News Updated: ${item.title}`,
-            message: item.excerpt ? `${changeSummary} — ${item.excerpt}` : `${changeSummary}.`,
+            message: formattedExcerpt ? `${changeSummary} — ${formattedExcerpt}` : `${changeSummary}.`,
             category: 'announcement',
             actionTab: 'news',
             actionAnnouncementId: item.id,

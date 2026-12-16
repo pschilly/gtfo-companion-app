@@ -15,6 +15,7 @@ import {
 } from '@phosphor-icons/react';
 import { listen } from '@tauri-apps/api/event';
 import { isTauriRuntime, openExternalUrl } from '../services/tauriBridge';
+import { DiscordTimestampText } from './DiscordTimestampBadge';
 import { useApp } from '../context/AppContext';
 import { AppNotification, NotificationCategory } from '../types';
 
@@ -507,7 +508,7 @@ export const NotificationCenterDropdown: React.FC<NotificationCenterDropdownProp
                     </div>
 
                     <p className="text-xs text-stone-400 mt-1 line-clamp-2 leading-relaxed">
-                      {item.message}
+                      <DiscordTimestampText text={item.message} variant="inline" />
                     </p>
 
                     <div className="flex items-center justify-between gap-2 mt-2 pt-1 border-t border-stone-800/80">

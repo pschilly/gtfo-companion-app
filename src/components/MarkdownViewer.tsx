@@ -1,5 +1,10 @@
 import React from 'react';
 import { openExternalUrl } from '../services/tauriBridge';
+import { DiscordTimestampBadge } from './DiscordTimestampBadge';
+import {
+  formatDiscordTimestampsInText,
+  parseDiscordTimestampToken,
+} from '../utils/discordTimestamps';
 
 interface MarkdownViewerProps {
   content: string;
@@ -270,9 +275,9 @@ function renderInlineMarkdown(
 ): React.ReactNode {
   if (!text || depth > 5) return text;
 
-  // Ordered from highest precedence (code/links) to formatting wrappers to bare URLs
+  // Ordered from highest precedence (code/timestamps/links) to formatting wrappers to bare URLs
   const pattern =
-    /(`[^`]+`|\[(?:[^\[\]]|\[[^\]]*\])+\]\((?:[^()\s]+|\([^()\s]*\))+(?:\s+"[^"]*")?\)|<https?:\/\/[^>\s]+>|\*\*\*(.+?)\*\*\*|(?<!\w)___(?!\s)(.+?)(?<!\s)___(?!\w)|\*\*(.+?)\*\*|(?<!\w)__(?!\s)(.+?)(?<!\s)__(?!\w)|~~(.+?)~~|(?<!\*)\*(?!\s)([^*]+?)(?<!\s)\*(?!\*)|(?<!\w)_(?!\s)([^_]+?)(?<!\s)_(?!\w)|https?:\/\/[^\s<]+|<br\s*\/?>)/g;
+    /(`[^`]+`|<t:-?\d{1,13}(?::[tTdDfFR])?>|\[(?:[^\[\]]|\[[^\]]*\])+\]\((?:[^()\s]+|\([^()\s]*\))+(?:\s+"[^"]*")?\)|<https?:\/\/[^>\s]+>|\*\*\*(.+?)\*\*\*|(?<!\w)___(?!\s)(.+?)(?<!\s)___(?!\w)|\*\*(.+?)\*\*|(?<!\w)__(?!\s)(.+?)(?<!\s)__(?!\w)|~~(.+?)~~|(?<!\*)\*(?!\s)([^*]+?)(?<!\s)\*(?!\*)|(?<!\w)_(?!\s)([^_]+?)(?<!\s)_(?!\w)|https?:\/\/[^\s<]+|<br\s*\/?>)/g;
 
   const parts: React.ReactNode[] = [];
   let lastIndex = 0;
@@ -299,6 +304,20 @@ function renderInlineMarkdown(
           {token.slice(1, -1)}
         </code>
       );
+    } else if (token.startsWith('<t:') && token.endsWith('>')) {
+      const parsedTimestamp = parseDiscordTimestampToken(token);
+      if (parsedTimestamp) {
+        parts.push(
+          <DiscordTimestampBadge
+            key={key}
+            unixSeconds={parsedTimestamp.unixSeconds}
+            style={parsedTimestamp.style}
+            compact={compact}
+          />
+        );
+      } else {
+        parts.push(token);
+      }
     } else if (token.startsWith('[') && token.includes('](')) {
       const linkMatch = token.match(
         /^\[((?:[^\[\]]|\[[^\]]*\])+)\]\((.+?)(?:\s+"[^"]*")?\)$/
@@ -384,7 +403,7 @@ function renderInlineMarkdown(
  */
 export function stripMarkdown(markdown: string): string {
   if (!markdown) return '';
-  return markdown
+  return formatDiscordTimestampsInText(markdown)
     .replace(/^#+\s+/gm, '') // Remove headers
     .replace(/^[-*+]\s+/gm, '') // Remove list bullets
     .replace(/^\d+\.\s+/gm, '') // Remove numbered lists

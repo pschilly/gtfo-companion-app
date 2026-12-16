@@ -1,5 +1,6 @@
 import React, { useRef, useState } from 'react';
 import {
+  Clock,
   Code,
   Eye,
   LinkSimple,
@@ -11,7 +12,12 @@ import {
   TextHTwo,
   TextItalic,
 } from '@phosphor-icons/react';
+import { DiscordTimestampPickerModal } from './DiscordTimestampPickerModal';
 import { MarkdownViewer } from './MarkdownViewer';
+import {
+  DiscordTimestampStyle,
+  findDiscordTimestampAtSelection,
+} from '../utils/discordTimestamps';
 
 interface MarkdownEditorProps {
   value: string;
@@ -28,6 +34,14 @@ export const MarkdownEditor: React.FC<MarkdownEditorProps> = ({
 }) => {
   const textareaRef = useRef<HTMLTextAreaElement | null>(null);
   const [tab, setTab] = useState<'write' | 'preview'>('write');
+  const [timestampPickerOpen, setTimestampPickerOpen] = useState(false);
+  const [timestampTargetRange, setTimestampTargetRange] = useState<{
+    start: number;
+    end: number;
+    unixSeconds?: number;
+    style?: DiscordTimestampStyle;
+    isEditingExisting?: boolean;
+  } | null>(null);
 
   const wrapSelection = (before: string, after = before, fallback = 'text') => {
     const el = textareaRef.current;
@@ -59,6 +73,53 @@ export const MarkdownEditor: React.FC<MarkdownEditorProps> = ({
     window.requestAnimationFrame(() => {
       el.focus();
       el.setSelectionRange(lineStart, lineStart + transformed.length);
+    });
+  };
+
+  const openTimestampPicker = () => {
+    const el = textareaRef.current;
+    const start = el?.selectionStart ?? value.length;
+    const end = el?.selectionEnd ?? value.length;
+    const existing = findDiscordTimestampAtSelection(value, start, end);
+
+    if (existing) {
+      setTimestampTargetRange({
+        start: existing.start,
+        end: existing.end,
+        unixSeconds: existing.parsed.unixSeconds,
+        style: existing.parsed.style,
+        isEditingExisting: true,
+      });
+    } else {
+      setTimestampTargetRange({
+        start,
+        end,
+        isEditingExisting: false,
+      });
+    }
+    setTimestampPickerOpen(true);
+  };
+
+  const handleInsertTimestamp = (tag: string) => {
+    const el = textareaRef.current;
+    const target = timestampTargetRange;
+    if (!target) {
+      onChange(value ? `${value} ${tag}` : tag);
+      setTimestampPickerOpen(false);
+      return;
+    }
+
+    const next = value.slice(0, target.start) + tag + value.slice(target.end);
+    const nextCaret = target.start + tag.length;
+    onChange(next);
+    setTimestampPickerOpen(false);
+    setTimestampTargetRange(null);
+
+    window.requestAnimationFrame(() => {
+      if (el) {
+        el.focus();
+        el.setSelectionRange(nextCaret, nextCaret);
+      }
     });
   };
 
@@ -136,6 +197,16 @@ export const MarkdownEditor: React.FC<MarkdownEditorProps> = ({
               >
                 <LinkSimple className="w-3.5 h-3.5" />
               </button>
+              <span className="w-px h-4 bg-stone-800 mx-1" />
+              <button
+                type="button"
+                onClick={openTimestampPicker}
+                title="Insert or edit Discord Timestamp (<t:UNIX:STYLE>)"
+                className="px-2 py-1 rounded-lg text-[11px] font-semibold text-amber-300 bg-amber-500/15 hover:bg-amber-500/25 border border-amber-500/35 inline-flex items-center gap-1 cursor-pointer transition-colors"
+              >
+                <Clock className="w-3.5 h-3.5" />
+                <span>Timestamp</span>
+              </button>
             </>
           ) : (
             <span className="px-2 text-[11px] font-semibold text-emerald-300">
@@ -189,6 +260,18 @@ export const MarkdownEditor: React.FC<MarkdownEditorProps> = ({
           )}
         </div>
       )}
+
+      <DiscordTimestampPickerModal
+        isOpen={timestampPickerOpen}
+        onClose={() => {
+          setTimestampPickerOpen(false);
+          setTimestampTargetRange(null);
+        }}
+        onInsert={handleInsertTimestamp}
+        initialUnixSeconds={timestampTargetRange?.unixSeconds}
+        initialStyle={timestampTargetRange?.style}
+        isEditingExisting={Boolean(timestampTargetRange?.isEditingExisting)}
+      />
     </div>
   );
 };
