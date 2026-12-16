@@ -2,7 +2,16 @@
 
 All notable changes to the GTFO Companion App are documented in this file.
 
-## [0.0.44] - 2026-12-15
+## [0.0.44] - 2026-12-16
+- **Cross-Page Floating Authoring Windows**:
+  - Added draggable, resizable, and minimizable floating authoring windows (`FloatingWindowHost`) for **News Announcements**, **Calendar Events**, **Training Missions**, **Campaign Missions**, **Intel Reports**, **Qualifications**, **Hero Gallery Submissions**, and **Bug Reports** so drafts persist while navigating across pages.
+- **Unified Markdown Editor & Discord Rendering Parity**:
+  - Standardized rich-text composers across **News**, **Calendar Events**, **Training Missions**, **Campaign Missions**, **Qualifications**, **Awards**, **Elections**, and **Sortie AARs** onto the unified Discord Markdown Editor (headings `H1`–`H3`, underline, strikethrough, subtext, code block language picker with Plain/Diff/Lua/JSON/YAML/PHP/JS, and live preview parity), and fixed the code-block language selector closing while scrolling inside the menu.
+- **Event Calendar Agenda & Role-Scoped Permissions**:
+  - Scoped **Event Calendar → Agenda** to upcoming events only (excluding past and concluded events) and removed the redundant header summary stat cards.
+  - Updated calendar and training creation permissions so **Squadron Leadership** and **Council** can create all event types and training missions while **Specialists** can create **Training Missions** and **Community Events** only.
+- **Modal Backdrop Safety Fix**:
+  - Disabled accidental modal closing when clicking outside modal backdrops across the app so in-progress edits are not lost.
 - **Discord Timestamps for Announcements & Markdown Composers**:
   - Added a **Discord Timestamp Builder** (`<t:UNIX:STYLE>`) to the **Task Force News** composer and shared Discord Markdown editors featuring an inline calendar grid, side-by-side time controls with quick presets and minute nudges, Local vs. UTC/Zulu input mode switching, live previews for all 7 Discord styles (`t`, `T`, `d`, `D`, `f`, `F`, `R`), optional relative countdown pairing, and edit-in-place support.
   - Added native localized Discord timestamp rendering across announcement articles, composer previews, news feed & Home widget excerpts, and notifications—complete with local + Zulu hover tooltips and live-updating relative countdowns so raw `<t:...>` tags are never shown to readers.
