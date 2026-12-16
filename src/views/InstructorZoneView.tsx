@@ -45,19 +45,7 @@ import {
 import { formatShortDate } from '../utils/formatters';
 
 type ReportViewMode = 'by_airframe' | 'by_member' | 'by_qualification';
-type StatusFilterMode = 'active_reserve' | 'active_only' | 'all';
 type GroupFilterMode = 'all' | 'core' | 'community';
-
-function matchesStatusFilter(status: string, filter: StatusFilterMode): boolean {
-  const normalized = (status || 'active').toLowerCase();
-  if (filter === 'active_only') {
-    return normalized === 'active';
-  }
-  if (filter === 'active_reserve') {
-    return normalized === 'active' || normalized === 'reserve';
-  }
-  return true;
-}
 
 function matchesGroupFilter(isCore: boolean, filter: GroupFilterMode): boolean {
   if (filter === 'core') return isCore;
@@ -158,7 +146,6 @@ export const InstructorZoneView: React.FC = () => {
 
   const [subTab, setSubTab] = useState<InstructorZoneSubTab>('report');
   const [viewMode, setViewMode] = useState<ReportViewMode>('by_airframe');
-  const [statusFilter, setStatusFilter] = useState<StatusFilterMode>('active_reserve');
   const [groupFilter, setGroupFilter] = useState<GroupFilterMode>('all');
   const [selectedAirframeId, setSelectedAirframeId] = useState<string>('all');
   const [onlyMyAirframes, setOnlyMyAirframes] = useState(false);
@@ -258,7 +245,6 @@ export const InstructorZoneView: React.FC = () => {
           (af.squadron || '').toLowerCase().includes(normalizedSearch);
 
         const matchingTrainees = af.trainees.filter((t) => {
-          if (!matchesStatusFilter(t.status, statusFilter)) return false;
           if (!matchesGroupFilter(t.is_core, groupFilter)) return false;
           if (airframeMatchesSelf) return true;
           const qualNames = t.tracked_qualifications.flatMap((q) => [q.code, q.name]);
@@ -269,9 +255,7 @@ export const InstructorZoneView: React.FC = () => {
           ...af,
           trainees: matchingTrainees,
           trainee_count: matchingTrainees.length,
-          active_trainee_count: matchingTrainees.filter((t) =>
-            matchesStatusFilter(t.status, 'active_reserve')
-          ).length,
+          active_trainee_count: af.active_trainee_count,
         };
       })
       .filter((af) => {
@@ -299,7 +283,6 @@ export const InstructorZoneView: React.FC = () => {
     onlyMyAirframes,
     instructedSet,
     normalizedSearch,
-    statusFilter,
     groupFilter,
     traineeMatchesSearch,
     showZeroDemand,
@@ -309,7 +292,6 @@ export const InstructorZoneView: React.FC = () => {
     if (!report) return [];
 
     return report.trainees.filter((member) => {
-      if (!matchesStatusFilter(member.status, statusFilter)) return false;
       if (!matchesGroupFilter(member.is_core, groupFilter)) return false;
 
       if (selectedAirframeId !== 'all') {
@@ -335,7 +317,6 @@ export const InstructorZoneView: React.FC = () => {
     });
   }, [
     report,
-    statusFilter,
     groupFilter,
     selectedAirframeId,
     onlyMyAirframes,
@@ -365,7 +346,6 @@ export const InstructorZoneView: React.FC = () => {
           (qual.airframe_name || '').toLowerCase().includes(normalizedSearch);
 
         const trainees = qual.trainees.filter((t) => {
-          if (!matchesStatusFilter(t.status, statusFilter)) return false;
           if (!matchesGroupFilter(t.is_core, groupFilter)) return false;
           if (qualMatchesSelf) return true;
           return traineeMatchesSearch(t);
@@ -384,7 +364,6 @@ export const InstructorZoneView: React.FC = () => {
     onlyMyAirframes,
     instructedSet,
     normalizedSearch,
-    statusFilter,
     groupFilter,
     traineeMatchesSearch,
   ]);
@@ -747,10 +726,10 @@ export const InstructorZoneView: React.FC = () => {
             <div className="p-4 rounded-xl bg-stone-900/90 border border-stone-800 flex items-center justify-between shadow-md">
               <div>
                 <p className="text-xs font-semibold uppercase tracking-wide text-stone-400">
-                  Active Trainees
+                  Pilots In Training
                 </p>
                 <p className="text-2xl font-bold font-display tabular-nums text-emerald-400 mt-1">
-                  {summary?.active_airframe_trainees ?? 0}
+                  {summary?.unique_airframe_trainees ?? 0}
                 </p>
                 <p className="text-xs text-stone-400 mt-0.5">
                   {summary?.total_unique_trainees ?? 0} total unique members
@@ -901,30 +880,6 @@ export const InstructorZoneView: React.FC = () => {
                 </div>
               )}
 
-              {/* Status Filter Pills */}
-              <div className="flex items-center gap-1 bg-stone-950 p-1 rounded-xl border border-stone-800">
-                {(
-                  [
-                    { id: 'active_reserve', label: 'Active & Reserve' },
-                    { id: 'active_only', label: 'Active Only' },
-                    { id: 'all', label: 'All Statuses' },
-                  ] as const
-                ).map((s) => (
-                  <button
-                    key={s.id}
-                    type="button"
-                    onClick={() => setStatusFilter(s.id)}
-                    className={`px-2.5 py-1 rounded-lg text-[11px] font-semibold transition-colors cursor-pointer ${
-                      statusFilter === s.id
-                        ? 'bg-stone-800 text-amber-300'
-                        : 'text-stone-400 hover:text-stone-200'
-                    }`}
-                  >
-                    {s.label}
-                  </button>
-                ))}
-              </div>
-
               {/* Group Filter Pills */}
               <div className="flex items-center gap-1 bg-stone-950 p-1 rounded-xl border border-stone-800">
                 {(
@@ -952,6 +907,7 @@ export const InstructorZoneView: React.FC = () => {
               {hasInstructedAirframes && (
                 <button
                   type="button"
+                  title="Filter to airframes you are endorsed to instruct"
                   onClick={() => setOnlyMyAirframes((prev) => !prev)}
                   className={`px-3 py-1.5 rounded-xl border text-xs font-semibold transition-colors cursor-pointer ${
                     onlyMyAirframes
@@ -987,7 +943,7 @@ export const InstructorZoneView: React.FC = () => {
                     No Matching In-Training Airframes
                   </h3>
                   <p className="text-xs text-stone-400 max-w-md mx-auto">
-                    Adjust your status, group, or search filters — or toggle &ldquo;Show zero-demand airframes&rdquo; to inspect platforms with no current trainees.
+                    Adjust your group or search filters — or toggle &ldquo;Show zero-demand airframes&rdquo; to inspect platforms with no current trainees.
                   </p>
                 </div>
               ) : (
@@ -1175,7 +1131,7 @@ export const InstructorZoneView: React.FC = () => {
                     No Matching Trainees Found
                   </h3>
                   <p className="text-xs text-stone-400">
-                    Try adjusting the status, group, airframe, or search filters above.
+                    Try adjusting the group, airframe, or search filters above.
                   </p>
                 </div>
               ) : (
