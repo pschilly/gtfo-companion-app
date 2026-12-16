@@ -1,7 +1,7 @@
 const HTML_TAG_PATTERN =
   /<\/?(p|div|br|ul|ol|li|h[1-6]|strong|b|em|i|u|s|del|strike|blockquote|pre|code|a|span|hr|table)\b[^>]*>/i;
 
-const DISCORD_TIMESTAMP_TOKEN_PATTERN = /<t:-?\d{1,13}(?::[tTdDfFR])?>/g;
+const DISCORD_INLINE_TOKEN_PATTERN = /<t:-?\d{1,13}(?::[tTdDfFR])?>|<@!?\d+>|<@&\d+>/g;
 
 /**
  * Detect whether a string contains actual HTML markup rather than plain Markdown
@@ -37,10 +37,21 @@ export function htmlToSimpleMarkdown(html?: string | null): string {
     return html;
   }
 
-  const timestamps: string[] = [];
-  let text = html.replace(DISCORD_TIMESTAMP_TOKEN_PATTERN, (match) => {
-    const token = `%%GTFO_TS_${timestamps.length}%%`;
-    timestamps.push(match);
+  // Convert TipTap mention spans to Discord mention tokens before stripping tags
+  let text = html
+    .replace(
+      /<span(?=[^>]*data-type=["']mention["'])(?=[^>]*data-char=["']@["'])(?=[^>]*data-id=["'](\d+)["'])[^>]*>(?:[\s\S]*?)<\/span>/gi,
+      '<@$1>'
+    )
+    .replace(
+      /<span(?=[^>]*data-type=["']mention["'])(?=[^>]*data-char=["'][#!%]["'])(?=[^>]*data-id=["'](\d+)["'])[^>]*>(?:[\s\S]*?)<\/span>/gi,
+      '<@&$1>'
+    );
+
+  const discordTokens: string[] = [];
+  text = text.replace(DISCORD_INLINE_TOKEN_PATTERN, (match) => {
+    const token = `%%GTFO_TOK_${discordTokens.length}%%`;
+    discordTokens.push(match);
     return token;
   });
 
@@ -129,9 +140,9 @@ export function htmlToSimpleMarkdown(html?: string | null): string {
 
   text = decodeHtmlEntities(text);
 
-  // Restore Discord timestamps
-  timestamps.forEach((ts, idx) => {
-    text = text.replace(`%%GTFO_TS_${idx}%%`, ts);
+  // Restore Discord timestamps & mentions
+  discordTokens.forEach((tok, idx) => {
+    text = text.replace(`%%GTFO_TOK_${idx}%%`, tok);
   });
 
   return text.replace(/\n{3,}/g, '\n\n').trim();

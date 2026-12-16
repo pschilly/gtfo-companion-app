@@ -103,6 +103,10 @@ import {
 } from '../utils/devPermissions';
 import { fetchCalendarEvents } from '../services/calendarService';
 import { fetchAnnouncements } from '../services/announcementService';
+import {
+  ensureMentionCatalogLoaded,
+  invalidateMentionCatalog,
+} from '../services/mentionService';
 import { fetchCampaigns } from '../services/campaignService';
 import { fetchElections } from '../services/electionService';
 import { fetchManagedHeroImages } from '../services/heroService';
@@ -3030,9 +3034,12 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         refreshCampaigns();
         refreshTrainingMaps();
         refreshTrainingSorties();
+        const mentionBaseUrl = settings.memberPortalApiUrl || STATIC_CONFIG.portalBaseUrl;
+        void ensureMentionCatalogLoaded(mentionBaseUrl, userSession.accessToken);
       });
     } else {
       setWalkthroughRemoteCheckedForId(null);
+      invalidateMentionCatalog();
     }
 
     return () => {
@@ -4954,6 +4961,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     const baseUrl = settings.memberPortalApiUrl || STATIC_CONFIG.portalBaseUrl;
     void logoutPortalSessionCommand(baseUrl);
     setUserSession(null);
+    invalidateMentionCatalog();
     localStorage.removeItem(STORAGE_KEYS.SESSION);
     localStorage.removeItem(STORAGE_KEYS.PORTAL_PROFILE);
     setIsWalkthroughOpen(false);

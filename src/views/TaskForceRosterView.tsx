@@ -73,52 +73,52 @@ const CouncilLeaderCard: React.FC<CouncilLeaderCardProps> = ({
           : 'bg-gradient-to-br from-sky-950/25 via-stone-950/90 to-stone-950 border-sky-500/30 hover:border-sky-400/60 shadow-md'
       }`}
     >
-      <div className="flex items-start justify-between gap-2.5">
-        <div className="flex items-center gap-3 min-w-0">
-          {member.insigniaUrl ? (
-            <img
-              src={member.insigniaUrl}
-              alt={member.gradeName}
-              className="w-10 h-10 object-contain shrink-0 drop-shadow"
-            />
-          ) : (
-            <AvatarImage
-              src={member.avatar}
-              alt={member.callsign}
-              className="w-10 h-10 rounded-xl object-cover border border-stone-700 shrink-0"
-              fallback={
-                <div className="w-10 h-10 rounded-xl bg-stone-900 border border-stone-800 flex items-center justify-center shrink-0">
-                  <User className="w-5 h-5 text-stone-500" />
-                </div>
-              }
-            />
-          )}
+      <div className="flex items-start gap-3">
+        {member.insigniaUrl ? (
+          <img
+            src={member.insigniaUrl}
+            alt={member.gradeName}
+            className="w-10 h-10 object-contain shrink-0 drop-shadow mt-0.5"
+          />
+        ) : (
+          <AvatarImage
+            src={member.avatar}
+            alt={member.callsign}
+            className="w-10 h-10 rounded-xl object-cover border border-stone-700 shrink-0 mt-0.5"
+            fallback={
+              <div className="w-10 h-10 rounded-xl bg-stone-900 border border-stone-800 flex items-center justify-center shrink-0 mt-0.5">
+                <User className="w-5 h-5 text-stone-500" />
+              </div>
+            }
+          />
+        )}
 
-          <div className="min-w-0">
-            <div className="flex items-center gap-1.5 min-w-0">
-              <span className="font-display font-bold text-base text-stone-100 group-hover:text-amber-200 truncate transition-colors">
-                {member.callsign}
-              </span>
-            </div>
-            <div className="flex items-center gap-1.5 mt-0.5 text-xs text-stone-400 min-w-0">
-              <span className="px-1.5 py-0.2 rounded bg-stone-900 border border-stone-700 text-amber-300 font-mono text-[11px] font-bold shrink-0">
-                {member.grade}
-              </span>
-              <span className="truncate">{member.gradeName}</span>
-            </div>
+        <div className="min-w-0 flex-1 space-y-1">
+          <div
+            title={member.callsign}
+            className="font-display font-bold text-base leading-snug text-stone-100 group-hover:text-amber-200 break-words line-clamp-2 transition-colors"
+          >
+            {member.callsign}
+          </div>
+          <div className="flex items-center gap-1.5 text-xs text-stone-400 min-w-0">
+            <span className="px-1.5 py-0.2 rounded bg-stone-900 border border-stone-700 text-amber-300 font-mono text-[11px] font-bold shrink-0">
+              {member.grade}
+            </span>
+            <span className="truncate">{member.gradeName}</span>
+          </div>
+          <div className="pt-0.5">
+            <span
+              className={`inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[11px] font-semibold border ${
+                isSenior
+                  ? 'bg-amber-500/15 border-amber-500/40 text-amber-300'
+                  : 'bg-sky-500/15 border-sky-500/40 text-sky-300'
+              }`}
+            >
+              <Crown className="w-3 h-3 shrink-0" weight="fill" />
+              <span>{roleLabel}</span>
+            </span>
           </div>
         </div>
-
-        <span
-          className={`px-2 py-0.5 rounded-full text-[11px] font-semibold border shrink-0 flex items-center gap-1 ${
-            isSenior
-              ? 'bg-amber-500/15 border-amber-500/40 text-amber-300'
-              : 'bg-sky-500/15 border-sky-500/40 text-sky-300'
-          }`}
-        >
-          <Crown className="w-3 h-3" weight="fill" />
-          <span>{roleLabel}</span>
-        </span>
       </div>
 
       <div className="flex items-center justify-between gap-2 pt-2 border-t border-stone-800/80 text-xs text-stone-400">
@@ -516,59 +516,69 @@ const RosterMemberCard: React.FC<RosterMemberCardProps> = ({
       className={`p-4 rounded-2xl bg-stone-900/90 border transition-all flex flex-col gap-3 cursor-pointer group hover:scale-[1.01] ${glowStyle}`}
     >
       {/* Header: Grade Insignia & Callsign */}
-      <div className="flex items-start justify-between gap-3">
-        <div className="flex items-center gap-3 min-w-0">
-          <div className="w-16 h-16 rounded-xl flex items-center justify-center p-1.5 shrink-0 overflow-hidden shadow-inner group-hover:scale-105 transition-transform">
-            {member.insigniaUrl ? (
-              <img
-                src={member.insigniaUrl}
-                alt={member.gradeName}
-                className="max-h-full max-w-full object-contain filter drop-shadow"
-                loading="lazy"
-              />
-            ) : (
-              <AvatarImage
-                src={member.avatar}
-                alt={member.callsign}
-                className="w-full h-full object-cover rounded-lg"
-                loading="lazy"
-                fallback={<User className="w-6 h-6 text-stone-500" />}
-              />
+      <div className="flex items-start gap-3">
+        <div className="w-14 h-14 rounded-xl flex items-center justify-center p-1 shrink-0 overflow-hidden shadow-inner group-hover:scale-105 transition-transform">
+          {member.insigniaUrl ? (
+            <img
+              src={member.insigniaUrl}
+              alt={member.gradeName}
+              className="max-h-full max-w-full object-contain filter drop-shadow"
+              loading="lazy"
+            />
+          ) : (
+            <AvatarImage
+              src={member.avatar}
+              alt={member.callsign}
+              className="w-full h-full object-cover rounded-lg"
+              loading="lazy"
+              fallback={<User className="w-6 h-6 text-stone-500" />}
+            />
+          )}
+        </div>
+
+        <div className="min-w-0 flex-1 space-y-1">
+          <h3
+            title={member.callsign}
+            className="font-display font-bold text-stone-100 text-base leading-snug break-words line-clamp-2 group-hover:text-amber-200 transition-colors"
+          >
+            {member.callsign}
+          </h3>
+
+          <div className="flex items-center gap-1.5 min-w-0 text-xs">
+            {member.grade && (
+              <span className="font-mono font-bold text-amber-300 shrink-0">
+                {member.grade}
+              </span>
+            )}
+            {member.grade && member.gradeName && (
+              <span className="text-stone-600 shrink-0">·</span>
+            )}
+            {member.gradeName && (
+              <span className="text-stone-400 truncate">
+                {member.gradeName}
+              </span>
             )}
           </div>
 
-          <div className="min-w-0 flex-1">
-            <div className="flex items-center gap-1.5">
-              <span className="font-mono text-xs font-bold text-amber-300">
-                {member.grade}
-              </span>
-              <h3 className="font-display font-bold text-stone-100 text-base truncate group-hover:text-amber-200 transition-colors">
-                {member.callsign}
-              </h3>
-            </div>
-            <p className="text-xs text-stone-400 truncate">
-              {member.gradeName}
-            </p>
+          <div className="pt-0.5">
+            <span
+              className={`inline-flex items-center gap-1 px-2 py-0.5 rounded text-[10px] font-semibold uppercase tracking-wider border ${
+                member.isCore
+                  ? 'bg-amber-500/15 border-amber-500/40 text-amber-300'
+                  : 'bg-stone-800/90 border-stone-700 text-stone-300'
+              }`}
+            >
+              {member.isCore && <Star className="w-2.5 h-2.5 text-amber-400 shrink-0" weight="fill" />}
+              <span>{member.tier} Member</span>
+            </span>
           </div>
         </div>
-
-        {/* Tier Badge */}
-        <span
-          className={`px-2 py-0.5 rounded text-[11px] font-semibold uppercase tracking-wider shrink-0 border flex items-center gap-1 ${
-            member.isCore
-              ? 'bg-amber-500/15 border-amber-500/40 text-amber-300'
-              : 'bg-stone-800 border-stone-700 text-stone-300'
-          }`}
-        >
-          {member.isCore && <Star className="w-3 h-3 text-amber-400" weight="fill" />}
-          <span>{member.tier} Member</span>
-        </span>
       </div>
 
       {/* Squadron & Position Details */}
       <div className="pt-2 border-t border-stone-800/80 space-y-2 text-xs">
         <div className="flex items-center justify-between gap-2">
-          <div className="flex items-center gap-2 truncate">
+          <div className="flex items-center gap-2 min-w-0 flex-1">
             {member.squadronEmblemUrl ? (
               <img
                 src={member.squadronEmblemUrl}
@@ -585,13 +595,19 @@ const RosterMemberCard: React.FC<RosterMemberCardProps> = ({
             ) : (
               <ShieldCheck className="w-4 h-4 text-stone-500 shrink-0" />
             )}
-            <span className="text-stone-300 truncate">
+            <span
+              title={member.squadron || '42nd Holding Squadron'}
+              className="text-stone-300 truncate"
+            >
               {member.squadron || '42nd Holding Squadron'}
             </span>
           </div>
 
           {member.flightIdentifier && (
-            <span className="px-1.5 py-0.5 rounded bg-stone-950 border border-stone-800 text-[11px] font-mono text-amber-300 font-bold shrink-0">
+            <span
+              title={member.flightIdentifier}
+              className="px-1.5 py-0.5 rounded bg-stone-950 border border-stone-800 text-[11px] font-mono text-amber-300 font-bold shrink-0 max-w-[45%] truncate"
+            >
               {member.flightIdentifier}
             </span>
           )}
@@ -1563,7 +1579,7 @@ export const TaskForceRosterView: React.FC = () => {
                     ? tier.members.length === 1
                       ? 'grid grid-cols-1 gap-4 max-w-xl mx-auto'
                       : 'grid grid-cols-1 md:grid-cols-2 gap-4 max-w-4xl mx-auto'
-                    : 'grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 2xl:grid-cols-4 3xl:grid-cols-5 gap-4';
+                    : 'grid grid-cols-[repeat(auto-fill,minmax(min(100%,300px),1fr))] gap-4';
 
                   const countLabel =
                     tier.members.length === tier.totalInTier
@@ -1749,7 +1765,7 @@ export const TaskForceRosterView: React.FC = () => {
                 </span>
               </div>
 
-              <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3.5">
+              <div className="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-4 gap-3.5">
                 {seniorDirectors.map((member) => (
                   <CouncilLeaderCard
                     key={`sd-${member.id}`}

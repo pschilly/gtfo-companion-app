@@ -1,6 +1,12 @@
 import React from 'react';
 import { openExternalUrl } from '../services/tauriBridge';
+import { getCachedMentionLookup } from '../services/mentionService';
+import { DiscordMentionBadge } from './DiscordMentionBadge';
 import { DiscordTimestampBadge } from './DiscordTimestampBadge';
+import {
+  formatDiscordMentionsInText,
+  parseDiscordMentionToken,
+} from '../utils/discordMentions';
 import {
   formatDiscordTimestampsInText,
   parseDiscordTimestampToken,
@@ -632,7 +638,7 @@ function renderMarkdownLink(
 /**
  * Parses inline formatting:
  * **bold**, *italic*, ***bold italic***, __underline__, ___underline italic___,
- * ~~strikethrough~~, `code`, <t:UNIX:STYLE>, [link](url), and autolinks.
+ * ~~strikethrough~~, `code`, <t:UNIX:STYLE>, <@ID>, <@&ROLE_ID>, [link](url), and autolinks.
  */
 function renderInlineMarkdown(
   text: string,
@@ -641,9 +647,9 @@ function renderInlineMarkdown(
 ): React.ReactNode {
   if (!text || depth > 5) return text;
 
-  // Ordered from highest precedence (code/timestamps/links) to formatting wrappers to bare URLs
+  // Ordered from highest precedence (code/timestamps/mentions/links) to formatting wrappers to bare URLs
   const pattern =
-    /(`[^`]+`|<t:-?\d{1,13}(?::[tTdDfFR])?>|\[(?:[^\[\]]|\[[^\]]*\])+\]\((?:[^()\s]+|\([^()\s]*\))+(?:\s+"[^"]*")?\)|<https?:\/\/[^>\s]+>|\*\*\*(.+?)\*\*\*|(?<!\w)___(?!\s)(.+?)(?<!\s)___(?!\w)|\*\*(.+?)\*\*|(?<!\w)__(?!\s)(.+?)(?<!\s)__(?!\w)|~~(.+?)~~|(?<!\*)\*(?!\s)([^*]+?)(?<!\s)\*(?!\*)|(?<!\w)_(?!\s)([^_]+?)(?<!\s)_(?!\w)|https?:\/\/[^\s<]+|<br\s*\/?>)/g;
+    /(`[^`]+`|<t:-?\d{1,13}(?::[tTdDfFR])?>|<@!?\d+>|<@&\d+>|\[(?:[^\[\]]|\[[^\]]*\])+\]\((?:[^()\s]+|\([^()\s]*\))+(?:\s+"[^"]*")?\)|<https?:\/\/[^>\s]+>|\*\*\*(.+?)\*\*\*|(?<!\w)___(?!\s)(.+?)(?<!\s)___(?!\w)|\*\*(.+?)\*\*|(?<!\w)__(?!\s)(.+?)(?<!\s)__(?!\w)|~~(.+?)~~|(?<!\*)\*(?!\s)([^*]+?)(?<!\s)\*(?!\*)|(?<!\w)_(?!\s)([^_]+?)(?<!\s)_(?!\w)|https?:\/\/[^\s<]+|<br\s*\/?>)/g;
 
   const parts: React.ReactNode[] = [];
   let lastIndex = 0;
@@ -678,6 +684,20 @@ function renderInlineMarkdown(
             key={key}
             unixSeconds={parsedTimestamp.unixSeconds}
             style={parsedTimestamp.style}
+            compact={compact}
+          />
+        );
+      } else {
+        parts.push(token);
+      }
+    } else if (token.startsWith('<@') && token.endsWith('>')) {
+      const parsedMention = parseDiscordMentionToken(token);
+      if (parsedMention) {
+        parts.push(
+          <DiscordMentionBadge
+            key={key}
+            kind={parsedMention.kind}
+            id={parsedMention.id}
             compact={compact}
           />
         );
@@ -781,7 +801,10 @@ function renderInlineMarkdown(
  */
 export function stripMarkdown(markdown: string): string {
   if (!markdown) return '';
-  return formatDiscordTimestampsInText(markdown)
+  return formatDiscordMentionsInText(
+    formatDiscordTimestampsInText(markdown),
+    getCachedMentionLookup()
+  )
     .replace(/^```[^\n]*$/gm, '') // Remove code fence markers
     .replace(/^-#\s+/gm, '') // Remove subtext prefix
     .replace(/^#+\s+/gm, '') // Remove headers
