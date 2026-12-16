@@ -1218,6 +1218,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     const base = normalizeCompanionPermissions(memberProfile.permissions, effectiveTier, {
       isCouncil: Boolean(memberProfile.isCouncilMember),
       isSquadronLeader: Boolean(memberProfile.isSquadronLeader),
+      isSpecialist: Boolean(memberProfile.isSpecialist),
     });
 
     if (!import.meta.env.DEV || !devPermissionOverrides.enabled) {
@@ -1377,6 +1378,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       const isSqLeaderOverride = Boolean(next.is_squadron_leader);
       const isSpecialistOverride = devPermissionOverrides.presetId === 'specialist';
       next.is_specialist = isSpecialistOverride;
+      next.views.instructor_zone = isSqLeaderOverride || isSpecialistOverride;
       next.views.squadron_manage = isSqLeaderOverride;
       next.crud.squadrons = {
         can_view_management: isSqLeaderOverride,
@@ -1508,6 +1510,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         can_view_all: true,
       };
       next.views.squadron_manage = true;
+      next.views.instructor_zone = true;
       next.crud.squadrons = {
         can_view_management: true,
         can_manage_leadership: true,
@@ -2629,6 +2632,11 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
           if (target.sortieId && target.sortieId > 0) {
             setSelectedTrainingSortieId(target.sortieId);
           }
+          break;
+
+        case 'instructor_zone':
+          setCalendarReturnContext(null);
+          setActiveTab('instructor_zone');
           break;
 
         case 'training_maps':

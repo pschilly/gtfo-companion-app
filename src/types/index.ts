@@ -38,6 +38,7 @@ export type NavigationTab =
   | 'qualifications_zone'
   | 'training_missions'
   | 'training_maps'
+  | 'instructor_zone'
   | 'statistics'
   | 'replays'
   | 'hero_images'
@@ -224,6 +225,7 @@ export interface MemberPortalProfile {
   adminPositionDetails?: AdminPositionDetail[];
   isCouncilMember?: boolean;
   isSquadronLeader?: boolean;
+  isSpecialist?: boolean;
   nextGrade?: {
     grade: MemberGradeLevel;
     title?: string;
@@ -264,6 +266,7 @@ export type CompanionSectionKey =
   | 'qualifications'
   | 'training_maps'
   | 'training_missions'
+  | 'instructor_zone'
   | 'statistics'
   | 'statistics_lso'
   | 'statistics_rso'
@@ -4025,4 +4028,134 @@ export interface DcsServerDetailResponse {
   extensions?: DcsServerExtension[];
   fetched_at: string;
 }
+
+export type InstructorZoneSubTab = 'report' | 'resources';
+
+export interface InstructorZoneViewerContext {
+  user_id: number;
+  is_super_admin: boolean;
+  is_council: boolean;
+  is_squadron_leadership: boolean;
+  is_specialist: boolean;
+  specialist_positions: string[];
+  instructed_airframe_ids: number[];
+}
+
+export interface InstructorZoneSummary {
+  total_airframes_with_trainees: number;
+  total_in_training_assignments: number;
+  unique_airframe_trainees: number;
+  active_airframe_trainees: number;
+  unique_qualification_trainees: number;
+  total_tracked_qualifications: number;
+  total_unique_trainees: number;
+  airframes_needing_instructors: number;
+}
+
+export interface InstructorZoneInstructor {
+  id: number;
+  name: string;
+  callsign: string;
+  discord_id: string | null;
+  avatar_url: string | null;
+  rank: string | null;
+  squadron: string | null;
+  is_primary: boolean;
+}
+
+export interface InstructorZoneTrackedQualificationRef {
+  certificate_id: number;
+  code: string;
+  name: string;
+  airframe_name?: string | null;
+  started_at: string | null;
+}
+
+export interface InstructorZoneTraineeBase {
+  id: number;
+  name: string;
+  callsign: string;
+  discord_id: string | null;
+  avatar_url: string | null;
+  grade: string;
+  grade_name: string;
+  insignia_url: string | null;
+  group: 'CORE' | 'Community' | string;
+  is_core: boolean;
+  status: string;
+  status_label: string;
+  status_color: string;
+  squadron: string | null;
+  squadron_abbreviation: string | null;
+  timezone: string | null;
+  enlisted_at: string | null;
+  qualified_airframes_count: number;
+}
+
+export interface InstructorZoneAirframeTrainee extends InstructorZoneTraineeBase {
+  is_primary: boolean;
+  is_pilot: boolean;
+  is_crew: boolean;
+  started_at: string | null;
+  tracked_qualifications: InstructorZoneTrackedQualificationRef[];
+}
+
+export interface InstructorZoneAirframeItem {
+  id: number;
+  name: string;
+  abbreviation: string;
+  dcs_entity: string | null;
+  image_url: string | null;
+  squadron_id: number | null;
+  squadron: string | null;
+  squadron_abbreviation: string | null;
+  sort_order: number;
+  trainee_count: number;
+  active_trainee_count: number;
+  instructor_count: number;
+  instructors: InstructorZoneInstructor[];
+  trainees: InstructorZoneAirframeTrainee[];
+}
+
+export interface InstructorZoneQualificationTrainee extends InstructorZoneTraineeBase {
+  started_at: string | null;
+}
+
+export interface InstructorZoneQualificationItem {
+  id: number;
+  code: string;
+  name: string;
+  airframe_id: number | null;
+  airframe_name: string | null;
+  airframe_abbreviation: string | null;
+  trainee_count: number;
+  active_trainee_count: number;
+  trainees: InstructorZoneQualificationTrainee[];
+}
+
+export interface InstructorZoneMemberAirframeRef {
+  airframe_id: number;
+  name: string;
+  abbreviation: string;
+  squadron: string | null;
+  image_url: string | null;
+  is_primary: boolean;
+  started_at: string | null;
+}
+
+export interface InstructorZoneMemberRow extends InstructorZoneTraineeBase {
+  in_training_airframes: InstructorZoneMemberAirframeRef[];
+  tracked_qualifications: InstructorZoneTrackedQualificationRef[];
+}
+
+export interface InstructorZoneReportResponse {
+  success: boolean;
+  generated_at: string;
+  viewer: InstructorZoneViewerContext;
+  summary: InstructorZoneSummary;
+  airframes: InstructorZoneAirframeItem[];
+  qualifications: InstructorZoneQualificationItem[];
+  trainees: InstructorZoneMemberRow[];
+}
+
 

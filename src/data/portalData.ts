@@ -712,6 +712,12 @@ export function normalizeMemberPortalProfile(
       : [],
     isCouncilMember: Boolean(raw.isCouncilMember ?? raw.is_council_member ?? false),
     isSquadronLeader: Boolean(raw.isSquadronLeader ?? raw.is_squadron_leader ?? false),
+    isSpecialist: Boolean(
+      raw.isSpecialist ??
+        raw.is_specialist ??
+        (raw.permissions as Record<string, unknown> | undefined)?.is_specialist ??
+        false
+    ),
     position: String(raw.position || (rosterTier === 'CORE' ? 'Aviator' : 'Member')),
     checkFlightCompleted: matchedGrade !== 'G0',
     squadronAssignment: primarySq,
@@ -843,6 +849,7 @@ export function normalizeMemberPortalProfile(
     permissions: normalizeCompanionPermissions(raw.permissions, rosterTier === 'CORE' ? 'core' : 'community', {
       isCouncil: Boolean(raw.isCouncilMember ?? raw.is_council_member ?? false),
       isSquadronLeader: Boolean(raw.isSquadronLeader ?? raw.is_squadron_leader ?? false),
+      isSpecialist: Boolean(raw.isSpecialist ?? raw.is_specialist ?? false),
     }),
     portalSyncSource: 'portal_api',
     lastPortalSyncAt: new Date().toISOString(),
@@ -877,6 +884,7 @@ export function buildFallbackMemberProfile(
     adminPositionDetails: [],
     isCouncilMember: false,
     isSquadronLeader: false,
+    isSpecialist: false,
     nextGrade: {
       grade: 'G1',
       xpRequired: GTFO_GRADE_META.G1.xpRequired,
@@ -909,11 +917,12 @@ export function buildFallbackMemberProfile(
 
 export function buildDefaultCompanionPermissions(
   effectiveTier: UserTier,
-  flags?: { isCouncil?: boolean; isSquadronLeader?: boolean }
+  flags?: { isCouncil?: boolean; isSquadronLeader?: boolean; isSpecialist?: boolean }
 ): CompanionPermissions {
   const isCore = effectiveTier === 'core';
   const isCouncil = Boolean(flags?.isCouncil);
   const isSquadronLeader = Boolean(flags?.isSquadronLeader);
+  const isSpecialist = Boolean(flags?.isSpecialist);
 
   return {
     roles: [isCore ? 'member' : 'guest'],
@@ -921,6 +930,7 @@ export function buildDefaultCompanionPermissions(
     is_council: isCouncil,
     is_strict_council: isCouncil,
     is_squadron_leader: isSquadronLeader,
+    is_specialist: isSpecialist,
     is_core: isCore,
     views: {
       news: true,
@@ -937,6 +947,7 @@ export function buildDefaultCompanionPermissions(
       qualifications: true,
       training_maps: true,
       training_missions: true,
+      instructor_zone: isCouncil || isSquadronLeader || isSpecialist,
       statistics: true,
       statistics_lso: true,
       statistics_rso: true,
@@ -1084,7 +1095,7 @@ export function buildDefaultCompanionPermissions(
 export function normalizeCompanionPermissions(
   rawPermissions: unknown,
   fallbackTier: UserTier,
-  flags?: { isCouncil?: boolean; isSquadronLeader?: boolean }
+  flags?: { isCouncil?: boolean; isSquadronLeader?: boolean; isSpecialist?: boolean }
 ): CompanionPermissions {
   const defaults = buildDefaultCompanionPermissions(fallbackTier, flags);
   if (!rawPermissions || typeof rawPermissions !== 'object') {
@@ -1131,6 +1142,8 @@ export function normalizeCompanionPermissions(
       typeof raw.is_strict_council === 'boolean' ? raw.is_strict_council : defaults.is_strict_council,
     is_squadron_leader:
       typeof raw.is_squadron_leader === 'boolean' ? raw.is_squadron_leader : defaults.is_squadron_leader,
+    is_specialist:
+      typeof raw.is_specialist === 'boolean' ? raw.is_specialist : defaults.is_specialist,
     is_core: typeof raw.is_core === 'boolean' ? raw.is_core : defaults.is_core,
     views,
     crud: {

@@ -13,6 +13,7 @@ import {
   CaretDown,
   CaretRight,
   Certificate,
+  ChalkboardTeacher,
   ChartBar,
   Check,
   Compass,
@@ -444,6 +445,12 @@ export const Sidebar: React.FC<SidebarProps> = ({ mobileOpen = false, onCloseMob
             ? `${(settings.trackedQualificationIds || []).length}`
             : undefined,
           badgeColor: 'bg-amber-500/20 text-amber-300 border border-amber-500/40 font-bold',
+        },
+        {
+          id: 'instructor_zone',
+          sectionKey: 'instructor_zone',
+          label: 'Instructor Zone',
+          icon: <ChalkboardTeacher className="w-[18px] h-[18px]" />,
         },
         {
           label: 'Knowledge Base',

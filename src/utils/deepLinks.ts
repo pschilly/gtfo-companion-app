@@ -31,7 +31,8 @@ export type ShareLinkTarget =
   | { type: 'atc'; flightPlanId?: number | string | null }
   | { type: 'roster'; memberId?: number | null }
   | { type: 'elections'; electionId?: number | null }
-  | { type: 'statistics'; subTab?: StatisticsSubTab; passId?: number | null };
+  | { type: 'statistics'; subTab?: StatisticsSubTab; passId?: number | null }
+  | { type: 'instructor_zone' };
 
 const CAMPAIGN_SUB_TABS: ReadonlySet<CampaignDeepLinkSubTab> = new Set([
   'overview',
@@ -197,6 +198,9 @@ export function buildDeepLinkPath(target: ShareLinkTarget): string {
       }
       return 'training/statistics';
     }
+
+    case 'instructor_zone':
+      return 'training/instructor-zone';
   }
 }
 
@@ -430,6 +434,14 @@ export function parseDeepLinkUrl(rawUrl: string): ShareLinkTarget | null {
       }
       return { type: 'statistics', subTab: 'overview' };
     }
+
+    if (second === 'instructor-zone') {
+      return { type: 'instructor_zone' };
+    }
+  }
+
+  if (root === 'instructor-zone') {
+    return { type: 'instructor_zone' };
   }
 
   if (root === 'atc') {

@@ -33,6 +33,7 @@ import { AtcView } from './views/AtcView';
 import { CampaignsView } from './views/CampaignsView';
 import { EventCalendarView } from './views/EventCalendarView';
 import { QualificationsZoneView } from './views/QualificationsZoneView';
+import { InstructorZoneView } from './views/InstructorZoneView';
 import { SquadronsView } from './views/SquadronsView';
 import { TaskForceRosterView } from './views/TaskForceRosterView';
 import { ElectionsView } from './views/ElectionsView';
@@ -51,6 +52,7 @@ const TAB_SECTION_MAP: Partial<Record<NavigationTab, CompanionSectionKey>> = {
   qualifications_zone: 'qualifications',
   training_missions: 'training_missions',
   training_maps: 'training_maps',
+  instructor_zone: 'instructor_zone',
   statistics: 'statistics',
   squadrons: 'squadrons',
   roster: 'roster',
@@ -252,6 +254,7 @@ const MainShell: React.FC = () => {
               {activeTab === 'airframes' && <AirframesView />}
               {activeTab === 'qualifications' && <QualificationsView />}
               {activeTab === 'qualifications_zone' && <QualificationsZoneView />}
+              {activeTab === 'instructor_zone' && <InstructorZoneView />}
               {activeTab === 'training_missions' && <TrainingMissionsView />}
               {activeTab === 'training_maps' && <TrainingMapsView />}
               {activeTab === 'statistics' && <StatisticsCentreView />}
