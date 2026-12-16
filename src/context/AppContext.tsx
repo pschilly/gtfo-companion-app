@@ -317,6 +317,9 @@ interface AppContextValue {
   refreshTaskforceData: () => Promise<void>;
   rosterSquadronFilter: string | null;
   setRosterSquadronFilter: (filter: string | null) => void;
+  selectedSquadronId: number | null;
+  setSelectedSquadronId: (id: number | null) => void;
+  openSquadron: (squadronId: number) => void;
   selectedRosterMemberId: number | null;
   setSelectedRosterMemberId: (id: number | null) => void;
   openRosterMember: (memberId: number) => void;
@@ -697,6 +700,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
   const [qualificationsCatalog, setQualificationsCatalog] = useState<QualificationCourse[]>([]);
   const [isLoadingTaskforce, setIsLoadingTaskforce] = useState(false);
   const [rosterSquadronFilter, setRosterSquadronFilter] = useState<string | null>(null);
+  const [selectedSquadronId, setSelectedSquadronId] = useState<number | null>(null);
   const [selectedRosterMemberId, setSelectedRosterMemberId] = useState<number | null>(null);
 
   // S2 Operations: Campaigns State
@@ -897,6 +901,11 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
   const openRosterMember = useCallback((memberId: number) => {
     setSelectedRosterMemberId(memberId);
     setActiveTab('roster');
+  }, []);
+
+  const openSquadron = useCallback((squadronId: number) => {
+    setSelectedSquadronId(squadronId);
+    setActiveTab('squadrons');
   }, []);
 
   const navHistoryRef = useRef<{ entries: NavigationHistoryEntry[]; index: number }>({
@@ -5095,6 +5104,9 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         refreshTaskforceData,
         rosterSquadronFilter,
         setRosterSquadronFilter,
+        selectedSquadronId,
+        setSelectedSquadronId,
+        openSquadron,
         selectedRosterMemberId,
         setSelectedRosterMemberId,
         openRosterMember,

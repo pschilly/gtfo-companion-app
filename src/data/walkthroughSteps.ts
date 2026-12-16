@@ -87,8 +87,8 @@ export function buildWalkthroughSteps({
       title: 'Global Omnisearch & History',
       description:
         isDesktop
-          ? 'Jump straight to campaigns, training maps/missions, flight plans (by FP- ID or callsign), certifications, awards, airframes, liveries, or technical mods from one search bar.'
-          : 'Jump straight to campaigns, training maps/missions, flight plans (by FP- ID or callsign), certifications, awards, and airframes from one search bar.',
+          ? 'Jump straight to flight plans (by name, FP- ID, or ID), campaigns, qualifications (by name or code), members, squadrons, training maps/missions, awards, airframes, liveries, or technical mods from one search bar.'
+          : 'Jump straight to flight plans (by name, FP- ID, or ID), campaigns, qualifications (by name or code), members, squadrons, training maps/missions, awards, and airframes from one search bar.',
       highlights: [
         'Press ESC anytime to clear and close search results',
         'Navigate back and forward with the top-left arrows, Alt+Left/Right, or mouse side buttons',

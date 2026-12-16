@@ -209,6 +209,46 @@ export async function fetchFiledFlightPlans(
 }
 
 /**
+ * C2. GET /api/v1/companion/flight-plans/search?q=...
+ * Server-side search across all visible flight plans by identifier, name, callsign, or ID.
+ */
+export async function searchFlightPlans(
+  baseUrl: string,
+  query: string,
+  limit = 10,
+  token?: string
+): Promise<FlightPlanSummary[]> {
+  const trimmed = query.trim();
+  if (!trimmed) return [];
+
+  const cleanBase = normalizeCompanionBaseUrl(baseUrl);
+  const params = new URLSearchParams({
+    q: trimmed,
+    limit: String(limit),
+  });
+  const endpoint = `${cleanBase}/flight-plans/search?${params.toString()}`;
+
+  try {
+    const res = await sendPortalApiRequest<FiledFlightPlansResponse>(
+      endpoint,
+      'GET',
+      undefined,
+      token
+    );
+    if (res && Array.isArray(res.plans)) {
+      return res.plans;
+    }
+  } catch (err) {
+    if (isUnauthorizedError(err)) {
+      throw err;
+    }
+    console.warn('Flight plan search failed:', err);
+  }
+
+  return [];
+}
+
+/**
  * D. POST /api/v1/companion/flight-plans/{id}/file-atc
  * Files (or refiles) a flight plan with ATC and broadcasts to Discord ATC channel.
  */

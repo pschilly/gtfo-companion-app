@@ -1,4 +1,4 @@
-import React, { useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useState } from 'react';
 import { createPortal } from 'react-dom';
 import {
   AirplaneTilt,
@@ -26,9 +26,21 @@ export const SquadronsView: React.FC = () => {
     refreshTaskforceData,
     memberProfile,
     navigateToRoster,
+    selectedSquadronId,
+    setSelectedSquadronId,
   } = useApp();
   const [searchQuery, setSearchQuery] = useState('');
   const [inspectedSquadron, setInspectedSquadron] = useState<SquadronDetail | null>(null);
+
+  useEffect(() => {
+    if (selectedSquadronId === null || squadronsList.length === 0) return;
+    const match = squadronsList.find((sq) => sq.id === selectedSquadronId);
+    if (match) {
+      setSearchQuery('');
+      setInspectedSquadron(match);
+    }
+    setSelectedSquadronId(null);
+  }, [selectedSquadronId, squadronsList, setSelectedSquadronId]);
 
   // Compute members count per squadron (prioritizes live roster, falls back to pilotsCount)
   const getSquadronMemberCount = (sq: SquadronDetail): number => {

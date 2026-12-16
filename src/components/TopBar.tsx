@@ -5,12 +5,12 @@ import {
   ArrowCircleUp,
   ArrowLeft,
   ArrowRight,
-  ArrowSquareOut,
   Bug,
   CalendarBlank,
   Certificate,
   Check,
   CheckCircle,
+  CircleNotch,
   Compass,
   Cpu,
   Crosshair,
@@ -23,11 +23,15 @@ import {
   Package,
   PaintBrush,
   Sparkle,
+  Users,
+  UsersFour,
   X,
 } from '@phosphor-icons/react';
 import { useApp } from '../context/AppContext';
+import { searchFlightPlans } from '../services/flightPlanService';
 import { isTauriRuntime } from '../services/tauriBridge';
-import { isCertificateIssued } from '../utils/qualifications';
+import { partitionMemberCertificates } from '../utils/qualifications';
+import { AvatarImage } from './AvatarImage';
 import { DevPermissionsDropdown } from './DevPermissionsDropdown';
 import { NotificationCenterDropdown } from './NotificationCenterDropdown';
 import {
@@ -36,8 +40,9 @@ import {
   CampaignItem,
   FlightPlanSummary,
   MemberAward,
-  MemberCertificate,
   QualifiedAirframe,
+  SquadronDetail,
+  TaskForceMember,
   TrainingMapItem,
 } from '../types';
 
@@ -49,13 +54,27 @@ interface TopBarProps {
 
 type SearchCategoryFilter =
   | 'all'
-  | 'campaigns'
-  | 'training'
   | 'flight_plans'
-  | 'certificates'
+  | 'campaigns'
+  | 'qualifications'
+  | 'members'
+  | 'squadrons'
+  | 'training'
   | 'liveries'
   | 'mods'
   | 'awards';
+
+interface SearchQualificationItem {
+  id: number;
+  code: string;
+  name: string;
+  airframe: string | null;
+  category: string;
+  awardedRole: string | null;
+  xpValue: number;
+  status: 'qualified' | 'in_training' | 'available';
+  inCatalog: boolean;
+}
 
 export const TopBar: React.FC<TopBarProps> = ({
   searchQuery,
@@ -83,10 +102,21 @@ export const TopBar: React.FC<TopBarProps> = ({
     checklistSummary,
     campaignsList,
     setSelectedCampaignId,
+    setActiveCampaignSubTab,
     trainingMapsList,
     trainingSortiesList,
     openTrainingMap,
     openTrainingMission,
+    canViewSection,
+    settings,
+    userSession,
+    qualificationsCatalog,
+    setSelectedQualificationTarget,
+    isQualificationTracked,
+    taskForceRoster,
+    openRosterMember,
+    squadronsList,
+    openSquadron,
     canGoBack,
     canGoForward,
     goBack,
@@ -95,10 +125,23 @@ export const TopBar: React.FC<TopBarProps> = ({
 
   const [isSearchOpen, setIsSearchOpen] = useState(false);
   const [categoryFilter, setCategoryFilter] = useState<SearchCategoryFilter>('all');
+  const [remoteFlightPlans, setRemoteFlightPlans] = useState<FlightPlanSummary[]>([]);
+  const [isSearchingFlightPlans, setIsSearchingFlightPlans] = useState(false);
   const searchContainerRef = useRef<HTMLDivElement>(null);
   const searchInputRef = useRef<HTMLInputElement>(null);
+  const flightPlanSearchSeqRef = useRef(0);
 
   const q = searchQuery.trim().toLowerCase();
+  const cleanQ = q.replace(/^#/, '');
+
+  const canViewAtc = canViewSection('atc');
+  const canViewCampaigns = canViewSection('campaigns');
+  const canViewQualificationsZone = canViewSection('qualifications');
+  const canViewRoster = canViewSection('roster');
+  const canViewSquadrons = canViewSection('squadrons');
+  const canViewTrainingMaps = canViewSection('training_maps');
+  const canViewTrainingMissions = canViewSection('training_missions');
+  const canViewAssets = canViewSection('assets');
 
   // Close search dropdown on click outside
   useEffect(() => {
@@ -111,49 +154,285 @@ export const TopBar: React.FC<TopBarProps> = ({
     return () => document.removeEventListener('mousedown', handleClickOutside);
   }, []);
 
-  // 1. Matching Flight Plans (deduplicated across member, active sortie, and filed lists)
-  const matchingFlightPlans = useMemo<FlightPlanSummary[]>(() => {
-    if (!q) return [];
+  // Debounced server-side flight plan search (covers all visible plans beyond the 50-item filed cache)
+  useEffect(() => {
+    const eligible =
+      isSearchOpen && canViewAtc && (cleanQ.length >= 2 || /^\d+$/.test(cleanQ));
+
+    if (!eligible) {
+      flightPlanSearchSeqRef.current += 1;
+      setRemoteFlightPlans([]);
+      setIsSearchingFlightPlans(false);
+      return;
+    }
+
+    const reqSeq = ++flightPlanSearchSeqRef.current;
+    setIsSearchingFlightPlans(true);
+
+    const timer = window.setTimeout(async () => {
+      try {
+        const plans = await searchFlightPlans(
+          settings.memberPortalApiUrl,
+          cleanQ,
+          10,
+          userSession?.accessToken
+        );
+        if (flightPlanSearchSeqRef.current === reqSeq) {
+          setRemoteFlightPlans(plans);
+        }
+      } catch {
+        if (flightPlanSearchSeqRef.current === reqSeq) {
+          setRemoteFlightPlans([]);
+        }
+      } finally {
+        if (flightPlanSearchSeqRef.current === reqSeq) {
+          setIsSearchingFlightPlans(false);
+        }
+      }
+    }, 250);
+
+    return () => {
+      window.clearTimeout(timer);
+    };
+  }, [
+    isSearchOpen,
+    canViewAtc,
+    cleanQ,
+    settings.memberPortalApiUrl,
+    userSession?.accessToken,
+  ]);
+
+  // 1. Matching Flight Plans (name, callsign, permanent FP identifier, or numeric ID)
+  const allMatchingFlightPlans = useMemo<FlightPlanSummary[]>(() => {
+    if (!q || !canViewAtc) return [];
     const map = new Map<string, FlightPlanSummary>();
-    [...memberFlightPlans, ...activeSortieFlightPlans, ...filedFlightPlans].forEach((plan) => {
-      const key = String(plan.id || plan.identifier);
+    const isNumericQuery = /^\d+$/.test(cleanQ);
+
+    [
+      ...memberFlightPlans,
+      ...activeSortieFlightPlans,
+      ...filedFlightPlans,
+      ...remoteFlightPlans,
+    ].forEach((plan) => {
+      const key = plan.id ? `id:${plan.id}` : `ident:${plan.identifier}`;
       if (map.has(key)) return;
+
+      const idStr = plan.id !== undefined && plan.id !== null ? String(plan.id) : '';
+      const identLower = (plan.identifier || '').toLowerCase();
+      const nameLower = (plan.name || '').toLowerCase();
+      const callsignLower = (plan.callsign || '').toLowerCase();
+
       const match =
-        plan.identifier?.toLowerCase().includes(q) ||
-        plan.callsign?.toLowerCase().includes(q) ||
-        plan.name?.toLowerCase().includes(q) ||
+        (isNumericQuery && (idStr === cleanQ || idStr.startsWith(cleanQ))) ||
+        (cleanQ.length > 0 && identLower.includes(cleanQ)) ||
+        nameLower.includes(q) ||
+        callsignLower.includes(q) ||
         plan.departure_airfield?.toLowerCase().includes(q) ||
         plan.destination_airfield?.toLowerCase().includes(q) ||
         plan.airframe?.name?.toLowerCase().includes(q) ||
         plan.airframe?.abbreviation?.toLowerCase().includes(q) ||
         plan.remarks?.toLowerCase().includes(q) ||
         plan.description?.toLowerCase().includes(q);
+
       if (match) {
         map.set(key, plan);
       }
     });
-    return Array.from(map.values()).slice(0, 5);
-  }, [q, memberFlightPlans, activeSortieFlightPlans, filedFlightPlans]);
 
-  // 2. Matching Certificates & Qualifications
-  const matchingCertificates = useMemo<MemberCertificate[]>(() => {
+    const rankPlan = (plan: FlightPlanSummary): number => {
+      const idStr = plan.id !== undefined && plan.id !== null ? String(plan.id) : '';
+      const identLower = (plan.identifier || '').toLowerCase();
+      const nameLower = (plan.name || '').toLowerCase();
+      const callsignLower = (plan.callsign || '').toLowerCase();
+      if ((isNumericQuery && idStr === cleanQ) || identLower === cleanQ) return 0;
+      if (
+        (cleanQ.length > 0 && identLower.startsWith(cleanQ)) ||
+        nameLower.startsWith(q) ||
+        callsignLower.startsWith(q)
+      ) {
+        return 1;
+      }
+      return 2;
+    };
+
+    return Array.from(map.values()).sort((a, b) => rankPlan(a) - rankPlan(b));
+  }, [
+    q,
+    cleanQ,
+    canViewAtc,
+    memberFlightPlans,
+    activeSortieFlightPlans,
+    filedFlightPlans,
+    remoteFlightPlans,
+  ]);
+
+  // 2. Matching Campaigns (prioritizing campaign name)
+  const allMatchingCampaigns = useMemo<CampaignItem[]>(() => {
+    if (!q || !canViewCampaigns) return [];
+    const matched = campaignsList.filter((camp) => {
+      return (
+        camp.name?.toLowerCase().includes(q) ||
+        camp.abbreviation?.toLowerCase().includes(q) ||
+        camp.theatre?.toLowerCase().includes(q) ||
+        camp.era?.toLowerCase().includes(q) ||
+        camp.dcsServer?.toLowerCase().includes(q) ||
+        camp.statusLabel?.toLowerCase().includes(q) ||
+        camp.descriptionSummary?.toLowerCase().includes(q)
+      );
+    });
+
+    const rankCampaign = (camp: CampaignItem): number => {
+      const nameLower = (camp.name || '').toLowerCase();
+      if (nameLower === q) return 0;
+      if (nameLower.startsWith(q)) return 1;
+      if (nameLower.includes(q)) return 2;
+      return 3;
+    };
+
+    return matched.sort((a, b) => rankCampaign(a) - rankCampaign(b));
+  }, [q, canViewCampaigns, campaignsList]);
+
+  // 3. Matching Qualifications (full S3 catalog + personal certificates, by name or code)
+  const allMatchingQualifications = useMemo<SearchQualificationItem[]>(() => {
     if (!q) return [];
-    const certs = memberProfile?.certificates || [];
-    return certs
-      .filter((cert) => {
-        return (
-          cert.code?.toLowerCase().includes(q) ||
-          cert.name?.toLowerCase().includes(q) ||
-          cert.airframe?.toLowerCase().includes(q) ||
-          cert.description?.toLowerCase().includes(q) ||
-          cert.awardedRole?.toLowerCase().includes(q) ||
-          cert.status?.toLowerCase().includes(q)
-        );
-      })
-      .slice(0, 5);
-  }, [q, memberProfile?.certificates]);
 
-  // 3. Matching Awards & Commendations
+    const { issued, inTraining } = partitionMemberCertificates(memberProfile?.certificates);
+    const issuedIds = new Set(issued.map((c) => c.id));
+    const issuedCodes = new Set(issued.map((c) => c.code.toUpperCase()).filter(Boolean));
+    const inTrainingIds = new Set(inTraining.map((c) => c.id));
+    const inTrainingCodes = new Set(inTraining.map((c) => c.code.toUpperCase()).filter(Boolean));
+
+    const items: SearchQualificationItem[] = [];
+    const seenIds = new Set<number>();
+    const seenCodes = new Set<string>();
+
+    if (canViewQualificationsZone) {
+      for (const course of qualificationsCatalog) {
+        const codeUpper = (course.code || '').toUpperCase();
+        const isIssued =
+          issuedIds.has(course.id) || (Boolean(codeUpper) && issuedCodes.has(codeUpper));
+        const isTraining =
+          !isIssued &&
+          (inTrainingIds.has(course.id) ||
+            (Boolean(codeUpper) && inTrainingCodes.has(codeUpper)) ||
+            isQualificationTracked(course.id));
+
+        seenIds.add(course.id);
+        if (codeUpper) seenCodes.add(codeUpper);
+
+        items.push({
+          id: course.id,
+          code: course.code,
+          name: course.name,
+          airframe: course.airframe || null,
+          category: course.category || 'Qualification',
+          awardedRole: course.awardedRole || null,
+          xpValue: course.xpValue || 0,
+          status: isIssued ? 'qualified' : isTraining ? 'in_training' : 'available',
+          inCatalog: true,
+        });
+      }
+    }
+
+    for (const cert of memberProfile?.certificates || []) {
+      const codeUpper = (cert.code || '').toUpperCase();
+      if (seenIds.has(cert.id) || (codeUpper && seenCodes.has(codeUpper))) {
+        continue;
+      }
+      seenIds.add(cert.id);
+      if (codeUpper) seenCodes.add(codeUpper);
+
+      const isIssued = issuedIds.has(cert.id);
+      items.push({
+        id: cert.id,
+        code: cert.code,
+        name: cert.name,
+        airframe: cert.airframe || null,
+        category: 'Personal Certification',
+        awardedRole: cert.awardedRole || null,
+        xpValue: cert.xpValue || 0,
+        status: isIssued ? 'qualified' : 'in_training',
+        inCatalog: false,
+      });
+    }
+
+    const matched = items.filter((item) => {
+      return (
+        item.code?.toLowerCase().includes(q) ||
+        item.name?.toLowerCase().includes(q) ||
+        item.airframe?.toLowerCase().includes(q) ||
+        item.category?.toLowerCase().includes(q) ||
+        item.awardedRole?.toLowerCase().includes(q)
+      );
+    });
+
+    const rankQualification = (item: SearchQualificationItem): number => {
+      const codeLower = (item.code || '').toLowerCase();
+      const nameLower = (item.name || '').toLowerCase();
+      if (codeLower === q || nameLower === q) return 0;
+      if (codeLower.startsWith(q)) return 1;
+      if (nameLower.startsWith(q)) return 2;
+      if (codeLower.includes(q) || nameLower.includes(q)) return 3;
+      return 4;
+    };
+
+    return matched.sort((a, b) => rankQualification(a) - rankQualification(b));
+  }, [
+    q,
+    canViewQualificationsZone,
+    qualificationsCatalog,
+    memberProfile?.certificates,
+    isQualificationTracked,
+  ]);
+
+  // 4. Matching Members (Task Force roster by name / callsign)
+  const allMatchingMembers = useMemo<TaskForceMember[]>(() => {
+    if (!q || !canViewRoster) return [];
+    const matched = taskForceRoster.filter((member) => {
+      return (
+        member.name?.toLowerCase().includes(q) ||
+        member.callsign?.toLowerCase().includes(q)
+      );
+    });
+
+    const rankMember = (member: TaskForceMember): number => {
+      const callLower = (member.callsign || '').toLowerCase();
+      const nameLower = (member.name || '').toLowerCase();
+      if (callLower === q || nameLower === q) return 0;
+      if (callLower.startsWith(q) || nameLower.startsWith(q)) return 1;
+      return 2;
+    };
+
+    return matched.sort((a, b) => rankMember(a) - rankMember(b));
+  }, [q, canViewRoster, taskForceRoster]);
+
+  // 5. Matching Squadrons (by name, abbreviation/code, or nickname)
+  const allMatchingSquadrons = useMemo<SquadronDetail[]>(() => {
+    if (!q || !canViewSquadrons) return [];
+    const matched = squadronsList.filter((sq) => {
+      return (
+        sq.name?.toLowerCase().includes(q) ||
+        sq.abbreviation?.toLowerCase().includes(q) ||
+        sq.code?.toLowerCase().includes(q) ||
+        sq.nickname?.toLowerCase().includes(q)
+      );
+    });
+
+    const rankSquadron = (sq: SquadronDetail): number => {
+      const nameLower = (sq.name || '').toLowerCase();
+      const codeLower = (sq.code || '').toLowerCase();
+      const abbrLower = (sq.abbreviation || '').toLowerCase();
+      const nickLower = (sq.nickname || '').toLowerCase();
+      if (nameLower === q || codeLower === q || abbrLower === q) return 0;
+      if (nameLower.startsWith(q) || codeLower.startsWith(q) || abbrLower.startsWith(q)) return 1;
+      if (nickLower.startsWith(q)) return 2;
+      return 3;
+    };
+
+    return matched.sort((a, b) => rankSquadron(a) - rankSquadron(b));
+  }, [q, canViewSquadrons, squadronsList]);
+
+  // 6. Matching Awards & Commendations
   const matchingAwards = useMemo<MemberAward[]>(() => {
     if (!q) return [];
     const awards = memberProfile?.awards || [];
@@ -169,9 +448,9 @@ export const TopBar: React.FC<TopBarProps> = ({
       .slice(0, 4);
   }, [q, memberProfile?.awards]);
 
-  // 4. Matching Liveries
+  // 7. Matching Liveries
   const matchingLiveries = useMemo<AssetItem[]>(() => {
-    if (!isDesktop || !q) return [];
+    if (!isDesktop || !canViewAssets || !q) return [];
     return manifest.assets
       .filter((asset) => {
         if (asset.category !== 'livery') return false;
@@ -184,11 +463,11 @@ export const TopBar: React.FC<TopBarProps> = ({
         );
       })
       .slice(0, 5);
-  }, [isDesktop, q, manifest.assets]);
+  }, [isDesktop, canViewAssets, q, manifest.assets]);
 
-  // 5. Matching Technical Mods
+  // 8. Matching Technical Mods
   const matchingMods = useMemo<AssetItem[]>(() => {
-    if (!isDesktop || !q) return [];
+    if (!isDesktop || !canViewAssets || !q) return [];
     return manifest.assets
       .filter((asset) => {
         if (asset.category !== 'mod') return false;
@@ -200,9 +479,9 @@ export const TopBar: React.FC<TopBarProps> = ({
         );
       })
       .slice(0, 4);
-  }, [isDesktop, q, manifest.assets]);
+  }, [isDesktop, canViewAssets, q, manifest.assets]);
 
-  // 6. Matching Airframes
+  // 9. Matching Airframes
   const matchingAirframes = useMemo<QualifiedAirframe[]>(() => {
     if (!q) return [];
     const airframes = memberProfile?.qualifiedAirframes || [];
@@ -217,27 +496,9 @@ export const TopBar: React.FC<TopBarProps> = ({
       .slice(0, 3);
   }, [q, memberProfile?.qualifiedAirframes]);
 
-  // 7. Matching Campaigns
-  const matchingCampaigns = useMemo<CampaignItem[]>(() => {
-    if (!q) return [];
-    return campaignsList
-      .filter((camp) => {
-        return (
-          camp.name?.toLowerCase().includes(q) ||
-          camp.abbreviation?.toLowerCase().includes(q) ||
-          camp.theatre?.toLowerCase().includes(q) ||
-          camp.era?.toLowerCase().includes(q) ||
-          camp.dcsServer?.toLowerCase().includes(q) ||
-          camp.statusLabel?.toLowerCase().includes(q) ||
-          camp.descriptionSummary?.toLowerCase().includes(q)
-        );
-      })
-      .slice(0, 4);
-  }, [q, campaignsList]);
-
-  // 8. Matching S3 Training Maps & Training Missions
+  // 10. Matching S3 Training Maps & Training Missions
   const matchingTrainingMaps = useMemo<TrainingMapItem[]>(() => {
-    if (!q) return [];
+    if (!q || !canViewTrainingMaps) return [];
     return trainingMapsList
       .filter((tm) => {
         return (
@@ -248,10 +509,10 @@ export const TopBar: React.FC<TopBarProps> = ({
         );
       })
       .slice(0, 4);
-  }, [q, trainingMapsList]);
+  }, [q, canViewTrainingMaps, trainingMapsList]);
 
   const matchingTrainingSorties = useMemo<CalendarEventItem[]>(() => {
-    if (!q) return [];
+    if (!q || !canViewTrainingMissions) return [];
     return trainingSortiesList
       .filter((s) => {
         return (
@@ -264,76 +525,167 @@ export const TopBar: React.FC<TopBarProps> = ({
         );
       })
       .slice(0, 4);
-  }, [q, trainingSortiesList]);
+  }, [q, canViewTrainingMissions, trainingSortiesList]);
 
   const matchingTrainingCount =
     matchingTrainingMaps.length + matchingTrainingSorties.length;
 
   const totalMatchesCount =
-    matchingCampaigns.length +
+    allMatchingFlightPlans.length +
+    allMatchingCampaigns.length +
+    allMatchingQualifications.length +
+    allMatchingMembers.length +
+    allMatchingSquadrons.length +
     matchingTrainingCount +
-    matchingFlightPlans.length +
-    matchingCertificates.length +
     matchingAwards.length +
     matchingLiveries.length +
     matchingMods.length +
     matchingAirframes.length;
 
+  const effectiveCategoryFilter = useMemo<SearchCategoryFilter>(() => {
+    if (categoryFilter === 'all') return 'all';
+    const counts: Record<Exclude<SearchCategoryFilter, 'all'>, number> = {
+      flight_plans: allMatchingFlightPlans.length,
+      campaigns: allMatchingCampaigns.length,
+      qualifications: allMatchingQualifications.length,
+      members: allMatchingMembers.length,
+      squadrons: allMatchingSquadrons.length,
+      training: matchingTrainingCount,
+      liveries: matchingLiveries.length,
+      mods: matchingMods.length,
+      awards: matchingAwards.length,
+    };
+    if (categoryFilter === 'flight_plans' && isSearchingFlightPlans) {
+      return 'flight_plans';
+    }
+    return counts[categoryFilter] > 0 ? categoryFilter : 'all';
+  }, [
+    categoryFilter,
+    allMatchingFlightPlans.length,
+    allMatchingCampaigns.length,
+    allMatchingQualifications.length,
+    allMatchingMembers.length,
+    allMatchingSquadrons.length,
+    matchingTrainingCount,
+    matchingLiveries.length,
+    matchingMods.length,
+    matchingAwards.length,
+    isSearchingFlightPlans,
+  ]);
+
+  const visibleFlightPlans = useMemo(
+    () =>
+      allMatchingFlightPlans.slice(
+        0,
+        effectiveCategoryFilter === 'flight_plans' ? 10 : 6
+      ),
+    [allMatchingFlightPlans, effectiveCategoryFilter]
+  );
+
+  const visibleCampaigns = useMemo(
+    () =>
+      allMatchingCampaigns.slice(
+        0,
+        effectiveCategoryFilter === 'campaigns' ? 10 : 5
+      ),
+    [allMatchingCampaigns, effectiveCategoryFilter]
+  );
+
+  const visibleQualifications = useMemo(
+    () =>
+      allMatchingQualifications.slice(
+        0,
+        effectiveCategoryFilter === 'qualifications' ? 12 : 6
+      ),
+    [allMatchingQualifications, effectiveCategoryFilter]
+  );
+
+  const visibleMembers = useMemo(
+    () =>
+      allMatchingMembers.slice(
+        0,
+        effectiveCategoryFilter === 'members' ? 12 : 6
+      ),
+    [allMatchingMembers, effectiveCategoryFilter]
+  );
+
+  const visibleSquadrons = useMemo(
+    () =>
+      allMatchingSquadrons.slice(
+        0,
+        effectiveCategoryFilter === 'squadrons' ? 12 : 6
+      ),
+    [allMatchingSquadrons, effectiveCategoryFilter]
+  );
+
+  const closeAndResetSearch = () => {
+    setIsSearchOpen(false);
+    setCategoryFilter('all');
+    onSearchChange('');
+  };
+
   const handleSelectTrainingMapResult = (tm: TrainingMapItem) => {
     openTrainingMap(tm.id);
-    setIsSearchOpen(false);
-    onSearchChange('');
+    closeAndResetSearch();
   };
 
   const handleSelectTrainingSortieResult = (sortie: CalendarEventItem) => {
     openTrainingMission(sortie.id);
-    setIsSearchOpen(false);
-    onSearchChange('');
+    closeAndResetSearch();
   };
 
   const handleSelectCampaign = (camp: CampaignItem) => {
     setSelectedCampaignId(camp.id);
+    setActiveCampaignSubTab('overview');
     setActiveTab('campaigns');
-    setIsSearchOpen(false);
-    onSearchChange('');
+    closeAndResetSearch();
   };
 
   const handleSelectFlightPlan = (plan: FlightPlanSummary) => {
     setSelectedFlightPlanId(plan.id || plan.identifier);
     setActiveTab('atc');
-    setIsSearchOpen(false);
-    onSearchChange('');
+    closeAndResetSearch();
   };
 
-  const handleSelectCertificate = (cert: MemberCertificate) => {
-    setHighlightedCertId(cert.id);
-    setActiveTab('qualifications');
-    setIsSearchOpen(false);
-    onSearchChange('');
+  const handleSelectQualification = (item: SearchQualificationItem) => {
+    if (item.inCatalog && canViewQualificationsZone) {
+      setSelectedQualificationTarget(item.code || String(item.id));
+      setActiveTab('qualifications_zone');
+    } else {
+      setHighlightedCertId(item.id);
+      setActiveTab('qualifications');
+    }
+    closeAndResetSearch();
+  };
+
+  const handleSelectMember = (member: TaskForceMember) => {
+    openRosterMember(member.id);
+    closeAndResetSearch();
+  };
+
+  const handleSelectSquadron = (sq: SquadronDetail) => {
+    openSquadron(sq.id);
+    closeAndResetSearch();
   };
 
   const handleSelectAward = () => {
     setActiveTab('awards');
-    setIsSearchOpen(false);
-    onSearchChange('');
+    closeAndResetSearch();
   };
 
   const handleSelectAirframe = () => {
     setActiveTab('airframes');
-    setIsSearchOpen(false);
-    onSearchChange('');
+    closeAndResetSearch();
   };
 
   const handleSelectAsset = (asset: AssetItem) => {
     setSelectedAsset(asset);
-    setIsSearchOpen(false);
-    onSearchChange('');
+    closeAndResetSearch();
   };
 
   const handleKeyDown = (e: React.KeyboardEvent) => {
     if (e.key === 'Escape') {
-      setIsSearchOpen(false);
-      onSearchChange('');
+      closeAndResetSearch();
       searchInputRef.current?.blur();
     }
   };
@@ -400,18 +752,13 @@ export const TopBar: React.FC<TopBarProps> = ({
             }
           }}
           onKeyDown={handleKeyDown}
-          placeholder={
-            isDesktop
-              ? 'Search campaigns, flight plans, certificates, liveries, mods...'
-              : 'Search campaigns, flight plans, certs...'
-          }
+          placeholder="Search flight plans, campaigns, qualifications, members, squadrons..."
           className="w-full pl-9 sm:pl-10 pr-8 sm:pr-10 py-2 rounded-xl bg-stone-900/90 border border-stone-800 text-sm text-stone-100 placeholder:text-stone-500 focus:outline-none focus:border-amber-500/60 focus:ring-1 focus:ring-amber-500/30 transition-all font-sans"
         />
         {searchQuery ? (
           <button
             onClick={() => {
-              onSearchChange('');
-              setIsSearchOpen(false);
+              closeAndResetSearch();
             }}
             className="absolute right-2.5 top-1/2 -translate-y-1/2 text-xs text-stone-400 hover:text-stone-200 p-1"
             title="Clear search"
@@ -426,14 +773,14 @@ export const TopBar: React.FC<TopBarProps> = ({
 
         {/* Global Omnisearch Results Dropdown */}
         {isSearchOpen && q && (
-          <div className="fixed inset-x-3 top-[4.25rem] sm:absolute sm:inset-x-auto sm:left-0 sm:top-full sm:mt-2 sm:w-full sm:min-w-[520px] max-w-2xl bg-stone-950/98 backdrop-blur-xl border border-stone-800 rounded-2xl shadow-2xl shadow-stone-950/90 overflow-hidden z-50 divide-y divide-stone-800/80 animate-in fade-in zoom-in-95 duration-100">
+          <div className="fixed inset-x-3 top-[4.25rem] sm:absolute sm:inset-x-auto sm:left-0 sm:top-full sm:mt-2 sm:w-full sm:min-w-[560px] max-w-2xl bg-stone-950/98 backdrop-blur-xl border border-stone-800 rounded-2xl shadow-2xl shadow-stone-950/90 overflow-hidden z-50 divide-y divide-stone-800/80 animate-in fade-in zoom-in-95 duration-100">
             {/* Filter Tabs Header */}
             <div className="p-2.5 bg-stone-900/95 border-b border-stone-800 flex items-center justify-between gap-2 text-xs">
               <div className="flex items-center gap-1 overflow-x-auto scrollbar-none">
                 <button
                   onClick={() => setCategoryFilter('all')}
-                  className={`px-2.5 py-1 rounded-lg text-xs transition-colors flex items-center gap-1.5 ${
-                    categoryFilter === 'all'
+                  className={`px-2.5 py-1 rounded-lg text-xs transition-colors flex items-center gap-1.5 shrink-0 ${
+                    effectiveCategoryFilter === 'all'
                       ? 'bg-amber-500 text-stone-950 font-bold'
                       : 'text-stone-400 hover:text-stone-200 hover:bg-stone-800'
                   }`}
@@ -441,25 +788,85 @@ export const TopBar: React.FC<TopBarProps> = ({
                   <span>All</span>
                   <span className="text-[11px] tabular-nums opacity-75">({totalMatchesCount})</span>
                 </button>
-                {matchingCampaigns.length > 0 && (
+                {(allMatchingFlightPlans.length > 0 || isSearchingFlightPlans) && (
+                  <button
+                    onClick={() => setCategoryFilter('flight_plans')}
+                    className={`px-2.5 py-1 rounded-lg text-xs transition-colors flex items-center gap-1.5 shrink-0 ${
+                      effectiveCategoryFilter === 'flight_plans'
+                        ? 'bg-amber-500 text-stone-950 font-bold'
+                        : 'text-stone-400 hover:text-stone-200 hover:bg-stone-800'
+                    }`}
+                  >
+                    {isSearchingFlightPlans ? (
+                      <CircleNotch className="w-3 h-3 animate-spin" />
+                    ) : (
+                      <Compass className="w-3 h-3" />
+                    )}
+                    <span>Flight Plans</span>
+                    <span className="text-[11px] tabular-nums opacity-75">({allMatchingFlightPlans.length})</span>
+                  </button>
+                )}
+                {allMatchingCampaigns.length > 0 && (
                   <button
                     onClick={() => setCategoryFilter('campaigns')}
-                    className={`px-2.5 py-1 rounded-lg text-xs transition-colors flex items-center gap-1.5 ${
-                      categoryFilter === 'campaigns'
+                    className={`px-2.5 py-1 rounded-lg text-xs transition-colors flex items-center gap-1.5 shrink-0 ${
+                      effectiveCategoryFilter === 'campaigns'
                         ? 'bg-amber-500 text-stone-950 font-bold'
                         : 'text-stone-400 hover:text-stone-200 hover:bg-stone-800'
                     }`}
                   >
                     <Crosshair className="w-3 h-3" />
                     <span>Campaigns</span>
-                    <span className="text-[11px] tabular-nums opacity-75">({matchingCampaigns.length})</span>
+                    <span className="text-[11px] tabular-nums opacity-75">({allMatchingCampaigns.length})</span>
+                  </button>
+                )}
+                {allMatchingQualifications.length > 0 && (
+                  <button
+                    onClick={() => setCategoryFilter('qualifications')}
+                    className={`px-2.5 py-1 rounded-lg text-xs transition-colors flex items-center gap-1.5 shrink-0 ${
+                      effectiveCategoryFilter === 'qualifications'
+                        ? 'bg-amber-500 text-stone-950 font-bold'
+                        : 'text-stone-400 hover:text-stone-200 hover:bg-stone-800'
+                    }`}
+                  >
+                    <Certificate className="w-3 h-3" />
+                    <span>Qualifications</span>
+                    <span className="text-[11px] tabular-nums opacity-75">({allMatchingQualifications.length})</span>
+                  </button>
+                )}
+                {allMatchingMembers.length > 0 && (
+                  <button
+                    onClick={() => setCategoryFilter('members')}
+                    className={`px-2.5 py-1 rounded-lg text-xs transition-colors flex items-center gap-1.5 shrink-0 ${
+                      effectiveCategoryFilter === 'members'
+                        ? 'bg-amber-500 text-stone-950 font-bold'
+                        : 'text-stone-400 hover:text-stone-200 hover:bg-stone-800'
+                    }`}
+                  >
+                    <Users className="w-3 h-3" />
+                    <span>Members</span>
+                    <span className="text-[11px] tabular-nums opacity-75">({allMatchingMembers.length})</span>
+                  </button>
+                )}
+                {allMatchingSquadrons.length > 0 && (
+                  <button
+                    onClick={() => setCategoryFilter('squadrons')}
+                    className={`px-2.5 py-1 rounded-lg text-xs transition-colors flex items-center gap-1.5 shrink-0 ${
+                      effectiveCategoryFilter === 'squadrons'
+                        ? 'bg-amber-500 text-stone-950 font-bold'
+                        : 'text-stone-400 hover:text-stone-200 hover:bg-stone-800'
+                    }`}
+                  >
+                    <UsersFour className="w-3 h-3" />
+                    <span>Squadrons</span>
+                    <span className="text-[11px] tabular-nums opacity-75">({allMatchingSquadrons.length})</span>
                   </button>
                 )}
                 {matchingTrainingCount > 0 && (
                   <button
                     onClick={() => setCategoryFilter('training')}
-                    className={`px-2.5 py-1 rounded-lg text-xs transition-colors flex items-center gap-1.5 ${
-                      categoryFilter === 'training'
+                    className={`px-2.5 py-1 rounded-lg text-xs transition-colors flex items-center gap-1.5 shrink-0 ${
+                      effectiveCategoryFilter === 'training'
                         ? 'bg-sky-500 text-stone-950 font-bold'
                         : 'text-stone-400 hover:text-stone-200 hover:bg-stone-800'
                     }`}
@@ -469,39 +876,11 @@ export const TopBar: React.FC<TopBarProps> = ({
                     <span className="text-[11px] tabular-nums opacity-75">({matchingTrainingCount})</span>
                   </button>
                 )}
-                {matchingFlightPlans.length > 0 && (
-                  <button
-                    onClick={() => setCategoryFilter('flight_plans')}
-                    className={`px-2.5 py-1 rounded-lg text-xs transition-colors flex items-center gap-1.5 ${
-                      categoryFilter === 'flight_plans'
-                        ? 'bg-amber-500 text-stone-950 font-bold'
-                        : 'text-stone-400 hover:text-stone-200 hover:bg-stone-800'
-                    }`}
-                  >
-                    <Compass className="w-3 h-3" />
-                    <span>Flight Plans</span>
-                    <span className="text-[11px] tabular-nums opacity-75">({matchingFlightPlans.length})</span>
-                  </button>
-                )}
-                {matchingCertificates.length > 0 && (
-                  <button
-                    onClick={() => setCategoryFilter('certificates')}
-                    className={`px-2.5 py-1 rounded-lg text-xs transition-colors flex items-center gap-1.5 ${
-                      categoryFilter === 'certificates'
-                        ? 'bg-amber-500 text-stone-950 font-bold'
-                        : 'text-stone-400 hover:text-stone-200 hover:bg-stone-800'
-                    }`}
-                  >
-                    <Certificate className="w-3 h-3" />
-                    <span>Certs</span>
-                    <span className="text-[11px] tabular-nums opacity-75">({matchingCertificates.length})</span>
-                  </button>
-                )}
                 {matchingLiveries.length > 0 && (
                   <button
                     onClick={() => setCategoryFilter('liveries')}
-                    className={`px-2.5 py-1 rounded-lg text-xs transition-colors flex items-center gap-1.5 ${
-                      categoryFilter === 'liveries'
+                    className={`px-2.5 py-1 rounded-lg text-xs transition-colors flex items-center gap-1.5 shrink-0 ${
+                      effectiveCategoryFilter === 'liveries'
                         ? 'bg-amber-500 text-stone-950 font-bold'
                         : 'text-stone-400 hover:text-stone-200 hover:bg-stone-800'
                     }`}
@@ -514,8 +893,8 @@ export const TopBar: React.FC<TopBarProps> = ({
                 {matchingMods.length > 0 && (
                   <button
                     onClick={() => setCategoryFilter('mods')}
-                    className={`px-2.5 py-1 rounded-lg text-xs transition-colors flex items-center gap-1.5 ${
-                      categoryFilter === 'mods'
+                    className={`px-2.5 py-1 rounded-lg text-xs transition-colors flex items-center gap-1.5 shrink-0 ${
+                      effectiveCategoryFilter === 'mods'
                         ? 'bg-amber-500 text-stone-950 font-bold'
                         : 'text-stone-400 hover:text-stone-200 hover:bg-stone-800'
                     }`}
@@ -525,29 +904,117 @@ export const TopBar: React.FC<TopBarProps> = ({
                     <span className="text-[11px] tabular-nums opacity-75">({matchingMods.length})</span>
                   </button>
                 )}
+                {matchingAwards.length > 0 && (
+                  <button
+                    onClick={() => setCategoryFilter('awards')}
+                    className={`px-2.5 py-1 rounded-lg text-xs transition-colors flex items-center gap-1.5 shrink-0 ${
+                      effectiveCategoryFilter === 'awards'
+                        ? 'bg-amber-500 text-stone-950 font-bold'
+                        : 'text-stone-400 hover:text-stone-200 hover:bg-stone-800'
+                    }`}
+                  >
+                    <Medal className="w-3 h-3" />
+                    <span>Awards</span>
+                    <span className="text-[11px] tabular-nums opacity-75">({matchingAwards.length})</span>
+                  </button>
+                )}
               </div>
               <span className="text-xs text-stone-500 tabular-nums shrink-0 hidden sm:inline">
-                {totalMatchesCount} result{totalMatchesCount === 1 ? '' : 's'}
+                {isSearchingFlightPlans && totalMatchesCount === 0
+                  ? 'Searching...'
+                  : `${totalMatchesCount} result${totalMatchesCount === 1 ? '' : 's'}`}
               </span>
             </div>
 
             {/* Scrollable Results List */}
             <div className="max-h-[460px] overflow-y-auto divide-y divide-stone-800/80 bg-stone-950/90">
               {totalMatchesCount === 0 ? (
-                <div className="py-10 px-6 text-center space-y-2">
-                  <MagnifyingGlass className="w-8 h-8 text-stone-600 mx-auto" />
-                  <p className="text-sm font-semibold text-stone-300">
-                    No results found for &ldquo;{searchQuery}&rdquo;
-                  </p>
-                  <p className="text-xs text-stone-500 max-w-sm mx-auto">
-                    Try searching by callsign (e.g. CHEVY, TARCAP), FP ID (e.g. FP-B7K9Q), certificate code (e.g. TQC), airframe (e.g. F/A-18C, F-16C), or livery/mod name.
-                  </p>
-                </div>
+                isSearchingFlightPlans ? (
+                  <div className="py-10 px-6 text-center space-y-2">
+                    <CircleNotch className="w-7 h-7 text-amber-400 mx-auto animate-spin" />
+                    <p className="text-sm font-semibold text-stone-300">
+                      Searching flight plans for &ldquo;{searchQuery}&rdquo;...
+                    </p>
+                  </div>
+                ) : (
+                  <div className="py-10 px-6 text-center space-y-2">
+                    <MagnifyingGlass className="w-8 h-8 text-stone-600 mx-auto" />
+                    <p className="text-sm font-semibold text-stone-300">
+                      No results found for &ldquo;{searchQuery}&rdquo;
+                    </p>
+                    <p className="text-xs text-stone-500 max-w-md mx-auto">
+                      Try searching by flight plan name or ID (e.g. FP-B7K9Q, 42), campaign name, qualification name or code (e.g. TQC), member name, or squadron name.
+                    </p>
+                  </div>
+                )
               ) : (
                 <>
+                  {/* Category: Flight Plans */}
+                  {(effectiveCategoryFilter === 'all' || effectiveCategoryFilter === 'flight_plans') &&
+                    visibleFlightPlans.length > 0 && (
+                      <div className="p-2 space-y-1">
+                        <div className="px-2 py-1 text-[11px] font-semibold uppercase tracking-wider text-amber-400/90 flex items-center justify-between">
+                          <span className="flex items-center gap-1.5">
+                            <Compass className="w-3.5 h-3.5 text-amber-400" />
+                            <span>Flight Plans</span>
+                          </span>
+                          <span className="text-stone-500 tabular-nums">
+                            {allMatchingFlightPlans.length} match{allMatchingFlightPlans.length === 1 ? '' : 'es'}
+                          </span>
+                        </div>
+                        {visibleFlightPlans.map((plan) => (
+                          <div
+                            key={plan.id || plan.identifier}
+                            onClick={() => handleSelectFlightPlan(plan)}
+                            className="group p-2.5 rounded-xl hover:bg-stone-900/90 cursor-pointer transition-all flex items-center justify-between gap-3 border border-transparent hover:border-amber-500/30"
+                          >
+                            <div className="flex items-center gap-3 min-w-0">
+                              <div className="w-9 h-9 rounded-xl bg-amber-500/10 border border-amber-500/30 flex items-center justify-center shrink-0 text-amber-400 group-hover:scale-105 transition-transform">
+                                <AirplaneTilt className="w-5 h-5" />
+                              </div>
+                              <div className="min-w-0">
+                                <div className="flex items-center gap-2">
+                                  <span className="font-mono text-xs font-bold text-amber-300 bg-stone-900 px-1.5 py-0.5 rounded border border-stone-800 shrink-0">
+                                    #{plan.identifier}
+                                  </span>
+                                  {plan.id !== undefined && plan.id !== null && (
+                                    <span className="font-mono text-[11px] text-stone-500 shrink-0">
+                                      ID {plan.id}
+                                    </span>
+                                  )}
+                                  <h4 className="text-sm font-semibold text-stone-100 truncate group-hover:text-amber-300 transition-colors">
+                                    {plan.callsign || plan.name}
+                                    {plan.name && plan.callsign && plan.name !== plan.callsign
+                                      ? ` (${plan.name})`
+                                      : ''}
+                                  </h4>
+                                  {plan.is_filed ? (
+                                    <span className="px-1.5 py-0.5 rounded text-[11px] font-bold bg-emerald-500/20 text-emerald-400 border border-emerald-500/30 shrink-0">
+                                      FILED
+                                    </span>
+                                  ) : (
+                                    <span className="px-1.5 py-0.5 rounded text-[11px] text-stone-400 bg-stone-900 border border-stone-800 shrink-0">
+                                      DRAFT
+                                    </span>
+                                  )}
+                                </div>
+                                <p className="text-xs text-stone-400 truncate mt-0.5 font-mono">
+                                  {plan.airframe?.name || 'Aircraft'} &bull; {plan.departure_airfield || 'DEP'} ➔ {plan.destination_airfield || 'ARR'}
+                                </p>
+                              </div>
+                            </div>
+                            <div className="flex items-center gap-1.5 text-xs text-stone-500 group-hover:text-amber-400 shrink-0">
+                              <span className="hidden sm:inline text-xs font-medium">Open Plan</span>
+                              <ArrowRight className="w-3.5 h-3.5" />
+                            </div>
+                          </div>
+                        ))}
+                      </div>
+                    )}
+
                   {/* Category: Campaigns */}
-                  {(categoryFilter === 'all' || categoryFilter === 'campaigns') &&
-                    matchingCampaigns.length > 0 && (
+                  {(effectiveCategoryFilter === 'all' || effectiveCategoryFilter === 'campaigns') &&
+                    visibleCampaigns.length > 0 && (
                       <div className="p-2 space-y-1">
                         <div className="px-2 py-1 text-[11px] font-semibold uppercase tracking-wider text-amber-400/90 flex items-center justify-between">
                           <span className="flex items-center gap-1.5">
@@ -555,10 +1022,10 @@ export const TopBar: React.FC<TopBarProps> = ({
                             <span>Operations // Campaigns</span>
                           </span>
                           <span className="text-stone-500 tabular-nums">
-                            {matchingCampaigns.length} match{matchingCampaigns.length === 1 ? '' : 'es'}
+                            {allMatchingCampaigns.length} match{allMatchingCampaigns.length === 1 ? '' : 'es'}
                           </span>
                         </div>
-                        {matchingCampaigns.map((camp) => (
+                        {visibleCampaigns.map((camp) => (
                           <div
                             key={camp.id}
                             onClick={() => handleSelectCampaign(camp)}
@@ -573,7 +1040,7 @@ export const TopBar: React.FC<TopBarProps> = ({
                                   <h4 className="text-sm font-semibold text-stone-100 truncate group-hover:text-amber-300 transition-colors">
                                     {camp.name}
                                   </h4>
-                                  <span className="px-1.5 py-0.5 rounded text-[11px] font-medium bg-stone-900 border border-stone-800 text-amber-300">
+                                  <span className="px-1.5 py-0.5 rounded text-[11px] font-medium bg-stone-900 border border-stone-800 text-amber-300 shrink-0">
                                     {camp.statusLabel}
                                   </span>
                                 </div>
@@ -591,8 +1058,217 @@ export const TopBar: React.FC<TopBarProps> = ({
                       </div>
                     )}
 
+                  {/* Category: Qualifications & Certifications */}
+                  {(effectiveCategoryFilter === 'all' || effectiveCategoryFilter === 'qualifications') &&
+                    visibleQualifications.length > 0 && (
+                      <div className="p-2 space-y-1">
+                        <div className="px-2 py-1 text-[11px] font-semibold uppercase tracking-wider text-amber-400/90 flex items-center justify-between">
+                          <span className="flex items-center gap-1.5">
+                            <Certificate className="w-3.5 h-3.5 text-amber-400" />
+                            <span>Qualifications &amp; Certifications</span>
+                          </span>
+                          <span className="text-stone-500 tabular-nums">
+                            {allMatchingQualifications.length} match{allMatchingQualifications.length === 1 ? '' : 'es'}
+                          </span>
+                        </div>
+                        {visibleQualifications.map((qual) => (
+                          <div
+                            key={`${qual.id}-${qual.code}`}
+                            onClick={() => handleSelectQualification(qual)}
+                            className="group p-2.5 rounded-xl hover:bg-stone-900/90 cursor-pointer transition-all flex items-center justify-between gap-3 border border-transparent hover:border-amber-500/30"
+                          >
+                            <div className="flex items-center gap-3 min-w-0">
+                              <div
+                                className={`w-9 h-9 rounded-xl border flex items-center justify-center shrink-0 group-hover:scale-105 transition-transform ${
+                                  qual.status === 'qualified'
+                                    ? 'bg-emerald-500/10 border-emerald-500/30 text-emerald-400'
+                                    : qual.status === 'in_training'
+                                    ? 'bg-sky-500/10 border-sky-500/30 text-sky-400'
+                                    : 'bg-amber-500/10 border-amber-500/30 text-amber-400'
+                                }`}
+                              >
+                                <Certificate className="w-5 h-5" />
+                              </div>
+                              <div className="min-w-0">
+                                <div className="flex items-center gap-2">
+                                  {qual.code && (
+                                    <span className="font-mono text-xs font-bold text-amber-300 bg-stone-900 px-1.5 py-0.5 rounded border border-stone-800 shrink-0">
+                                      {qual.code}
+                                    </span>
+                                  )}
+                                  <h4 className="text-sm font-semibold text-stone-100 truncate group-hover:text-amber-300 transition-colors">
+                                    {qual.name}
+                                  </h4>
+                                  {qual.status === 'qualified' && (
+                                    <span className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded-full text-[11px] font-bold bg-emerald-500/20 text-emerald-400 border border-emerald-500/30 shrink-0">
+                                      <CheckCircle className="w-3 h-3" />
+                                      <span>QUALIFIED</span>
+                                    </span>
+                                  )}
+                                  {qual.status === 'in_training' && (
+                                    <span className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded-full text-[11px] font-bold bg-sky-500/15 text-sky-300 border border-sky-500/30 shrink-0">
+                                      <span>IN TRAINING</span>
+                                    </span>
+                                  )}
+                                </div>
+                                <p className="text-xs text-stone-400 truncate mt-0.5">
+                                  {qual.airframe || qual.category} &bull; +{qual.xpValue || 0} XP
+                                  {qual.awardedRole ? ` • Role: ${qual.awardedRole}` : ''}
+                                </p>
+                              </div>
+                            </div>
+                            <div className="flex items-center gap-1.5 text-xs text-stone-500 group-hover:text-amber-400 shrink-0">
+                              <span className="hidden sm:inline text-xs font-medium">
+                                {qual.inCatalog && canViewQualificationsZone ? 'Open Syllabus' : 'View Dossier'}
+                              </span>
+                              <ArrowRight className="w-3.5 h-3.5" />
+                            </div>
+                          </div>
+                        ))}
+                      </div>
+                    )}
+
+                  {/* Category: Task Force Members */}
+                  {(effectiveCategoryFilter === 'all' || effectiveCategoryFilter === 'members') &&
+                    visibleMembers.length > 0 && (
+                      <div className="p-2 space-y-1">
+                        <div className="px-2 py-1 text-[11px] font-semibold uppercase tracking-wider text-amber-400/90 flex items-center justify-between">
+                          <span className="flex items-center gap-1.5">
+                            <Users className="w-3.5 h-3.5 text-amber-400" />
+                            <span>S1 // Members</span>
+                          </span>
+                          <span className="text-stone-500 tabular-nums">
+                            {allMatchingMembers.length} match{allMatchingMembers.length === 1 ? '' : 'es'}
+                          </span>
+                        </div>
+                        {visibleMembers.map((member) => (
+                          <div
+                            key={member.id}
+                            onClick={() => handleSelectMember(member)}
+                            className="group p-2.5 rounded-xl hover:bg-stone-900/90 cursor-pointer transition-all flex items-center justify-between gap-3 border border-transparent hover:border-amber-500/30"
+                          >
+                            <div className="flex items-center gap-3 min-w-0">
+                              <AvatarImage
+                                src={member.avatar}
+                                alt={member.callsign}
+                                className="w-9 h-9 rounded-xl object-cover border border-stone-800 shrink-0"
+                                fallback={
+                                  <div className="w-9 h-9 rounded-xl bg-stone-900 border border-stone-800 flex items-center justify-center font-display font-bold text-xs text-amber-400 shrink-0">
+                                    {(member.callsign || member.name || 'AV').slice(0, 2).toUpperCase()}
+                                  </div>
+                                }
+                              />
+                              <div className="min-w-0">
+                                <div className="flex items-center gap-2">
+                                  <h4 className="text-sm font-semibold text-stone-100 truncate group-hover:text-amber-300 transition-colors">
+                                    {member.callsign || member.name}
+                                  </h4>
+                                  <span className="font-mono text-[11px] font-bold text-amber-300 bg-stone-900 px-1.5 py-0.5 rounded border border-stone-800 shrink-0">
+                                    {member.grade}
+                                  </span>
+                                  <span
+                                    className={`px-1.5 py-0.5 rounded text-[11px] font-bold uppercase shrink-0 ${
+                                      member.isCore
+                                        ? 'bg-amber-500/15 text-amber-300 border border-amber-500/30'
+                                        : 'bg-stone-900 text-stone-400 border border-stone-800'
+                                    }`}
+                                  >
+                                    {member.isCore ? 'CORE' : 'Community'}
+                                  </span>
+                                </div>
+                                <p className="text-xs text-stone-400 truncate mt-0.5">
+                                  {[
+                                    member.squadronAbbreviation || member.squadron || 'Task Force',
+                                    member.position,
+                                    member.primaryAirframe,
+                                  ]
+                                    .filter(Boolean)
+                                    .join(' • ')}
+                                </p>
+                              </div>
+                            </div>
+                            <div className="flex items-center gap-1.5 text-xs text-stone-500 group-hover:text-amber-400 shrink-0">
+                              <span className="hidden sm:inline text-xs font-medium">View Dossier</span>
+                              <ArrowRight className="w-3.5 h-3.5" />
+                            </div>
+                          </div>
+                        ))}
+                      </div>
+                    )}
+
+                  {/* Category: Squadrons */}
+                  {(effectiveCategoryFilter === 'all' || effectiveCategoryFilter === 'squadrons') &&
+                    visibleSquadrons.length > 0 && (
+                      <div className="p-2 space-y-1">
+                        <div className="px-2 py-1 text-[11px] font-semibold uppercase tracking-wider text-amber-400/90 flex items-center justify-between">
+                          <span className="flex items-center gap-1.5">
+                            <UsersFour className="w-3.5 h-3.5 text-amber-400" />
+                            <span>S1 // Squadrons</span>
+                          </span>
+                          <span className="text-stone-500 tabular-nums">
+                            {allMatchingSquadrons.length} match{allMatchingSquadrons.length === 1 ? '' : 'es'}
+                          </span>
+                        </div>
+                        {visibleSquadrons.map((sq) => (
+                          <div
+                            key={sq.id || sq.code}
+                            onClick={() => handleSelectSquadron(sq)}
+                            className="group p-2.5 rounded-xl hover:bg-stone-900/90 cursor-pointer transition-all flex items-center justify-between gap-3 border border-transparent hover:border-amber-500/30"
+                          >
+                            <div className="flex items-center gap-3 min-w-0">
+                              <div className="w-9 h-9 rounded-xl bg-stone-900 border border-stone-800 p-1 flex items-center justify-center shrink-0">
+                                {sq.emblemUrl ? (
+                                  <img
+                                    src={sq.emblemUrl}
+                                    alt={sq.name}
+                                    onError={(e) => {
+                                      const target = e.currentTarget;
+                                      if (
+                                        target.src !==
+                                        'https://cdn.globaltaskforceoverlord.org/GTFO-Logo.png'
+                                      ) {
+                                        target.src =
+                                          'https://cdn.globaltaskforceoverlord.org/GTFO-Logo.png';
+                                      }
+                                    }}
+                                    className="max-h-full max-w-full object-contain"
+                                  />
+                                ) : (
+                                  <AirplaneTilt className="w-5 h-5 text-amber-400" />
+                                )}
+                              </div>
+                              <div className="min-w-0">
+                                <div className="flex items-center gap-2">
+                                  {(sq.abbreviation || sq.code) && (
+                                    <span className="font-mono text-xs font-bold text-amber-300 bg-stone-900 px-1.5 py-0.5 rounded border border-stone-800 shrink-0">
+                                      {sq.abbreviation || sq.code}
+                                    </span>
+                                  )}
+                                  <h4 className="text-sm font-semibold text-stone-100 truncate group-hover:text-amber-300 transition-colors">
+                                    {sq.name}
+                                  </h4>
+                                  {sq.nickname && (
+                                    <span className="text-xs text-amber-400/90 truncate hidden sm:inline">
+                                      &ldquo;{sq.nickname}&rdquo;
+                                    </span>
+                                  )}
+                                </div>
+                                <p className="text-xs text-stone-400 truncate mt-0.5">
+                                  {[sq.primaryAirframe, sq.role].filter(Boolean).join(' • ')}
+                                </p>
+                              </div>
+                            </div>
+                            <div className="flex items-center gap-1.5 text-xs text-stone-500 group-hover:text-amber-400 shrink-0">
+                              <span className="hidden sm:inline text-xs font-medium">Inspect</span>
+                              <ArrowRight className="w-3.5 h-3.5" />
+                            </div>
+                          </div>
+                        ))}
+                      </div>
+                    )}
+
                   {/* Category: S3 Training (Maps & Missions) */}
-                  {(categoryFilter === 'all' || categoryFilter === 'training') &&
+                  {(effectiveCategoryFilter === 'all' || effectiveCategoryFilter === 'training') &&
                     matchingTrainingCount > 0 && (
                       <div className="p-2 space-y-1">
                         <div className="px-2 py-1 text-[11px] font-semibold uppercase tracking-wider text-sky-400/90 flex items-center justify-between">
@@ -669,128 +1345,8 @@ export const TopBar: React.FC<TopBarProps> = ({
                       </div>
                     )}
 
-                  {/* Category: Flight Plans */}
-                  {(categoryFilter === 'all' || categoryFilter === 'flight_plans') &&
-                    matchingFlightPlans.length > 0 && (
-                      <div className="p-2 space-y-1">
-                        <div className="px-2 py-1 text-[11px] font-semibold uppercase tracking-wider text-amber-400/90 flex items-center justify-between">
-                          <span className="flex items-center gap-1.5">
-                            <Compass className="w-3.5 h-3.5 text-amber-400" />
-                            <span>Flight Plans</span>
-                          </span>
-                          <span className="text-stone-500 tabular-nums">{matchingFlightPlans.length} match{matchingFlightPlans.length === 1 ? '' : 'es'}</span>
-                        </div>
-                        {matchingFlightPlans.map((plan) => (
-                          <div
-                            key={plan.id || plan.identifier}
-                            onClick={() => handleSelectFlightPlan(plan)}
-                            className="group p-2.5 rounded-xl hover:bg-stone-900/90 cursor-pointer transition-all flex items-center justify-between gap-3 border border-transparent hover:border-amber-500/30"
-                          >
-                            <div className="flex items-center gap-3 min-w-0">
-                              <div className="w-9 h-9 rounded-xl bg-amber-500/10 border border-amber-500/30 flex items-center justify-center shrink-0 text-amber-400 group-hover:scale-105 transition-transform">
-                                <AirplaneTilt className="w-5 h-5" />
-                              </div>
-                              <div className="min-w-0">
-                                <div className="flex items-center gap-2">
-                                  <span className="font-mono text-xs font-bold text-amber-300 bg-stone-900 px-1.5 py-0.5 rounded border border-stone-800">
-                                    #{plan.identifier}
-                                  </span>
-                                  <h4 className="text-sm font-semibold text-stone-100 truncate group-hover:text-amber-300 transition-colors">
-                                    {plan.callsign} {plan.name && plan.name !== plan.callsign ? `(${plan.name})` : ''}
-                                  </h4>
-                                  {plan.is_filed ? (
-                                    <span className="px-1.5 py-0.5 rounded text-[11px] font-bold bg-emerald-500/20 text-emerald-400 border border-emerald-500/30">
-                                      FILED
-                                    </span>
-                                  ) : (
-                                    <span className="px-1.5 py-0.5 rounded text-[11px] text-stone-400 bg-stone-900 border border-stone-800">
-                                      DRAFT
-                                    </span>
-                                  )}
-                                </div>
-                                <p className="text-xs text-stone-400 truncate mt-0.5 font-mono">
-                                  {plan.airframe?.name || 'Aircraft'} • {plan.departure_airfield || 'DEP'} ➔ {plan.destination_airfield || 'ARR'}
-                                </p>
-                              </div>
-                            </div>
-                            <div className="flex items-center gap-1.5 text-xs text-stone-500 group-hover:text-amber-400 shrink-0">
-                              <span className="hidden sm:inline text-xs font-medium">Open Plan</span>
-                              <ArrowRight className="w-3.5 h-3.5" />
-                            </div>
-                          </div>
-                        ))}
-                      </div>
-                    )}
-
-                  {/* Category: Certificates & Qualifications */}
-                  {(categoryFilter === 'all' || categoryFilter === 'certificates') &&
-                    matchingCertificates.length > 0 && (
-                      <div className="p-2 space-y-1">
-                        <div className="px-2 py-1 text-[11px] font-semibold uppercase tracking-wider text-amber-400/90 flex items-center justify-between">
-                          <span className="flex items-center gap-1.5">
-                            <Certificate className="w-3.5 h-3.5 text-amber-400" />
-                            <span>Certifications &amp; Credentials</span>
-                          </span>
-                          <span className="text-stone-500 tabular-nums">{matchingCertificates.length} match{matchingCertificates.length === 1 ? '' : 'es'}</span>
-                        </div>
-                        {matchingCertificates.map((cert) => {
-                          const issued = isCertificateIssued(cert);
-                          return (
-                            <div
-                              key={cert.id}
-                              onClick={() => handleSelectCertificate(cert)}
-                              className="group p-2.5 rounded-xl hover:bg-stone-900/90 cursor-pointer transition-all flex items-center justify-between gap-3 border border-transparent hover:border-amber-500/30"
-                            >
-                              <div className="flex items-center gap-3 min-w-0">
-                                <div
-                                  className={`w-9 h-9 rounded-xl border flex items-center justify-center shrink-0 group-hover:scale-105 transition-transform ${
-                                    issued
-                                      ? 'bg-emerald-500/10 border-emerald-500/30 text-emerald-400'
-                                      : 'bg-sky-500/10 border-sky-500/30 text-sky-400'
-                                  }`}
-                                >
-                                  <Certificate className="w-5 h-5" />
-                                </div>
-                                <div className="min-w-0">
-                                  <div className="flex items-center gap-2">
-                                    <span className="font-mono text-xs font-bold text-amber-300 bg-stone-900 px-1.5 py-0.5 rounded border border-stone-800">
-                                      {cert.code}
-                                    </span>
-                                    <h4 className="text-sm font-semibold text-stone-100 truncate group-hover:text-amber-300 transition-colors">
-                                      {cert.name}
-                                    </h4>
-                                    {issued ? (
-                                      <span className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded-full text-[11px] font-bold bg-emerald-500/20 text-emerald-400 border border-emerald-500/30">
-                                        <CheckCircle className="w-3 h-3" />
-                                        <span>QUALIFIED</span>
-                                      </span>
-                                    ) : (
-                                      <span className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded-full text-[11px] font-bold bg-sky-500/15 text-sky-300 border border-sky-500/30">
-                                        <span>IN TRAINING</span>
-                                      </span>
-                                    )}
-                                  </div>
-                                  <p className="text-xs text-stone-400 truncate mt-0.5">
-                                    {cert.airframe} •{' '}
-                                    {issued
-                                      ? `+${cert.xpValue || 0} XP`
-                                      : `Target: +${cert.xpValue || 0} XP (Not yet qualified)`}{' '}
-                                    {cert.awardedRole ? `• Role: ${cert.awardedRole}` : ''}
-                                  </p>
-                                </div>
-                              </div>
-                              <div className="flex items-center gap-1.5 text-xs text-stone-500 group-hover:text-amber-400 shrink-0">
-                                <span className="hidden sm:inline text-xs font-medium">View Dossier</span>
-                                <ArrowRight className="w-3.5 h-3.5" />
-                              </div>
-                            </div>
-                          );
-                        })}
-                      </div>
-                    )}
-
                   {/* Category: Liveries & Skins */}
-                  {(categoryFilter === 'all' || categoryFilter === 'liveries') &&
+                  {(effectiveCategoryFilter === 'all' || effectiveCategoryFilter === 'liveries') &&
                     matchingLiveries.length > 0 && (
                       <div className="p-2 space-y-1">
                         <div className="px-2 py-1 text-[11px] font-semibold uppercase tracking-wider text-amber-400/90 flex items-center justify-between">
@@ -842,7 +1398,7 @@ export const TopBar: React.FC<TopBarProps> = ({
                     )}
 
                   {/* Category: Technical Mods */}
-                  {(categoryFilter === 'all' || categoryFilter === 'mods') &&
+                  {(effectiveCategoryFilter === 'all' || effectiveCategoryFilter === 'mods') &&
                     matchingMods.length > 0 && (
                       <div className="p-2 space-y-1">
                         <div className="px-2 py-1 text-[11px] font-semibold uppercase tracking-wider text-amber-400/90 flex items-center justify-between">
@@ -886,7 +1442,7 @@ export const TopBar: React.FC<TopBarProps> = ({
                     )}
 
                   {/* Category: Awards & Medals */}
-                  {(categoryFilter === 'all' || categoryFilter === 'awards') &&
+                  {(effectiveCategoryFilter === 'all' || effectiveCategoryFilter === 'awards') &&
                     matchingAwards.length > 0 && (
                       <div className="p-2 space-y-1">
                         <div className="px-2 py-1 text-[11px] font-semibold uppercase tracking-wider text-amber-400/90 flex items-center justify-between">
@@ -930,7 +1486,7 @@ export const TopBar: React.FC<TopBarProps> = ({
                     )}
 
                   {/* Category: Airframes */}
-                  {categoryFilter === 'all' && matchingAirframes.length > 0 && (
+                  {effectiveCategoryFilter === 'all' && matchingAirframes.length > 0 && (
                     <div className="p-2 space-y-1">
                       <div className="px-2 py-1 text-[11px] font-semibold uppercase tracking-wider text-amber-400/90 flex items-center justify-between">
                         <span className="flex items-center gap-1.5">

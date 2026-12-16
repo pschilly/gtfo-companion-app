@@ -528,29 +528,56 @@ export const AtcView: React.FC = () => {
     return sortPlans(matched, sortMode);
   }, [currentPlans, searchQuery, selectedAirframe, selectedSquadron, sortMode]);
 
-  // Selected plan summary
-  const activeSummary: FlightPlanSummary | undefined = useMemo(() => {
+  // Selected plan summary (supports direct ID / identifier deep-selection beyond cached lists)
+  const hasExplicitSelection =
+    selectedPlanId !== '' && selectedPlanId !== null && selectedPlanId !== undefined;
+
+  const matchedSummary: FlightPlanSummary | undefined = useMemo(() => {
+    if (!hasExplicitSelection) return undefined;
     return (
       filteredPlans.find((p) => isPlanMatch(p, selectedPlanId)) ||
       currentPlans.find((p) => isPlanMatch(p, selectedPlanId)) ||
       memberFlightPlans.find((p) => isPlanMatch(p, selectedPlanId)) ||
       filedFlightPlans.find((p) => isPlanMatch(p, selectedPlanId)) ||
-      activeSortieFlightPlans.find((p) => isPlanMatch(p, selectedPlanId)) ||
-      filteredPlans[0] ||
-      currentPlans[0]
+      activeSortieFlightPlans.find((p) => isPlanMatch(p, selectedPlanId))
     );
   }, [
-    currentPlans,
+    hasExplicitSelection,
     filteredPlans,
+    currentPlans,
     memberFlightPlans,
     filedFlightPlans,
     activeSortieFlightPlans,
     selectedPlanId,
   ]);
 
-  // Fetch full details whenever the active selected plan changes
+  const targetPlanKey: string | number | null = useMemo(() => {
+    if (matchedSummary) {
+      return matchedSummary.id || matchedSummary.identifier;
+    }
+    if (hasExplicitSelection) {
+      return selectedPlanId;
+    }
+    const firstPlan = filteredPlans[0] || currentPlans[0];
+    return firstPlan ? firstPlan.id || firstPlan.identifier : null;
+  }, [matchedSummary, hasExplicitSelection, selectedPlanId, filteredPlans, currentPlans]);
+
+  const activeSummary: FlightPlanSummary | undefined = useMemo(() => {
+    if (matchedSummary) {
+      return matchedSummary;
+    }
+    if (selectedDetail && targetPlanKey !== null && isPlanMatch(selectedDetail, targetPlanKey)) {
+      return selectedDetail;
+    }
+    if (!hasExplicitSelection) {
+      return filteredPlans[0] || currentPlans[0];
+    }
+    return undefined;
+  }, [matchedSummary, selectedDetail, targetPlanKey, hasExplicitSelection, filteredPlans, currentPlans]);
+
+  // Fetch full details whenever the target selected plan changes
   useEffect(() => {
-    if (!activeSummary) {
+    if (targetPlanKey === null || targetPlanKey === '') {
       setSelectedDetail(null);
       return;
     }
@@ -563,7 +590,7 @@ export const AtcView: React.FC = () => {
       setKneeboardExportResult(null);
       setHasExportedKneeboard(false);
       try {
-        const detail = await loadFlightPlanDetail(activeSummary.id || activeSummary.identifier);
+        const detail = await loadFlightPlanDetail(targetPlanKey);
         if (!isCancelled) {
           setSelectedDetail(detail);
         }
@@ -581,7 +608,7 @@ export const AtcView: React.FC = () => {
     return () => {
       isCancelled = true;
     };
-  }, [activeSummary?.id, activeSummary?.identifier, loadFlightPlanDetail]);
+  }, [targetPlanKey, loadFlightPlanDetail]);
 
   // Active Theatre for presets
   /** Active campaign or training map whose map can display the selected plan. */

@@ -161,10 +161,10 @@ export const QualificationsZoneView: React.FC = () => {
   };
 
   useEffect(() => {
-    if (!selectedQualificationTarget || qualificationsCatalog.length === 0) return;
+    if (!selectedQualificationTarget || effectiveCourses.length === 0) return;
 
     const needle = selectedQualificationTarget.trim().toLowerCase();
-    const match = qualificationsCatalog.find(
+    const match = effectiveCourses.find(
       (c) =>
         String(c.id) === needle ||
         c.code.toLowerCase() === needle ||
@@ -186,7 +186,7 @@ export const QualificationsZoneView: React.FC = () => {
     }
 
     setSelectedQualificationTarget(null);
-  }, [selectedQualificationTarget, qualificationsCatalog, setSelectedQualificationTarget]);
+  }, [selectedQualificationTarget, effectiveCourses, setSelectedQualificationTarget]);
 
   const trackedIds = settings.trackedQualificationIds || [];
 
