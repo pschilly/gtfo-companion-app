@@ -205,6 +205,19 @@ function formatFullDateTime(iso: string | null | undefined): string {
   });
 }
 
+function isUpcomingCalendarEvent(ev: CalendarEventItem, nowMs: number): boolean {
+  if (ev.is_concluded || !ev.scheduled_at) return false;
+  const startMs = new Date(ev.scheduled_at).getTime();
+  if (Number.isNaN(startMs)) return false;
+  if (ev.ends_at) {
+    const endMs = new Date(ev.ends_at).getTime();
+    if (!Number.isNaN(endMs)) {
+      return endMs >= nowMs;
+    }
+  }
+  return startMs >= nowMs;
+}
+
 function getRoleBadgeStyle(role: string): string {
   switch (role.toLowerCase()) {
     case 'game_master':
@@ -1333,16 +1346,31 @@ export const EventCalendarView: React.FC = () => {
     setCurrentMonth(today.getMonth() + 1);
   };
 
+  // Base events scoped by layout mode (Agenda shows upcoming events only)
+  const activeBaseEvents = useMemo(() => {
+    if (layoutMode !== 'agenda') {
+      return events;
+    }
+    const nowMs = Date.now();
+    return events
+      .filter((ev) => isUpcomingCalendarEvent(ev, nowMs))
+      .sort((a, b) => {
+        const tA = a.scheduled_at ? new Date(a.scheduled_at).getTime() : 0;
+        const tB = b.scheduled_at ? new Date(b.scheduled_at).getTime() : 0;
+        return tA - tB;
+      });
+  }, [events, layoutMode]);
+
   // Filtered events
   const filteredEvents = useMemo(() => {
-    return events.filter((ev) => {
+    return activeBaseEvents.filter((ev) => {
       if (filterType === 'campaign') return ev.type === 'campaign';
       if (filterType === 'training') return ev.type === 'training';
       if (filterType === 'event') return ev.type === 'event';
       if (filterType === 'attending') return ev.is_attending;
       return true;
     });
-  }, [events, filterType]);
+  }, [activeBaseEvents, filterType]);
 
   // Build 7-day calendar grid cells (Sunday to Saturday)
   const calendarWeeks = useMemo<CalendarDayCell[][]>(() => {
@@ -1405,18 +1433,18 @@ export const EventCalendarView: React.FC = () => {
 
   // Stats counters for current view
   const stats = useMemo(() => {
-    const campaignCount = events.filter((e) => e.type === 'campaign').length;
-    const trainingCount = events.filter((e) => e.type === 'training').length;
-    const eventCount = events.filter((e) => e.type === 'event').length;
-    const attendingCount = events.filter((e) => e.is_attending).length;
+    const campaignCount = activeBaseEvents.filter((e) => e.type === 'campaign').length;
+    const trainingCount = activeBaseEvents.filter((e) => e.type === 'training').length;
+    const eventCount = activeBaseEvents.filter((e) => e.type === 'event').length;
+    const attendingCount = activeBaseEvents.filter((e) => e.is_attending).length;
     return {
-      total: events.length,
+      total: activeBaseEvents.length,
       campaignCount,
       trainingCount,
       eventCount,
       attendingCount,
     };
-  }, [events]);
+  }, [activeBaseEvents]);
 
   // Upcoming events from today onwards
   const upcomingEvents = useMemo(() => {
@@ -1681,30 +1709,6 @@ export const EventCalendarView: React.FC = () => {
               label="Share Calendar"
               className="h-10"
             />
-          </div>
-        }
-        footer={
-          <div className="grid grid-cols-2 sm:grid-cols-5 gap-2.5">
-            <div className="px-3.5 py-2.5 rounded-2xl bg-stone-950/80 border border-stone-800/90 text-center">
-              <p className="text-[11px] font-semibold tracking-wider uppercase text-stone-400">Total Window</p>
-              <p className="text-lg font-display font-bold tabular-nums text-stone-100 mt-0.5">{stats.total}</p>
-            </div>
-            <div className="px-3.5 py-2.5 rounded-2xl bg-amber-500/10 border border-amber-500/30 text-center">
-              <p className="text-[11px] font-semibold tracking-wider uppercase text-amber-300/90">Operation</p>
-              <p className="text-lg font-display font-bold tabular-nums text-amber-400 mt-0.5">{stats.campaignCount}</p>
-            </div>
-            <div className="px-3.5 py-2.5 rounded-2xl bg-sky-500/10 border border-sky-500/30 text-center">
-              <p className="text-[11px] font-semibold tracking-wider uppercase text-sky-300/90">Training</p>
-              <p className="text-lg font-display font-bold tabular-nums text-sky-400 mt-0.5">{stats.trainingCount}</p>
-            </div>
-            <div className="px-3.5 py-2.5 rounded-2xl bg-violet-500/10 border border-violet-500/30 text-center">
-              <p className="text-[11px] font-semibold tracking-wider uppercase text-violet-300/90">Events</p>
-              <p className="text-lg font-display font-bold tabular-nums text-violet-300 mt-0.5">{stats.eventCount}</p>
-            </div>
-            <div className="px-3.5 py-2.5 rounded-2xl bg-emerald-500/10 border border-emerald-500/30 text-center col-span-2 sm:col-span-1">
-              <p className="text-[11px] font-semibold tracking-wider uppercase text-emerald-300/90">My RSVPs</p>
-              <p className="text-lg font-display font-bold tabular-nums text-emerald-400 mt-0.5">{stats.attendingCount}</p>
-            </div>
           </div>
         }
       />
@@ -2068,10 +2072,10 @@ export const EventCalendarView: React.FC = () => {
             <div className="p-10 rounded-2xl bg-stone-900/90 border border-stone-800 text-center space-y-2">
               <CalendarBlank className="w-10 h-10 text-stone-600 mx-auto" />
               <p className="font-display font-bold text-stone-200 text-base">
-                No sorties scheduled in this window
+                No upcoming events in this window
               </p>
               <p className="text-xs text-stone-400">
-                Try switching the filter or navigating to another month.
+                Agenda view shows upcoming events only. Try switching the filter, navigating to a future month, or switching to Calendar view for past events.
               </p>
             </div>
           ) : (
