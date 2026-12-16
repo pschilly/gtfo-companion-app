@@ -2,6 +2,19 @@
 
 All notable changes to the GTFO Companion App are documented in this file.
 
+## [0.0.44] - 2026-12-15
+- **Discord Timestamps for Announcements & Markdown Composers**:
+  - Added a **Discord Timestamp Builder** (`<t:UNIX:STYLE>`) to the **Task Force News** composer and shared Discord Markdown editors featuring an inline calendar grid, side-by-side time controls with quick presets and minute nudges, Local vs. UTC/Zulu input mode switching, live previews for all 7 Discord styles (`t`, `T`, `d`, `D`, `f`, `F`, `R`), optional relative countdown pairing, and edit-in-place support.
+  - Added native localized Discord timestamp rendering across announcement articles, composer previews, news feed & Home widget excerpts, and notifications—complete with local + Zulu hover tooltips and live-updating relative countdowns so raw `<t:...>` tags are never shown to readers.
+- **Global Omnisearch Expansion**:
+  - Expanded the Top Bar **Omnisearch** with debounced server-side **Flight Plan** search (by `FP-` ID, numeric ID, callsign, or name) alongside direct search and navigation across **Campaigns**, **Qualifications**, **Task Force Roster Members**, **Squadrons**, **Awards**, **Training Maps & Missions**, **Airframes**, **Liveries**, and **Mods**.
+- **Interactive App Walkthrough & Onboarding Tour**:
+  - Added a guided **App Walkthrough** tour covering sidebar navigation, global omnisearch, top bar shortcuts, the Home workspace, and staff sections, with synced completion state and a replay button in **Settings → About**.
+- **Web App Sidecar & PWA Support**:
+  - Added browser/PWA sidecar runtime support with persistent web auth sessions, responsive web-safe fallbacks for desktop-only DCS/Tauri actions, Cloudflare hosting configuration, web app manifest, and PWA/Apple touch icons.
+- **Member Dossier UI Cleanup**:
+  - Removed the redundant bottom asset quick-action strip from the **Member Dossier** hero card.
+
 ## [0.0.43] - 2026-12-15
 - **LSO & RSO Grading Board Upgrades**:
   - Added personal **LSO Board**, **RSO Board**, and **Sortie Log** sub-tabs directly inside **Your Dossier → Flight Log** and **Roster Member Detail**, grouped by airframe for quick individual grading review.
