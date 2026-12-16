@@ -1288,8 +1288,8 @@ export const CampaignIntelTab: React.FC<CampaignIntelTabProps> = ({
         typeof document !== 'undefined' &&
         createPortal(
           <div
-            onClick={() => setLightboxImageUrl(null)}
-            className="fixed inset-0 !m-0 w-screen h-screen z-50 bg-stone-950/65 backdrop-blur-md flex items-center justify-center p-6 cursor-pointer"
+            onClick={(e) => e.stopPropagation()}
+            className="fixed inset-0 !m-0 w-screen h-screen z-50 bg-stone-950/65 backdrop-blur-md flex items-center justify-center p-6"
           >
             <button
               type="button"

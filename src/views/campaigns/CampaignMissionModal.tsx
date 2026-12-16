@@ -3096,7 +3096,7 @@ export const CampaignMissionModal: React.FC<CampaignMissionModalProps> = ({
       {sortieEditorOpen && (
         <div
           className="fixed inset-0 !m-0 z-[1450] bg-stone-950/75 backdrop-blur-md flex items-center justify-center p-4"
-          onClick={closeSortieEditor}
+          onClick={(e) => e.stopPropagation()}
         >
           <form
             onSubmit={handleSaveSortie}
@@ -3352,10 +3352,7 @@ export const CampaignMissionModal: React.FC<CampaignMissionModalProps> = ({
       {lightboxImage && (
         <div
           className="fixed inset-0 !m-0 z-[1450] bg-stone-950/65 backdrop-blur-md flex items-center justify-center p-4"
-          onClick={(e) => {
-            e.stopPropagation();
-            setLightboxImage(null);
-          }}
+          onClick={(e) => e.stopPropagation()}
         >
           <div
             className="max-w-5xl w-full max-h-[90vh] flex flex-col gap-3"

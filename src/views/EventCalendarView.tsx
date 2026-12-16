@@ -2168,7 +2168,7 @@ export const EventCalendarView: React.FC = () => {
         createPortal(
           <div
             className="fixed inset-0 !m-0 w-screen h-screen z-[1400] flex items-center justify-center p-4 bg-stone-950/80 backdrop-blur-md animate-in fade-in duration-150"
-            onClick={handleCloseEventModal}
+            onClick={(e) => e.stopPropagation()}
           >
           <div
             className="w-full max-w-3xl max-h-[90vh] flex flex-col rounded-3xl bg-stone-900 border border-stone-800 shadow-2xl overflow-hidden"

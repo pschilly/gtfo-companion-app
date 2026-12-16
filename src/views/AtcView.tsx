@@ -4000,9 +4000,7 @@ export const AtcView: React.FC = () => {
       {planPendingDelete && (
         <div
           className="fixed inset-0 z-50 bg-stone-950/85 backdrop-blur-sm flex items-center justify-center p-6"
-          onClick={() => {
-            if (!isDeletingPlan) setPlanPendingDelete(null);
-          }}
+          onClick={(e) => e.stopPropagation()}
         >
           <div
             className="bg-stone-900 border border-red-500/40 rounded-xl p-5 shadow-2xl max-w-sm w-full text-center space-y-4"

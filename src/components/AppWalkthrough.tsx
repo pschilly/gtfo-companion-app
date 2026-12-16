@@ -324,7 +324,7 @@ export const AppWalkthrough: React.FC = () => {
         <svg
           className="fixed inset-0 w-full h-full z-[90]"
           aria-hidden="true"
-          onClick={dismissWalkthrough}
+          onClick={(e) => e.stopPropagation()}
         >
           <defs>
             <mask id={maskId}>
@@ -352,7 +352,7 @@ export const AppWalkthrough: React.FC = () => {
       ) : (
         <div
           className="fixed inset-0 z-[90] bg-black/80 backdrop-blur-sm"
-          onClick={dismissWalkthrough}
+          onClick={(e) => e.stopPropagation()}
           aria-hidden="true"
         />
       )}

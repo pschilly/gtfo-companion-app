@@ -1235,7 +1235,7 @@ export const ServersView: React.FC = () => {
         createPortal(
           <div
             className="fixed inset-0 z-[110] bg-black/75 backdrop-blur-sm flex items-center justify-center p-4"
-            onClick={() => !isPromptLaunching && setCallsignPromptState(null)}
+            onClick={(e) => e.stopPropagation()}
           >
             <div
               className="w-full max-w-lg rounded-2xl bg-stone-900 border border-amber-500/40 shadow-2xl p-6 space-y-5"
@@ -1328,7 +1328,7 @@ export const ServersView: React.FC = () => {
         createPortal(
           <div
             className="fixed inset-0 z-[105] bg-black/80 backdrop-blur-sm flex items-center justify-center p-4"
-            onClick={() => setDetailServer(null)}
+            onClick={(e) => e.stopPropagation()}
           >
             <div
               className="w-full max-w-4xl max-h-[90vh] rounded-2xl bg-stone-900 border border-stone-700 shadow-2xl flex flex-col overflow-hidden"

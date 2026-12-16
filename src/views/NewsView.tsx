@@ -1702,8 +1702,8 @@ export const NewsView: React.FC = () => {
         typeof document !== 'undefined' &&
         createPortal(
           <div
-            onClick={() => setLightboxUrl(null)}
-            className="fixed inset-0 !m-0 w-screen h-screen z-[1500] bg-black/90 backdrop-blur-md flex items-center justify-center p-6 cursor-zoom-out"
+            onClick={(e) => e.stopPropagation()}
+            className="fixed inset-0 !m-0 w-screen h-screen z-[1500] bg-black/90 backdrop-blur-md flex items-center justify-center p-6"
           >
             <button
               type="button"
@@ -1729,9 +1729,7 @@ export const NewsView: React.FC = () => {
         typeof document !== 'undefined' &&
         createPortal(
           <div
-            onClick={() => {
-              if (!isSavingComposer) setComposerOpen(false);
-            }}
+            onClick={(e) => e.stopPropagation()}
             className="fixed inset-0 !m-0 w-screen h-screen z-[1450] flex items-center justify-center p-4 bg-stone-950/85 backdrop-blur-md animate-fadeIn"
           >
             <form

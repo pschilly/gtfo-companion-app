@@ -388,7 +388,7 @@ export const RosterApplicantsTab: React.FC<RosterApplicantsTabProps> = ({
         typeof document !== 'undefined' &&
         createPortal(
           <div
-            onClick={closeReviewModal}
+            onClick={(e) => e.stopPropagation()}
             className="fixed inset-0 z-[1460] bg-stone-950/85 backdrop-blur-md flex items-center justify-center p-4"
             role="dialog"
             aria-modal="true"

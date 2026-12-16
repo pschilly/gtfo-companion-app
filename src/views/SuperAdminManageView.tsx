@@ -827,7 +827,7 @@ export const SuperAdminManageView: React.FC<SuperAdminManageViewProps> = ({ sect
         createPortal(
           <div
             className="fixed inset-0 z-[100] bg-black/75 backdrop-blur-sm flex items-center justify-center p-4"
-            onClick={() => setIsModalOpen(false)}
+            onClick={(e) => e.stopPropagation()}
           >
             <div
               className="w-full max-w-2xl max-h-[90vh] rounded-2xl bg-stone-900 border border-stone-700 shadow-2xl flex flex-col overflow-hidden"

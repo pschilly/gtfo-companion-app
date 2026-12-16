@@ -101,7 +101,7 @@ export const CampaignIntelSubmitModal: React.FC<CampaignIntelSubmitModalProps> =
   return createPortal(
     <div
       className="fixed inset-0 z-[100] bg-black/75 backdrop-blur-sm flex items-center justify-center p-4"
-      onClick={onClose}
+      onClick={(e) => e.stopPropagation()}
     >
       <div
         className="w-full max-w-xl max-h-[90vh] rounded-2xl bg-stone-900 border border-stone-700 shadow-2xl flex flex-col overflow-hidden"

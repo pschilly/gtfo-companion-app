@@ -788,7 +788,7 @@ export const AorMapDrawModal: React.FC<AorMapDrawModalProps> = ({
   return createPortal(
     <div
       className="fixed inset-0 z-[1500] bg-stone-950/85 backdrop-blur-md flex items-center justify-center p-3 sm:p-5"
-      onClick={onClose}
+      onClick={(e) => e.stopPropagation()}
     >
       <div
         className="w-full max-w-6xl h-[90vh] rounded-3xl bg-stone-900 border border-stone-700/80 shadow-2xl flex flex-col overflow-hidden"

@@ -451,7 +451,7 @@ export const MemberManagementControls: React.FC<MemberManagementControlsProps> =
         typeof document !== 'undefined' &&
         createPortal(
           <div
-            onClick={closeModal}
+            onClick={(e) => e.stopPropagation()}
             className="fixed inset-0 z-[1470] bg-stone-950/85 backdrop-blur-md flex items-center justify-center p-4"
             role="dialog"
             aria-modal="true"

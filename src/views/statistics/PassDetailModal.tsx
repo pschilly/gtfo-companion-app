@@ -125,7 +125,7 @@ export const PassDetailModal: React.FC<PassDetailModalProps> = ({
   return createPortal(
     <div
       className="fixed inset-0 !m-0 w-screen h-screen z-[1450] flex items-center justify-center bg-black/80 backdrop-blur-sm p-3 sm:p-5"
-      onClick={onClose}
+      onClick={(e) => e.stopPropagation()}
     >
       <div
         className="w-full max-w-7xl max-h-[92vh] flex flex-col rounded-2xl bg-stone-950 border border-stone-800 shadow-2xl overflow-hidden"

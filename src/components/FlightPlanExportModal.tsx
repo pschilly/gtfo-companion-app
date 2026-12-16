@@ -499,9 +499,7 @@ export const FlightPlanExportModal: React.FC<FlightPlanExportModalProps> = ({
 
   return createPortal(
     <div
-      onClick={() => {
-        if (!isExportingPngs && !isSavingPdf) onClose();
-      }}
+      onClick={(e) => e.stopPropagation()}
       className="fixed inset-0 !m-0 w-screen h-screen z-[1470] bg-stone-950/85 backdrop-blur-md flex items-center justify-center p-4 sm:p-6 overflow-y-auto"
       role="dialog"
       aria-modal="true"

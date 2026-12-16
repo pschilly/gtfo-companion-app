@@ -405,10 +405,7 @@ export const DiscordTimestampPickerModal: React.FC<DiscordTimestampPickerModalPr
 
   return createPortal(
     <div
-      onClick={(e) => {
-        e.stopPropagation();
-        onClose();
-      }}
+      onClick={(e) => e.stopPropagation()}
       className="fixed inset-0 !m-0 w-screen h-screen z-[1600] flex items-center justify-center p-4 bg-stone-950/80 backdrop-blur-sm animate-fadeIn"
     >
       <div

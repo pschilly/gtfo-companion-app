@@ -98,7 +98,7 @@ export const AssetDetailsModal: React.FC = () => {
 
   return (
     <div
-      onClick={handleClose}
+      onClick={(e) => e.stopPropagation()}
       className="fixed inset-0 z-50 bg-black/75 backdrop-blur-sm flex items-center justify-center p-6"
     >
       <div

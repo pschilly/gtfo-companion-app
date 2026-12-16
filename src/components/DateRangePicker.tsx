@@ -543,7 +543,7 @@ export const DateRangePicker: React.FC<DateRangePickerProps> = ({
         typeof document !== 'undefined' &&
         createPortal(
           <div
-            onClick={() => setIsOpen(false)}
+            onClick={(e) => e.stopPropagation()}
             className="fixed inset-0 !m-0 w-screen h-screen z-[1490] bg-stone-950/80 backdrop-blur-sm flex items-center justify-center p-4 overflow-y-auto"
             role="dialog"
             aria-modal="true"

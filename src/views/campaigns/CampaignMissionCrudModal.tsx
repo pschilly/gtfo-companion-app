@@ -968,7 +968,7 @@ export const CampaignMissionCrudModal: React.FC<CampaignMissionCrudModalProps> =
   return createPortal(
     <div
       className="fixed inset-0 z-[100] bg-stone-950/80 backdrop-blur-md flex items-center justify-center p-3 sm:p-6"
-      onClick={onClose}
+      onClick={(e) => e.stopPropagation()}
     >
       <form
         onSubmit={handleSubmit}

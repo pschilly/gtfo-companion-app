@@ -45,7 +45,7 @@ export const InvalidatedPassesModal: React.FC<InvalidatedPassesModalProps> = ({
   return createPortal(
     <div
       className="fixed inset-0 !m-0 w-screen h-screen z-[1400] flex items-center justify-center bg-black/75 backdrop-blur-sm p-4"
-      onClick={onClose}
+      onClick={(e) => e.stopPropagation()}
     >
       <div
         className="w-full max-w-5xl max-h-[88vh] flex flex-col rounded-2xl bg-stone-950 border border-stone-800 shadow-2xl overflow-hidden"

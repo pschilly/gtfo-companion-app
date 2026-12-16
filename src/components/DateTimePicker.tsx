@@ -287,10 +287,7 @@ export const DateTimePicker: React.FC<DateTimePickerProps> = ({
       {isOpen &&
         createPortal(
           <div
-            onClick={(e) => {
-              e.stopPropagation();
-              setIsOpen(false);
-            }}
+            onClick={(e) => e.stopPropagation()}
             className="fixed inset-0 !m-0 w-screen h-screen z-[1600] flex items-center justify-center p-4 bg-stone-950/80 backdrop-blur-sm"
           >
             <div

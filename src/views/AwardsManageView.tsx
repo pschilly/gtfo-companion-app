@@ -640,9 +640,7 @@ export const AwardsManageView: React.FC = () => {
         typeof document !== 'undefined' &&
         createPortal(
           <div
-            onClick={() => {
-              if (!isSaving) setIsFormOpen(false);
-            }}
+            onClick={(e) => e.stopPropagation()}
             className="fixed inset-0 !m-0 w-screen h-screen z-[1460] bg-stone-950/85 backdrop-blur-md flex items-center justify-center p-4 sm:p-6 overflow-y-auto"
             role="dialog"
             aria-modal="true"
@@ -985,9 +983,7 @@ export const AwardsManageView: React.FC = () => {
         typeof document !== 'undefined' &&
         createPortal(
           <div
-            onClick={() => {
-              if (!isDeleting) setDeletingAward(null);
-            }}
+            onClick={(e) => e.stopPropagation()}
             className="fixed inset-0 !m-0 w-screen h-screen z-[1460] bg-stone-950/85 backdrop-blur-md flex items-center justify-center p-4"
             role="dialog"
             aria-modal="true"

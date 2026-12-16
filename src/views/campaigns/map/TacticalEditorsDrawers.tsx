@@ -1823,7 +1823,7 @@ export const IsrReconLightboxModal: React.FC<IsrReconLightboxModalProps> = ({
   return (
     <div
       className="fixed inset-0 !m-0 z-[2100] bg-black/85 backdrop-blur-md flex flex-col items-center justify-center p-4 sm:p-6 select-none"
-      onClick={onClose}
+      onClick={(e) => e.stopPropagation()}
     >
       <div
         ref={anchorRef}

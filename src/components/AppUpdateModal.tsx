@@ -333,9 +333,7 @@ export const AppUpdateModal: React.FC<AppUpdateModalProps> = ({ blocking = false
 
   return createPortal(
     <div
-      onClick={() => {
-        if (!isDownloading) setIsUpdateModalOpen(false);
-      }}
+      onClick={(e) => e.stopPropagation()}
       className="fixed inset-0 !m-0 w-screen h-screen z-[1500] flex items-center justify-center p-4 bg-stone-950/80 backdrop-blur-md animate-fadeIn"
     >
       <div

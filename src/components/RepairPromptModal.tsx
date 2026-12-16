@@ -62,7 +62,7 @@ export const RepairPromptModal: React.FC = () => {
 
   return (
     <div
-      onClick={() => setRepairPrompt(null)}
+      onClick={(e) => e.stopPropagation()}
       className="fixed inset-0 z-[60] bg-black/80 backdrop-blur-sm flex items-center justify-center p-6 animate-fadeIn"
     >
       <div

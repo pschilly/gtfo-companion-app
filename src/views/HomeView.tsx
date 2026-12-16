@@ -996,7 +996,7 @@ export const HomeView: React.FC = () => {
         typeof document !== 'undefined' &&
         createPortal(
           <div
-            onClick={() => setIsSpotlightLightboxOpen(false)}
+            onClick={(e) => e.stopPropagation()}
             className="fixed inset-0 !m-0 w-screen h-screen z-[1450] bg-stone-950/92 backdrop-blur-md flex flex-col items-center justify-center p-4 sm:p-8 gap-4"
             role="dialog"
             aria-modal="true"

@@ -797,12 +797,7 @@ export const CampaignMissionsTab: React.FC<CampaignMissionsTabProps> = ({
       {missionPendingDelete &&
         createPortal(
           <div
-            onClick={() => {
-              if (deletingMissionId === null) {
-                setMissionPendingDelete(null);
-                setDeleteError(null);
-              }
-            }}
+            onClick={(e) => e.stopPropagation()}
             className="fixed inset-0 z-[110] bg-stone-950/80 backdrop-blur-sm flex items-center justify-center p-4"
           >
             <div

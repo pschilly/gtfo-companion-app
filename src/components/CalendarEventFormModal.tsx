@@ -653,9 +653,7 @@ export const CalendarEventFormModal: React.FC<CalendarEventFormModalProps> = ({
 
   return createPortal(
     <div
-      onClick={() => {
-        if (!isSubmitting) onClose();
-      }}
+      onClick={(e) => e.stopPropagation()}
       className="fixed inset-0 !m-0 w-screen h-screen z-[1450] flex items-center justify-center p-4 bg-stone-950/85 backdrop-blur-md"
     >
       <form

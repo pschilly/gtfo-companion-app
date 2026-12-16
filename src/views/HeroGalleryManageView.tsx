@@ -2725,7 +2725,7 @@ export const HeroGalleryManageView: React.FC = () => {
         typeof document !== 'undefined' &&
         createPortal(
           <div
-            onClick={() => setInspectedImage(null)}
+            onClick={(e) => e.stopPropagation()}
             className="fixed inset-0 !m-0 w-screen h-screen z-[1450] bg-stone-950/92 backdrop-blur-md flex flex-col items-center justify-center p-4 sm:p-8 gap-4"
             role="dialog"
             aria-modal="true"
@@ -2826,9 +2826,7 @@ export const HeroGalleryManageView: React.FC = () => {
         typeof document !== 'undefined' &&
         createPortal(
           <div
-            onClick={() => {
-              if (mutatingId === null) setEditingImage(null);
-            }}
+            onClick={(e) => e.stopPropagation()}
             className="fixed inset-0 !m-0 w-screen h-screen z-[1470] bg-stone-950/85 backdrop-blur-md flex items-center justify-center p-4"
             role="dialog"
             aria-modal="true"
@@ -3029,9 +3027,7 @@ export const HeroGalleryManageView: React.FC = () => {
         typeof document !== 'undefined' &&
         createPortal(
           <div
-            onClick={() => {
-              if (mutatingId === null) setRejectingImage(null);
-            }}
+            onClick={(e) => e.stopPropagation()}
             className="fixed inset-0 !m-0 w-screen h-screen z-[1475] bg-stone-950/85 backdrop-blur-md flex items-center justify-center p-4"
             role="dialog"
             aria-modal="true"
@@ -3123,9 +3119,7 @@ export const HeroGalleryManageView: React.FC = () => {
         typeof document !== 'undefined' &&
         createPortal(
           <div
-            onClick={() => {
-              if (mutatingId === null) setCroppingImage(null);
-            }}
+            onClick={(e) => e.stopPropagation()}
             className="fixed inset-0 !m-0 w-screen h-screen z-[1478] bg-stone-950/88 backdrop-blur-md flex items-center justify-center p-4 sm:p-6 overflow-y-auto"
             role="dialog"
             aria-modal="true"
@@ -3308,9 +3302,7 @@ export const HeroGalleryManageView: React.FC = () => {
         typeof document !== 'undefined' &&
         createPortal(
           <div
-            onClick={() => {
-              if (mutatingId === null) setDeletingImage(null);
-            }}
+            onClick={(e) => e.stopPropagation()}
             className="fixed inset-0 !m-0 w-screen h-screen z-[1475] bg-stone-950/85 backdrop-blur-md flex items-center justify-center p-4"
             role="dialog"
             aria-modal="true"
@@ -3401,9 +3393,7 @@ export const HeroGalleryManageView: React.FC = () => {
 
           return createPortal(
             <div
-              onClick={() => {
-                if (mutatingId === null) setReviewingAlterationImage(null);
-              }}
+              onClick={(e) => e.stopPropagation()}
               className="fixed inset-0 !m-0 w-screen h-screen z-[1475] bg-stone-950/85 backdrop-blur-md flex items-center justify-center p-4 sm:p-6 overflow-y-auto"
               role="dialog"
               aria-modal="true"
@@ -3623,9 +3613,7 @@ export const HeroGalleryManageView: React.FC = () => {
         typeof document !== 'undefined' &&
         createPortal(
           <div
-            onClick={() => {
-              if (mutatingId === null) setOwnerEditingImage(null);
-            }}
+            onClick={(e) => e.stopPropagation()}
             className="fixed inset-0 !m-0 w-screen h-screen z-[1475] bg-stone-950/85 backdrop-blur-md flex items-center justify-center p-4 sm:p-6 overflow-y-auto"
             role="dialog"
             aria-modal="true"
