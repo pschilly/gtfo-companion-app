@@ -159,7 +159,7 @@ export const CalendarEventFormModal: React.FC<CalendarEventFormModalProps> = ({
   onClose,
   onSaved,
 }) => {
-  const { squadronsList, settings, userSession } = useApp();
+  const { squadronsList, settings, userSession, permissions, devPermissionOverrides } = useApp();
   const effectiveBaseUrl =
     portalBaseUrl || settings.memberPortalApiUrl || STATIC_CONFIG.portalBaseUrl;
   const effectiveToken = accessToken || userSession?.accessToken;
@@ -218,6 +218,28 @@ export const CalendarEventFormModal: React.FC<CalendarEventFormModalProps> = ({
   const [formError, setFormError] = useState<string | null>(null);
   const initializedKeyRef = useRef<string | null>(null);
 
+  const allowedCategories = useMemo<CalendarEventCategory[]>(() => {
+    const devOverrideCategories = permissions.crud.calendar.allowed_event_categories;
+    if (import.meta.env.DEV && devPermissionOverrides.enabled && Array.isArray(devOverrideCategories)) {
+      return devOverrideCategories;
+    }
+    if (discordOptions?.event_categories && discordOptions.event_categories.length > 0) {
+      return discordOptions.event_categories.map((c) => c.value);
+    }
+    if (Array.isArray(devOverrideCategories) && devOverrideCategories.length > 0) {
+      return devOverrideCategories;
+    }
+    return ['meeting', 'community', 'administrative', 'briefing'];
+  }, [
+    devPermissionOverrides.enabled,
+    discordOptions?.event_categories,
+    permissions.crud.calendar.allowed_event_categories,
+  ]);
+
+  const visibleCategoryOptions = useMemo(() => {
+    return CATEGORY_OPTIONS.filter((opt) => allowedCategories.includes(opt.value));
+  }, [allowedCategories]);
+
   useEffect(() => {
     if (!isOpen) {
       initializedKeyRef.current = null;
@@ -261,7 +283,11 @@ export const CalendarEventFormModal: React.FC<CalendarEventFormModalProps> = ({
       setDiscordChannel(editingEvent.discord_announcement_channel || '');
       setDiscordMentions(editingEvent.discord_announcement_mentions || []);
     } else {
-      setCategory(initialCategory || 'meeting');
+      setCategory(
+        initialCategory && allowedCategories.includes(initialCategory)
+          ? initialCategory
+          : (allowedCategories[0] || 'community')
+      );
       setTitle('');
       setLocation('GTFO Discord • Briefing Room');
       setDescription('');
@@ -290,6 +316,15 @@ export const CalendarEventFormModal: React.FC<CalendarEventFormModalProps> = ({
       setMemberSearch('');
     }
   }, [isOpen, mode, editingEvent, initialDate, initialCategory]);
+
+  useEffect(() => {
+    if (!isOpen || mode !== 'create' || allowedCategories.length === 0) {
+      return;
+    }
+    if (!allowedCategories.includes(category)) {
+      setCategory(allowedCategories[0]);
+    }
+  }, [isOpen, mode, allowedCategories, category]);
 
   useEffect(() => {
     if (!isOpen || mode !== 'create' || discordOptions) {
@@ -698,8 +733,14 @@ export const CalendarEventFormModal: React.FC<CalendarEventFormModalProps> = ({
             <label className="block text-[11px] font-semibold uppercase tracking-wider text-stone-400">
               Event Category *
             </label>
-            <div className="grid grid-cols-2 sm:grid-cols-4 gap-2">
-              {CATEGORY_OPTIONS.map((opt) => {
+            <div
+              className={`grid gap-2 ${
+                visibleCategoryOptions.length === 1
+                  ? 'grid-cols-1 max-w-xs'
+                  : 'grid-cols-2 sm:grid-cols-4'
+              }`}
+            >
+              {visibleCategoryOptions.map((opt) => {
                 const active = category === opt.value;
                 return (
                   <button

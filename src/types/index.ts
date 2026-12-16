@@ -397,6 +397,7 @@ export interface CompanionPermissions {
   is_council: boolean;
   is_strict_council: boolean;
   is_squadron_leader: boolean;
+  is_specialist?: boolean;
   is_core: boolean;
   views: CompanionViewPermissions;
   crud: {
@@ -425,6 +426,7 @@ export interface CompanionPermissions {
       can_create_event: boolean;
       can_manage_events: boolean;
       can_manage_event_attendance: boolean;
+      allowed_event_categories?: CalendarEventCategory[];
     };
     flight_plans: {
       can_create: boolean;

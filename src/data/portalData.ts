@@ -982,6 +982,10 @@ export function buildDefaultCompanionPermissions(
         can_create_event: isCouncil || isSquadronLeader,
         can_manage_events: isCouncil || isSquadronLeader,
         can_manage_event_attendance: isCouncil || isSquadronLeader,
+        allowed_event_categories:
+          isCouncil || isSquadronLeader
+            ? ['meeting', 'community', 'administrative', 'briefing']
+            : [],
       },
       flight_plans: {
         can_create: isCore,

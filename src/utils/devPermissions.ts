@@ -563,13 +563,15 @@ export function applyDevOverridesToCalendarEvent(
           ? false
           : event.can_manage_callsigns;
   } else if (event.type === 'event') {
-    const canManageEvents =
-      (overrides.presetId === 'council_member' ||
-        overrides.presetId === 'super_admin' ||
-        overrides.presetId === 'squadron_leadership' ||
-        overrides.mapPermissions?.isCouncil === true ||
-        overrides.mapPermissions?.isSuperAdmin === true) &&
-      !overrides.forceRecordsReadOnly;
+    const isManager =
+      overrides.presetId === 'council_member' ||
+      overrides.presetId === 'super_admin' ||
+      overrides.presetId === 'squadron_leadership' ||
+      overrides.mapPermissions?.isCouncil === true ||
+      overrides.mapPermissions?.isSuperAdmin === true;
+    const isSpecialistCommunity =
+      overrides.presetId === 'specialist' && event.event_category === 'community';
+    const canManageEvents = (isManager || isSpecialistCommunity) && !overrides.forceRecordsReadOnly;
 
     if (overrides.presetId !== 'default' || overrides.forceRecordsReadOnly) {
       next.can_edit = canManageEvents;

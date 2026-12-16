@@ -625,7 +625,21 @@ export const EventCalendarView: React.FC = () => {
   const lastCalendarRevisionRef = useRef(floatingRevisions.calendarEvent);
   const lastTrainingRevisionRef = useRef(floatingRevisions.trainingMission);
 
-  const canCreateCalendarEvent = Boolean(permissions.crud.calendar.can_create_event);
+  const allowedCalendarCategories = useMemo<CalendarEventCategory[]>(() => {
+    const fromPerms = permissions.crud.calendar.allowed_event_categories;
+    if (Array.isArray(fromPerms)) {
+      return fromPerms;
+    }
+    return permissions.crud.calendar.can_create_event
+      ? ['meeting', 'community', 'administrative', 'briefing']
+      : [];
+  }, [permissions.crud.calendar.allowed_event_categories, permissions.crud.calendar.can_create_event]);
+  const canCreateCalendarEvent =
+    Boolean(permissions.crud.calendar.can_create_event) && allowedCalendarCategories.length > 0;
+  const defaultCreateCategory: CalendarEventCategory =
+    allowedCalendarCategories[0] || 'community';
+  const isCommunityOnlyEventCreator =
+    allowedCalendarCategories.length === 1 && allowedCalendarCategories[0] === 'community';
   const canCreateTrainingSortie = Boolean(permissions.crud.training_sorties.can_create);
   const hasDayContextMenuActions = canCreateCalendarEvent || canCreateTrainingSortie;
 
@@ -1681,11 +1695,17 @@ export const EventCalendarView: React.FC = () => {
             {canCreateCalendarEvent && (
               <button
                 type="button"
-                onClick={() => openCalendarEventWindow({ mode: 'create', editingEvent: null })}
+                onClick={() =>
+                  openCalendarEventWindow({
+                    mode: 'create',
+                    editingEvent: null,
+                    initialCategory: defaultCreateCategory,
+                  })
+                }
                 className="h-10 px-3.5 rounded-xl bg-amber-500 hover:bg-amber-400 text-stone-950 font-bold text-xs flex items-center gap-1.5 shadow-md shadow-amber-500/20 transition-all cursor-pointer"
               >
                 <CalendarPlus className="w-4 h-4" weight="bold" />
-                <span>Create Event</span>
+                <span>{isCommunityOnlyEventCreator ? 'Create Community Event' : 'Create Event'}</span>
               </button>
             )}
             {canCreateTrainingSortie && (
@@ -3657,45 +3677,53 @@ export const EventCalendarView: React.FC = () => {
                           mode: 'create',
                           editingEvent: null,
                           initialDate: dateKey,
-                          initialCategory: 'meeting',
+                          initialCategory: defaultCreateCategory,
                         });
                       }}
                       className="w-full px-3 py-2 text-left text-stone-100 hover:bg-amber-500/15 hover:text-amber-300 flex items-center gap-2 font-semibold transition-colors cursor-pointer"
                     >
                       <CalendarPlus className="w-4 h-4 text-amber-400" />
-                      <span>New Event...</span>
+                      <span>
+                        {isCommunityOnlyEventCreator ? 'New Community Event...' : 'New Event...'}
+                      </span>
                     </button>
 
-                    <div className="px-3 pt-1.5 pb-1 text-[10px] font-semibold uppercase tracking-wider text-stone-500">
-                      Quick Create
-                    </div>
-                    {(
-                      [
-                        { cat: 'meeting', label: 'Meeting', dot: 'bg-violet-400' },
-                        { cat: 'community', label: 'Community Event', dot: 'bg-teal-400' },
-                        { cat: 'administrative', label: 'Administrative', dot: 'bg-slate-400' },
-                        { cat: 'briefing', label: 'Briefing', dot: 'bg-indigo-400' },
-                      ] as const
-                    ).map((item) => (
-                      <button
-                        key={item.cat}
-                        type="button"
-                        onClick={() => {
-                          const dateKey = contextMenu.dateKey;
-                          setContextMenu(null);
-                          openCalendarEventWindow({
-                            mode: 'create',
-                            editingEvent: null,
-                            initialDate: dateKey,
-                            initialCategory: item.cat,
-                          });
-                        }}
-                        className="w-full px-3 py-1.5 text-left text-stone-300 hover:bg-stone-800 hover:text-stone-100 flex items-center gap-2 transition-colors cursor-pointer"
-                      >
-                        <span className={`w-2 h-2 rounded-full ${item.dot}`} />
-                        <span>{item.label}</span>
-                      </button>
-                    ))}
+                    {allowedCalendarCategories.length > 1 && (
+                      <>
+                        <div className="px-3 pt-1.5 pb-1 text-[10px] font-semibold uppercase tracking-wider text-stone-500">
+                          Quick Create
+                        </div>
+                        {(
+                          [
+                            { cat: 'meeting', label: 'Meeting', dot: 'bg-violet-400' },
+                            { cat: 'community', label: 'Community Event', dot: 'bg-teal-400' },
+                            { cat: 'administrative', label: 'Administrative', dot: 'bg-slate-400' },
+                            { cat: 'briefing', label: 'Briefing', dot: 'bg-indigo-400' },
+                          ] as const
+                        )
+                          .filter((item) => allowedCalendarCategories.includes(item.cat))
+                          .map((item) => (
+                            <button
+                              key={item.cat}
+                              type="button"
+                              onClick={() => {
+                                const dateKey = contextMenu.dateKey;
+                                setContextMenu(null);
+                                openCalendarEventWindow({
+                                  mode: 'create',
+                                  editingEvent: null,
+                                  initialDate: dateKey,
+                                  initialCategory: item.cat,
+                                });
+                              }}
+                              className="w-full px-3 py-1.5 text-left text-stone-300 hover:bg-stone-800 hover:text-stone-100 flex items-center gap-2 transition-colors cursor-pointer"
+                            >
+                              <span className={`w-2 h-2 rounded-full ${item.dot}`} />
+                              <span>{item.label}</span>
+                            </button>
+                          ))}
+                      </>
+                    )}
                   </div>
                 )}
 

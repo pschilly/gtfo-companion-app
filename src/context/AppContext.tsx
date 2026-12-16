@@ -1360,6 +1360,8 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         can_manage: false,
       };
       const isSqLeaderOverride = Boolean(next.is_squadron_leader);
+      const isSpecialistOverride = devPermissionOverrides.presetId === 'specialist';
+      next.is_specialist = isSpecialistOverride;
       next.crud.announcements = {
         ...next.crud.announcements,
         canViewDrafts: false,
@@ -1385,9 +1387,14 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       };
       next.crud.calendar = {
         ...next.crud.calendar,
-        can_create_event: isSqLeaderOverride,
+        can_create_event: isSqLeaderOverride || isSpecialistOverride,
         can_manage_events: isSqLeaderOverride,
-        can_manage_event_attendance: isSqLeaderOverride,
+        can_manage_event_attendance: isSqLeaderOverride || isSpecialistOverride,
+        allowed_event_categories: isSqLeaderOverride
+          ? ['meeting', 'community', 'administrative', 'briefing']
+          : isSpecialistOverride
+            ? ['community']
+            : [],
       };
       next.crud.missions = {
         can_create: false,
@@ -1454,6 +1461,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         can_create_event: true,
         can_manage_events: true,
         can_manage_event_attendance: true,
+        allowed_event_categories: ['meeting', 'community', 'administrative', 'briefing'],
       };
       next.crud.missions = {
         can_create: true,
@@ -1559,6 +1567,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         can_create_event: false,
         can_manage_events: false,
         can_manage_event_attendance: false,
+        allowed_event_categories: [],
       };
     }
 
