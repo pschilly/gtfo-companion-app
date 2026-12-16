@@ -17,6 +17,7 @@ import {
   WarningCircle,
   X,
 } from '@phosphor-icons/react';
+import { FloatingModalWindow } from '../components/FloatingModalWindow';
 import { MarkdownEditor } from '../components/MarkdownEditor';
 import { PageHeader } from '../components/PageHeader';
 import { PaginationBar } from '../components/PaginationBar';
@@ -638,46 +639,27 @@ export const AwardsManageView: React.FC = () => {
       </div>
 
       {/* Create / Edit Award Modal */}
-      {isFormOpen &&
-        typeof document !== 'undefined' &&
-        createPortal(
-          <div
-            onClick={(e) => e.stopPropagation()}
-            className="fixed inset-0 !m-0 w-screen h-screen z-[1460] bg-stone-950/85 backdrop-blur-md flex items-center justify-center p-4 sm:p-6 overflow-y-auto"
-            role="dialog"
-            aria-modal="true"
-            aria-label={editingAward ? `Edit ${editingAward.name}` : 'Create Award'}
-          >
-            <div
-              onClick={(e) => e.stopPropagation()}
-              className="w-full max-w-3xl rounded-3xl border border-stone-800 bg-stone-900/95 shadow-2xl overflow-hidden flex flex-col max-h-[92vh]"
-            >
-              <div className="px-6 py-4 border-b border-stone-800 bg-stone-950/70 flex items-center justify-between gap-3 shrink-0">
-                <div className="flex items-center gap-3 min-w-0">
-                  <div className="w-10 h-10 rounded-xl bg-amber-500/15 border border-amber-500/35 text-amber-400 flex items-center justify-center shrink-0">
-                    <Medal className="w-5 h-5" weight="duotone" />
-                  </div>
-                  <div className="min-w-0">
-                    <h2 className="font-display font-bold text-base text-stone-100 truncate">
-                      {editingAward ? `Edit Award — ${editingAward.name}` : 'Create New Award'}
-                    </h2>
-                    <p className="text-xs text-stone-400">
-                      Configure decoration metadata, artwork, requirements, and default citation template.
-                    </p>
-                  </div>
-                </div>
-                <button
-                  type="button"
-                  onClick={() => {
-                    if (!isSaving) setIsFormOpen(false);
-                  }}
-                  className="w-8 h-8 rounded-xl bg-stone-900 hover:bg-stone-800 border border-stone-800 text-stone-400 hover:text-stone-100 flex items-center justify-center cursor-pointer"
-                >
-                  <X className="w-4 h-4" />
-                </button>
-              </div>
-
-              <form onSubmit={handleSubmitForm} className="flex-1 overflow-y-auto p-6 space-y-5">
+      <FloatingModalWindow
+        isOpen={isFormOpen}
+        onClose={() => {
+          if (!isSaving) setIsFormOpen(false);
+        }}
+        onSubmit={handleSubmitForm}
+        closeDisabled={isSaving}
+        defaultWidth={960}
+        defaultHeight={800}
+        minWidth={580}
+        minHeight={440}
+        ariaLabel={editingAward ? `Edit ${editingAward.name}` : 'Create Award'}
+        title={editingAward ? `Edit Award — ${editingAward.name}` : 'Create New Award'}
+        subtitle="Configure decoration metadata, artwork, requirements, and default citation template."
+        icon={
+          <div className="w-9 h-9 rounded-xl bg-amber-500/15 border border-amber-500/35 text-amber-400 flex items-center justify-center">
+            <Medal className="w-5 h-5" weight="duotone" />
+          </div>
+        }
+      >
+        <div className="flex-1 overflow-y-auto p-6 space-y-5">
                 {formError && (
                   <div className="p-3 rounded-xl bg-rose-950/45 border border-rose-500/40 text-xs text-rose-200 flex items-center gap-2">
                     <WarningCircle className="w-4 h-4 text-rose-400 shrink-0" />
@@ -976,11 +958,8 @@ export const AwardsManageView: React.FC = () => {
                     <span>{editingAward ? 'Save Changes' : 'Create Award'}</span>
                   </button>
                 </div>
-              </form>
-            </div>
-          </div>,
-          document.body
-        )}
+        </div>
+      </FloatingModalWindow>
 
       {/* Delete Confirmation Modal */}
       {deletingAward &&

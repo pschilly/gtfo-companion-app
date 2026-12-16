@@ -1,5 +1,4 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
-import { createPortal } from 'react-dom';
 import {
   ArrowsClockwise,
   CalendarBlank,
@@ -21,9 +20,9 @@ import {
   UploadSimple,
   Users,
   WarningCircle,
-  X,
 } from '@phosphor-icons/react';
 import { STATIC_CONFIG } from '../config/constants';
+import { FloatingModalWindow } from './FloatingModalWindow';
 import { MarkdownEditor } from './MarkdownEditor';
 import { useApp } from '../context/AppContext';
 import {
@@ -66,6 +65,7 @@ interface CalendarEventFormModalProps {
   initialCategory?: CalendarEventCategory | null;
   portalBaseUrl: string;
   accessToken?: string;
+  focusSignal?: number;
   onClose: () => void;
   onSaved: (result: {
     events: CalendarEventItem[];
@@ -155,6 +155,7 @@ export const CalendarEventFormModal: React.FC<CalendarEventFormModalProps> = ({
   initialCategory,
   portalBaseUrl,
   accessToken,
+  focusSignal,
   onClose,
   onSaved,
 }) => {
@@ -215,9 +216,21 @@ export const CalendarEventFormModal: React.FC<CalendarEventFormModalProps> = ({
   const [isSubmitting, setIsSubmitting] = useState(false);
   const [submitStage, setSubmitStage] = useState<'cropping' | 'uploading' | 'saving' | null>(null);
   const [formError, setFormError] = useState<string | null>(null);
+  const initializedKeyRef = useRef<string | null>(null);
 
   useEffect(() => {
-    if (!isOpen) return;
+    if (!isOpen) {
+      initializedKeyRef.current = null;
+      return;
+    }
+    const initKey =
+      mode === 'edit' && editingEvent
+        ? `edit:${editingEvent.id}`
+        : `create:${initialDate || ''}:${initialCategory || ''}`;
+    if (initializedKeyRef.current === initKey) {
+      return;
+    }
+    initializedKeyRef.current = initKey;
     setFormError(null);
     setSubmitStage(null);
     setIsOpeningFileDialog(false);
@@ -652,44 +665,27 @@ export const CalendarEventFormModal: React.FC<CalendarEventFormModalProps> = ({
     }
   };
 
-  return createPortal(
-    <div
-      onClick={(e) => e.stopPropagation()}
-      className="fixed inset-0 !m-0 w-screen h-screen z-[1450] flex items-center justify-center p-4 bg-stone-950/85 backdrop-blur-md"
-    >
-      <form
-        onSubmit={(e) => void handleSubmit(e)}
-        onClick={(e) => e.stopPropagation()}
-        className="w-full max-w-3xl max-h-[92vh] flex flex-col rounded-3xl bg-stone-900 border border-stone-800 shadow-2xl overflow-hidden"
-      >
-        {/* Header */}
-        <div className="p-5 bg-stone-950/90 border-b border-stone-800 flex items-center justify-between gap-3">
-          <div className="flex items-center gap-3 min-w-0">
-            <div className="w-10 h-10 rounded-xl bg-amber-500/15 border border-amber-500/35 flex items-center justify-center text-amber-400 shrink-0">
-              <CalendarPlus className="w-5 h-5" weight="duotone" />
-            </div>
-            <div className="min-w-0">
-              <h2 className="font-display font-bold text-lg text-stone-100 truncate">
-                {mode === 'create' ? 'Schedule Taskforce Event' : 'Edit Calendar Event'}
-              </h2>
-              <p className="text-xs text-stone-400 truncate">
-                Meetings, community events, briefings, and administrative schedules
-              </p>
-            </div>
-          </div>
-          <button
-            type="button"
-            disabled={isSubmitting}
-            onClick={onClose}
-            className="p-2 rounded-xl bg-stone-900 hover:bg-stone-800 border border-stone-800 text-stone-400 hover:text-stone-200 cursor-pointer disabled:opacity-50"
-            aria-label="Close event modal"
-          >
-            <X className="w-4 h-4" />
-          </button>
+  return (
+    <FloatingModalWindow
+      isOpen={isOpen}
+      onClose={onClose}
+      onSubmit={(e) => void handleSubmit(e)}
+      closeDisabled={isSubmitting}
+      focusSignal={focusSignal}
+      defaultWidth={960}
+      defaultHeight={820}
+      minWidth={580}
+      minHeight={440}
+      title={mode === 'create' ? 'Schedule Taskforce Event' : 'Edit Calendar Event'}
+      subtitle="Meetings, community events, briefings, and administrative schedules"
+      icon={
+        <div className="w-9 h-9 rounded-xl bg-amber-500/15 border border-amber-500/35 flex items-center justify-center text-amber-400">
+          <CalendarPlus className="w-5 h-5" weight="duotone" />
         </div>
-
-        {/* Scrollable Body */}
-        <div className="flex-1 overflow-y-auto p-5 space-y-5 text-xs">
+      }
+    >
+      {/* Scrollable Body */}
+      <div className="flex-1 overflow-y-auto p-5 space-y-5 text-xs">
           {formError && (
             <div className="p-3 rounded-xl bg-red-500/15 border border-red-500/40 text-red-200 flex items-center gap-2">
               <WarningCircle className="w-4 h-4 text-red-400 shrink-0" />
@@ -1646,8 +1642,6 @@ export const CalendarEventFormModal: React.FC<CalendarEventFormModalProps> = ({
             </button>
           </div>
         </div>
-      </form>
-    </div>,
-    document.body
+    </FloatingModalWindow>
   );
 };

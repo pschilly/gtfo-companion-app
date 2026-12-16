@@ -13,8 +13,8 @@ import {
   Trash,
   UploadSimple,
   WarningCircle,
-  X,
 } from '@phosphor-icons/react';
+import { FloatingModalWindow } from './FloatingModalWindow';
 import { STATIC_CONFIG } from '../config/constants';
 import { useApp } from '../context/AppContext';
 import { BugReportIssue, submitBugReport } from '../services/bugReportService';
@@ -316,43 +316,24 @@ export const BugReportModal: React.FC = () => {
   };
 
   return (
-    <div
-      onClick={(e) => e.stopPropagation()}
-      className="fixed inset-0 z-[70] bg-black/80 backdrop-blur-sm flex items-center justify-center p-4"
-    >
-      <div
-        onClick={(e) => e.stopPropagation()}
-        className="w-full max-w-2xl max-h-[90vh] rounded-2xl bg-stone-900 border border-stone-800 shadow-2xl overflow-hidden flex flex-col animate-in fade-in zoom-in-95 duration-150"
-      >
-        {/* Header */}
-        <div className="px-5 py-4 bg-stone-950 border-b border-stone-800 flex items-center justify-between gap-3 shrink-0">
-          <div className="flex items-center gap-2.5">
-            <div className="w-8 h-8 rounded-lg bg-amber-500/15 border border-amber-500/30 flex items-center justify-center text-amber-400 shrink-0">
-              <Bug className="w-4 h-4" weight="duotone" />
-            </div>
-            <div>
-              <h3 className="font-display text-base font-bold text-stone-100">
-                Report a Bug
-              </h3>
-              <p className="text-xs text-stone-400">
-                Creates a GitHub issue with your comments, screenshots, and application log
-              </p>
-            </div>
-          </div>
-
-          <button
-            type="button"
-            onClick={handleClose}
-            disabled={isSubmitting}
-            className="p-1.5 rounded-lg bg-stone-900 hover:bg-stone-800 text-stone-400 hover:text-stone-200 border border-stone-800 transition-colors disabled:opacity-40"
-            aria-label="Close bug report modal"
-          >
-            <X className="w-4 h-4" />
-          </button>
+    <FloatingModalWindow
+      isOpen={isBugReportModalOpen}
+      onClose={handleClose}
+      closeDisabled={isSubmitting}
+      defaultWidth={840}
+      defaultHeight={740}
+      minWidth={540}
+      minHeight={420}
+      title="Report a Bug"
+      subtitle="Creates a GitHub issue with your comments, screenshots, and application log"
+      icon={
+        <div className="w-8 h-8 rounded-lg bg-amber-500/15 border border-amber-500/30 flex items-center justify-center text-amber-400">
+          <Bug className="w-4 h-4" weight="duotone" />
         </div>
-
-        {/* Body */}
-        {createdIssue ? (
+      }
+    >
+      {/* Body */}
+      {createdIssue ? (
           <div className="p-6 space-y-5 overflow-y-auto">
             <div className="rounded-2xl bg-emerald-500/10 border border-emerald-500/30 p-5 flex items-start gap-3.5">
               <CheckCircle
@@ -710,7 +691,6 @@ export const BugReportModal: React.FC = () => {
             </div>
           </form>
         )}
-      </div>
-    </div>
+    </FloatingModalWindow>
   );
 };

@@ -34,6 +34,8 @@ export interface HeroImageCropperProps {
   aspectLabel?: string;
   minRecommendedWidth?: number;
   minRecommendedHeight?: number;
+  maxOutputWidth?: number;
+  maxOutputHeight?: number;
   showBannerGuideToggle?: boolean;
   lowResWarningText?: string;
 }
@@ -60,6 +62,8 @@ export const HeroImageCropper: React.FC<HeroImageCropperProps> = ({
   aspectLabel = '16:9',
   minRecommendedWidth = MIN_RECOMMENDED_WIDTH_PX,
   minRecommendedHeight = Math.round(MIN_RECOMMENDED_WIDTH_PX / HERO_ASPECT_RATIO),
+  maxOutputWidth,
+  maxOutputHeight,
   showBannerGuideToggle = true,
   lowResWarningText,
 }) => {
@@ -227,9 +231,10 @@ export const HeroImageCropper: React.FC<HeroImageCropperProps> = ({
         naturalWidth,
         naturalHeight,
         clampedTransform,
-        aspectRatio
+        aspectRatio,
+        { maxOutputWidth, maxOutputHeight }
       ),
-    [naturalWidth, naturalHeight, clampedTransform, aspectRatio]
+    [naturalWidth, naturalHeight, clampedTransform, aspectRatio, maxOutputWidth, maxOutputHeight]
   );
 
   const isLowResCrop =

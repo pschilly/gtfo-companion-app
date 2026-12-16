@@ -1,5 +1,4 @@
 import React, { useEffect, useMemo, useState } from 'react';
-import { createPortal } from 'react-dom';
 import {
   ArrowSquareOut,
   ArrowsLeftRight,
@@ -19,6 +18,7 @@ import {
   WarningCircle,
   X,
 } from '@phosphor-icons/react';
+import { FloatingModalWindow } from '../../components/FloatingModalWindow';
 import { STATIC_CONFIG } from '../../config/constants';
 import { useApp } from '../../context/AppContext';
 import {
@@ -447,46 +447,38 @@ export const MemberManagementControls: React.FC<MemberManagementControlsProps> =
       )}
 
       {/* Action Modal Portal */}
-      {effectiveModal &&
-        typeof document !== 'undefined' &&
-        createPortal(
-          <div
-            onClick={(e) => e.stopPropagation()}
-            className="fixed inset-0 z-[1470] bg-stone-950/85 backdrop-blur-md flex items-center justify-center p-4"
-            role="dialog"
-            aria-modal="true"
-          >
-            <div
-              onClick={(e) => e.stopPropagation()}
-              className="w-full max-w-lg max-h-[90vh] rounded-2xl bg-stone-900 border border-stone-800 shadow-2xl overflow-hidden flex flex-col"
-            >
-              {/* Modal Header */}
-              <div className="px-5 py-4 bg-stone-950 border-b border-stone-800 flex items-center justify-between gap-3">
-                <div>
-                  <h3 className="font-display font-bold text-base text-stone-100">
-                    {effectiveModal === 'group' && `Transfer Roster Tier — ${member.callsign}`}
-                    {effectiveModal === 'positions' &&
-                      `Administrative Positions — ${member.callsign}`}
-                    {effectiveModal === 'squadron' && `Squadron Assignment — ${member.callsign}`}
-                    {effectiveModal === 'callsign' && `Change Callsign — ${member.callsign}`}
-                    {effectiveModal === 'xp' && `Adjust Experience Points — ${member.callsign}`}
-                    {effectiveModal === 'award' && `Issue Award — ${member.callsign}`}
-                    {effectiveModal === 'certificate' && `Issue Certification — ${member.callsign}`}
-                    {effectiveModal === 'service_record' &&
-                      `Add Service Record Entry — ${member.callsign}`}
-                    {effectiveModal === 'delete_service_record' &&
-                      `Remove Service Record Entry`}
-                  </h3>
-                </div>
-                <button
-                  type="button"
-                  onClick={closeModal}
-                  disabled={isSubmitting}
-                  className="p-1.5 rounded-lg bg-stone-900 hover:bg-stone-800 border border-stone-800 text-stone-400 hover:text-stone-100 cursor-pointer disabled:opacity-40"
-                >
-                  <X className="w-4 h-4" />
-                </button>
-              </div>
+      <FloatingModalWindow
+        isOpen={Boolean(effectiveModal)}
+        onClose={closeModal}
+        closeDisabled={isSubmitting}
+        defaultWidth={700}
+        defaultHeight={660}
+        minWidth={480}
+        minHeight={360}
+        title={
+          effectiveModal === 'group'
+            ? `Transfer Roster Tier — ${member.callsign}`
+            : effectiveModal === 'positions'
+              ? `Administrative Positions — ${member.callsign}`
+              : effectiveModal === 'squadron'
+                ? `Squadron Assignment — ${member.callsign}`
+                : effectiveModal === 'callsign'
+                  ? `Change Callsign — ${member.callsign}`
+                  : effectiveModal === 'xp'
+                    ? `Adjust Experience Points — ${member.callsign}`
+                    : effectiveModal === 'award'
+                      ? `Issue Award — ${member.callsign}`
+                      : effectiveModal === 'certificate'
+                        ? `Issue Certification — ${member.callsign}`
+                        : effectiveModal === 'service_record'
+                          ? `Add Service Record Entry — ${member.callsign}`
+                          : effectiveModal === 'delete_service_record'
+                            ? 'Remove Service Record Entry'
+                            : 'Manage Member'
+        }
+      >
+        {effectiveModal && (
+          <>
 
               {/* Modal Body */}
               <div className="p-5 space-y-4 overflow-y-auto">
@@ -1370,10 +1362,9 @@ export const MemberManagementControls: React.FC<MemberManagementControlsProps> =
                   </button>
                 )}
               </div>
-            </div>
-          </div>,
-          document.body
+          </>
         )}
+      </FloatingModalWindow>
     </>
   );
 };

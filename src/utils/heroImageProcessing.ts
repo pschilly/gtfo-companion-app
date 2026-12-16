@@ -449,7 +449,12 @@ export function computeTargetOutputDimensions(
   naturalHeight: number,
   transform: HeroCropTransform,
   aspectRatio = HERO_ASPECT_RATIO,
-  options?: { minOutputWidth?: number; minOutputHeight?: number }
+  options?: {
+    minOutputWidth?: number;
+    minOutputHeight?: number;
+    maxOutputWidth?: number;
+    maxOutputHeight?: number;
+  }
 ): {
   effectiveSourceWidth: number;
   effectiveSourceHeight: number;
@@ -468,15 +473,20 @@ export function computeTargetOutputDimensions(
   const effectiveSourceHeight = Math.max(1, Math.round(1 / effectiveScale));
   const effectiveSourceWidth = Math.max(1, Math.round(aspectRatio / effectiveScale));
 
-  // Never upscale unless an explicit minimum output size (e.g. Discord 800x320) is requested; cap at 4K UHD
-  let outputHeight = Math.max(
-    1,
-    Math.min(MAX_OPTIMIZED_HEIGHT_PX, effectiveSourceHeight)
-  );
-  let outputWidth = Math.max(
-    1,
-    Math.min(MAX_OPTIMIZED_WIDTH_PX, Math.round(outputHeight * aspectRatio))
-  );
+  const maxW = options?.maxOutputWidth
+    ? Math.min(MAX_OPTIMIZED_WIDTH_PX, Math.max(1, options.maxOutputWidth))
+    : MAX_OPTIMIZED_WIDTH_PX;
+  const maxH = options?.maxOutputHeight
+    ? Math.min(MAX_OPTIMIZED_HEIGHT_PX, Math.max(1, options.maxOutputHeight))
+    : MAX_OPTIMIZED_HEIGHT_PX;
+
+  // Never upscale unless an explicit minimum output size (e.g. Discord 800x320) is requested; cap at maxW x maxH
+  let outputHeight = Math.max(1, Math.min(maxH, effectiveSourceHeight));
+  let outputWidth = Math.max(1, Math.round(outputHeight * aspectRatio));
+  if (outputWidth > maxW) {
+    outputWidth = maxW;
+    outputHeight = Math.max(1, Math.round(outputWidth / aspectRatio));
+  }
 
   const minW = Math.max(0, options?.minOutputWidth ?? 0);
   const minH = Math.max(0, options?.minOutputHeight ?? 0);
@@ -516,13 +526,24 @@ export async function renderCroppedOptimizedHeroImage(
   transform: HeroCropTransform,
   originalSizeBytes?: number,
   aspectRatio = HERO_ASPECT_RATIO,
-  options?: { minOutputWidth?: number; minOutputHeight?: number }
+  options?: {
+    minOutputWidth?: number;
+    minOutputHeight?: number;
+    maxOutputWidth?: number;
+    maxOutputHeight?: number;
+  }
 ): Promise<PreparedHeroImage> {
   const img = await loadImageElement(src);
   const naturalWidth = img.naturalWidth || img.width;
   const naturalHeight = img.naturalHeight || img.height;
 
   const clamped = clampHeroCropTransform(transform, naturalWidth, naturalHeight, aspectRatio);
+  const maxW = options?.maxOutputWidth
+    ? Math.min(MAX_OPTIMIZED_WIDTH_PX, Math.max(1, options.maxOutputWidth))
+    : MAX_OPTIMIZED_WIDTH_PX;
+  const maxH = options?.maxOutputHeight
+    ? Math.min(MAX_OPTIMIZED_HEIGHT_PX, Math.max(1, options.maxOutputHeight))
+    : MAX_OPTIMIZED_HEIGHT_PX;
 
   // If the user made no crop/pan/zoom/rotate/flip changes and the source is already a
   // cleanly-sized matching-aspect PNG, WEBP, or JPEG within our resolution and byte budget,
@@ -548,8 +569,8 @@ export async function renderCroppedOptimizedHeroImage(
     isMatchingAspect &&
     meetsMinDims &&
     (isAlreadyPng || isAlreadyWebp || isAlreadyJpeg) &&
-    naturalWidth <= MAX_OPTIMIZED_WIDTH_PX &&
-    naturalHeight <= MAX_OPTIMIZED_HEIGHT_PX
+    naturalWidth <= maxW &&
+    naturalHeight <= maxH
   ) {
     const srcBytes = estimateDataUrlBytes(src);
     if (srcBytes > 0 && srcBytes <= TARGET_MAX_OUTPUT_BYTES) {

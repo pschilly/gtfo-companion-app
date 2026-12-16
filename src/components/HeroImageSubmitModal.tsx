@@ -1,5 +1,4 @@
 import React, { useCallback, useEffect, useRef, useState } from 'react';
-import { createPortal } from 'react-dom';
 import {
   ArrowLeft,
   ArrowsClockwise,
@@ -17,9 +16,9 @@ import {
   Trash,
   UploadSimple,
   WarningCircle,
-  X,
   XCircle,
 } from '@phosphor-icons/react';
+import { FloatingModalWindow } from './FloatingModalWindow';
 import { STATIC_CONFIG } from '../config/constants';
 import { useApp } from '../context/AppContext';
 import {
@@ -673,65 +672,43 @@ export const HeroImageSubmitModal: React.FC<HeroImageSubmitModalProps> = ({
   const canManageGallery = Boolean(permissions.views?.hero_images);
   const previewCredit = callsignCredit.trim() || memberProfile.callsign || 'Taskforce Pilot';
 
-  return createPortal(
-    <div
-      onClick={(e) => e.stopPropagation()}
-      className="fixed inset-0 !m-0 w-screen h-screen z-[1460] bg-stone-950/85 backdrop-blur-md flex items-center justify-center p-4 sm:p-6 overflow-y-auto"
-      role="dialog"
-      aria-modal="true"
-      aria-label="Submit Hero Spotlight Screenshot"
-    >
-      <div
-        onClick={(e) => e.stopPropagation()}
-        className="w-full max-w-3xl rounded-3xl border border-stone-800 bg-stone-900/95 shadow-2xl overflow-hidden flex flex-col max-h-[92vh]"
-      >
-        {/* Modal Header */}
-        <div className="px-6 py-4 border-b border-stone-800/90 bg-stone-950/70 flex flex-wrap items-center justify-between gap-3 shrink-0">
-          <div className="flex items-center gap-3 min-w-0">
-            <div className="w-10 h-10 rounded-xl bg-amber-500/15 border border-amber-500/35 text-amber-400 flex items-center justify-center shrink-0">
-              <CameraPlus className="w-5 h-5" weight="duotone" />
-            </div>
-            <div className="min-w-0">
-              <h2 className="font-display font-bold text-lg text-stone-100 leading-tight">
-                Hero Spotlight Submission
-              </h2>
-              <p className="text-xs text-stone-400 truncate">
-                Suggest a DCS cockpit, formation, or combat screenshot for the Home spotlight banner.
-              </p>
-            </div>
-          </div>
-
-          <div className="flex items-center gap-2 shrink-0">
-            {onOpenManagement && (
-              <button
-                type="button"
-                onClick={() => {
-                  onClose();
-                  onOpenManagement();
-                }}
-                className="px-3 py-1.5 rounded-xl bg-stone-900 hover:bg-stone-800 border border-stone-700 text-xs font-semibold text-amber-300 flex items-center gap-1.5 transition-colors cursor-pointer"
-              >
-                <Images className="w-3.5 h-3.5" />
-                <span>{canManageGallery ? 'Manage Gallery' : 'Open Hero Gallery'}</span>
-              </button>
-            )}
-
-            <button
-              type="button"
-              onClick={() => {
-                if (!isSubmitting) onClose();
-              }}
-              className="w-8 h-8 rounded-xl bg-stone-900 hover:bg-stone-800 border border-stone-800 text-stone-400 hover:text-stone-100 flex items-center justify-center transition-colors cursor-pointer"
-              aria-label="Close submission dialog"
-              title="Close (Esc)"
-            >
-              <X className="w-4 h-4" />
-            </button>
-          </div>
+  return (
+    <FloatingModalWindow
+      isOpen={isOpen}
+      onClose={() => {
+        if (!isSubmitting) onClose();
+      }}
+      closeDisabled={isSubmitting}
+      defaultWidth={980}
+      defaultHeight={820}
+      minWidth={580}
+      minHeight={440}
+      ariaLabel="Submit Hero Spotlight Screenshot"
+      title="Hero Spotlight Submission"
+      subtitle="Suggest a DCS cockpit, formation, or combat screenshot for the Home spotlight banner."
+      icon={
+        <div className="w-9 h-9 rounded-xl bg-amber-500/15 border border-amber-500/35 text-amber-400 flex items-center justify-center">
+          <CameraPlus className="w-5 h-5" weight="duotone" />
         </div>
-
-        {/* Sub-navigation Tabs */}
-        <div className="px-6 pt-3 pb-0 border-b border-stone-800/70 bg-stone-950/35 flex items-center justify-between gap-3 shrink-0">
+      }
+      headerActions={
+        onOpenManagement ? (
+          <button
+            type="button"
+            onClick={() => {
+              onClose();
+              onOpenManagement();
+            }}
+            className="px-3 py-1.5 rounded-xl bg-stone-900 hover:bg-stone-800 border border-stone-700 text-xs font-semibold text-amber-300 flex items-center gap-1.5 transition-colors cursor-pointer"
+          >
+            <Images className="w-3.5 h-3.5" />
+            <span>{canManageGallery ? 'Manage Gallery' : 'Open Hero Gallery'}</span>
+          </button>
+        ) : undefined
+      }
+    >
+      {/* Sub-navigation Tabs */}
+      <div className="px-6 pt-3 pb-0 border-b border-stone-800/70 bg-stone-950/35 flex items-center justify-between gap-3 shrink-0">
           <div className="flex items-center gap-1">
             <button
               type="button"
@@ -1829,8 +1806,6 @@ export const HeroImageSubmitModal: React.FC<HeroImageSubmitModalProps> = ({
             </form>
           )}
         </div>
-      </div>
-    </div>,
-    document.body
+    </FloatingModalWindow>
   );
 };

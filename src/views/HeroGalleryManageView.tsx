@@ -28,6 +28,7 @@ import {
   X,
   XCircle,
 } from '@phosphor-icons/react';
+import { FloatingModalWindow } from '../components/FloatingModalWindow';
 import { HeroImageCropper } from '../components/HeroImageCropper';
 import { HeroImageSubmitModal } from '../components/HeroImageSubmitModal';
 import { PageHeader } from '../components/PageHeader';
@@ -2822,39 +2823,28 @@ export const HeroGalleryManageView: React.FC = () => {
         )}
 
       {/* Edit Metadata Modal */}
-      {editingImage &&
-        typeof document !== 'undefined' &&
-        createPortal(
-          <div
-            onClick={(e) => e.stopPropagation()}
-            className="fixed inset-0 !m-0 w-screen h-screen z-[1470] bg-stone-950/85 backdrop-blur-md flex items-center justify-center p-4"
-            role="dialog"
-            aria-modal="true"
-            aria-label="Edit Hero Image Details"
-          >
-            <div
-              onClick={(e) => e.stopPropagation()}
-              className="w-full max-w-xl rounded-3xl border border-stone-800 bg-stone-900/95 shadow-2xl overflow-hidden"
-            >
-              <div className="px-6 py-4 border-b border-stone-800 bg-stone-950/70 flex items-center justify-between gap-3">
-                <div className="flex items-center gap-2.5">
-                  <PencilSimple className="w-5 h-5 text-amber-400" />
-                  <h2 className="font-display font-bold text-base text-stone-100">
-                    Edit Hero Screenshot
-                  </h2>
-                </div>
-                <button
-                  type="button"
-                  onClick={() => {
-                    if (mutatingId === null) setEditingImage(null);
-                  }}
-                  className="w-8 h-8 rounded-xl bg-stone-900 hover:bg-stone-800 border border-stone-800 text-stone-400 hover:text-stone-100 flex items-center justify-center cursor-pointer"
-                >
-                  <X className="w-4 h-4" />
-                </button>
-              </div>
-
-              <form onSubmit={handleSaveEdit} className="p-6 space-y-4">
+      <FloatingModalWindow
+        isOpen={Boolean(editingImage)}
+        onClose={() => {
+          if (mutatingId === null) setEditingImage(null);
+        }}
+        onSubmit={handleSaveEdit}
+        closeDisabled={mutatingId !== null}
+        defaultWidth={760}
+        defaultHeight={680}
+        minWidth={520}
+        minHeight={420}
+        ariaLabel="Edit Hero Image Details"
+        title="Edit Hero Screenshot"
+        subtitle="Update title, callsign credit, theatre, or rotation status"
+        icon={
+          <div className="w-9 h-9 rounded-xl bg-amber-500/15 border border-amber-500/35 text-amber-400 flex items-center justify-center">
+            <PencilSimple className="w-5 h-5" />
+          </div>
+        }
+      >
+        {editingImage && (
+          <div className="flex-1 overflow-y-auto p-6 space-y-4">
                 {editError && (
                   <div className="p-3 rounded-xl bg-rose-950/45 border border-rose-500/40 text-xs text-rose-200">
                     {editError}
@@ -3016,11 +3006,9 @@ export const HeroGalleryManageView: React.FC = () => {
                     {mutatingId !== null ? 'Saving...' : 'Save Changes'}
                   </button>
                 </div>
-              </form>
-            </div>
-          </div>,
-          document.body
+          </div>
         )}
+      </FloatingModalWindow>
 
       {/* Reject Reason Modal */}
       {rejectingImage &&
@@ -3115,69 +3103,52 @@ export const HeroGalleryManageView: React.FC = () => {
         )}
 
       {/* Crop & Optimize Existing Image Modal */}
-      {croppingImage &&
-        typeof document !== 'undefined' &&
-        createPortal(
-          <div
-            onClick={(e) => e.stopPropagation()}
-            className="fixed inset-0 !m-0 w-screen h-screen z-[1478] bg-stone-950/88 backdrop-blur-md flex items-center justify-center p-4 sm:p-6 overflow-y-auto"
-            role="dialog"
-            aria-modal="true"
-            aria-label="Crop and Optimize Hero Screenshot"
-          >
-            <div
-              onClick={(e) => e.stopPropagation()}
-              className="w-full max-w-3xl rounded-3xl border border-stone-800 bg-stone-900/95 shadow-2xl overflow-hidden flex flex-col max-h-[92vh]"
+      <FloatingModalWindow
+        isOpen={Boolean(croppingImage)}
+        onClose={() => {
+          if (mutatingId === null) setCroppingImage(null);
+        }}
+        closeDisabled={mutatingId !== null}
+        defaultWidth={960}
+        defaultHeight={820}
+        minWidth={580}
+        minHeight={480}
+        ariaLabel="Crop and Optimize Hero Screenshot"
+        title={croppingImage ? `Crop & Optimize: ${croppingImage.title}` : 'Crop & Optimize'}
+        subtitle="Frame within the 16:9 reference box. Saved at up to 4K UHD (lossless PNG or max-quality WEBP) to R2."
+        icon={
+          <div className="w-9 h-9 rounded-xl bg-amber-500/15 border border-amber-500/35 text-amber-400 flex items-center justify-center">
+            <Crop className="w-5 h-5" />
+          </div>
+        }
+        headerActions={
+          <>
+            <input
+              ref={cropFileInputRef}
+              type="file"
+              accept={HERO_FILE_ACCEPT}
+              onChange={(e) => {
+                const file = e.target.files?.[0];
+                e.target.value = '';
+                void handleCropReplacementFile(file);
+              }}
+              className="hidden"
+            />
+            <button
+              type="button"
+              onClick={() => cropFileInputRef.current?.click()}
+              disabled={mutatingId !== null || isLoadingCropSource}
+              className="px-3 py-1.5 rounded-xl bg-stone-900 hover:bg-stone-800 border border-stone-700 text-xs font-semibold text-stone-200 hover:text-amber-300 flex items-center gap-1.5 transition-colors cursor-pointer disabled:opacity-50"
+              title="Replace with a local JPG, PNG, or WEBP file"
             >
-              <div className="px-6 py-4 border-b border-stone-800 bg-stone-950/70 flex flex-wrap items-center justify-between gap-3 shrink-0">
-                <div className="flex items-center gap-3 min-w-0">
-                  <div className="w-9 h-9 rounded-xl bg-amber-500/15 border border-amber-500/35 text-amber-400 flex items-center justify-center shrink-0">
-                    <Crop className="w-5 h-5" />
-                  </div>
-                  <div className="min-w-0">
-                    <h2 className="font-display font-bold text-base text-stone-100 truncate">
-                      Crop &amp; Optimize: {croppingImage.title}
-                    </h2>
-                    <p className="text-xs text-stone-400 truncate">
-                      Frame within the 16:9 reference box. Saved at up to 4K UHD (lossless PNG or max-quality WEBP) to R2.
-                    </p>
-                  </div>
-                </div>
-
-                <div className="flex items-center gap-2 shrink-0">
-                  <input
-                    ref={cropFileInputRef}
-                    type="file"
-                    accept={HERO_FILE_ACCEPT}
-                    onChange={(e) => {
-                      const file = e.target.files?.[0];
-                      e.target.value = '';
-                      void handleCropReplacementFile(file);
-                    }}
-                    className="hidden"
-                  />
-                  <button
-                    type="button"
-                    onClick={() => cropFileInputRef.current?.click()}
-                    disabled={mutatingId !== null || isLoadingCropSource}
-                    className="px-3 py-1.5 rounded-xl bg-stone-900 hover:bg-stone-800 border border-stone-700 text-xs font-semibold text-stone-200 hover:text-amber-300 flex items-center gap-1.5 transition-colors cursor-pointer disabled:opacity-50"
-                    title="Replace with a local JPG, PNG, or WEBP file"
-                  >
-                    <UploadSimple className="w-3.5 h-3.5" />
-                    <span>Replace Image</span>
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => {
-                      if (mutatingId === null) setCroppingImage(null);
-                    }}
-                    className="w-8 h-8 rounded-xl bg-stone-900 hover:bg-stone-800 border border-stone-800 text-stone-400 hover:text-stone-100 flex items-center justify-center cursor-pointer"
-                    aria-label="Close crop dialog"
-                  >
-                    <X className="w-4 h-4" />
-                  </button>
-                </div>
-              </div>
+              <UploadSimple className="w-3.5 h-3.5" />
+              <span>Replace Image</span>
+            </button>
+          </>
+        }
+      >
+        {croppingImage && (
+          <>
 
               <div
                 onDragEnter={(e) => {
@@ -3292,10 +3263,9 @@ export const HeroGalleryManageView: React.FC = () => {
                   </button>
                 </div>
               </div>
-            </div>
-          </div>,
-          document.body
+          </>
         )}
+      </FloatingModalWindow>
 
       {/* Delete Confirm Modal */}
       {deletingImage &&
@@ -3609,68 +3579,56 @@ export const HeroGalleryManageView: React.FC = () => {
         })()}
 
       {/* Owner Edit / Alteration Request Modal */}
-      {ownerEditingImage &&
-        typeof document !== 'undefined' &&
-        createPortal(
+      <FloatingModalWindow
+        isOpen={Boolean(ownerEditingImage)}
+        onClose={() => {
+          if (mutatingId === null) setOwnerEditingImage(null);
+        }}
+        onSubmit={handleSaveOwnerEdit}
+        closeDisabled={mutatingId !== null}
+        defaultWidth={960}
+        defaultHeight={820}
+        minWidth={580}
+        minHeight={440}
+        ariaLabel={
+          ownerEditMode === 'alteration'
+            ? 'Request Hero Image Alteration'
+            : 'Edit Hero Submission'
+        }
+        title={
+          ownerEditingImage
+            ? ownerEditMode === 'alteration'
+              ? ownerEditingImage.pending_alteration_request
+                ? 'Edit Pending Alteration Request'
+                : 'Request Alteration'
+              : ownerEditingImage.status === 'rejected'
+                ? 'Fix & Resubmit Screenshot'
+                : 'Edit Pending Submission'
+            : 'Edit Hero Submission'
+        }
+        subtitle={
+          ownerEditMode === 'alteration'
+            ? 'Propose text or crop/image changes for Council review before updating the live spotlight.'
+            : 'Update your screenshot crop or metadata directly while awaiting approval.'
+        }
+        icon={
           <div
-            onClick={(e) => e.stopPropagation()}
-            className="fixed inset-0 !m-0 w-screen h-screen z-[1475] bg-stone-950/85 backdrop-blur-md flex items-center justify-center p-4 sm:p-6 overflow-y-auto"
-            role="dialog"
-            aria-modal="true"
-            aria-label={
+            className={`w-9 h-9 rounded-xl border flex items-center justify-center ${
               ownerEditMode === 'alteration'
-                ? 'Request Hero Image Alteration'
-                : 'Edit Hero Submission'
-            }
+                ? 'bg-sky-500/15 border-sky-500/35 text-sky-400'
+                : 'bg-amber-500/15 border-amber-500/35 text-amber-400'
+            }`}
           >
-            <div
-              onClick={(e) => e.stopPropagation()}
-              className="w-full max-w-3xl rounded-3xl border border-stone-800 bg-stone-900/95 shadow-2xl overflow-hidden flex flex-col max-h-[92vh]"
-            >
-              <div className="px-6 py-4 border-b border-stone-800 bg-stone-950/70 flex items-center justify-between gap-3 shrink-0">
-                <div className="flex items-center gap-3 min-w-0">
-                  <div
-                    className={`w-10 h-10 rounded-xl border flex items-center justify-center shrink-0 ${
-                      ownerEditMode === 'alteration'
-                        ? 'bg-sky-500/15 border-sky-500/35 text-sky-400'
-                        : 'bg-amber-500/15 border-amber-500/35 text-amber-400'
-                    }`}
-                  >
-                    {ownerEditMode === 'alteration' ? (
-                      <NotePencil className="w-5 h-5" />
-                    ) : (
-                      <PencilSimple className="w-5 h-5" />
-                    )}
-                  </div>
-                  <div className="min-w-0">
-                    <h3 className="font-display font-bold text-base text-stone-100 truncate">
-                      {ownerEditMode === 'alteration'
-                        ? ownerEditingImage.pending_alteration_request
-                          ? 'Edit Pending Alteration Request'
-                          : 'Request Alteration'
-                        : ownerEditingImage.status === 'rejected'
-                          ? 'Fix & Resubmit Screenshot'
-                          : 'Edit Pending Submission'}
-                    </h3>
-                    <p className="text-xs text-stone-400 truncate">
-                      {ownerEditMode === 'alteration'
-                        ? 'Propose text or crop/image changes for Council review before updating the live spotlight.'
-                        : 'Update your screenshot crop or metadata directly while awaiting approval.'}
-                    </p>
-                  </div>
-                </div>
-                <button
-                  type="button"
-                  onClick={() => {
-                    if (mutatingId === null) setOwnerEditingImage(null);
-                  }}
-                  className="w-8 h-8 rounded-xl bg-stone-900 hover:bg-stone-800 border border-stone-800 text-stone-400 hover:text-stone-100 flex items-center justify-center cursor-pointer"
-                >
-                  <X className="w-4 h-4" />
-                </button>
-              </div>
-
-              <form onSubmit={handleSaveOwnerEdit} className="flex-1 overflow-y-auto p-6 space-y-5">
+            {ownerEditMode === 'alteration' ? (
+              <NotePencil className="w-5 h-5" />
+            ) : (
+              <PencilSimple className="w-5 h-5" />
+            )}
+          </div>
+        }
+      >
+        {ownerEditingImage && (
+          <div className="flex-1 overflow-y-auto p-6 space-y-5">
                 {ownerEditError && (
                   <div className="p-3 rounded-xl bg-rose-950/45 border border-rose-500/40 text-xs text-rose-200 flex items-start gap-2">
                     <WarningCircle className="w-4 h-4 text-rose-400 shrink-0 mt-0.5" />
@@ -3993,11 +3951,9 @@ export const HeroGalleryManageView: React.FC = () => {
                     )}
                   </button>
                 </div>
-              </form>
-            </div>
-          </div>,
-          document.body
+          </div>
         )}
+      </FloatingModalWindow>
 
       {/* Floating Drag Preview Chip */}
       {draggedImageId !== null &&

@@ -34,6 +34,7 @@ import {
 } from '@phosphor-icons/react';
 import { STATIC_CONFIG } from '../../../config/constants';
 import { useApp } from '../../../context/AppContext';
+import { useFloatingWindows } from '../../../context/FloatingWindowsContext';
 import { applyDevOverridesToMapPayload } from '../../../utils/devPermissions';
 import {
   fetchCampaignMapPayload,
@@ -42,14 +43,11 @@ import {
 } from '../../../services/campaignMapService';
 import { fetchFlightPlanDetail } from '../../../services/flightPlanService';
 import {
-  createCampaignMission,
   fetchCampaignMissionOptions,
   MissionAorInput,
-  MissionMutationPayload,
   MissionOptionsResponse,
   updateCampaignMission,
 } from '../../../services/campaignCrudService';
-import { CampaignMissionCrudModal } from '../CampaignMissionCrudModal';
 import {
   CampaignItem,
   CampaignMapAirbase,
@@ -262,10 +260,13 @@ export const CampaignMapTab: React.FC<CampaignMapTabProps> = ({
   const [weatherAirbase, setWeatherAirbase] = useState<CampaignMapAirbase | null>(null);
 
   // Place Mission from Map Context Menu (Council & Super Admin)
-  const [missionPlaceCoords, setMissionPlaceCoords] = useState<{ lat: number; lng: number } | null>(null);
+  const {
+    revisions: floatingRevisions,
+    lastSaved: floatingLastSaved,
+    openCampaignMissionWindow,
+  } = useFloatingWindows();
+  const lastMissionRevisionRef = useRef(floatingRevisions.campaignMission);
   const [missionModalOptions, setMissionModalOptions] = useState<MissionOptionsResponse | null>(null);
-  const [isSavingMapMission, setIsSavingMapMission] = useState(false);
-  const [mapMissionError, setMapMissionError] = useState<string | null>(null);
 
   // Main-Map AOR Drawing Mode (for Mission AOR or Objective AOR with all tactical layers visible)
   const [aorDrawShape, setAorDrawShape] = useState<'polygon' | 'circle' | 'box'>('polygon');
@@ -312,15 +313,21 @@ export const CampaignMapTab: React.FC<CampaignMapTabProps> = ({
 
   const handleOpenPlaceMissionAtPoint = useCallback(
     (lat: number, lng: number) => {
-      setMapMissionError(null);
-      setMissionPlaceCoords({ lat, lng });
+      openCampaignMissionWindow({
+        campaignId: campaign.id,
+        campaignName: campaign.name,
+        theatreName: campaign.theatre,
+        editingMission: null,
+        initialCoords: { lat, lng },
+        options: missionModalOptions,
+      });
       if (!missionModalOptions) {
         fetchCampaignMissionOptions(baseUrl, campaign.id, authToken)
           .then((res) => setMissionModalOptions(res))
           .catch(() => {});
       }
     },
-    [authToken, baseUrl, campaign.id, missionModalOptions]
+    [authToken, baseUrl, campaign.id, campaign.name, campaign.theatre, missionModalOptions, openCampaignMissionWindow]
   );
   const [warehouseAirbase, setWarehouseAirbase] = useState<CampaignMapAirbase | null>(null);
   const [windowOrder, setWindowOrder] = useState<WindowKey[]>([]);
@@ -720,6 +727,21 @@ export const CampaignMapTab: React.FC<CampaignMapTabProps> = ({
     loadMapData(false, false);
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [campaign.id, discordId, baseUrl]);
+
+  useEffect(() => {
+    if (floatingRevisions.campaignMission === lastMissionRevisionRef.current) {
+      return;
+    }
+    lastMissionRevisionRef.current = floatingRevisions.campaignMission;
+    if (floatingLastSaved.campaignMission?.campaignId === campaign.id) {
+      void loadMapData(true, true);
+    }
+  }, [
+    floatingRevisions.campaignMission,
+    floatingLastSaved.campaignMission,
+    campaign.id,
+    loadMapData,
+  ]);
 
   // 10-second Auto-Refresh ring timer
   useEffect(() => {
@@ -4357,38 +4379,6 @@ export const CampaignMapTab: React.FC<CampaignMapTabProps> = ({
         }}
       />
       </div>
-
-      <CampaignMissionCrudModal
-        isOpen={Boolean(missionPlaceCoords)}
-        campaignId={campaign.id}
-        theatreName={campaign.theatre}
-        editingMission={null}
-        initialCoords={missionPlaceCoords}
-        options={missionModalOptions}
-        isSaving={isSavingMapMission}
-        errorMsg={mapMissionError}
-        onClose={() => setMissionPlaceCoords(null)}
-        onSubmit={async (payload: MissionMutationPayload) => {
-          setIsSavingMapMission(true);
-          setMapMissionError(null);
-          try {
-            await createCampaignMission(baseUrl, campaign.id, payload, authToken);
-            setMissionPlaceCoords(null);
-            await Promise.all([refreshCampaigns(), loadMapData(true)]);
-            handleNotify('success', `Mission "${payload.name}" created.`);
-          } catch (err) {
-            const msg =
-              err instanceof Error
-                ? err.message
-                : typeof err === 'string' && err.trim()
-                  ? err
-                  : 'Unable to create mission.';
-            setMapMissionError(msg);
-          } finally {
-            setIsSavingMapMission(false);
-          }
-        }}
-      />
     </>
   );
 };

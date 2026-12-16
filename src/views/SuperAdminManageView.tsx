@@ -1,5 +1,4 @@
 import React, { useCallback, useEffect, useMemo, useState } from 'react';
-import { createPortal } from 'react-dom';
 import {
   AirplaneTilt,
   ArrowsClockwise,
@@ -19,8 +18,8 @@ import {
   Trash,
   UploadSimple,
   Warning,
-  X,
 } from '@phosphor-icons/react';
+import { FloatingModalWindow } from '../components/FloatingModalWindow';
 import { PageHeader } from '../components/PageHeader';
 import { MarkdownEditor } from '../components/MarkdownEditor';
 import { htmlToSimpleMarkdown } from '../utils/markdown';
@@ -826,30 +825,26 @@ export const SuperAdminManageView: React.FC<SuperAdminManageViewProps> = ({ sect
       </div>
 
       {/* Create / Edit Modal */}
-      {isModalOpen &&
-        createPortal(
-          <div
-            className="fixed inset-0 z-[100] bg-black/75 backdrop-blur-sm flex items-center justify-center p-4"
-            onClick={(e) => e.stopPropagation()}
-          >
-            <div
-              className="w-full max-w-2xl max-h-[90vh] rounded-2xl bg-stone-900 border border-stone-700 shadow-2xl flex flex-col overflow-hidden"
-              onClick={(e) => e.stopPropagation()}
-            >
-              <div className="px-5 py-4 border-b border-stone-800 flex items-center justify-between gap-3">
-                <h2 className="text-base font-display font-bold text-stone-100">
-                  {editingId !== null ? 'Edit' : 'Create'} {resourceLabelMap[activeResource]}
-                </h2>
-                <button
-                  type="button"
-                  onClick={() => setIsModalOpen(false)}
-                  className="p-1.5 rounded-lg bg-stone-800 hover:bg-stone-700 text-stone-400 hover:text-stone-100 cursor-pointer"
-                >
-                  <X className="w-4 h-4" />
-                </button>
-              </div>
-
-              <form onSubmit={handleSubmit} className="flex-1 overflow-y-auto p-5 space-y-3.5">
+      <FloatingModalWindow
+        isOpen={isModalOpen}
+        onClose={() => {
+          if (!isSaving) setIsModalOpen(false);
+        }}
+        onSubmit={handleSubmit}
+        closeDisabled={isSaving}
+        defaultWidth={920}
+        defaultHeight={780}
+        minWidth={560}
+        minHeight={420}
+        title={`${editingId !== null ? 'Edit' : 'Create'} ${resourceLabelMap[activeResource]}`}
+        subtitle="S5 Super Admin Resource Editor"
+        icon={
+          <div className="w-9 h-9 rounded-xl bg-amber-500/15 border border-amber-500/35 text-amber-400 flex items-center justify-center">
+            <ShieldCheck className="w-5 h-5" weight="duotone" />
+          </div>
+        }
+      >
+        <div className="flex-1 overflow-y-auto p-5 space-y-3.5">
                 {formError && (
                   <div className="p-3 rounded-xl bg-red-500/10 border border-red-500/30 text-xs text-red-200">
                     {formError}
@@ -1399,11 +1394,8 @@ export const SuperAdminManageView: React.FC<SuperAdminManageViewProps> = ({ sect
                     <span>{editingId !== null ? 'Save Changes' : 'Create'}</span>
                   </button>
                 </div>
-              </form>
-            </div>
-          </div>,
-          document.body
-        )}
+        </div>
+      </FloatingModalWindow>
     </div>
   );
 };

@@ -1,4 +1,4 @@
-import React, { useCallback, useEffect, useMemo, useState } from 'react';
+import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
   AirplaneTilt,
   ArrowSquareOut,
@@ -25,16 +25,13 @@ import {
 import { STATIC_CONFIG } from '../config/constants';
 import { MarkdownViewer } from '../components/MarkdownViewer';
 import { PageHeader } from '../components/PageHeader';
-import { QualificationCrudModal } from '../components/QualificationCrudModal';
 import { ShareLinkButton } from '../components/ShareLinkButton';
 import { useApp } from '../context/AppContext';
+import { useFloatingWindows } from '../context/FloatingWindowsContext';
 import {
-  createQualification,
   deleteQualification,
   fetchQualificationsFull,
-  QualificationMutationPayload,
   toggleQualificationTraining,
-  updateQualification,
 } from '../services/qualificationService';
 import { isHtmlContent } from '../utils/markdown';
 import { partitionMemberCertificates } from '../utils/qualifications';
@@ -87,13 +84,12 @@ export const QualificationsZoneView: React.FC = () => {
   const [instructorTopics, setInstructorTopics] = useState<InstructorTopicGroup[]>([]);
   const [airframeOptions, setAirframeOptions] = useState<QualificationAirframeOption[]>([]);
   const [serverQualPerms, setServerQualPerms] = useState(permissions.crud.qualifications);
-  const [isCrudOpen, setIsCrudOpen] = useState(false);
-  const [editingCourse, setEditingCourse] = useState<QualificationCourse | null>(null);
-  const [isSavingCrud, setIsSavingCrud] = useState(false);
-  const [crudError, setCrudError] = useState<string | null>(null);
   const [deletingCourseId, setDeletingCourseId] = useState<number | null>(null);
   const [togglingCourseId, setTogglingCourseId] = useState<number | null>(null);
   const [isRefreshing, setIsRefreshing] = useState(false);
+
+  const { revisions: floatingRevisions, openQualificationWindow } = useFloatingWindows();
+  const lastQualRevisionRef = useRef(floatingRevisions.qualification);
 
   const loadFullQualifications = useCallback(async () => {
     try {
@@ -122,33 +118,20 @@ export const QualificationsZoneView: React.FC = () => {
     void loadFullQualifications();
   }, [loadFullQualifications]);
 
+  useEffect(() => {
+    if (floatingRevisions.qualification === lastQualRevisionRef.current) {
+      return;
+    }
+    lastQualRevisionRef.current = floatingRevisions.qualification;
+    void loadFullQualifications();
+  }, [floatingRevisions.qualification, loadFullQualifications]);
+
   const effectiveCourses = liveCourses ?? qualificationsCatalog;
   const effectiveQualPerms =
     import.meta.env.DEV && devPermissionOverrides.enabled
       ? permissions.crud.qualifications
       : serverQualPerms || permissions.crud.qualifications;
   const canManageQualifications = Boolean(effectiveQualPerms?.can_manage);
-
-  const handleSaveQualification = async (payload: QualificationMutationPayload) => {
-    setIsSavingCrud(true);
-    setCrudError(null);
-    const baseUrl = settings.memberPortalApiUrl || STATIC_CONFIG.portalBaseUrl;
-    try {
-      if (editingCourse) {
-        await updateQualification(baseUrl, editingCourse.id, payload, userSession?.accessToken);
-      } else {
-        await createQualification(baseUrl, payload, userSession?.accessToken);
-      }
-      setIsCrudOpen(false);
-      setEditingCourse(null);
-      await loadFullQualifications();
-      void refreshTaskforceData();
-    } catch (err) {
-      setCrudError(err instanceof Error ? err.message : 'Unable to save qualification.');
-    } finally {
-      setIsSavingCrud(false);
-    }
-  };
 
   const handleDeleteQualification = async (course: QualificationCourse) => {
     if (!window.confirm(`Delete qualification "${course.code} — ${course.name}"?`)) return;
@@ -434,9 +417,10 @@ export const QualificationsZoneView: React.FC = () => {
               <button
                 type="button"
                 onClick={() => {
-                  setEditingCourse(null);
-                  setCrudError(null);
-                  setIsCrudOpen(true);
+                  openQualificationWindow({
+                    editingCourse: null,
+                    airframeOptions,
+                  });
                 }}
                 className="h-10 px-3.5 rounded-xl bg-amber-500 hover:bg-amber-400 text-stone-950 text-xs font-bold flex items-center gap-1.5 transition-colors shadow-sm cursor-pointer"
               >
@@ -778,9 +762,10 @@ export const QualificationsZoneView: React.FC = () => {
                         <button
                           type="button"
                           onClick={() => {
-                            setEditingCourse(course);
-                            setCrudError(null);
-                            setIsCrudOpen(true);
+                            openQualificationWindow({
+                              editingCourse: course,
+                              airframeOptions,
+                            });
                           }}
                           className="p-2 rounded-xl bg-stone-950 hover:bg-stone-800 border border-stone-800 hover:border-amber-500/40 text-stone-300 hover:text-amber-300 transition-colors cursor-pointer"
                           title="Edit Qualification"
@@ -1052,19 +1037,6 @@ export const QualificationsZoneView: React.FC = () => {
           )}
         </div>
       )}
-
-      <QualificationCrudModal
-        isOpen={isCrudOpen}
-        editingCourse={editingCourse}
-        airframeOptions={airframeOptions}
-        isSaving={isSavingCrud}
-        errorMsg={crudError}
-        onClose={() => {
-          setIsCrudOpen(false);
-          setEditingCourse(null);
-        }}
-        onSubmit={handleSaveQualification}
-      />
     </div>
   );
 };

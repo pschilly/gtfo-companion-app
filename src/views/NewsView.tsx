@@ -16,7 +16,6 @@ import {
   MagnifyingGlass,
   Megaphone,
   Newspaper,
-  PaperPlaneTilt,
   PencilSimple,
   Plus,
   Trash,
@@ -24,25 +23,22 @@ import {
   X,
 } from '@phosphor-icons/react';
 import { DiscordTimestampText } from '../components/DiscordTimestampBadge';
-import { MarkdownEditor } from '../components/MarkdownEditor';
 import { MarkdownViewer } from '../components/MarkdownViewer';
 import { PageHeader } from '../components/PageHeader';
 import { ShareLinkButton } from '../components/ShareLinkButton';
 import { STATIC_CONFIG } from '../config/constants';
 import { useApp } from '../context/AppContext';
+import { useFloatingWindows } from '../context/FloatingWindowsContext';
 import {
-  createAnnouncement,
   deleteAnnouncement,
   fetchAnnouncementDetail,
   fetchAnnouncements,
   publishAnnouncement,
   syncAnnouncementDiscord,
   unpublishAnnouncement,
-  updateAnnouncement,
 } from '../services/announcementService';
 import {
   AnnouncementColorOption,
-  AnnouncementImage,
   AnnouncementItem,
   AnnouncementMentionOption,
   AnnouncementNeighbors,
@@ -120,15 +116,6 @@ function getStatusBadge(status: AnnouncementItem['status']): {
   }
 }
 
-function readFileAsDataUrl(file: File): Promise<string> {
-  return new Promise((resolve, reject) => {
-    const reader = new FileReader();
-    reader.onload = () => resolve(String(reader.result || ''));
-    reader.onerror = () => reject(new Error(`Failed to read ${file.name}`));
-    reader.readAsDataURL(file);
-  });
-}
-
 export const NewsView: React.FC = () => {
   const {
     memberProfile,
@@ -144,6 +131,13 @@ export const NewsView: React.FC = () => {
     permissions: portalPermissions,
     devPermissionOverrides,
   } = useApp();
+
+  const {
+    revisions: floatingRevisions,
+    lastSaved: floatingLastSaved,
+    openAnnouncementWindow,
+  } = useFloatingWindows();
+  const lastAnnouncementRevisionRef = useRef(floatingRevisions.announcement);
 
   const baseUrl = settings.memberPortalApiUrl || STATIC_CONFIG.portalBaseUrl;
   const discordId = userSession?.id || memberProfile.discordId;
@@ -181,21 +175,6 @@ export const NewsView: React.FC = () => {
   const [isActionRunning, setIsActionRunning] = useState(false);
   const [confirmDeleteId, setConfirmDeleteId] = useState<number | null>(null);
 
-  // Composer / Editor modal state (Council-only)
-  const [composerOpen, setComposerOpen] = useState(false);
-  const [editingArticle, setEditingArticle] = useState<AnnouncementItem | null>(null);
-  const [formTitle, setFormTitle] = useState('');
-  const [formColor, setFormColor] = useState('#deb553');
-  const [formMentions, setFormMentions] = useState<string[]>([]);
-  const [formPublishMode, setFormPublishMode] = useState<'now' | 'schedule' | 'draft'>('now');
-  const [formScheduledAt, setFormScheduledAt] = useState('');
-  const [formContent, setFormContent] = useState('');
-  const [formExistingImages, setFormExistingImages] = useState<AnnouncementImage[]>([]);
-  const [formNewImages, setFormNewImages] = useState<Array<{ filename: string; data_url: string }>>([]);
-  const [composerError, setComposerError] = useState<string | null>(null);
-  const [isSavingComposer, setIsSavingComposer] = useState(false);
-
-  const fileInputRef = useRef<HTMLInputElement | null>(null);
   const announcementsRef = useRef<AnnouncementItem[]>([]);
   announcementsRef.current = announcements;
 
@@ -425,41 +404,25 @@ export const NewsView: React.FC = () => {
 
   const openComposerForNew = useCallback(() => {
     if (!canCreateNews) return;
-    setEditingArticle(null);
-    setFormTitle('');
-    setFormColor('#deb553');
-    setFormMentions([]);
-    setFormPublishMode(canPublishNews ? 'now' : 'draft');
-    setFormScheduledAt(toLocalDateTimeInputValue());
-    setFormContent('');
-    setFormExistingImages([]);
-    setFormNewImages([]);
-    setComposerError(null);
-    setComposerOpen(true);
-  }, [canCreateNews, canPublishNews]);
+    openAnnouncementWindow({
+      editingArticle: null,
+      canPublish: canPublishNews,
+      mentionOptions,
+      colorOptions,
+    });
+  }, [canCreateNews, canPublishNews, mentionOptions, colorOptions, openAnnouncementWindow]);
 
   const openComposerForEdit = useCallback(
     (article: AnnouncementItem) => {
       if (!canUpdateNews) return;
-      setEditingArticle(article);
-      setFormTitle(article.title);
-      setFormColor(article.color || '#deb553');
-      setFormMentions(article.mentions || []);
-      const desiredMode =
-        article.status === 'scheduled'
-          ? 'schedule'
-          : article.status === 'draft'
-          ? 'draft'
-          : 'now';
-      setFormPublishMode(canPublishNews ? desiredMode : 'draft');
-      setFormScheduledAt(toLocalDateTimeInputValue(article.published_at));
-      setFormContent(article.content || '');
-      setFormExistingImages(article.images || []);
-      setFormNewImages([]);
-      setComposerError(null);
-      setComposerOpen(true);
+      openAnnouncementWindow({
+        editingArticle: article,
+        canPublish: canPublishNews,
+        mentionOptions,
+        colorOptions,
+      });
     },
-    [canPublishNews, canUpdateNews]
+    [canUpdateNews, canPublishNews, mentionOptions, colorOptions, openAnnouncementWindow]
   );
 
   // Honor "+ Post" jump from Home widget once permissions are known
@@ -477,161 +440,36 @@ export const NewsView: React.FC = () => {
     setOpenNewsComposerRequested,
   ]);
 
-  // Escape key closes lightbox / composer safely
+  // Refresh feed & active article when a floating Announcement window saves
+  useEffect(() => {
+    if (floatingRevisions.announcement === lastAnnouncementRevisionRef.current) {
+      return;
+    }
+    lastAnnouncementRevisionRef.current = floatingRevisions.announcement;
+    const saved = floatingLastSaved.announcement;
+    if (saved?.announcement) {
+      setActiveArticle(saved.announcement);
+      setSelectedAnnouncementId(saved.announcement.id);
+    }
+    void loadFeed();
+  }, [
+    floatingRevisions.announcement,
+    floatingLastSaved.announcement,
+    loadFeed,
+    setSelectedAnnouncementId,
+  ]);
+
+  // Escape key closes lightbox safely
   useEffect(() => {
     const onKeyDown = (e: KeyboardEvent) => {
       if (e.key !== 'Escape') return;
       if (lightboxUrl) {
         setLightboxUrl(null);
-      } else if (composerOpen && !isSavingComposer) {
-        setComposerOpen(false);
       }
     };
     window.addEventListener('keydown', onKeyDown);
     return () => window.removeEventListener('keydown', onKeyDown);
-  }, [lightboxUrl, composerOpen, isSavingComposer]);
-
-  const groupedMentions = useMemo(() => {
-    const groups = new Map<string, AnnouncementMentionOption[]>();
-    mentionOptions.forEach((opt) => {
-      const list = groups.get(opt.group) || [];
-      list.push(opt);
-      groups.set(opt.group, list);
-    });
-    return Array.from(groups.entries());
-  }, [mentionOptions]);
-
-  const handleImagePick = async (e: React.ChangeEvent<HTMLInputElement>) => {
-    const files = Array.from(e.target.files || []);
-    e.target.value = '';
-    if (files.length === 0) return;
-
-    const remaining = Math.max(0, 10 - (formExistingImages.length + formNewImages.length));
-    if (remaining === 0) {
-      setComposerError('Maximum of 10 images per announcement reached.');
-      return;
-    }
-
-    try {
-      const picked = files.slice(0, remaining);
-      const encoded = await Promise.all(
-        picked.map(async (file) => ({
-          filename: file.name,
-          data_url: await readFileAsDataUrl(file),
-        }))
-      );
-      setFormNewImages((prev) => [...prev, ...encoded]);
-      setComposerError(null);
-    } catch (err: unknown) {
-      setComposerError(
-        err instanceof Error ? err.message : 'Unable to load selected image.'
-      );
-    }
-  };
-
-  const handleSaveComposer = async (e: React.FormEvent) => {
-    e.preventDefault();
-    const canSubmit = editingArticle ? canUpdateNews : canCreateNews;
-    if (!canSubmit || isSavingComposer) return;
-
-    if (!formTitle.trim()) {
-      setComposerError('Please enter a headline title.');
-      return;
-    }
-    if (!formContent.trim()) {
-      setComposerError('Please write the announcement body.');
-      return;
-    }
-    if (formPublishMode === 'schedule' && !formScheduledAt) {
-      setComposerError('Please choose a publish date and time.');
-      return;
-    }
-
-    setIsSavingComposer(true);
-    setComposerError(null);
-
-    try {
-      const scheduledIso =
-        formPublishMode === 'schedule' && formScheduledAt
-          ? new Date(formScheduledAt).toISOString()
-          : null;
-
-      if (editingArticle) {
-        const res = await updateAnnouncement(
-          baseUrl,
-          editingArticle.id,
-          {
-            discord_id: discordId,
-            title: formTitle.trim(),
-            content: formContent.trim(),
-            color: formColor,
-            mentions: formMentions,
-            publish_mode: formPublishMode,
-            published_at: scheduledIso,
-            existing_images: formExistingImages.map((img) => img.path),
-            new_images: formNewImages,
-          },
-          authToken
-        );
-        setActiveArticle(res.announcement);
-        setSelectedAnnouncementId(res.announcement.id);
-        if (res.announcement.is_published) {
-          markAnnouncementSeen(res.announcement);
-        }
-        addNotification({
-          title: 'Announcement Updated',
-          message: `"${res.announcement.title}" has been saved and synced.`,
-          category: 'announcement',
-          actionTab: 'news',
-          actionAnnouncementId: res.announcement.id,
-        });
-      } else {
-        const res = await createAnnouncement(
-          baseUrl,
-          {
-            discord_id: discordId,
-            title: formTitle.trim(),
-            content: formContent.trim(),
-            color: formColor,
-            mentions: formMentions,
-            publish_mode: formPublishMode,
-            published_at: scheduledIso,
-            new_images: formNewImages,
-          },
-          authToken
-        );
-        setActiveArticle(res.announcement);
-        setSelectedAnnouncementId(res.announcement.id);
-        if (res.announcement.is_published) {
-          markAnnouncementSeen(res.announcement);
-        }
-        addNotification({
-          title:
-            formPublishMode === 'now'
-              ? 'Announcement Published'
-              : formPublishMode === 'schedule'
-              ? 'Announcement Scheduled'
-              : 'Draft Saved',
-          message:
-            formPublishMode === 'now'
-              ? `"${res.announcement.title}" was posted to Discord and Task Force News.`
-              : `"${res.announcement.title}" was saved.`,
-          category: 'announcement',
-          actionTab: 'news',
-          actionAnnouncementId: res.announcement.id,
-        });
-      }
-
-      setComposerOpen(false);
-      await loadFeed();
-    } catch (err: unknown) {
-      setComposerError(
-        err instanceof Error ? err.message : 'Failed to save announcement.'
-      );
-    } finally {
-      setIsSavingComposer(false);
-    }
-  };
+  }, [lightboxUrl]);
 
   const handleArticleAction = async (
     action: 'publish' | 'unpublish' | 'sync' | 'delete',
@@ -1634,328 +1472,6 @@ export const NewsView: React.FC = () => {
               onClick={(e) => e.stopPropagation()}
               className="max-w-full max-h-full object-contain rounded-2xl shadow-2xl cursor-default"
             />
-          </div>,
-          document.body
-        )}
-
-      {/* Council-only Announcement Composer / Editor Modal */}
-      {canOpenComposer &&
-        composerOpen &&
-        typeof document !== 'undefined' &&
-        createPortal(
-          <div
-            onClick={(e) => e.stopPropagation()}
-            className="fixed inset-0 !m-0 w-screen h-screen z-[1450] flex items-center justify-center p-4 bg-stone-950/85 backdrop-blur-md animate-fadeIn"
-          >
-            <form
-              onSubmit={handleSaveComposer}
-              onClick={(e) => e.stopPropagation()}
-              className="w-full max-w-4xl max-h-[92vh] flex flex-col rounded-3xl bg-stone-900 border border-stone-700 shadow-2xl overflow-hidden text-stone-200"
-            >
-              <div className="p-5 border-b border-stone-800 bg-stone-950/75 flex items-center justify-between gap-3 shrink-0">
-                <div className="flex items-center gap-3">
-                  <div className="w-10 h-10 rounded-xl bg-amber-500/15 border border-amber-500/35 flex items-center justify-center text-amber-400">
-                    <Megaphone className="w-5 h-5" />
-                  </div>
-                  <div>
-                    <h3 className="font-display font-bold text-lg text-stone-100">
-                      {editingArticle ? 'Edit Announcement' : 'New Task Force Announcement'}
-                    </h3>
-                    <p className="text-xs text-stone-400">
-                      Council-only dispatch composer — automatically posts &amp; syncs with Discord.
-                    </p>
-                  </div>
-                </div>
-
-                {!isSavingComposer && (
-                  <button
-                    type="button"
-                    onClick={() => setComposerOpen(false)}
-                    className="p-1.5 rounded-xl text-stone-400 hover:text-stone-100 hover:bg-stone-800 cursor-pointer"
-                  >
-                    <X className="w-5 h-5" />
-                  </button>
-                )}
-              </div>
-
-              <div className="flex-1 overflow-y-auto p-5 sm:p-6 space-y-5">
-                {composerError && (
-                  <div className="p-3.5 rounded-xl bg-rose-950/40 border border-rose-500/40 flex items-center gap-2 text-xs text-rose-200">
-                    <WarningCircle className="w-4 h-4 text-rose-400 shrink-0" />
-                    <span>{composerError}</span>
-                  </div>
-                )}
-
-                <div className="space-y-1.5">
-                  <label className="text-xs font-semibold text-stone-300">
-                    Announcement Headline *
-                  </label>
-                  <input
-                    type="text"
-                    value={formTitle}
-                    onChange={(e) => setFormTitle(e.target.value)}
-                    maxLength={255}
-                    placeholder="e.g. Operation Northern Shield Briefing & Mod Update"
-                    className="w-full px-3.5 py-2.5 rounded-xl bg-stone-950 border border-stone-800 text-sm text-stone-100 placeholder:text-stone-600 focus:outline-none focus:border-amber-500/60"
-                  />
-                </div>
-
-                {/* Color & Publication Timing */}
-                <div className="grid grid-cols-1 md:grid-cols-12 gap-4">
-                  <div className="md:col-span-5 space-y-1.5">
-                    <label className="text-xs font-semibold text-stone-300">
-                      Embed Accent Color
-                    </label>
-                    <div className="flex flex-wrap items-center gap-2">
-                      {colorOptions.map((opt) => {
-                        const selected =
-                          formColor.toLowerCase() === opt.value.toLowerCase();
-                        return (
-                          <button
-                            key={opt.value}
-                            type="button"
-                            onClick={() => setFormColor(opt.value)}
-                            title={opt.label}
-                            className={`px-2.5 py-1.5 rounded-xl border text-xs font-medium flex items-center gap-2 cursor-pointer transition-all ${
-                              selected
-                                ? 'bg-stone-800 border-amber-400 text-stone-100'
-                                : 'bg-stone-950 border-stone-800 text-stone-400 hover:border-stone-700'
-                            }`}
-                          >
-                            <span
-                              className="w-3.5 h-3.5 rounded-full border border-white/20"
-                              style={{ backgroundColor: opt.value }}
-                            />
-                            <span>{opt.label.split(' ')[0]}</span>
-                          </button>
-                        );
-                      })}
-                    </div>
-                  </div>
-
-                  <div className="md:col-span-7 space-y-1.5">
-                    <label className="text-xs font-semibold text-stone-300">
-                      Publication Timing
-                    </label>
-                    <div className="flex flex-wrap items-center gap-2">
-                      {(
-                        (canPublishNews
-                          ? [
-                              { key: 'now', label: 'Publish Now' },
-                              { key: 'schedule', label: 'Schedule' },
-                              { key: 'draft', label: 'Save as Draft' },
-                            ]
-                          : [{ key: 'draft', label: 'Save as Draft' }]) as ReadonlyArray<{
-                          key: 'now' | 'schedule' | 'draft';
-                          label: string;
-                        }>
-                      ).map((mode) => (
-                        <button
-                          key={mode.key}
-                          type="button"
-                          onClick={() => setFormPublishMode(mode.key)}
-                          className={`px-3 py-1.5 rounded-xl border text-xs font-semibold cursor-pointer transition-all ${
-                            formPublishMode === mode.key
-                              ? 'bg-amber-500 text-stone-950 border-amber-400 font-bold'
-                              : 'bg-stone-950 border-stone-800 text-stone-300 hover:border-stone-700'
-                          }`}
-                        >
-                          {mode.label}
-                        </button>
-                      ))}
-
-                      {formPublishMode === 'schedule' && (
-                        <input
-                          type="datetime-local"
-                          value={formScheduledAt}
-                          onChange={(e) => setFormScheduledAt(e.target.value)}
-                          className="px-3 py-1.5 rounded-xl bg-stone-950 border border-stone-800 text-xs text-stone-100 focus:outline-none focus:border-amber-500/60"
-                        />
-                      )}
-                    </div>
-                  </div>
-                </div>
-
-                {/* Group Mentions */}
-                {groupedMentions.length > 0 && (
-                  <div className="space-y-2">
-                    <label className="text-xs font-semibold text-stone-300">
-                      Discord Group Mentions
-                    </label>
-                    <div className="p-3 rounded-2xl bg-stone-950/70 border border-stone-800 space-y-2.5">
-                      {groupedMentions.map(([group, opts]) => (
-                        <div key={group} className="space-y-1.5">
-                          <div className="text-[10px] font-bold uppercase tracking-wider text-stone-500">
-                            {group}
-                          </div>
-                          <div className="flex flex-wrap gap-1.5">
-                            {opts.map((opt) => {
-                              const active = formMentions.includes(opt.value);
-                              return (
-                                <button
-                                  key={opt.value}
-                                  type="button"
-                                  onClick={() =>
-                                    setFormMentions((prev) =>
-                                      prev.includes(opt.value)
-                                        ? prev.filter((id) => id !== opt.value)
-                                        : [...prev, opt.value]
-                                    )
-                                  }
-                                  className={`px-2.5 py-1 rounded-lg border text-xs font-medium flex items-center gap-1.5 cursor-pointer transition-all ${
-                                    active
-                                      ? 'bg-amber-500/20 border-amber-500/50 text-amber-200 font-semibold'
-                                      : 'bg-stone-900 border-stone-800 text-stone-400 hover:text-stone-200'
-                                  }`}
-                                >
-                                  {active && <Check className="w-3 h-3 text-amber-400" />}
-                                  <span>@{opt.label}</span>
-                                </button>
-                              );
-                            })}
-                          </div>
-                        </div>
-                      ))}
-                    </div>
-                  </div>
-                )}
-
-                {/* Markdown Editor + Preview */}
-                <div className="space-y-2">
-                  <label className="block text-xs font-semibold text-stone-300">
-                    Announcement Body (Markdown) *
-                  </label>
-                  <MarkdownEditor
-                    value={formContent}
-                    onChange={setFormContent}
-                    placeholder="Write your announcement in Markdown..."
-                    minHeightClass="min-h-[240px]"
-                  />
-                </div>
-
-                {/* Image Attachments */}
-                <div className="space-y-2.5">
-                  <div className="flex items-center justify-between gap-2">
-                    <label className="text-xs font-semibold text-stone-300">
-                      Image Attachments ({formExistingImages.length + formNewImages.length}/10)
-                    </label>
-                    <input
-                      ref={fileInputRef}
-                      type="file"
-                      accept="image/png,image/jpeg,image/webp,image/gif"
-                      multiple
-                      onChange={(e) => void handleImagePick(e)}
-                      className="hidden"
-                    />
-                    <button
-                      type="button"
-                      onClick={() => fileInputRef.current?.click()}
-                      disabled={formExistingImages.length + formNewImages.length >= 10}
-                      className="px-3 py-1.5 rounded-xl bg-stone-800 hover:bg-stone-700 border border-stone-700 text-xs font-semibold text-amber-300 flex items-center gap-1.5 cursor-pointer disabled:opacity-50"
-                    >
-                      <ImageIcon className="w-3.5 h-3.5" />
-                      <span>Add Images</span>
-                    </button>
-                  </div>
-
-                  {(formExistingImages.length > 0 || formNewImages.length > 0) && (
-                    <div className="grid grid-cols-2 sm:grid-cols-4 gap-3">
-                      {formExistingImages.map((img) => (
-                        <div
-                          key={img.path}
-                          className="relative rounded-xl overflow-hidden border border-stone-800 bg-stone-950 group"
-                        >
-                          <img
-                            src={img.url}
-                            alt={img.path}
-                            className="w-full h-24 object-cover"
-                          />
-                          <button
-                            type="button"
-                            onClick={() =>
-                              setFormExistingImages((prev) =>
-                                prev.filter((item) => item.path !== img.path)
-                              )
-                            }
-                            className="absolute top-1.5 right-1.5 p-1 rounded-lg bg-stone-950/90 hover:bg-rose-600 text-stone-200 border border-stone-700 cursor-pointer"
-                            title="Remove existing image"
-                          >
-                            <Trash className="w-3.5 h-3.5" />
-                          </button>
-                        </div>
-                      ))}
-
-                      {formNewImages.map((img, idx) => (
-                        <div
-                          key={`${img.filename}-${idx}`}
-                          className="relative rounded-xl overflow-hidden border border-amber-500/40 bg-stone-950 group"
-                        >
-                          <img
-                            src={img.data_url}
-                            alt={img.filename}
-                            className="w-full h-24 object-cover"
-                          />
-                          <span className="absolute bottom-1 left-1 px-1.5 py-0.5 rounded bg-amber-500 text-stone-950 text-[10px] font-bold">
-                            NEW
-                          </span>
-                          <button
-                            type="button"
-                            onClick={() =>
-                              setFormNewImages((prev) =>
-                                prev.filter((_, i) => i !== idx)
-                              )
-                            }
-                            className="absolute top-1.5 right-1.5 p-1 rounded-lg bg-stone-950/90 hover:bg-rose-600 text-stone-200 border border-stone-700 cursor-pointer"
-                            title="Remove new image"
-                          >
-                            <Trash className="w-3.5 h-3.5" />
-                          </button>
-                        </div>
-                      ))}
-                    </div>
-                  )}
-                </div>
-              </div>
-
-              <div className="p-4 sm:px-6 border-t border-stone-800 bg-stone-950/80 flex items-center justify-end gap-2.5 shrink-0">
-                <button
-                  type="button"
-                  disabled={isSavingComposer}
-                  onClick={() => setComposerOpen(false)}
-                  className="px-4 py-2 rounded-xl bg-stone-800 hover:bg-stone-700 text-stone-300 text-xs font-medium cursor-pointer disabled:opacity-50"
-                >
-                  Cancel
-                </button>
-                <button
-                  type="submit"
-                  disabled={isSavingComposer}
-                  className="px-5 py-2 rounded-xl bg-amber-500 hover:bg-amber-400 text-stone-950 font-display font-bold text-xs flex items-center gap-2 shadow-lg shadow-amber-500/15 cursor-pointer disabled:opacity-50"
-                >
-                  {isSavingComposer ? (
-                    <>
-                      <ArrowsClockwise className="w-4 h-4 animate-spin" />
-                      <span>Saving...</span>
-                    </>
-                  ) : editingArticle ? (
-                    <>
-                      <CheckCircle className="w-4 h-4" weight="bold" />
-                      <span>Save Changes</span>
-                    </>
-                  ) : (
-                    <>
-                      <PaperPlaneTilt className="w-4 h-4" weight="bold" />
-                      <span>
-                        {formPublishMode === 'now'
-                          ? 'Publish Announcement'
-                          : formPublishMode === 'schedule'
-                          ? 'Schedule Announcement'
-                          : 'Save Draft'}
-                      </span>
-                    </>
-                  )}
-                </button>
-              </div>
-            </form>
           </div>,
           document.body
         )}

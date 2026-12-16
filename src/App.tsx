@@ -4,6 +4,7 @@ import { AppUpdateModal } from './components/AppUpdateModal';
 import { AppWalkthrough } from './components/AppWalkthrough';
 import { AssetDetailsModal } from './components/AssetDetailsModal';
 import { BugReportModal } from './components/BugReportModal';
+import { FloatingWindowHost } from './components/FloatingWindowHost';
 import { LoginModal } from './components/LoginModal';
 import { ManualDownloadModal } from './components/ManualDownloadModal';
 import { PathOnboardingModal } from './components/PathOnboardingModal';
@@ -11,6 +12,7 @@ import { RepairPromptModal } from './components/RepairPromptModal';
 import { Sidebar } from './components/Sidebar';
 import { TopBar } from './components/TopBar';
 import { AppProvider, useApp } from './context/AppContext';
+import { FloatingWindowsProvider } from './context/FloatingWindowsContext';
 import { isTauriRuntime, openExternalUrl } from './services/tauriBridge';
 import { CompanionSectionKey, NavigationTab } from './types';
 import { AirframesView } from './views/AirframesView';
@@ -287,6 +289,7 @@ const MainShell: React.FC = () => {
       {isDesktop && <PathOnboardingModal />}
       {isDesktop && <AppUpdateModal />}
       <BugReportModal />
+      <FloatingWindowHost />
       <AppWalkthrough />
     </div>
   );
@@ -295,7 +298,9 @@ const MainShell: React.FC = () => {
 export function App() {
   return (
     <AppProvider>
-      <MainShell />
+      <FloatingWindowsProvider>
+        <MainShell />
+      </FloatingWindowsProvider>
     </AppProvider>
   );
 }

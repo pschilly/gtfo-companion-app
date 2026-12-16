@@ -1,4 +1,4 @@
-import React, { useCallback, useEffect, useMemo, useState } from 'react';
+import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import {
   AirplaneTakeoff,
@@ -35,9 +35,9 @@ import { MarkdownViewer } from '../components/MarkdownViewer';
 import { PageHeader } from '../components/PageHeader';
 import { ShareLinkButton } from '../components/ShareLinkButton';
 import { AugmenteeBadge, SortieAarWorkbench } from '../components/SortieAarWorkbench';
-import { TrainingMissionFormModal } from '../components/TrainingMissionFormModal';
 import { STATIC_CONFIG } from '../config/constants';
 import { useApp } from '../context/AppContext';
+import { useFloatingWindows } from '../context/FloatingWindowsContext';
 import {
   fetchCalendarEventDetail,
   submitCalendarEventRsvp,
@@ -218,9 +218,26 @@ export const TrainingMissionsView: React.FC = () => {
   const [confirmDeleteId, setConfirmDeleteId] = useState<number | null>(null);
   const [isDeleting, setIsDeleting] = useState(false);
 
-  // Create / Edit modal state
-  const [editorMode, setEditorMode] = useState<'create' | 'edit' | null>(null);
-  const [editingSortie, setEditingSortie] = useState<CalendarEventItem | null>(null);
+  const {
+    revisions: floatingRevisions,
+    lastSaved: floatingLastSaved,
+    openTrainingMissionWindow,
+  } = useFloatingWindows();
+  const lastTrainingRevisionRef = useRef(floatingRevisions.trainingMission);
+
+  useEffect(() => {
+    if (floatingRevisions.trainingMission === lastTrainingRevisionRef.current) {
+      return;
+    }
+    lastTrainingRevisionRef.current = floatingRevisions.trainingMission;
+    const saved = floatingLastSaved.trainingMission;
+    if (!saved) return;
+    if (saved.mode === 'create') {
+      setActiveSortieId(saved.sortie.id);
+    } else if (activeSortieId === saved.sortie.id) {
+      setDetailEvent(saved.sortie);
+    }
+  }, [floatingRevisions.trainingMission, floatingLastSaved.trainingMission, activeSortieId]);
 
   useEffect(() => {
     if (trainingRsvpOptions) {
@@ -516,13 +533,17 @@ export const TrainingMissionsView: React.FC = () => {
   };
 
   const openCreateModal = () => {
-    setEditorMode('create');
-    setEditingSortie(null);
+    openTrainingMissionWindow({
+      mode: 'create',
+      defaultTrainingMapId: selectedMapFilterId,
+    });
   };
 
   const openEditModal = (sortie: CalendarEventItem) => {
-    setEditorMode('edit');
-    setEditingSortie(sortie);
+    openTrainingMissionWindow({
+      mode: 'edit',
+      editingSortie: sortie,
+    });
   };
 
   const handleDeleteSortie = async (sortieId: number) => {
@@ -1873,25 +1894,6 @@ export const TrainingMissionsView: React.FC = () => {
           </div>,
           document.body
         )}
-
-      {/* ==================== CREATE / EDIT TRAINING MISSION MODAL ==================== */}
-      <TrainingMissionFormModal
-        isOpen={Boolean(editorMode)}
-        mode={editorMode || 'create'}
-        editingSortie={editingSortie}
-        defaultTrainingMapId={selectedMapFilterId}
-        onClose={() => {
-          setEditorMode(null);
-          setEditingSortie(null);
-        }}
-        onSaved={(savedSortie, savedMode) => {
-          if (savedMode === 'create') {
-            setActiveSortieId(savedSortie.id);
-          } else if (activeSortieId === savedSortie.id) {
-            setDetailEvent(savedSortie);
-          }
-        }}
-      />
     </div>
   );
 };

@@ -38,14 +38,13 @@ import {
   X,
 } from '@phosphor-icons/react';
 import { useApp } from '../context/AppContext';
+import { useFloatingWindows } from '../context/FloatingWindowsContext';
 import { AttendeeCallsignControl } from '../components/AttendeeCallsignControl';
 import { CalendarEventAttendancePanel } from '../components/CalendarEventAttendancePanel';
-import { CalendarEventFormModal } from '../components/CalendarEventFormModal';
 import { MarkdownViewer } from '../components/MarkdownViewer';
 import { PageHeader } from '../components/PageHeader';
 import { ShareLinkButton } from '../components/ShareLinkButton';
 import { AugmenteeBadge, SortieAarWorkbench } from '../components/SortieAarWorkbench';
-import { TrainingMissionFormModal } from '../components/TrainingMissionFormModal';
 import { applyDevOverridesToCalendarEvent } from '../utils/devPermissions';
 import { compareFlightCallsigns } from '../utils/sortieCallsigns';
 import {
@@ -599,21 +598,19 @@ export const EventCalendarView: React.FC = () => {
     message: string;
   } | null>(null);
 
-  // Non-sortie event create/edit/delete state
-  const [eventFormModal, setEventFormModal] = useState<{
-    mode: 'create' | 'edit';
-    event?: CalendarEventItem | null;
-    initialDate?: string | null;
-    initialCategory?: CalendarEventCategory | null;
-  } | null>(null);
+  // Non-sortie event delete state
   const [confirmDeleteEvent, setConfirmDeleteEvent] = useState(false);
   const [isDeletingEvent, setIsDeletingEvent] = useState(false);
-  const [trainingFormModal, setTrainingFormModal] = useState<{
-    mode: 'create' | 'edit';
-    sortie?: CalendarEventItem | null;
-    initialDate?: string | null;
-  } | null>(null);
   const [contextMenu, setContextMenu] = useState<CalendarContextMenuState | null>(null);
+
+  const {
+    revisions: floatingRevisions,
+    lastSaved: floatingLastSaved,
+    openCalendarEventWindow,
+    openTrainingMissionWindow,
+  } = useFloatingWindows();
+  const lastCalendarRevisionRef = useRef(floatingRevisions.calendarEvent);
+  const lastTrainingRevisionRef = useRef(floatingRevisions.trainingMission);
 
   const canCreateCalendarEvent = Boolean(permissions.crud.calendar.can_create_event);
   const canCreateTrainingSortie = Boolean(permissions.crud.training_sorties.can_create);
@@ -696,6 +693,66 @@ export const EventCalendarView: React.FC = () => {
       loadCalendar(currentYear, currentMonth);
     }
   }, [currentYear, currentMonth, hasInitialized, loadCalendar]);
+
+  useEffect(() => {
+    if (floatingRevisions.calendarEvent === lastCalendarRevisionRef.current) {
+      return;
+    }
+    lastCalendarRevisionRef.current = floatingRevisions.calendarEvent;
+    const saved = floatingLastSaved.calendarEvent;
+    if (!saved) return;
+    let targetYear = currentYear;
+    let targetMonth = currentMonth;
+    if (saved.primaryEvent?.scheduled_at) {
+      const dt = new Date(saved.primaryEvent.scheduled_at);
+      if (!Number.isNaN(dt.getTime())) {
+        targetYear = dt.getFullYear();
+        targetMonth = dt.getMonth() + 1;
+        setCurrentYear(targetYear);
+        setCurrentMonth(targetMonth);
+      }
+    }
+    void loadCalendar(targetYear, targetMonth, true);
+    if (saved.primaryEvent?.uid) {
+      setSelectedEventUid(saved.primaryEvent.uid);
+    }
+  }, [
+    floatingRevisions.calendarEvent,
+    floatingLastSaved.calendarEvent,
+    currentYear,
+    currentMonth,
+    loadCalendar,
+  ]);
+
+  useEffect(() => {
+    if (floatingRevisions.trainingMission === lastTrainingRevisionRef.current) {
+      return;
+    }
+    lastTrainingRevisionRef.current = floatingRevisions.trainingMission;
+    const saved = floatingLastSaved.trainingMission;
+    if (!saved) return;
+    let targetYear = currentYear;
+    let targetMonth = currentMonth;
+    if (saved.sortie?.scheduled_at) {
+      const dt = new Date(saved.sortie.scheduled_at);
+      if (!Number.isNaN(dt.getTime())) {
+        targetYear = dt.getFullYear();
+        targetMonth = dt.getMonth() + 1;
+        setCurrentYear(targetYear);
+        setCurrentMonth(targetMonth);
+      }
+    }
+    void loadCalendar(targetYear, targetMonth, true);
+    if (saved.sortie?.uid) {
+      setSelectedEventUid(saved.sortie.uid);
+    }
+  }, [
+    floatingRevisions.trainingMission,
+    floatingLastSaved.trainingMission,
+    currentYear,
+    currentMonth,
+    loadCalendar,
+  ]);
 
   // Synchronize external event deep-link (e.g. from HomeView or Notifications)
   useEffect(() => {
@@ -1596,7 +1653,7 @@ export const EventCalendarView: React.FC = () => {
             {canCreateCalendarEvent && (
               <button
                 type="button"
-                onClick={() => setEventFormModal({ mode: 'create', event: null })}
+                onClick={() => openCalendarEventWindow({ mode: 'create', editingEvent: null })}
                 className="h-10 px-3.5 rounded-xl bg-amber-500 hover:bg-amber-400 text-stone-950 font-bold text-xs flex items-center gap-1.5 shadow-md shadow-amber-500/20 transition-all cursor-pointer"
               >
                 <CalendarPlus className="w-4 h-4" weight="bold" />
@@ -1607,9 +1664,9 @@ export const EventCalendarView: React.FC = () => {
               <button
                 type="button"
                 onClick={() =>
-                  setTrainingFormModal({
+                  openTrainingMissionWindow({
                     mode: 'create',
-                    sortie: null,
+                    editingSortie: null,
                     initialDate: null,
                   })
                 }
@@ -2260,7 +2317,7 @@ export const EventCalendarView: React.FC = () => {
                   <button
                     type="button"
                     onClick={() =>
-                      setEventFormModal({ mode: 'edit', event: selectedEvent })
+                      openCalendarEventWindow({ mode: 'edit', editingEvent: selectedEvent })
                     }
                     className="p-2 rounded-xl bg-stone-900 hover:bg-stone-800 border border-stone-800 text-stone-300 hover:text-amber-300 transition-colors cursor-pointer"
                     title="Edit Event"
@@ -2272,7 +2329,7 @@ export const EventCalendarView: React.FC = () => {
                   <button
                     type="button"
                     onClick={() =>
-                      setTrainingFormModal({ mode: 'edit', sortie: selectedEvent })
+                      openTrainingMissionWindow({ mode: 'edit', editingSortie: selectedEvent })
                     }
                     className="p-2 rounded-xl bg-stone-900 hover:bg-stone-800 border border-stone-800 text-stone-300 hover:text-amber-300 transition-colors cursor-pointer"
                     title="Edit Training Mission"
@@ -3592,9 +3649,9 @@ export const EventCalendarView: React.FC = () => {
                       onClick={() => {
                         const dateKey = contextMenu.dateKey;
                         setContextMenu(null);
-                        setEventFormModal({
+                        openCalendarEventWindow({
                           mode: 'create',
-                          event: null,
+                          editingEvent: null,
                           initialDate: dateKey,
                           initialCategory: 'meeting',
                         });
@@ -3622,9 +3679,9 @@ export const EventCalendarView: React.FC = () => {
                         onClick={() => {
                           const dateKey = contextMenu.dateKey;
                           setContextMenu(null);
-                          setEventFormModal({
+                          openCalendarEventWindow({
                             mode: 'create',
-                            event: null,
+                            editingEvent: null,
                             initialDate: dateKey,
                             initialCategory: item.cat,
                           });
@@ -3645,9 +3702,9 @@ export const EventCalendarView: React.FC = () => {
                       onClick={() => {
                         const dateKey = contextMenu.dateKey;
                         setContextMenu(null);
-                        setTrainingFormModal({
+                        openTrainingMissionWindow({
                           mode: 'create',
-                          sortie: null,
+                          editingSortie: null,
                           initialDate: dateKey,
                         });
                       }}
@@ -3708,9 +3765,9 @@ export const EventCalendarView: React.FC = () => {
                         const target = contextMenu.event;
                         setContextMenu(null);
                         if (target.type === 'training') {
-                          setTrainingFormModal({ mode: 'edit', sortie: target });
+                          openTrainingMissionWindow({ mode: 'edit', editingSortie: target });
                         } else {
-                          setEventFormModal({ mode: 'edit', event: target });
+                          openCalendarEventWindow({ mode: 'edit', editingEvent: target });
                         }
                       }}
                       className="w-full px-3 py-1.5 text-left text-stone-200 hover:bg-stone-800 flex items-center gap-2 transition-colors cursor-pointer"
@@ -3745,57 +3802,6 @@ export const EventCalendarView: React.FC = () => {
           </div>,
           document.body
         )}
-
-      {/* CREATE / EDIT NON-SORTIE EVENT MODAL */}
-      <CalendarEventFormModal
-        isOpen={Boolean(eventFormModal)}
-        mode={eventFormModal?.mode || 'create'}
-        editingEvent={eventFormModal?.event || null}
-        initialDate={eventFormModal?.initialDate || null}
-        initialCategory={eventFormModal?.initialCategory || null}
-        portalBaseUrl={settings.memberPortalApiUrl}
-        accessToken={userSession?.accessToken}
-        onClose={() => setEventFormModal(null)}
-        onSaved={async ({ primaryEvent, message }) => {
-          addLog('success', 'PORTAL', message);
-          if (primaryEvent?.scheduled_at) {
-            const dt = new Date(primaryEvent.scheduled_at);
-            if (!Number.isNaN(dt.getTime())) {
-              setCurrentYear(dt.getFullYear());
-              setCurrentMonth(dt.getMonth() + 1);
-            }
-          }
-          await Promise.all([
-            loadCalendar(currentYear, currentMonth, true),
-            syncCalendarEvents(),
-          ]);
-          if (primaryEvent?.uid) {
-            setSelectedEventUid(primaryEvent.uid);
-          }
-        }}
-      />
-
-      {/* INLINE CREATE / EDIT TRAINING MISSION MODAL */}
-      <TrainingMissionFormModal
-        isOpen={Boolean(trainingFormModal)}
-        mode={trainingFormModal?.mode || 'create'}
-        editingSortie={trainingFormModal?.sortie || null}
-        initialDate={trainingFormModal?.initialDate || null}
-        onClose={() => setTrainingFormModal(null)}
-        onSaved={async (savedSortie) => {
-          if (savedSortie?.scheduled_at) {
-            const dt = new Date(savedSortie.scheduled_at);
-            if (!Number.isNaN(dt.getTime())) {
-              setCurrentYear(dt.getFullYear());
-              setCurrentMonth(dt.getMonth() + 1);
-            }
-          }
-          await loadCalendar(currentYear, currentMonth, true);
-          if (savedSortie?.uid) {
-            setSelectedEventUid(savedSortie.uid);
-          }
-        }}
-      />
     </div>
   );
 };

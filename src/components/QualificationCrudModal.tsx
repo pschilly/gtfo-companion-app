@@ -1,6 +1,6 @@
-import React, { useEffect, useState } from 'react';
-import { createPortal } from 'react-dom';
-import { CircleNotch, GraduationCap, Plus, Trash, X } from '@phosphor-icons/react';
+import React, { useEffect, useRef, useState } from 'react';
+import { CircleNotch, GraduationCap, Plus, Trash } from '@phosphor-icons/react';
+import { FloatingModalWindow } from './FloatingModalWindow';
 import { MarkdownEditor } from './MarkdownEditor';
 import { htmlToSimpleMarkdown } from '../utils/markdown';
 import { QualificationAirframeOption, QualificationCourse } from '../types';
@@ -12,6 +12,7 @@ interface QualificationCrudModalProps {
   airframeOptions: QualificationAirframeOption[];
   isSaving: boolean;
   errorMsg: string | null;
+  focusSignal?: number;
   onClose: () => void;
   onSubmit: (payload: QualificationMutationPayload) => Promise<void>;
 }
@@ -22,6 +23,7 @@ export const QualificationCrudModal: React.FC<QualificationCrudModalProps> = ({
   airframeOptions,
   isSaving,
   errorMsg,
+  focusSignal,
   onClose,
   onSubmit,
 }) => {
@@ -38,9 +40,18 @@ export const QualificationCrudModal: React.FC<QualificationCrudModalProps> = ({
   const [requirements, setRequirements] = useState<Array<{ skill: string; benchmarks: string }>>([
     { skill: '', benchmarks: '' },
   ]);
+  const initializedKeyRef = useRef<string | null>(null);
 
   useEffect(() => {
-    if (!isOpen) return;
+    if (!isOpen) {
+      initializedKeyRef.current = null;
+      return;
+    }
+    const initKey = editingCourse ? `edit:${editingCourse.id}` : 'create';
+    if (initializedKeyRef.current === initKey) {
+      return;
+    }
+    initializedKeyRef.current = initKey;
     if (editingCourse) {
       setCode(editingCourse.code || '');
       setName(editingCourse.name || '');
@@ -90,7 +101,18 @@ export const QualificationCrudModal: React.FC<QualificationCrudModalProps> = ({
       setDescription('');
       setRequirements([{ skill: '', benchmarks: '' }]);
     }
-  }, [isOpen, editingCourse, airframeOptions]);
+  }, [isOpen, editingCourse]);
+
+  useEffect(() => {
+    if (!isOpen || editingCourse || airframeOptions.length === 0) return;
+    if (!airframeId && airframeIds.length === 0) {
+      const firstId = airframeOptions[0]?.id;
+      if (firstId) {
+        setAirframeId(String(firstId));
+        setAirframeIds([firstId]);
+      }
+    }
+  }, [isOpen, editingCourse, airframeOptions, airframeId, airframeIds.length]);
 
   if (!isOpen) return null;
 
@@ -130,32 +152,26 @@ export const QualificationCrudModal: React.FC<QualificationCrudModalProps> = ({
     });
   };
 
-  return createPortal(
-    <div
-      className="fixed inset-0 z-[100] bg-black/75 backdrop-blur-sm flex items-center justify-center p-4"
-      onClick={(e) => e.stopPropagation()}
-    >
-      <div
-        className="w-full max-w-3xl max-h-[90vh] rounded-2xl bg-stone-900 border border-stone-700 shadow-2xl flex flex-col overflow-hidden"
-        onClick={(e) => e.stopPropagation()}
-      >
-        <div className="px-5 py-4 border-b border-stone-800 flex items-center justify-between gap-3">
-          <div className="flex items-center gap-2.5">
-            <GraduationCap className="w-5 h-5 text-amber-400" weight="duotone" />
-            <h2 className="text-base font-display font-bold text-stone-100">
-              {editingCourse ? `Edit Qualification — ${editingCourse.code}` : 'Create Qualification'}
-            </h2>
-          </div>
-          <button
-            type="button"
-            onClick={onClose}
-            className="p-1.5 rounded-lg bg-stone-800 hover:bg-stone-700 text-stone-400 hover:text-stone-100 cursor-pointer"
-          >
-            <X className="w-4 h-4" />
-          </button>
+  return (
+    <FloatingModalWindow
+      isOpen={isOpen}
+      onClose={onClose}
+      onSubmit={handleSubmit}
+      closeDisabled={isSaving}
+      focusSignal={focusSignal}
+      defaultWidth={960}
+      defaultHeight={800}
+      minWidth={560}
+      minHeight={420}
+      title={editingCourse ? `Edit Qualification — ${editingCourse.code}` : 'Create Qualification'}
+      subtitle="Define airframe / specialty track, XP reward, and syllabus hops"
+      icon={
+        <div className="w-9 h-9 rounded-xl bg-amber-500/15 border border-amber-500/35 flex items-center justify-center text-amber-400">
+          <GraduationCap className="w-5 h-5" weight="duotone" />
         </div>
-
-        <form onSubmit={handleSubmit} className="flex-1 overflow-y-auto p-5 space-y-4">
+      }
+    >
+      <div className="flex-1 overflow-y-auto p-5 space-y-4">
           {errorMsg && (
             <div className="p-3 rounded-xl bg-red-500/10 border border-red-500/30 text-xs text-red-200">
               {errorMsg}
@@ -422,9 +438,7 @@ export const QualificationCrudModal: React.FC<QualificationCrudModalProps> = ({
               <span>{editingCourse ? 'Save Changes' : 'Create Qualification'}</span>
             </button>
           </div>
-        </form>
       </div>
-    </div>,
-    document.body
+    </FloatingModalWindow>
   );
 };

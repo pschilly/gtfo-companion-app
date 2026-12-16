@@ -1,6 +1,6 @@
-import React, { useEffect, useState } from 'react';
-import { createPortal } from 'react-dom';
-import { Binoculars, CircleNotch, Trash, UploadSimple, X } from '@phosphor-icons/react';
+import React, { useEffect, useRef, useState } from 'react';
+import { Binoculars, CircleNotch, Trash, UploadSimple } from '@phosphor-icons/react';
+import { FloatingModalWindow } from '../../components/FloatingModalWindow';
 import { MarkdownEditor } from '../../components/MarkdownEditor';
 import {
   IntelAttachmentInput,
@@ -14,6 +14,7 @@ interface CampaignIntelSubmitModalProps {
   missions: CampaignMissionItem[];
   isSaving: boolean;
   errorMsg: string | null;
+  focusSignal?: number;
   onClose: () => void;
   onSubmit: (payload: IntelMutationPayload) => Promise<void>;
 }
@@ -33,6 +34,7 @@ export const CampaignIntelSubmitModal: React.FC<CampaignIntelSubmitModalProps> =
   missions,
   isSaving,
   errorMsg,
+  focusSignal,
   onClose,
   onSubmit,
 }) => {
@@ -42,9 +44,18 @@ export const CampaignIntelSubmitModal: React.FC<CampaignIntelSubmitModalProps> =
   const [videoUrl, setVideoUrl] = useState('');
   const [attachments, setAttachments] = useState<IntelAttachmentInput[]>([]);
   const [fileError, setFileError] = useState<string | null>(null);
+  const initializedKeyRef = useRef<string | null>(null);
 
   useEffect(() => {
-    if (!isOpen) return;
+    if (!isOpen) {
+      initializedKeyRef.current = null;
+      return;
+    }
+    const initKey = editingReport ? `edit:${editingReport.id}` : 'create';
+    if (initializedKeyRef.current === initKey) {
+      return;
+    }
+    initializedKeyRef.current = initKey;
     if (editingReport) {
       setTitle(editingReport.title || '');
       setMissionId(editingReport.missionId ? String(editingReport.missionId) : '');
@@ -98,32 +109,26 @@ export const CampaignIntelSubmitModal: React.FC<CampaignIntelSubmitModalProps> =
     });
   };
 
-  return createPortal(
-    <div
-      className="fixed inset-0 z-[100] bg-black/75 backdrop-blur-sm flex items-center justify-center p-4"
-      onClick={(e) => e.stopPropagation()}
-    >
-      <div
-        className="w-full max-w-xl max-h-[90vh] rounded-2xl bg-stone-900 border border-stone-700 shadow-2xl flex flex-col overflow-hidden"
-        onClick={(e) => e.stopPropagation()}
-      >
-        <div className="px-5 py-4 border-b border-stone-800 flex items-center justify-between gap-3">
-          <div className="flex items-center gap-2.5">
-            <Binoculars className="w-5 h-5 text-emerald-400" weight="duotone" />
-            <h2 className="text-base font-display font-bold text-stone-100">
-              {editingReport ? `Edit Intel Report — ${editingReport.title}` : 'Submit Campaign Intel Report'}
-            </h2>
-          </div>
-          <button
-            type="button"
-            onClick={onClose}
-            className="p-1.5 rounded-lg bg-stone-800 hover:bg-stone-700 text-stone-400 hover:text-stone-100 cursor-pointer"
-          >
-            <X className="w-4 h-4" />
-          </button>
+  return (
+    <FloatingModalWindow
+      isOpen={isOpen}
+      onClose={onClose}
+      onSubmit={handleSubmit}
+      closeDisabled={isSaving}
+      focusSignal={focusSignal}
+      defaultWidth={840}
+      defaultHeight={740}
+      minWidth={540}
+      minHeight={420}
+      title={editingReport ? `Edit Intel Report — ${editingReport.title}` : 'Submit Campaign Intel Report'}
+      subtitle="Field observations, target composition, BDA, and gun-cam attachments"
+      icon={
+        <div className="w-9 h-9 rounded-xl bg-emerald-500/15 border border-emerald-500/35 flex items-center justify-center text-emerald-400">
+          <Binoculars className="w-5 h-5" weight="duotone" />
         </div>
-
-        <form onSubmit={handleSubmit} className="flex-1 overflow-y-auto p-5 space-y-4">
+      }
+    >
+      <div className="flex-1 overflow-y-auto p-5 space-y-4">
           {(errorMsg || fileError) && (
             <div className="p-3 rounded-xl bg-red-500/10 border border-red-500/30 text-xs text-red-200">
               {errorMsg || fileError}
@@ -243,9 +248,7 @@ export const CampaignIntelSubmitModal: React.FC<CampaignIntelSubmitModalProps> =
               <span>{editingReport ? 'Save Intel Report' : 'Submit Intel Report'}</span>
             </button>
           </div>
-        </form>
       </div>
-    </div>,
-    document.body
+    </FloatingModalWindow>
   );
 };

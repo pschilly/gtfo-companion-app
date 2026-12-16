@@ -26,12 +26,10 @@ import {
 } from '@phosphor-icons/react';
 import { STATIC_CONFIG } from '../../config/constants';
 import { useApp } from '../../context/AppContext';
+import { useFloatingWindows } from '../../context/FloatingWindowsContext';
 import {
-  createCampaignIntelReport,
-  IntelMutationPayload,
   invalidateCampaignIntelReport,
   revalidateCampaignIntelReport,
-  updateCampaignIntelReport,
 } from '../../services/campaignCrudService';
 import {
   CampaignIntelReportItem,
@@ -39,7 +37,6 @@ import {
   CampaignMissionItem,
   CampaignMissionSortieBrief,
 } from '../../types';
-import { CampaignIntelSubmitModal } from './CampaignIntelSubmitModal';
 import { MissionModalSection } from './CampaignMissionModal';
 import { formatDateTimeShort, getMissionStatusBadgeClasses } from './utils';
 
@@ -205,10 +202,7 @@ export const CampaignIntelTab: React.FC<CampaignIntelTabProps> = ({
   onOpenOnMap,
 }) => {
   const { settings, userSession, permissions, refreshCampaigns } = useApp();
-  const [isSubmitIntelOpen, setIsSubmitIntelOpen] = useState(false);
-  const [editingIntelReport, setEditingIntelReport] = useState<CampaignIntelReportItem | null>(null);
-  const [isSubmittingIntel, setIsSubmittingIntel] = useState(false);
-  const [intelSubmitError, setIntelSubmitError] = useState<string | null>(null);
+  const { openCampaignIntelWindow } = useFloatingWindows();
 
   const canSubmitIntel = Boolean(
     permissions.crud.intel_reports?.can_create || permissions.is_core || permissions.is_council || permissions.is_super_admin
@@ -216,37 +210,6 @@ export const CampaignIntelTab: React.FC<CampaignIntelTabProps> = ({
   const canManageIntel = Boolean(
     permissions.crud.intel_reports?.can_manage_any || permissions.is_council || permissions.is_super_admin
   );
-
-  const handleSubmitIntel = async (payload: IntelMutationPayload) => {
-    setIsSubmittingIntel(true);
-    setIntelSubmitError(null);
-    const baseUrl = settings.memberPortalApiUrl || STATIC_CONFIG.portalBaseUrl;
-    try {
-      if (editingIntelReport) {
-        await updateCampaignIntelReport(
-          baseUrl,
-          campaign.id,
-          editingIntelReport.id,
-          {
-            title: payload.title,
-            notes: payload.notes,
-            mission_id: payload.mission_id,
-            video_url: payload.video_url,
-          },
-          userSession?.accessToken
-        );
-      } else {
-        await createCampaignIntelReport(baseUrl, campaign.id, payload, userSession?.accessToken);
-      }
-      setIsSubmitIntelOpen(false);
-      setEditingIntelReport(null);
-      await refreshCampaigns();
-    } catch (err) {
-      setIntelSubmitError(err instanceof Error ? err.message : 'Unable to save intel report.');
-    } finally {
-      setIsSubmittingIntel(false);
-    }
-  };
 
   const handleInvalidateIntel = async (report: CampaignIntelReportItem) => {
     const reason = window.prompt(
@@ -534,9 +497,12 @@ export const CampaignIntelTab: React.FC<CampaignIntelTabProps> = ({
             <button
               type="button"
               onClick={() => {
-                setEditingIntelReport(null);
-                setIntelSubmitError(null);
-                setIsSubmitIntelOpen(true);
+                openCampaignIntelWindow({
+                  campaignId: campaign.id,
+                  campaignName: campaign.name,
+                  editingReport: null,
+                  missions: campaign.missions || [],
+                });
               }}
               className="h-9 px-3.5 rounded-xl bg-emerald-500 hover:bg-emerald-400 text-stone-950 text-xs font-bold inline-flex items-center gap-1.5 transition-colors shadow-sm cursor-pointer self-start md:self-auto"
             >
@@ -1107,9 +1073,12 @@ export const CampaignIntelTab: React.FC<CampaignIntelTabProps> = ({
                         <button
                           type="button"
                           onClick={() => {
-                            setEditingIntelReport(report);
-                            setIntelSubmitError(null);
-                            setIsSubmitIntelOpen(true);
+                            openCampaignIntelWindow({
+                              campaignId: campaign.id,
+                              campaignName: campaign.name,
+                              editingReport: report,
+                              missions: campaign.missions || [],
+                            });
                           }}
                           className="px-2.5 py-1 rounded-lg bg-stone-950 hover:bg-stone-800 border border-stone-700 hover:border-amber-500/40 text-stone-300 hover:text-amber-300 inline-flex items-center gap-1 transition-colors cursor-pointer"
                         >
@@ -1308,19 +1277,6 @@ export const CampaignIntelTab: React.FC<CampaignIntelTabProps> = ({
           </div>,
           document.body
         )}
-
-      <CampaignIntelSubmitModal
-        isOpen={isSubmitIntelOpen}
-        editingReport={editingIntelReport}
-        missions={campaign.missions || []}
-        isSaving={isSubmittingIntel}
-        errorMsg={intelSubmitError}
-        onClose={() => {
-          setIsSubmitIntelOpen(false);
-          setEditingIntelReport(null);
-        }}
-        onSubmit={handleSubmitIntel}
-      />
     </div>
   );
 };

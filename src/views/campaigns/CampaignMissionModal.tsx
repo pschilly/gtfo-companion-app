@@ -40,6 +40,7 @@ import {
 } from '@phosphor-icons/react';
 import { useApp } from '../../context/AppContext';
 import { AttendeeCallsignControl } from '../../components/AttendeeCallsignControl';
+import { FloatingModalWindow } from '../../components/FloatingModalWindow';
 import { MarkdownEditor } from '../../components/MarkdownEditor';
 import { ShareLinkButton } from '../../components/ShareLinkButton';
 import { AugmenteeBadge } from '../../components/SortieAarWorkbench';
@@ -3094,44 +3095,28 @@ export const CampaignMissionModal: React.FC<CampaignMissionModalProps> = ({
       </div>
 
       {/* ==================== SORTIE CREATE / EDIT MODAL ==================== */}
-      {sortieEditorOpen && (
-        <div
-          className="fixed inset-0 !m-0 z-[1450] bg-stone-950/75 backdrop-blur-md flex items-center justify-center p-4"
-          onClick={(e) => e.stopPropagation()}
-        >
-          <form
-            onSubmit={handleSaveSortie}
-            onClick={(e) => e.stopPropagation()}
-            className="w-full max-w-2xl max-h-[88vh] flex flex-col rounded-3xl bg-stone-900 border border-stone-700/90 shadow-2xl overflow-hidden"
-          >
-            <div className="p-4 sm:p-5 bg-stone-950/90 border-b border-stone-800 flex items-start justify-between gap-3">
-              <div className="flex items-start gap-2.5 min-w-0">
-                <div className="w-9 h-9 rounded-xl bg-amber-500/15 border border-amber-500/30 flex items-center justify-center text-amber-400 shrink-0">
-                  <CalendarBlank className="w-4 h-4" />
-                </div>
-                <div className="min-w-0">
-                  <h4 className="font-display text-base font-bold text-stone-100 truncate">
-                    {editingSortieId !== null
-                      ? `Edit Sortie — ${sortieForm.name.trim() || 'Sortie'}`
-                      : 'Schedule New Sortie'}
-                  </h4>
-                  <p className="text-xs text-stone-400 truncate">
-                    {campaign.name} • {mission.name}
-                  </p>
-                </div>
-              </div>
-              <button
-                type="button"
-                disabled={isSavingSortie}
-                onClick={closeSortieEditor}
-                className="p-2 rounded-xl bg-stone-900 hover:bg-stone-800 border border-stone-800 text-stone-400 hover:text-stone-200 cursor-pointer disabled:opacity-50 shrink-0"
-                aria-label="Close sortie editor"
-              >
-                <X className="w-4 h-4" />
-              </button>
-            </div>
-
-            <div className="flex-1 overflow-y-auto p-5 space-y-4 text-xs">
+      <FloatingModalWindow
+        isOpen={sortieEditorOpen}
+        onClose={closeSortieEditor}
+        onSubmit={handleSaveSortie}
+        closeDisabled={isSavingSortie}
+        defaultWidth={840}
+        defaultHeight={740}
+        minWidth={540}
+        minHeight={420}
+        title={
+          editingSortieId !== null
+            ? `Edit Sortie — ${sortieForm.name.trim() || 'Sortie'}`
+            : 'Schedule New Sortie'
+        }
+        subtitle={`${campaign.name} • ${mission.name}`}
+        icon={
+          <div className="w-9 h-9 rounded-xl bg-amber-500/15 border border-amber-500/30 flex items-center justify-center text-amber-400">
+            <CalendarBlank className="w-4 h-4" />
+          </div>
+        }
+      >
+        <div className="flex-1 overflow-y-auto p-5 space-y-4 text-xs">
               {sortieFormError && (
                 <div className="p-3 rounded-xl bg-red-500/10 border border-red-500/30 text-xs text-red-200 flex items-center gap-2">
                   <WarningCircle className="w-4 h-4 shrink-0 text-red-400" />
@@ -3345,9 +3330,7 @@ export const CampaignMissionModal: React.FC<CampaignMissionModalProps> = ({
                 <span>{editingSortieId !== null ? 'Save Changes' : 'Schedule Sortie'}</span>
               </button>
             </div>
-          </form>
-        </div>
-      )}
+      </FloatingModalWindow>
 
       {/* ==================== MEDIA LIGHTBOX OVERLAY ==================== */}
       {lightboxImage && (

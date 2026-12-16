@@ -1,12 +1,10 @@
-import React, { useEffect, useMemo, useState } from 'react';
-import { createPortal } from 'react-dom';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
 import {
   CheckCircle,
   GraduationCap,
   ShieldCheck,
   Users,
   WarningCircle,
-  X,
 } from '@phosphor-icons/react';
 import { STATIC_CONFIG } from '../config/constants';
 import { useApp } from '../context/AppContext';
@@ -21,6 +19,7 @@ import {
   TrainingPingSquadronOption,
 } from '../types';
 import { DateTimePicker } from './DateTimePicker';
+import { FloatingModalWindow } from './FloatingModalWindow';
 import { MarkdownEditor } from './MarkdownEditor';
 
 interface TrainingMissionFormModalProps {
@@ -29,6 +28,7 @@ interface TrainingMissionFormModalProps {
   editingSortie?: CalendarEventItem | null;
   initialDate?: string | null;
   defaultTrainingMapId?: string | null;
+  focusSignal?: number;
   onClose: () => void;
   onSaved: (sortie: CalendarEventItem, mode: 'create' | 'edit') => void | Promise<void>;
 }
@@ -57,6 +57,7 @@ export const TrainingMissionFormModal: React.FC<TrainingMissionFormModalProps> =
   editingSortie,
   initialDate,
   defaultTrainingMapId,
+  focusSignal,
   onClose,
   onSaved,
 }) => {
@@ -92,9 +93,22 @@ export const TrainingMissionFormModal: React.FC<TrainingMissionFormModalProps> =
   >([]);
   const [isSavingForm, setIsSavingForm] = useState(false);
   const [formError, setFormError] = useState<string | null>(null);
+  const initializedKeyRef = useRef<string | null>(null);
 
   useEffect(() => {
-    if (!isOpen) return;
+    if (!isOpen) {
+      initializedKeyRef.current = null;
+      return;
+    }
+
+    const initKey =
+      mode === 'edit' && editingSortie
+        ? `edit:${editingSortie.id}`
+        : `create:${initialDate || ''}:${defaultTrainingMapId || ''}`;
+    if (initializedKeyRef.current === initKey) {
+      return;
+    }
+    initializedKeyRef.current = initKey;
     setFormError(null);
 
     if (mode === 'edit' && editingSortie) {
@@ -150,7 +164,36 @@ export const TrainingMissionFormModal: React.FC<TrainingMissionFormModalProps> =
       setFormPingTargets([]);
       setFormPingedTargets([]);
     }
-  }, [isOpen, mode, editingSortie, initialDate, defaultTrainingMapId, trainingMapsList]);
+  }, [isOpen, mode, editingSortie, initialDate, defaultTrainingMapId]);
+
+  useEffect(() => {
+    if (!isOpen || mode !== 'create' || formTrainingMapId || trainingMapsList.length === 0) {
+      return;
+    }
+    const resolvedMapId =
+      defaultTrainingMapId && defaultTrainingMapId !== 'all'
+        ? defaultTrainingMapId
+        : trainingMapsList[0]?.id
+          ? String(trainingMapsList[0].id)
+          : '';
+    if (!resolvedMapId) return;
+    const defaultMap = trainingMapsList.find((m) => String(m.id) === resolvedMapId);
+    setFormTrainingMapId(resolvedMapId);
+    if (!formTheatre && defaultMap?.theatre) {
+      setFormTheatre(defaultMap.theatre);
+    }
+    if (!formServer && defaultMap?.dcsServer) {
+      setFormServer(defaultMap.dcsServer);
+    }
+  }, [
+    isOpen,
+    mode,
+    formTrainingMapId,
+    defaultTrainingMapId,
+    trainingMapsList,
+    formTheatre,
+    formServer,
+  ]);
 
   useEffect(() => {
     if (!isOpen || squadronsList.length > 0 || fallbackPingSquadrons.length > 0) {
@@ -308,36 +351,26 @@ export const TrainingMissionFormModal: React.FC<TrainingMissionFormModalProps> =
     return null;
   }
 
-  return createPortal(
-    <div
-      onClick={(e) => e.stopPropagation()}
-      className="fixed inset-0 !m-0 w-screen h-screen z-[1450] flex items-center justify-center p-4 bg-stone-950/85 backdrop-blur-md"
-    >
-      <form
-        onSubmit={(e) => void handleSaveEditor(e)}
-        onClick={(e) => e.stopPropagation()}
-        className="w-full max-w-2xl max-h-[90vh] flex flex-col rounded-3xl bg-stone-900 border border-stone-800 shadow-2xl overflow-hidden"
-      >
-        <div className="p-5 bg-stone-950/90 border-b border-stone-800 flex items-center justify-between">
-          <div className="flex items-center gap-2">
-            <GraduationCap className="w-5 h-5 text-amber-400" />
-            <h2 className="font-display font-bold text-lg text-stone-100">
-              {mode === 'create'
-                ? 'Schedule Training Mission'
-                : 'Edit Training Mission'}
-            </h2>
-          </div>
-          <button
-            type="button"
-            disabled={isSavingForm}
-            onClick={onClose}
-            className="p-2 rounded-xl bg-stone-900 hover:bg-stone-800 border border-stone-800 text-stone-400 hover:text-stone-200 cursor-pointer disabled:opacity-50"
-          >
-            <X className="w-4 h-4" />
-          </button>
+  return (
+    <FloatingModalWindow
+      isOpen={isOpen}
+      onClose={onClose}
+      onSubmit={(e) => void handleSaveEditor(e)}
+      closeDisabled={isSavingForm}
+      focusSignal={focusSignal}
+      defaultWidth={920}
+      defaultHeight={780}
+      minWidth={560}
+      minHeight={420}
+      title={mode === 'create' ? 'Schedule Training Mission' : 'Edit Training Mission'}
+      subtitle="Configure training map, schedule, slots, Discord pings, and syllabus notes"
+      icon={
+        <div className="w-9 h-9 rounded-xl bg-amber-500/15 border border-amber-500/35 flex items-center justify-center text-amber-400">
+          <GraduationCap className="w-5 h-5" />
         </div>
-
-        <div className="flex-1 overflow-y-auto p-5 space-y-4 text-xs">
+      }
+    >
+      <div className="flex-1 overflow-y-auto p-5 space-y-4 text-xs">
           {formError && (
             <div className="p-3 rounded-xl bg-red-500/15 border border-red-500/40 text-red-300 flex items-center gap-2">
               <WarningCircle className="w-4 h-4 shrink-0" />
@@ -656,8 +689,6 @@ export const TrainingMissionFormModal: React.FC<TrainingMissionFormModalProps> =
                 : 'Save Changes'}
           </button>
         </div>
-      </form>
-    </div>,
-    document.body
+    </FloatingModalWindow>
   );
 };

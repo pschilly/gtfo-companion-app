@@ -20,6 +20,7 @@ import {
   WarningCircle,
   X,
 } from '@phosphor-icons/react';
+import { FloatingModalWindow } from '../components/FloatingModalWindow';
 import { MarkdownEditor } from '../components/MarkdownEditor';
 import { MarkdownViewer } from '../components/MarkdownViewer';
 import { PageHeader } from '../components/PageHeader';
@@ -1613,26 +1614,27 @@ export const ElectionsView: React.FC = () => {
       )}
 
       {/* Call Election Modal */}
-      {showCallModal && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/75 p-4">
-          <form
-            onSubmit={handleCallElection}
-            className="w-full max-w-xl rounded-2xl border border-stone-700 bg-stone-900 p-6 shadow-2xl space-y-4 max-h-[90vh] overflow-y-auto"
-          >
-            <div className="flex items-center justify-between">
-              <h3 className="font-display font-bold text-lg text-stone-100">
-                {editingElectionId ? 'Edit Election & Governance Rules' : 'Call a New GTFO Council Election'}
-              </h3>
-              <button
-                type="button"
-                onClick={() => setShowCallModal(false)}
-                className="text-stone-400 hover:text-stone-200"
-              >
-                <X className="w-5 h-5" />
-              </button>
-            </div>
-
-            <div className="grid grid-cols-1 sm:grid-cols-4 gap-3">
+      <FloatingModalWindow
+        isOpen={showCallModal}
+        onClose={() => {
+          if (!isSubmitting) setShowCallModal(false);
+        }}
+        onSubmit={handleCallElection}
+        closeDisabled={isSubmitting}
+        defaultWidth={920}
+        defaultHeight={780}
+        minWidth={560}
+        minHeight={420}
+        title={editingElectionId ? 'Edit Election & Governance Rules' : 'Call a New GTFO Council Election'}
+        subtitle="Configure term details, notice statement, seat counts, and voting eligibility"
+        icon={
+          <div className="w-9 h-9 rounded-xl bg-amber-500/15 border border-amber-500/35 flex items-center justify-center text-amber-400">
+            <Scales className="w-5 h-5" weight="duotone" />
+          </div>
+        }
+      >
+        <div className="flex-1 overflow-y-auto p-5 sm:p-6 space-y-4">
+          <div className="grid grid-cols-1 sm:grid-cols-4 gap-3">
               <div>
                 <label className="block text-[11px] font-bold uppercase text-stone-400 mb-1">
                   Term Year
@@ -1865,18 +1867,18 @@ export const ElectionsView: React.FC = () => {
               </label>
             )}
 
-            <div className="flex justify-end gap-2 pt-2">
+            <div className="px-5 sm:px-6 py-4 border-t border-stone-800 bg-stone-950/75 flex justify-end gap-2 shrink-0">
               <button
                 type="button"
                 onClick={() => setShowCallModal(false)}
-                className="px-4 py-2 rounded-xl border border-stone-700 text-xs font-semibold text-stone-300 hover:bg-stone-800"
+                className="px-4 py-2 rounded-xl border border-stone-700 text-xs font-semibold text-stone-300 hover:bg-stone-800 cursor-pointer"
               >
                 Cancel
               </button>
               <button
                 type="submit"
                 disabled={isSubmitting}
-                className="px-4 py-2 rounded-xl bg-amber-500 hover:bg-amber-400 text-stone-950 text-xs font-bold"
+                className="px-4 py-2 rounded-xl bg-amber-500 hover:bg-amber-400 text-stone-950 text-xs font-bold cursor-pointer disabled:opacity-50"
               >
                 {isSubmitting
                   ? editingElectionId
@@ -1887,29 +1889,30 @@ export const ElectionsView: React.FC = () => {
                   : 'Call Election'}
               </button>
             </div>
-          </form>
         </div>
-      )}
+      </FloatingModalWindow>
 
       {/* Self-Nomination Modal */}
-      {showNominateModal && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/75 p-4">
-          <form
-            onSubmit={handleSelfNominate}
-            className="w-full max-w-lg rounded-2xl border border-stone-700 bg-stone-900 p-6 shadow-2xl space-y-4"
-          >
-            <div className="flex items-center justify-between">
-              <h3 className="font-display font-bold text-lg text-stone-100">
-                Put Your Name Forward — {activeElection?.term_year} Council
-              </h3>
-              <button
-                type="button"
-                onClick={() => setShowNominateModal(false)}
-                className="text-stone-400 hover:text-stone-200"
-              >
-                <X className="w-5 h-5" />
-              </button>
-            </div>
+      <FloatingModalWindow
+        isOpen={showNominateModal}
+        onClose={() => {
+          if (!isSubmitting) setShowNominateModal(false);
+        }}
+        onSubmit={handleSelfNominate}
+        closeDisabled={isSubmitting}
+        defaultWidth={660}
+        defaultHeight={480}
+        minWidth={440}
+        minHeight={320}
+        title={`Put Your Name Forward — ${activeElection?.term_year ?? ''} Council`}
+        subtitle="Candidate platform & service statement"
+        icon={
+          <div className="w-9 h-9 rounded-xl bg-amber-500/15 border border-amber-500/35 flex items-center justify-center text-amber-400">
+            <Megaphone className="w-5 h-5" weight="duotone" />
+          </div>
+        }
+      >
+        <div className="flex-1 overflow-y-auto p-5 sm:p-6 space-y-4">
             <p className="text-xs text-stone-400">
               Share your experience and platform for serving a 1-year term on the GTFO Council
               (minimum 20 characters).
@@ -1917,84 +1920,88 @@ export const ElectionsView: React.FC = () => {
             <textarea
               required
               minLength={20}
-              rows={5}
+              rows={6}
               value={nominationStatement}
               onChange={(e) => setNominationStatement(e.target.value)}
               placeholder="Why are you running for GTFO Council?"
               className="w-full rounded-xl border border-stone-700 bg-stone-950 p-3 text-sm text-stone-100 focus:border-amber-500 focus:outline-none"
             />
-            <div className="flex justify-end gap-2">
+        </div>
+        <div className="px-5 sm:px-6 py-4 border-t border-stone-800 bg-stone-950/75 flex justify-end gap-2 shrink-0">
               <button
                 type="button"
                 onClick={() => setShowNominateModal(false)}
-                className="px-4 py-2 rounded-xl border border-stone-700 text-xs font-semibold text-stone-300 hover:bg-stone-800"
+                className="px-4 py-2 rounded-xl border border-stone-700 text-xs font-semibold text-stone-300 hover:bg-stone-800 cursor-pointer"
               >
                 Cancel
               </button>
               <button
                 type="submit"
                 disabled={isSubmitting || nominationStatement.trim().length < 20}
-                className="px-4 py-2 rounded-xl bg-amber-500 hover:bg-amber-400 disabled:opacity-50 text-stone-950 text-xs font-bold"
+                className="px-4 py-2 rounded-xl bg-amber-500 hover:bg-amber-400 disabled:opacity-50 text-stone-950 text-xs font-bold cursor-pointer"
               >
                 {isSubmitting ? 'Submitting...' : 'Submit Nomination'}
               </button>
-            </div>
-          </form>
         </div>
-      )}
+      </FloatingModalWindow>
 
       {/* Vouch Modal */}
-      {vouchTarget && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/75 p-4">
-          <form
-            onSubmit={handleVouchSubmit}
-            className="w-full max-w-lg rounded-2xl border border-stone-700 bg-stone-900 p-6 shadow-2xl space-y-4"
-          >
-            <div className="flex items-center justify-between">
-              <h3 className="font-display font-bold text-lg text-stone-100">
-                Vouch for {vouchTarget.candidate?.name}
-              </h3>
-              <button
-                type="button"
-                onClick={() => setVouchTarget(null)}
-                className="text-stone-400 hover:text-stone-200"
-              >
-                <X className="w-5 h-5" />
-              </button>
+      <FloatingModalWindow
+        isOpen={Boolean(vouchTarget)}
+        onClose={() => {
+          if (!isSubmitting) setVouchTarget(null);
+        }}
+        onSubmit={handleVouchSubmit}
+        closeDisabled={isSubmitting}
+        defaultWidth={660}
+        defaultHeight={440}
+        minWidth={440}
+        minHeight={300}
+        title={`Vouch for ${vouchTarget?.candidate?.name ?? 'Candidate'}`}
+        subtitle="Member endorsement for council candidacy"
+        icon={
+          <div className="w-9 h-9 rounded-xl bg-sky-500/15 border border-sky-500/35 flex items-center justify-center text-sky-400">
+            <Handshake className="w-5 h-5" weight="duotone" />
+          </div>
+        }
+      >
+        {vouchTarget && (
+          <>
+            <div className="flex-1 overflow-y-auto p-5 sm:p-6 space-y-4">
+              {vouchTarget.is_same_squadron_for_viewer && (
+                <div className="rounded-xl border border-amber-500/30 bg-amber-500/10 p-3 text-xs text-amber-300">
+                  You are in the nominee's squadron. Currently{' '}
+                  {vouchTarget.same_squadron_vouches_count} / {vouchTarget.max_same_squadron_vouches}{' '}
+                  own-squadron vouches used.
+                </div>
+              )}
+              <textarea
+                rows={5}
+                value={vouchStatement}
+                onChange={(e) => setVouchStatement(e.target.value)}
+                placeholder="Optional endorsement comment explaining why you vouch for this candidate..."
+                className="w-full rounded-xl border border-stone-700 bg-stone-950 p-3 text-sm text-stone-100 focus:border-sky-500 focus:outline-none"
+              />
             </div>
-            {vouchTarget.is_same_squadron_for_viewer && (
-              <div className="rounded-xl border border-amber-500/30 bg-amber-500/10 p-3 text-xs text-amber-300">
-                You are in the nominee's squadron. Currently{' '}
-                {vouchTarget.same_squadron_vouches_count} / {vouchTarget.max_same_squadron_vouches}{' '}
-                own-squadron vouches used.
-              </div>
-            )}
-            <textarea
-              rows={4}
-              value={vouchStatement}
-              onChange={(e) => setVouchStatement(e.target.value)}
-              placeholder="Optional endorsement comment explaining why you vouch for this candidate..."
-              className="w-full rounded-xl border border-stone-700 bg-stone-950 p-3 text-sm text-stone-100 focus:border-sky-500 focus:outline-none"
-            />
-            <div className="flex justify-end gap-2">
+            <div className="px-5 sm:px-6 py-4 border-t border-stone-800 bg-stone-950/75 flex justify-end gap-2 shrink-0">
               <button
                 type="button"
                 onClick={() => setVouchTarget(null)}
-                className="px-4 py-2 rounded-xl border border-stone-700 text-xs font-semibold text-stone-300 hover:bg-stone-800"
+                className="px-4 py-2 rounded-xl border border-stone-700 text-xs font-semibold text-stone-300 hover:bg-stone-800 cursor-pointer"
               >
                 Cancel
               </button>
               <button
                 type="submit"
                 disabled={isSubmitting}
-                className="px-4 py-2 rounded-xl bg-sky-500 hover:bg-sky-400 text-stone-950 text-xs font-bold"
+                className="px-4 py-2 rounded-xl bg-sky-500 hover:bg-sky-400 text-stone-950 text-xs font-bold cursor-pointer disabled:opacity-50"
               >
                 {isSubmitting ? 'Submitting...' : 'Submit Vouch'}
               </button>
             </div>
-          </form>
-        </div>
-      )}
+          </>
+        )}
+      </FloatingModalWindow>
 
       {/* Disqualify Modal */}
       {disqualifyTarget && (

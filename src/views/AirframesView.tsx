@@ -1,5 +1,4 @@
 import React, { useEffect, useMemo, useState } from 'react';
-import { createPortal } from 'react-dom';
 import {
   AirplaneTilt,
   ArrowSquareOut,
@@ -16,6 +15,7 @@ import {
   WarningCircle,
   X,
 } from '@phosphor-icons/react';
+import { FloatingModalWindow } from '../components/FloatingModalWindow';
 import { PageHeader } from '../components/PageHeader';
 import { STATIC_CONFIG } from '../config/constants';
 import { useApp } from '../context/AppContext';
@@ -636,46 +636,26 @@ export const AirframesView: React.FC = () => {
       </section>
 
       {/* Add Training Airframe Modal */}
-      {isAddModalOpen &&
-        typeof document !== 'undefined' &&
-        createPortal(
-          <div
-            onClick={(e) => e.stopPropagation()}
-            className="fixed inset-0 !m-0 w-screen h-screen z-[1400] flex items-center justify-center p-4 bg-stone-950/80 backdrop-blur-md animate-fadeIn"
-          >
-            <div
-              onClick={(e) => e.stopPropagation()}
-              className="w-full max-w-lg max-h-[85vh] flex flex-col rounded-2xl bg-stone-900 border border-stone-700 shadow-2xl overflow-hidden text-stone-200"
-            >
-              {/* Modal Header */}
-              <div className="p-5 border-b border-stone-800 bg-stone-950/70 flex items-start justify-between gap-3">
-                <div className="flex items-center gap-3">
-                  <div className="w-10 h-10 rounded-xl bg-amber-500/15 border border-amber-500/35 flex items-center justify-center shrink-0">
-                    <GraduationCap className="w-5 h-5 text-amber-400" />
-                  </div>
-                  <div>
-                    <h3 className="font-display font-bold text-lg text-stone-100">
-                      Add In-Training Airframe
-                    </h3>
-                    <p className="text-xs text-stone-400 mt-0.5">
-                      Select a platform to add to your dossier as In Training.
-                    </p>
-                  </div>
-                </div>
-
-                {!isSubmittingAdd && (
-                  <button
-                    type="button"
-                    onClick={() => setIsAddModalOpen(false)}
-                    className="p-1 rounded-lg text-stone-400 hover:text-stone-200 hover:bg-stone-800 transition-colors cursor-pointer"
-                  >
-                    <X className="w-5 h-5" />
-                  </button>
-                )}
-              </div>
-
-              {/* Search & Catalog List */}
-              <div className="p-5 flex-1 overflow-y-auto space-y-4">
+      <FloatingModalWindow
+        isOpen={isAddModalOpen}
+        onClose={() => {
+          if (!isSubmittingAdd) setIsAddModalOpen(false);
+        }}
+        closeDisabled={isSubmittingAdd}
+        defaultWidth={680}
+        defaultHeight={640}
+        minWidth={480}
+        minHeight={380}
+        title="Add In-Training Airframe"
+        subtitle="Select a platform to add to your dossier as In Training."
+        icon={
+          <div className="w-9 h-9 rounded-xl bg-amber-500/15 border border-amber-500/35 flex items-center justify-center text-amber-400">
+            <GraduationCap className="w-5 h-5" />
+          </div>
+        }
+      >
+        {/* Search & Catalog List */}
+        <div className="p-5 flex-1 overflow-y-auto space-y-4">
                 <div className="relative">
                   <MagnifyingGlass className="w-4 h-4 text-stone-500 absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none" />
                   <input
@@ -790,10 +770,7 @@ export const AirframesView: React.FC = () => {
                   )}
                 </button>
               </div>
-            </div>
-          </div>,
-          document.body
-        )}
+      </FloatingModalWindow>
     </div>
   );
 };

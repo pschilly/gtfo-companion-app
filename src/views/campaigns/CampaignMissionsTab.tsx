@@ -23,17 +23,14 @@ import {
 } from '@phosphor-icons/react';
 import { STATIC_CONFIG } from '../../config/constants';
 import { useApp } from '../../context/AppContext';
+import { useFloatingWindows } from '../../context/FloatingWindowsContext';
 import {
-  createCampaignMission,
   deleteCampaignMission,
   fetchCampaignMissionOptions,
-  MissionMutationPayload,
   MissionOptionsResponse,
   publishCampaignMissionToDiscord,
-  updateCampaignMission,
 } from '../../services/campaignCrudService';
 import { CampaignItem, CampaignMissionItem } from '../../types';
-import { CampaignMissionCrudModal } from './CampaignMissionCrudModal';
 import { MissionModalSection } from './CampaignMissionModal';
 import {
   formatDateTimeShort,
@@ -70,11 +67,8 @@ export const CampaignMissionsTab: React.FC<CampaignMissionsTabProps> = ({
   const [searchQuery, setSearchQuery] = useState('');
 
   // Council / Super Admin Mission CRUD state
+  const { openCampaignMissionWindow } = useFloatingWindows();
   const [missionOptions, setMissionOptions] = useState<MissionOptionsResponse | null>(null);
-  const [isMissionModalOpen, setIsMissionModalOpen] = useState(false);
-  const [editingMission, setEditingMission] = useState<CampaignMissionItem | null>(null);
-  const [isSavingMission, setIsSavingMission] = useState(false);
-  const [missionFormError, setMissionFormError] = useState<string | null>(null);
   const [deletingMissionId, setDeletingMissionId] = useState<number | null>(null);
   const [publishingDiscordMissionId, setPublishingDiscordMissionId] = useState<number | null>(null);
   const [missionPendingDelete, setMissionPendingDelete] = useState<CampaignMissionItem | null>(null);
@@ -135,47 +129,6 @@ export const CampaignMissionsTab: React.FC<CampaignMissionsTabProps> = ({
       .then((res) => setMissionOptions(res))
       .catch(() => {});
   }, [campaign.id, canManageMissions, settings.memberPortalApiUrl, userSession?.accessToken]);
-
-  const handleSaveMission = async (payload: MissionMutationPayload) => {
-    setIsSavingMission(true);
-    setMissionFormError(null);
-    const baseUrl = settings.memberPortalApiUrl || STATIC_CONFIG.portalBaseUrl;
-    const isEditing = Boolean(editingMission);
-    const missionName = payload.name || editingMission?.name || 'Mission';
-    try {
-      if (editingMission) {
-        await updateCampaignMission(baseUrl, campaign.id, editingMission.id, payload, userSession?.accessToken);
-      } else {
-        await createCampaignMission(baseUrl, campaign.id, payload, userSession?.accessToken);
-      }
-      setIsMissionModalOpen(false);
-      setEditingMission(null);
-      await refreshCampaigns();
-      const title = isEditing ? 'Mission Updated' : 'Mission Created';
-      const msg = isEditing
-        ? `Saved changes to "${missionName}".`
-        : `"${missionName}" has been added to ${campaign.name}.`;
-      addLog('success', 'PORTAL', `${title}: ${missionName}`);
-      addNotification({
-        title,
-        message: msg,
-        category: 'flight_plan',
-        fingerprint: `mission:${isEditing ? 'updated' : 'created'}:${campaign.id}:${missionName}:${Date.now()}`,
-      });
-      showToast('success', title, msg);
-    } catch (err) {
-      const msg =
-        err instanceof Error
-          ? err.message
-          : typeof err === 'string' && err.trim()
-            ? err
-            : 'Unable to save mission.';
-      addLog('error', 'PORTAL', `Failed to save mission "${missionName}": ${msg}`);
-      setMissionFormError(msg);
-    } finally {
-      setIsSavingMission(false);
-    }
-  };
 
   const handlePublishMissionDiscord = async (mission: CampaignMissionItem) => {
     setPublishingDiscordMissionId(mission.id);
@@ -390,9 +343,13 @@ export const CampaignMissionsTab: React.FC<CampaignMissionsTabProps> = ({
                 <button
                   type="button"
                   onClick={() => {
-                    setEditingMission(mission);
-                    setMissionFormError(null);
-                    setIsMissionModalOpen(true);
+                    openCampaignMissionWindow({
+                      campaignId: campaign.id,
+                      campaignName: campaign.name,
+                      theatreName: campaign.theatre,
+                      editingMission: mission,
+                      options: missionOptions,
+                    });
                   }}
                   className="p-2 rounded-xl bg-stone-950 hover:bg-stone-800 border border-stone-800 hover:border-amber-500/40 text-stone-300 hover:text-amber-300 transition-colors cursor-pointer"
                   title="Edit Mission"
@@ -692,9 +649,13 @@ export const CampaignMissionsTab: React.FC<CampaignMissionsTabProps> = ({
             <button
               type="button"
               onClick={() => {
-                setEditingMission(null);
-                setMissionFormError(null);
-                setIsMissionModalOpen(true);
+                openCampaignMissionWindow({
+                  campaignId: campaign.id,
+                  campaignName: campaign.name,
+                  theatreName: campaign.theatre,
+                  editingMission: null,
+                  options: missionOptions,
+                });
               }}
               className="h-9 px-3.5 rounded-xl bg-amber-500 hover:bg-amber-400 text-stone-950 text-xs font-bold inline-flex items-center gap-1.5 transition-colors shadow-sm cursor-pointer self-start md:self-auto"
             >
@@ -778,20 +739,6 @@ export const CampaignMissionsTab: React.FC<CampaignMissionsTabProps> = ({
       ) : (
         <div className="space-y-4">{filteredMissions.map(renderMissionCard)}</div>
       )}
-      <CampaignMissionCrudModal
-        isOpen={isMissionModalOpen}
-        campaignId={campaign.id}
-        theatreName={campaign.theatre}
-        editingMission={editingMission}
-        options={missionOptions}
-        isSaving={isSavingMission}
-        errorMsg={missionFormError}
-        onClose={() => {
-          setIsMissionModalOpen(false);
-          setEditingMission(null);
-        }}
-        onSubmit={handleSaveMission}
-      />
 
       {/* Styled Delete Mission Confirmation Modal */}
       {missionPendingDelete &&
