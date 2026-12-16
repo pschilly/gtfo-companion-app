@@ -21,6 +21,7 @@ import {
   TrainingPingSquadronOption,
 } from '../types';
 import { DateTimePicker } from './DateTimePicker';
+import { MarkdownEditor } from './MarkdownEditor';
 
 interface TrainingMissionFormModalProps {
   isOpen: boolean;
@@ -621,14 +622,14 @@ export const TrainingMissionFormModal: React.FC<TrainingMissionFormModalProps> =
 
             <div className="sm:col-span-2 space-y-1">
               <label className="block text-[11px] font-semibold uppercase tracking-wider text-stone-400">
-                Syllabus, Objectives &amp; Briefing Notes
+                Syllabus, Objectives &amp; Briefing Notes (Markdown)
               </label>
-              <textarea
-                rows={5}
+              <MarkdownEditor
                 value={formNotes}
-                onChange={(e) => setFormNotes(e.target.value)}
+                onChange={setFormNotes}
                 placeholder="Topics covered, prerequisites, checkride criteria, required loadouts..."
-                className="w-full px-3 py-2 rounded-xl bg-stone-950 border border-stone-800 text-stone-100 focus:outline-none focus:border-amber-500"
+                minHeightClass="min-h-[130px]"
+                compactPreview
               />
             </div>
           </div>

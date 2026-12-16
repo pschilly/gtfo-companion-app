@@ -41,6 +41,7 @@ import { useApp } from '../context/AppContext';
 import { AttendeeCallsignControl } from '../components/AttendeeCallsignControl';
 import { CalendarEventAttendancePanel } from '../components/CalendarEventAttendancePanel';
 import { CalendarEventFormModal } from '../components/CalendarEventFormModal';
+import { MarkdownViewer } from '../components/MarkdownViewer';
 import { PageHeader } from '../components/PageHeader';
 import { ShareLinkButton } from '../components/ShareLinkButton';
 import { AugmenteeBadge, SortieAarWorkbench } from '../components/SortieAarWorkbench';
@@ -2517,9 +2518,7 @@ export const EventCalendarView: React.FC = () => {
                     <Note className="w-4 h-4" />
                     <span>Sortie Briefing &amp; Syllabus Notes</span>
                   </div>
-                  <p className="text-xs sm:text-sm text-stone-300 whitespace-pre-line leading-relaxed">
-                    {selectedEvent.notes}
-                  </p>
+                  <MarkdownViewer content={selectedEvent.notes} compact />
                 </div>
               )}
 
@@ -2561,9 +2560,7 @@ export const EventCalendarView: React.FC = () => {
                     )}
                   </div>
                   {selectedEvent.aar_notes && (
-                    <p className="text-xs text-stone-300 whitespace-pre-line leading-relaxed">
-                      {selectedEvent.aar_notes}
-                    </p>
+                    <MarkdownViewer content={selectedEvent.aar_notes} compact />
                   )}
                 </div>
               )}

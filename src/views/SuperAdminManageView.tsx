@@ -22,7 +22,8 @@ import {
   X,
 } from '@phosphor-icons/react';
 import { PageHeader } from '../components/PageHeader';
-import { RichTextEditor } from '../components/RichTextEditor';
+import { MarkdownEditor } from '../components/MarkdownEditor';
+import { htmlToSimpleMarkdown } from '../utils/markdown';
 import { STATIC_CONFIG } from '../config/constants';
 import { useApp } from '../context/AppContext';
 import {
@@ -267,6 +268,8 @@ export const SuperAdminManageView: React.FC<SuperAdminManageViewProps> = ({ sect
         next[k] = '';
       } else if (typeof v === 'object') {
         next[k] = '';
+      } else if (k === 'description' || k === 'notes' || k === 'countering_techniques') {
+        next[k] = htmlToSimpleMarkdown(String(v));
       } else {
         next[k] = String(v);
       }
@@ -911,8 +914,8 @@ export const SuperAdminManageView: React.FC<SuperAdminManageViewProps> = ({ sect
                       <div><label className="block text-[11px] font-semibold uppercase text-stone-400 mb-1">HARM Track</label><input type="number" value={formState.harm_track || ''} onChange={(e) => setField('harm_track', e.target.value)} className="w-full h-9 px-3 rounded-xl bg-stone-950 border border-stone-800 text-xs text-stone-100" /></div>
                       <div><label className="block text-[11px] font-semibold uppercase text-stone-400 mb-1">HARM Search</label><input type="number" value={formState.harm_search || ''} onChange={(e) => setField('harm_search', e.target.value)} className="w-full h-9 px-3 rounded-xl bg-stone-950 border border-stone-800 text-xs text-stone-100" /></div>
                     </div>
-                    <div><label className="block text-[11px] font-semibold uppercase text-stone-400 mb-1">Notes</label><RichTextEditor value={formState.notes || ''} onChange={(val) => setField('notes', val)} placeholder="System notes and threat profile..." minHeightClass="min-h-[85px]" /></div>
-                    <div><label className="block text-[11px] font-semibold uppercase text-stone-400 mb-1">Countering Techniques</label><RichTextEditor value={formState.countering_techniques || ''} onChange={(val) => setField('countering_techniques', val)} placeholder="SEAD/DEAD tactics, terrain masking, notch & decoy procedures..." minHeightClass="min-h-[85px]" /></div>
+                    <div><label className="block text-[11px] font-semibold uppercase text-stone-400 mb-1">Notes</label><MarkdownEditor value={formState.notes || ''} onChange={(val) => setField('notes', val)} placeholder="System notes and threat profile..." minHeightClass="min-h-[95px]" compactPreview /></div>
+                    <div><label className="block text-[11px] font-semibold uppercase text-stone-400 mb-1">Countering Techniques</label><MarkdownEditor value={formState.countering_techniques || ''} onChange={(val) => setField('countering_techniques', val)} placeholder="SEAD/DEAD tactics, terrain masking, notch & decoy procedures..." minHeightClass="min-h-[95px]" compactPreview /></div>
                   </>
                 )}
 
@@ -988,7 +991,7 @@ export const SuperAdminManageView: React.FC<SuperAdminManageViewProps> = ({ sect
                         PNG, WebP, SVG, JPG, or GIF (max 8 MB). Stored under <span className="font-mono">rank-insignia/</span>.
                       </p>
                     </div>
-                    <div><label className="block text-[11px] font-semibold uppercase text-stone-400 mb-1">Description</label><RichTextEditor value={formState.description || ''} onChange={(val) => setField('description', val)} placeholder="Description..." minHeightClass="min-h-[85px]" /></div>
+                    <div><label className="block text-[11px] font-semibold uppercase text-stone-400 mb-1">Description</label><MarkdownEditor value={formState.description || ''} onChange={(val) => setField('description', val)} placeholder="Description..." minHeightClass="min-h-[95px]" compactPreview /></div>
                     <div><label className="block text-[11px] font-semibold uppercase text-stone-400 mb-1">Map Bounds (JSON)</label><textarea rows={3} value={formState.bounds_json || ''} onChange={(e) => setField('bounds_json', e.target.value)} className="w-full p-2.5 rounded-xl bg-stone-950 border border-stone-800 text-xs text-stone-100 font-mono" /></div>
                   </>
                 )}
@@ -1048,7 +1051,7 @@ export const SuperAdminManageView: React.FC<SuperAdminManageViewProps> = ({ sect
                         PNG, WebP, SVG, JPG, or GIF (max 8 MB). Stored under <span className="font-mono">rank-insignia/</span>.
                       </p>
                     </div>
-                    <div><label className="block text-[11px] font-semibold uppercase text-stone-400 mb-1">Description</label><RichTextEditor value={formState.description || ''} onChange={(val) => setField('description', val)} placeholder="Description..." minHeightClass="min-h-[85px]" /></div>
+                    <div><label className="block text-[11px] font-semibold uppercase text-stone-400 mb-1">Description</label><MarkdownEditor value={formState.description || ''} onChange={(val) => setField('description', val)} placeholder="Description..." minHeightClass="min-h-[95px]" compactPreview /></div>
                   </>
                 )}
 
@@ -1117,7 +1120,7 @@ export const SuperAdminManageView: React.FC<SuperAdminManageViewProps> = ({ sect
                         PNG, WebP, SVG, JPG, or GIF (max 8 MB). Stored under <span className="font-mono">rank-insignia/</span>.
                       </p>
                     </div>
-                    <div><label className="block text-[11px] font-semibold uppercase text-stone-400 mb-1">Description</label><RichTextEditor value={formState.description || ''} onChange={(val) => setField('description', val)} placeholder="Description..." minHeightClass="min-h-[85px]" /></div>
+                    <div><label className="block text-[11px] font-semibold uppercase text-stone-400 mb-1">Description</label><MarkdownEditor value={formState.description || ''} onChange={(val) => setField('description', val)} placeholder="Description..." minHeightClass="min-h-[95px]" compactPreview /></div>
                   </>
                 )}
 
@@ -1178,7 +1181,7 @@ export const SuperAdminManageView: React.FC<SuperAdminManageViewProps> = ({ sect
                         PNG, WebP, SVG, JPG, or GIF (max 8 MB). Stored under <span className="font-mono">rank-insignia/</span>.
                       </p>
                     </div>
-                    <div><label className="block text-[11px] font-semibold uppercase text-stone-400 mb-1">Description</label><RichTextEditor value={formState.description || ''} onChange={(val) => setField('description', val)} placeholder="Description..." minHeightClass="min-h-[85px]" /></div>
+                    <div><label className="block text-[11px] font-semibold uppercase text-stone-400 mb-1">Description</label><MarkdownEditor value={formState.description || ''} onChange={(val) => setField('description', val)} placeholder="Description..." minHeightClass="min-h-[95px]" compactPreview /></div>
                     <div className="space-y-2">
                       <div className="flex items-center justify-between">
                         <label className="text-[11px] font-semibold uppercase text-stone-400">Rank Perks</label>

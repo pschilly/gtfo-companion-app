@@ -1,7 +1,8 @@
 import React, { useEffect, useState } from 'react';
 import { createPortal } from 'react-dom';
 import { CircleNotch, GraduationCap, Plus, Trash, X } from '@phosphor-icons/react';
-import { RichTextEditor } from './RichTextEditor';
+import { MarkdownEditor } from './MarkdownEditor';
+import { htmlToSimpleMarkdown } from '../utils/markdown';
 import { QualificationAirframeOption, QualificationCourse } from '../types';
 import { QualificationMutationPayload } from '../services/qualificationService';
 
@@ -66,12 +67,12 @@ export const QualificationCrudModal: React.FC<QualificationCrudModalProps> = ({
           ? editingCourse.awardedRole
           : 'pilot'
       );
-      setDescription(editingCourse.description || '');
+      setDescription(htmlToSimpleMarkdown(editingCourse.description));
       setRequirements(
         editingCourse.requirements && editingCourse.requirements.length > 0
           ? editingCourse.requirements.map((r) => ({
               skill: r.skill || '',
-              benchmarks: r.benchmarks || '',
+              benchmarks: htmlToSimpleMarkdown(r.benchmarks),
             }))
           : [{ skill: '', benchmarks: '' }]
       );
@@ -331,13 +332,14 @@ export const QualificationCrudModal: React.FC<QualificationCrudModalProps> = ({
 
           <div>
             <label className="block text-[11px] font-semibold uppercase tracking-wider text-stone-400 mb-1">
-              Description
+              Description (Markdown)
             </label>
-            <RichTextEditor
+            <MarkdownEditor
               value={description}
               onChange={setDescription}
               placeholder="Overview of what this qualification certifies..."
-              minHeightClass="min-h-[90px]"
+              minHeightClass="min-h-[95px]"
+              compactPreview
             />
           </div>
 
@@ -386,17 +388,18 @@ export const QualificationCrudModal: React.FC<QualificationCrudModalProps> = ({
                     </button>
                   )}
                 </div>
-                <RichTextEditor
+                <MarkdownEditor
                   value={req.benchmarks}
-                  onChange={(html) =>
+                  onChange={(md) =>
                     setRequirements((prev) =>
                       prev.map((item, i) =>
-                        i === idx ? { ...item, benchmarks: html } : item
+                        i === idx ? { ...item, benchmarks: md } : item
                       )
                     )
                   }
                   placeholder="Benchmarks the pilot must demonstrate..."
-                  minHeightClass="min-h-[90px]"
+                  minHeightClass="min-h-[95px]"
+                  compactPreview
                 />
               </div>
             ))}

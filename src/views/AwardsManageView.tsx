@@ -17,6 +17,7 @@ import {
   WarningCircle,
   X,
 } from '@phosphor-icons/react';
+import { MarkdownEditor } from '../components/MarkdownEditor';
 import { PageHeader } from '../components/PageHeader';
 import { PaginationBar } from '../components/PaginationBar';
 import { STATIC_CONFIG } from '../config/constants';
@@ -31,6 +32,7 @@ import {
   updateManagedAward,
 } from '../services/awardManageService';
 import { stripHtml } from '../utils/formatters';
+import { htmlToSimpleMarkdown } from '../utils/markdown';
 
 const DEFAULT_CATEGORIES = ['Campaign', 'Training Exercise', 'Achievement', 'Excellence'];
 const AWARDS_PER_PAGE = 10;
@@ -207,7 +209,7 @@ export const AwardsManageView: React.FC = () => {
     setFormName(aw.name || '');
     setFormCategory(aw.category || categories[0] || 'Campaign');
     setFormXpValue(String(aw.xp_value ?? 0));
-    setFormDescription(aw.description ? stripHtml(aw.description) : '');
+    setFormDescription(aw.description ? htmlToSimpleMarkdown(aw.description) : '');
     setFormCitationTemplate(aw.citation_template || '');
     setFormRequirements((aw.requirements || []).map((r) => r.requirement));
     setFormNumeralAlignment(
@@ -874,13 +876,15 @@ export const AwardsManageView: React.FC = () => {
 
                 {/* Description */}
                 <div className="space-y-1.5">
-                  <label className="block text-xs font-semibold text-stone-200">Description</label>
-                  <textarea
-                    rows={3}
+                  <label className="block text-xs font-semibold text-stone-200">
+                    Description (Markdown)
+                  </label>
+                  <MarkdownEditor
                     value={formDescription}
-                    onChange={(e) => setFormDescription(e.target.value)}
+                    onChange={setFormDescription}
                     placeholder="Award background and criteria summary..."
-                    className="w-full px-3.5 py-2.5 rounded-xl bg-stone-950 border border-stone-800 focus:border-amber-500/60 focus:outline-none text-xs text-stone-100 leading-relaxed resize-y"
+                    minHeightClass="min-h-[100px]"
+                    compactPreview
                   />
                 </div>
 

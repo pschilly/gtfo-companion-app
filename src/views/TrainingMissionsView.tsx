@@ -31,6 +31,7 @@ import {
   X,
 } from '@phosphor-icons/react';
 import { AttendeeCallsignControl } from '../components/AttendeeCallsignControl';
+import { MarkdownViewer } from '../components/MarkdownViewer';
 import { PageHeader } from '../components/PageHeader';
 import { ShareLinkButton } from '../components/ShareLinkButton';
 import { AugmenteeBadge, SortieAarWorkbench } from '../components/SortieAarWorkbench';
@@ -1375,16 +1376,14 @@ export const TrainingMissionsView: React.FC = () => {
                       <Note className="w-4 h-4" />
                       <span>Syllabus &amp; Briefing Notes</span>
                     </div>
-                    {selectedSortie.notes_html ? (
+                    {selectedSortie.notes ? (
+                      <MarkdownViewer content={selectedSortie.notes} compact />
+                    ) : selectedSortie.notes_html ? (
                       <div
                         className="prose prose-invert prose-xs max-w-none text-stone-300 leading-relaxed"
                         dangerouslySetInnerHTML={{ __html: selectedSortie.notes_html }}
                       />
-                    ) : (
-                      <p className="text-xs text-stone-300 whitespace-pre-line leading-relaxed">
-                        {selectedSortie.notes}
-                      </p>
-                    )}
+                    ) : null}
                   </div>
                 )}
 

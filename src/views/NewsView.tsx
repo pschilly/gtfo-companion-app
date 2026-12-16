@@ -24,14 +24,10 @@ import {
   X,
 } from '@phosphor-icons/react';
 import { DiscordTimestampText } from '../components/DiscordTimestampBadge';
-import { DiscordTimestampPickerModal } from '../components/DiscordTimestampPickerModal';
+import { MarkdownEditor } from '../components/MarkdownEditor';
 import { MarkdownViewer } from '../components/MarkdownViewer';
 import { PageHeader } from '../components/PageHeader';
 import { ShareLinkButton } from '../components/ShareLinkButton';
-import {
-  DiscordTimestampStyle,
-  findDiscordTimestampAtSelection,
-} from '../utils/discordTimestamps';
 import { STATIC_CONFIG } from '../config/constants';
 import { useApp } from '../context/AppContext';
 import {
@@ -188,7 +184,6 @@ export const NewsView: React.FC = () => {
   // Composer / Editor modal state (Council-only)
   const [composerOpen, setComposerOpen] = useState(false);
   const [editingArticle, setEditingArticle] = useState<AnnouncementItem | null>(null);
-  const [composerTab, setComposerTab] = useState<'write' | 'preview'>('write');
   const [formTitle, setFormTitle] = useState('');
   const [formColor, setFormColor] = useState('#deb553');
   const [formMentions, setFormMentions] = useState<string[]>([]);
@@ -199,16 +194,7 @@ export const NewsView: React.FC = () => {
   const [formNewImages, setFormNewImages] = useState<Array<{ filename: string; data_url: string }>>([]);
   const [composerError, setComposerError] = useState<string | null>(null);
   const [isSavingComposer, setIsSavingComposer] = useState(false);
-  const [timestampPickerOpen, setTimestampPickerOpen] = useState(false);
-  const [timestampTargetRange, setTimestampTargetRange] = useState<{
-    start: number;
-    end: number;
-    unixSeconds?: number;
-    style?: DiscordTimestampStyle;
-    isEditingExisting?: boolean;
-  } | null>(null);
 
-  const contentTextareaRef = useRef<HTMLTextAreaElement | null>(null);
   const fileInputRef = useRef<HTMLInputElement | null>(null);
   const announcementsRef = useRef<AnnouncementItem[]>([]);
   announcementsRef.current = announcements;
@@ -440,7 +426,6 @@ export const NewsView: React.FC = () => {
   const openComposerForNew = useCallback(() => {
     if (!canCreateNews) return;
     setEditingArticle(null);
-    setComposerTab('write');
     setFormTitle('');
     setFormColor('#deb553');
     setFormMentions([]);
@@ -457,7 +442,6 @@ export const NewsView: React.FC = () => {
     (article: AnnouncementItem) => {
       if (!canUpdateNews) return;
       setEditingArticle(article);
-      setComposerTab('write');
       setFormTitle(article.title);
       setFormColor(article.color || '#deb553');
       setFormMentions(article.mentions || []);
@@ -493,21 +477,19 @@ export const NewsView: React.FC = () => {
     setOpenNewsComposerRequested,
   ]);
 
-  // Escape key closes lightbox / timestamp picker / composer safely
+  // Escape key closes lightbox / composer safely
   useEffect(() => {
     const onKeyDown = (e: KeyboardEvent) => {
       if (e.key !== 'Escape') return;
       if (lightboxUrl) {
         setLightboxUrl(null);
-      } else if (timestampPickerOpen) {
-        setTimestampPickerOpen(false);
       } else if (composerOpen && !isSavingComposer) {
         setComposerOpen(false);
       }
     };
     window.addEventListener('keydown', onKeyDown);
     return () => window.removeEventListener('keydown', onKeyDown);
-  }, [lightboxUrl, timestampPickerOpen, composerOpen, isSavingComposer]);
+  }, [lightboxUrl, composerOpen, isSavingComposer]);
 
   const groupedMentions = useMemo(() => {
     const groups = new Map<string, AnnouncementMentionOption[]>();
@@ -518,73 +500,6 @@ export const NewsView: React.FC = () => {
     });
     return Array.from(groups.entries());
   }, [mentionOptions]);
-
-  const insertFormatting = (prefix: string, suffix = '', placeholder = 'text') => {
-    const el = contentTextareaRef.current;
-    if (!el) {
-      setFormContent((prev) => `${prev}${prefix}${placeholder}${suffix}`);
-      return;
-    }
-    const start = el.selectionStart ?? formContent.length;
-    const end = el.selectionEnd ?? formContent.length;
-    const selected = formContent.slice(start, end) || placeholder;
-    const next =
-      formContent.slice(0, start) + prefix + selected + suffix + formContent.slice(end);
-    setFormContent(next);
-    window.requestAnimationFrame(() => {
-      el.focus();
-      const cursorStart = start + prefix.length;
-      el.setSelectionRange(cursorStart, cursorStart + selected.length);
-    });
-  };
-
-  const openTimestampPicker = () => {
-    const el = contentTextareaRef.current;
-    const start = el?.selectionStart ?? formContent.length;
-    const end = el?.selectionEnd ?? formContent.length;
-    const existing = findDiscordTimestampAtSelection(formContent, start, end);
-
-    if (existing) {
-      setTimestampTargetRange({
-        start: existing.start,
-        end: existing.end,
-        unixSeconds: existing.parsed.unixSeconds,
-        style: existing.parsed.style,
-        isEditingExisting: true,
-      });
-    } else {
-      setTimestampTargetRange({
-        start,
-        end,
-        isEditingExisting: false,
-      });
-    }
-    setTimestampPickerOpen(true);
-  };
-
-  const handleInsertTimestamp = (tag: string) => {
-    const el = contentTextareaRef.current;
-    const target = timestampTargetRange;
-    if (!target) {
-      setFormContent((prev) => (prev ? `${prev} ${tag}` : tag));
-      setTimestampPickerOpen(false);
-      return;
-    }
-
-    const next =
-      formContent.slice(0, target.start) + tag + formContent.slice(target.end);
-    const nextCaret = target.start + tag.length;
-    setFormContent(next);
-    setTimestampPickerOpen(false);
-    setTimestampTargetRange(null);
-
-    window.requestAnimationFrame(() => {
-      if (el) {
-        el.focus();
-        el.setSelectionRange(nextCaret, nextCaret);
-      }
-    });
-  };
 
   const handleImagePick = async (e: React.ChangeEvent<HTMLInputElement>) => {
     const files = Array.from(e.target.files || []);
@@ -1907,97 +1822,15 @@ export const NewsView: React.FC = () => {
 
                 {/* Markdown Editor + Preview */}
                 <div className="space-y-2">
-                  <div className="flex flex-wrap items-center justify-between gap-2">
-                    <label className="text-xs font-semibold text-stone-300">
-                      Announcement Body (Markdown) *
-                    </label>
-                    <div className="flex items-center gap-1 bg-stone-950 p-0.5 rounded-xl border border-stone-800 text-xs">
-                      <button
-                        type="button"
-                        onClick={() => setComposerTab('write')}
-                        className={`px-3 py-1 rounded-lg cursor-pointer ${
-                          composerTab === 'write'
-                            ? 'bg-amber-500 text-stone-950 font-bold'
-                            : 'text-stone-400 hover:text-stone-200'
-                        }`}
-                      >
-                        Write
-                      </button>
-                      <button
-                        type="button"
-                        onClick={() => setComposerTab('preview')}
-                        className={`px-3 py-1 rounded-lg cursor-pointer ${
-                          composerTab === 'preview'
-                            ? 'bg-amber-500 text-stone-950 font-bold'
-                            : 'text-stone-400 hover:text-stone-200'
-                        }`}
-                      >
-                        Preview
-                      </button>
-                    </div>
-                  </div>
-
-                  {composerTab === 'write' ? (
-                    <div className="rounded-2xl border border-stone-800 bg-stone-950 overflow-hidden">
-                      <div className="px-3 py-2 border-b border-stone-800 bg-stone-900/70 flex flex-wrap items-center gap-1">
-                        {[
-                          { label: 'H1', action: () => insertFormatting('# ', '', 'Heading') },
-                          { label: 'H2', action: () => insertFormatting('## ', '', 'Section') },
-                          { label: 'H3', action: () => insertFormatting('### ', '', 'Subheading') },
-                          { label: 'Bold', action: () => insertFormatting('**', '**', 'bold') },
-                          { label: 'Italic', action: () => insertFormatting('*', '*', 'italic') },
-                          { label: 'Strike', action: () => insertFormatting('~~', '~~', 'strike') },
-                          { label: 'Underline', action: () => insertFormatting('__', '__', 'underline') },
-                          {
-                            label: 'Link',
-                            action: () =>
-                              insertFormatting('[', '](https://example.com)', 'link label'),
-                          },
-                          { label: 'Quote', action: () => insertFormatting('> ', '', 'Quote') },
-                          { label: 'Code', action: () => insertFormatting('`', '`', 'code') },
-                          { label: 'Bullets', action: () => insertFormatting('- ', '', 'List item') },
-                          { label: 'Numbers', action: () => insertFormatting('1. ', '', 'List item') },
-                        ].map((btn) => (
-                          <button
-                            key={btn.label}
-                            type="button"
-                            onClick={btn.action}
-                            className="px-2 py-1 rounded-lg bg-stone-950 hover:bg-stone-800 border border-stone-800 text-[11px] font-mono text-stone-300 hover:text-amber-300 cursor-pointer"
-                          >
-                            {btn.label}
-                          </button>
-                        ))}
-                        <button
-                          type="button"
-                          onClick={openTimestampPicker}
-                          title="Insert or edit a Discord localized timestamp (<t:UNIX:STYLE>)"
-                          className="px-2 py-1 rounded-lg bg-amber-500/15 hover:bg-amber-500/25 border border-amber-500/40 text-[11px] font-semibold text-amber-300 inline-flex items-center gap-1 cursor-pointer ml-0.5"
-                        >
-                          <Clock className="w-3.5 h-3.5" />
-                          <span>Timestamp</span>
-                        </button>
-                      </div>
-
-                      <textarea
-                        ref={contentTextareaRef}
-                        value={formContent}
-                        onChange={(e) => setFormContent(e.target.value)}
-                        rows={10}
-                        placeholder="Write your announcement in Markdown..."
-                        className="w-full p-4 bg-stone-950 text-sm text-stone-100 placeholder:text-stone-600 focus:outline-none font-mono leading-relaxed resize-y"
-                      />
-                    </div>
-                  ) : (
-                    <div className="p-5 rounded-2xl border border-stone-800 bg-stone-950 min-h-[240px]">
-                      {formContent.trim() ? (
-                        <MarkdownViewer content={formContent} />
-                      ) : (
-                        <p className="text-xs text-stone-500 italic">
-                          Nothing written yet to preview.
-                        </p>
-                      )}
-                    </div>
-                  )}
+                  <label className="block text-xs font-semibold text-stone-300">
+                    Announcement Body (Markdown) *
+                  </label>
+                  <MarkdownEditor
+                    value={formContent}
+                    onChange={setFormContent}
+                    placeholder="Write your announcement in Markdown..."
+                    minHeightClass="min-h-[240px]"
+                  />
                 </div>
 
                 {/* Image Attachments */}
@@ -2126,18 +1959,6 @@ export const NewsView: React.FC = () => {
           </div>,
           document.body
         )}
-
-      <DiscordTimestampPickerModal
-        isOpen={timestampPickerOpen}
-        onClose={() => {
-          setTimestampPickerOpen(false);
-          setTimestampTargetRange(null);
-        }}
-        onInsert={handleInsertTimestamp}
-        initialUnixSeconds={timestampTargetRange?.unixSeconds}
-        initialStyle={timestampTargetRange?.style}
-        isEditingExisting={Boolean(timestampTargetRange?.isEditingExisting)}
-      />
     </div>
   );
 };

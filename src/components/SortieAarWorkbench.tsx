@@ -15,6 +15,7 @@ import {
   X,
 } from '@phosphor-icons/react';
 import { STATIC_CONFIG } from '../config/constants';
+import { MarkdownEditor } from './MarkdownEditor';
 import { useApp } from '../context/AppContext';
 import { AirframeCatalogItem, fetchAirframesCatalog } from '../services/airframeService';
 import { submitCalendarEventComplete } from '../services/calendarService';
@@ -470,12 +471,12 @@ export const SortieAarWorkbench: React.FC<SortieAarWorkbenchProps> = ({
                 optional
               </span>
             </label>
-            <textarea
+            <MarkdownEditor
               value={ourLosses}
-              onChange={(e) => setOurLosses(e.target.value)}
+              onChange={setOurLosses}
               placeholder="e.g. 1x F/A-18C (SA-10), 1x A-10C RTB damaged..."
-              rows={2}
-              className="w-full px-3.5 py-2 rounded-xl bg-stone-900 border border-stone-800 text-stone-100 placeholder-stone-500 text-xs font-sans focus:outline-none focus:border-rose-500/50 transition-colors"
+              minHeightClass="min-h-[85px]"
+              compactPreview
             />
           </div>
           <div className="space-y-1.5">
@@ -485,12 +486,12 @@ export const SortieAarWorkbench: React.FC<SortieAarWorkbenchProps> = ({
                 optional
               </span>
             </label>
-            <textarea
+            <MarkdownEditor
               value={enemyLosses}
-              onChange={(e) => setEnemyLosses(e.target.value)}
+              onChange={setEnemyLosses}
               placeholder="e.g. 2x MiG-29, SA-11 Battery neutralized, 4x Armor..."
-              rows={2}
-              className="w-full px-3.5 py-2 rounded-xl bg-stone-900 border border-stone-800 text-stone-100 placeholder-stone-500 text-xs font-sans focus:outline-none focus:border-emerald-500/50 transition-colors"
+              minHeightClass="min-h-[85px]"
+              compactPreview
             />
           </div>
         </div>
@@ -504,16 +505,16 @@ export const SortieAarWorkbench: React.FC<SortieAarWorkbenchProps> = ({
             optional
           </span>
         </label>
-        <textarea
+        <MarkdownEditor
           value={aarNotes}
-          onChange={(e) => setAarNotes(e.target.value)}
+          onChange={setAarNotes}
           placeholder={
             isCampaign
               ? 'Enter mission summary, package execution, threat assessment, and tactical notes...'
               : 'Enter training debrief, maneuvers practiced, radio comms evaluation, or notes...'
           }
-          rows={3}
-          className="w-full px-3.5 py-2.5 rounded-xl bg-stone-900 border border-stone-800 text-stone-100 placeholder-stone-500 text-xs font-sans focus:outline-none focus:border-amber-500/60 transition-colors"
+          minHeightClass="min-h-[110px]"
+          compactPreview
         />
       </div>
 

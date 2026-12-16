@@ -12,9 +12,359 @@ interface MarkdownViewerProps {
   compact?: boolean;
 }
 
+const HIGHLIGHTABLE_LANGS = new Set([
+  'lua',
+  'json',
+  'js',
+  'javascript',
+  'ts',
+  'typescript',
+  'php',
+  'bash',
+  'sh',
+  'shell',
+  'sql',
+  'yaml',
+  'yml',
+  'ini',
+  'xml',
+  'html',
+  'css',
+  'py',
+  'python',
+  'rust',
+  'rs',
+  'c',
+  'cpp',
+  'cs',
+]);
+
+const CODE_KEYWORDS = new Set([
+  'if',
+  'then',
+  'else',
+  'elseif',
+  'end',
+  'for',
+  'while',
+  'do',
+  'repeat',
+  'until',
+  'function',
+  'local',
+  'return',
+  'break',
+  'continue',
+  'in',
+  'and',
+  'or',
+  'not',
+  'const',
+  'let',
+  'var',
+  'async',
+  'await',
+  'import',
+  'export',
+  'from',
+  'default',
+  'class',
+  'extends',
+  'implements',
+  'interface',
+  'type',
+  'enum',
+  'struct',
+  'fn',
+  'pub',
+  'impl',
+  'match',
+  'use',
+  'mod',
+  'mut',
+  'public',
+  'private',
+  'protected',
+  'static',
+  'readonly',
+  'new',
+  'try',
+  'catch',
+  'finally',
+  'throw',
+  'switch',
+  'case',
+  'select',
+  'where',
+  'join',
+  'on',
+  'group',
+  'order',
+  'by',
+  'limit',
+  'insert',
+  'into',
+  'values',
+  'update',
+  'set',
+  'delete',
+  'create',
+  'table',
+  'alter',
+  'drop',
+  'def',
+  'elif',
+  'pass',
+  'with',
+  'as',
+  'yield',
+  'echo',
+  'fi',
+  'done',
+  'esac',
+  'namespace',
+  'array',
+  'foreach',
+]);
+
+const CODE_LITERALS = new Set([
+  'true',
+  'false',
+  'null',
+  'nil',
+  'undefined',
+  'none',
+  'True',
+  'False',
+  'None',
+  'self',
+  'this',
+]);
+
+function highlightCodeLine(line: string, lang: string, lineIdx: number): React.ReactNode {
+  if (!line) return '\u00A0';
+  const normalizedLang = lang.toLowerCase();
+  if (!HIGHLIGHTABLE_LANGS.has(normalizedLang)) {
+    return line;
+  }
+
+  // Full-line comments for INI/YAML/Shell/Python/Lua/SQL
+  const trimmed = line.trimStart();
+  if (
+    ((normalizedLang === 'ini' || normalizedLang === 'yaml' || normalizedLang === 'yml' || normalizedLang === 'bash' || normalizedLang === 'sh' || normalizedLang === 'shell' || normalizedLang === 'py' || normalizedLang === 'python') &&
+      (trimmed.startsWith('#') || (normalizedLang === 'ini' && trimmed.startsWith(';')))) ||
+    (normalizedLang === 'lua' && trimmed.startsWith('--')) ||
+    (normalizedLang === 'sql' && trimmed.startsWith('--')) ||
+    trimmed.startsWith('//')
+  ) {
+    return <span className="text-stone-500 italic">{line}</span>;
+  }
+
+  const tokenRegex =
+    /("(?:\\.|[^"\\])*"|'(?:\\.|[^'\\])*'|`(?:\\.|[^`\\])*`|\/\/.*$|#.*$|--.*$|\[[^\]]+\]|\b\d+(?:\.\d+)?\b|\b[A-Za-z_][A-Za-z0-9_]*(?=\s*:)|\b[A-Za-z_][A-Za-z0-9_]*\b)/g;
+
+  const nodes: React.ReactNode[] = [];
+  let lastIndex = 0;
+  let match: RegExpExecArray | null;
+
+  while ((match = tokenRegex.exec(line)) !== null) {
+    if (match.index > lastIndex) {
+      nodes.push(line.slice(lastIndex, match.index));
+    }
+
+    const tok = match[0];
+    const key = `${lineIdx}-${match.index}`;
+
+    if (
+      tok.startsWith('//') ||
+      (tok.startsWith('--') && normalizedLang === 'lua') ||
+      (tok.startsWith('--') && normalizedLang === 'sql') ||
+      (tok.startsWith('#') &&
+        (normalizedLang === 'bash' ||
+          normalizedLang === 'sh' ||
+          normalizedLang === 'shell' ||
+          normalizedLang === 'yaml' ||
+          normalizedLang === 'yml' ||
+          normalizedLang === 'py' ||
+          normalizedLang === 'python' ||
+          normalizedLang === 'ini' ||
+          normalizedLang === 'php'))
+    ) {
+      nodes.push(
+        <span key={key} className="text-stone-500 italic">
+          {tok}
+        </span>
+      );
+      lastIndex = tokenRegex.lastIndex;
+      continue;
+    }
+
+    if (tok.startsWith('"') || tok.startsWith("'") || tok.startsWith('`')) {
+      // JSON / JS object keys like "key":
+      const after = line.slice(tokenRegex.lastIndex);
+      if ((normalizedLang === 'json' || normalizedLang === 'js' || normalizedLang === 'javascript' || normalizedLang === 'ts' || normalizedLang === 'typescript') && /^\s*:/.test(after)) {
+        nodes.push(
+          <span key={key} className="text-sky-300">
+            {tok}
+          </span>
+        );
+      } else {
+        nodes.push(
+          <span key={key} className="text-emerald-300">
+            {tok}
+          </span>
+        );
+      }
+    } else if (tok.startsWith('[') && tok.endsWith(']') && normalizedLang === 'ini') {
+      nodes.push(
+        <span key={key} className="text-amber-300 font-semibold">
+          {tok}
+        </span>
+      );
+    } else if (/^\d/.test(tok)) {
+      nodes.push(
+        <span key={key} className="text-amber-300">
+          {tok}
+        </span>
+      );
+    } else if (/^\s*:/.test(line.slice(tokenRegex.lastIndex)) && (normalizedLang === 'yaml' || normalizedLang === 'yml' || normalizedLang === 'js' || normalizedLang === 'javascript' || normalizedLang === 'ts' || normalizedLang === 'typescript' || normalizedLang === 'css')) {
+      nodes.push(
+        <span key={key} className="text-sky-300">
+          {tok}
+        </span>
+      );
+    } else if (CODE_LITERALS.has(tok)) {
+      nodes.push(
+        <span key={key} className="text-rose-300">
+          {tok}
+        </span>
+      );
+    } else if (CODE_KEYWORDS.has(tok.toLowerCase())) {
+      nodes.push(
+        <span key={key} className="text-violet-300 font-medium">
+          {tok}
+        </span>
+      );
+    } else {
+      nodes.push(tok);
+    }
+
+    lastIndex = tokenRegex.lastIndex;
+  }
+
+  if (lastIndex < line.length) {
+    nodes.push(line.slice(lastIndex));
+  }
+
+  return nodes;
+}
+
+function renderDiffCodeBlock(lines: string[], key: string): React.ReactNode {
+  return (
+    <div
+      key={key}
+      className="my-2 rounded-xl border border-stone-800 bg-stone-950/95 overflow-hidden shadow-inner font-mono text-xs"
+    >
+      <div className="px-3 py-1.5 bg-stone-900/90 border-b border-stone-800 text-[10px] font-bold font-mono text-stone-400 uppercase tracking-wider flex items-center justify-between gap-2">
+        <span>DIFF</span>
+        <span className="flex items-center gap-2 font-normal text-[10px] normal-case">
+          <span className="text-emerald-400">+ add</span>
+          <span className="text-rose-400">- remove</span>
+          <span className="text-amber-400">! warn</span>
+        </span>
+      </div>
+      <div className="p-2 space-y-0.5 overflow-x-auto">
+        {lines.map((line, idx) => {
+          const firstChar = line.charAt(0);
+          if (firstChar === '+') {
+            return (
+              <div
+                key={idx}
+                className="text-emerald-400 bg-emerald-950/40 px-2 py-0.5 rounded-sm flex items-start gap-1.5 border-l-2 border-emerald-500"
+              >
+                <span className="select-none font-bold text-emerald-400 shrink-0">+</span>
+                <span className="whitespace-pre-wrap break-words">{line.slice(1).trimStart() || '\u00A0'}</span>
+              </div>
+            );
+          }
+          if (firstChar === '-') {
+            return (
+              <div
+                key={idx}
+                className="text-rose-400 bg-rose-950/40 px-2 py-0.5 rounded-sm flex items-start gap-1.5 border-l-2 border-rose-500"
+              >
+                <span className="select-none font-bold text-rose-400 shrink-0">-</span>
+                <span className="whitespace-pre-wrap break-words">{line.slice(1).trimStart() || '\u00A0'}</span>
+              </div>
+            );
+          }
+          if (firstChar === '!') {
+            return (
+              <div
+                key={idx}
+                className="text-amber-400 bg-amber-950/30 px-2 py-0.5 rounded-sm flex items-start gap-1.5 border-l-2 border-amber-500"
+              >
+                <span className="select-none font-bold text-amber-400 shrink-0">!</span>
+                <span className="whitespace-pre-wrap break-words">{line.slice(1).trimStart() || '\u00A0'}</span>
+              </div>
+            );
+          }
+          if (
+            line.startsWith('***') ||
+            line.startsWith('---') ||
+            line.startsWith('@@') ||
+            line.startsWith('#')
+          ) {
+            return (
+              <div key={idx} className="text-cyan-400 px-2 py-0.5 font-semibold whitespace-pre">
+                {line || '\u00A0'}
+              </div>
+            );
+          }
+          return (
+            <div key={idx} className="text-stone-300 px-2 py-0.5 whitespace-pre">
+              {line || '\u00A0'}
+            </div>
+          );
+        })}
+      </div>
+    </div>
+  );
+}
+
+function renderHighlightedCodeBlock(
+  lines: string[],
+  lang: string,
+  key: string
+): React.ReactNode {
+  const cleanLang = lang.trim();
+  const langLabel = cleanLang ? cleanLang.toUpperCase() : 'CODE';
+  return (
+    <div
+      key={key}
+      className="my-2 rounded-xl border border-stone-800 bg-stone-950/95 overflow-hidden shadow-inner font-mono text-xs"
+    >
+      <div className="px-3 py-1 bg-stone-900/90 border-b border-stone-800 text-[10px] font-bold font-mono text-stone-400 uppercase tracking-wider flex items-center justify-between">
+        <span>{langLabel}</span>
+      </div>
+      <pre className="p-3 overflow-x-auto text-stone-200 font-mono text-xs leading-relaxed">
+        <code>
+          {lines.map((line, idx) => (
+            <React.Fragment key={idx}>
+              {highlightCodeLine(line, cleanLang, idx)}
+              {idx < lines.length - 1 ? '\n' : null}
+            </React.Fragment>
+          ))}
+        </code>
+      </pre>
+    </div>
+  );
+}
+
 /**
- * Lightweight, zero-dependency Markdown & HTML renderer tailored for GTFO mod/livery descriptions.
- * Safely parses Headings, Bold, Italic, Lists, Links, Blockquotes, Inline Code, and Paragraphs.
+ * Lightweight, zero-dependency Markdown renderer tailored for GTFO Companion App.
+ * Supports Headings (H1-H3), Subtext (-#), Bold, Italic, Underline (__), Strikethrough (~~),
+ * Lists, Links, Blockquotes, Inline Code, Diff/Highlighted Code Blocks, and Discord Timestamps.
  */
 export const MarkdownViewer: React.FC<MarkdownViewerProps> = ({
   content,
@@ -23,25 +373,24 @@ export const MarkdownViewer: React.FC<MarkdownViewerProps> = ({
 }) => {
   if (!content) return null;
 
-  // Split into block tokens by double newlines or structural markers
   const lines = content.split(/\r?\n/);
   const blocks: React.ReactNode[] = [];
   let currentList: { type: 'ul' | 'ol'; items: Array<{ text: string; indent: number }> } | null = null;
   let inCodeBlock = false;
+  let codeBlockLang = '';
   let codeBlockLines: string[] = [];
   let blockKey = 0;
 
   const flushCodeBlock = () => {
     if (!inCodeBlock) return;
-    blocks.push(
-      <pre
-        key={`code-${blockKey++}`}
-        className="my-2.5 p-3.5 rounded-xl bg-stone-950 border border-stone-800 text-amber-300 font-mono text-xs overflow-x-auto leading-relaxed"
-      >
-        <code>{codeBlockLines.join('\n')}</code>
-      </pre>
-    );
+    const key = `code-${blockKey++}`;
+    if (codeBlockLang.toLowerCase() === 'diff') {
+      blocks.push(renderDiffCodeBlock(codeBlockLines, key));
+    } else {
+      blocks.push(renderHighlightedCodeBlock(codeBlockLines, codeBlockLang, key));
+    }
     codeBlockLines = [];
+    codeBlockLang = '';
     inCodeBlock = false;
   };
 
@@ -89,6 +438,8 @@ export const MarkdownViewer: React.FC<MarkdownViewerProps> = ({
         flushCodeBlock();
       } else {
         flushList();
+        const fenceMatch = trimmed.match(/^```([a-zA-Z0-9_+-]*)/);
+        codeBlockLang = fenceMatch?.[1] || '';
         inCodeBlock = true;
       }
       continue;
@@ -102,6 +453,20 @@ export const MarkdownViewer: React.FC<MarkdownViewerProps> = ({
     // Empty line separates paragraphs / lists
     if (!trimmed) {
       flushList();
+      continue;
+    }
+
+    // Discord Subtext (-# subtext)
+    if (trimmed.startsWith('-# ')) {
+      flushList();
+      blocks.push(
+        <p
+          key={`sub-${blockKey++}`}
+          className="text-[11px] text-stone-400/90 leading-snug my-0.5"
+        >
+          {renderInlineMarkdown(trimmed.slice(3), compact)}
+        </p>
+      );
       continue;
     }
 
@@ -266,7 +631,8 @@ function renderMarkdownLink(
 
 /**
  * Parses inline formatting:
- * **bold**, *italic*, ***bold italic***, ~~strikethrough~~, `code`, [link](url), and autolinks
+ * **bold**, *italic*, ***bold italic***, __underline__, ___underline italic___,
+ * ~~strikethrough~~, `code`, <t:UNIX:STYLE>, [link](url), and autolinks.
  */
 function renderInlineMarkdown(
   text: string,
@@ -339,21 +705,33 @@ function renderInlineMarkdown(
     ) {
       const href = token.slice(1, -1);
       parts.push(renderMarkdownLink(href, href, key));
-    } else if (match[2] !== undefined || match[3] !== undefined) {
-      const inner = match[2] ?? match[3];
+    } else if (match[2] !== undefined) {
       parts.push(
         <strong key={key} className="font-semibold text-stone-100">
           <em className="italic">
-            {renderInlineMarkdown(inner, compact, depth + 1)}
+            {renderInlineMarkdown(match[2], compact, depth + 1)}
           </em>
         </strong>
       );
-    } else if (match[4] !== undefined || match[5] !== undefined) {
-      const inner = match[4] ?? match[5];
+    } else if (match[3] !== undefined) {
+      parts.push(
+        <u key={key} className="underline underline-offset-2 decoration-stone-400">
+          <em className="italic text-stone-200">
+            {renderInlineMarkdown(match[3], compact, depth + 1)}
+          </em>
+        </u>
+      );
+    } else if (match[4] !== undefined) {
       parts.push(
         <strong key={key} className="font-semibold text-stone-100">
-          {renderInlineMarkdown(inner, compact, depth + 1)}
+          {renderInlineMarkdown(match[4], compact, depth + 1)}
         </strong>
+      );
+    } else if (match[5] !== undefined) {
+      parts.push(
+        <u key={key} className="underline underline-offset-2 decoration-stone-400">
+          {renderInlineMarkdown(match[5], compact, depth + 1)}
+        </u>
       );
     } else if (match[6] !== undefined) {
       parts.push(
@@ -404,12 +782,14 @@ function renderInlineMarkdown(
 export function stripMarkdown(markdown: string): string {
   if (!markdown) return '';
   return formatDiscordTimestampsInText(markdown)
+    .replace(/^```[^\n]*$/gm, '') // Remove code fence markers
+    .replace(/^-#\s+/gm, '') // Remove subtext prefix
     .replace(/^#+\s+/gm, '') // Remove headers
     .replace(/^[-*+]\s+/gm, '') // Remove list bullets
     .replace(/^\d+\.\s+/gm, '') // Remove numbered lists
     .replace(/^>\s+/gm, '') // Remove blockquotes
     .replace(/\[([^\]]+)\]\([^)]+\)/g, '$1') // [link](url) -> link
-    .replace(/(\*\*|__)(.*?)\1/g, '$2') // bold
+    .replace(/(\*\*|__|~~)(.*?)\1/g, '$2') // bold, underline, strikethrough
     .replace(/(\*|_)(.*?)\1/g, '$2') // italic
     .replace(/`([^`]+)`/g, '$1') // code
     .replace(/<[^>]+>/g, '') // html tags

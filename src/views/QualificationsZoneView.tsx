@@ -23,6 +23,7 @@ import {
   X,
 } from '@phosphor-icons/react';
 import { STATIC_CONFIG } from '../config/constants';
+import { MarkdownViewer } from '../components/MarkdownViewer';
 import { PageHeader } from '../components/PageHeader';
 import { QualificationCrudModal } from '../components/QualificationCrudModal';
 import { ShareLinkButton } from '../components/ShareLinkButton';
@@ -35,6 +36,7 @@ import {
   toggleQualificationTraining,
   updateQualification,
 } from '../services/qualificationService';
+import { isHtmlContent } from '../utils/markdown';
 import { partitionMemberCertificates } from '../utils/qualifications';
 import {
   InstructorTopicGroup,
@@ -44,6 +46,9 @@ import {
 
 const HtmlRenderer: React.FC<{ html: string; className?: string }> = ({ html, className = '' }) => {
   if (!html) return null;
+  if (!isHtmlContent(html)) {
+    return <MarkdownViewer content={html} compact className={className} />;
+  }
   return (
     <div
       className={`prose prose-invert prose-xs max-w-none text-stone-300 leading-relaxed [&_p]:mb-1.5 [&_ul]:list-disc [&_ul]:pl-5 [&_ul]:space-y-0.5 [&_strong]:text-amber-300 [&_em]:text-stone-200 ${className}`}

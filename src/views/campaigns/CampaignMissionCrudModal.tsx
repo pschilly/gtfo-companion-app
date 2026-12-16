@@ -23,6 +23,7 @@ import {
   X,
 } from '@phosphor-icons/react';
 import { MarkdownEditor } from '../../components/MarkdownEditor';
+import { htmlToSimpleMarkdown } from '../../utils/markdown';
 import { useApp } from '../../context/AppContext';
 import {
   MissionAorInput,
@@ -76,27 +77,6 @@ const SMEAC_FIELDS: Array<{
   { key: 'admin_logistics', label: '4. Admin & Logistics', placeholder: 'Tankers, airbases, loadouts, diverts, CSAR...' },
   { key: 'command_signals', label: '5. Command & Signals', placeholder: 'Package lead, frequencies, tactical nets, brevity...' },
 ];
-
-export function htmlToSimpleMarkdown(html?: string | null): string {
-  if (!html) return '';
-  return html
-    .replace(/<h1[^>]*>(.*?)<\/h1>/gi, '# $1\n\n')
-    .replace(/<h2[^>]*>(.*?)<\/h2>/gi, '## $1\n\n')
-    .replace(/<h3[^>]*>(.*?)<\/h3>/gi, '### $1\n\n')
-    .replace(/<h4[^>]*>(.*?)<\/h4>/gi, '#### $1\n\n')
-    .replace(/<(strong|b)[^>]*>(.*?)<\/\1>/gi, '**$2**')
-    .replace(/<(em|i)[^>]*>(.*?)<\/\1>/gi, '*$2*')
-    .replace(/<li[^>]*>(.*?)<\/li>/gi, '- $1\n')
-    .replace(/<br\s*\/?>/gi, '\n')
-    .replace(/<\/p>/gi, '\n\n')
-    .replace(/<[^>]+>/g, '')
-    .replace(/&amp;/g, '&')
-    .replace(/&lt;/g, '<')
-    .replace(/&gt;/g, '>')
-    .replace(/&quot;/g, '"')
-    .replace(/\n{3,}/g, '\n\n')
-    .trim();
-}
 
 const AOR_COLOR_SWATCHES = [
   { hex: '#38bdf8', name: 'Sky Blue' },

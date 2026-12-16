@@ -255,6 +255,7 @@ export const DiscordTimestampPickerModal: React.FC<DiscordTimestampPickerModalPr
     const onKeyDown = (e: KeyboardEvent) => {
       if (e.key === 'Escape') {
         e.stopPropagation();
+        e.stopImmediatePropagation();
         onClose();
       }
     };

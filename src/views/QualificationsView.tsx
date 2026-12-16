@@ -17,16 +17,21 @@ import {
   Trash,
   UserCheck,
 } from '@phosphor-icons/react';
+import { MarkdownViewer } from '../components/MarkdownViewer';
 import { PageHeader } from '../components/PageHeader';
 import { STATIC_CONFIG } from '../config/constants';
 import { useApp } from '../context/AppContext';
 import { toggleQualificationTraining } from '../services/qualificationService';
 import { CertificateRequirement } from '../types';
 import { formatShortDate } from '../utils/formatters';
+import { isHtmlContent } from '../utils/markdown';
 import { partitionMemberCertificates } from '../utils/qualifications';
 
 const HtmlRenderer: React.FC<{ html: string; className?: string }> = ({ html, className = '' }) => {
   if (!html) return null;
+  if (!isHtmlContent(html)) {
+    return <MarkdownViewer content={html} compact className={className} />;
+  }
   return (
     <div
       className={`prose prose-invert prose-xs max-w-none text-stone-300 leading-relaxed [&_p]:mb-1.5 [&_ul]:list-disc [&_ul]:pl-5 [&_ul]:space-y-0.5 [&_strong]:text-amber-300 [&_em]:text-stone-200 ${className}`}

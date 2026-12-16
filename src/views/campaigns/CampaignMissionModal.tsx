@@ -55,7 +55,7 @@ import {
   updateMissionSortie,
 } from '../../services/campaignCrudService';
 import { AorMapDrawModal, AorMapDrawResult } from './AorMapDrawModal';
-import { htmlToSimpleMarkdown } from './CampaignMissionCrudModal';
+import { htmlToSimpleMarkdown } from '../../utils/markdown';
 import type { MainMapAorDrawRequest } from './map/CampaignMapTab';
 import { compareFlightCallsigns } from '../../utils/sortieCallsigns';
 import {
@@ -103,10 +103,10 @@ const SMEAC_SECTIONS: Array<{
 ];
 
 const TACTICAL_PROSE_CLASSES =
-  'max-w-none text-xs text-stone-300 leading-relaxed [&_h1]:font-display [&_h1]:text-lg [&_h1]:sm:text-xl [&_h1]:font-bold [&_h1]:text-stone-100 [&_h1]:tracking-tight [&_h1]:mt-4 [&_h1]:mb-2 [&_h1:first-child]:mt-0 [&_h1]:pb-1 [&_h1]:border-b [&_h1]:border-stone-800 [&_h2]:font-display [&_h2]:text-base [&_h2]:sm:text-lg [&_h2]:font-bold [&_h2]:text-amber-300 [&_h2]:tracking-tight [&_h2]:mt-4 [&_h2]:mb-1.5 [&_h2:first-child]:mt-0 [&_h3]:font-display [&_h3]:text-sm [&_h3]:sm:text-base [&_h3]:font-bold [&_h3]:text-stone-100 [&_h3]:mt-3 [&_h3]:mb-1 [&_h3:first-child]:mt-0 [&_h4]:font-display [&_h4]:text-xs [&_h4]:sm:text-sm [&_h4]:font-semibold [&_h4]:uppercase [&_h4]:tracking-wider [&_h4]:text-stone-200 [&_h4]:mt-2.5 [&_h4]:mb-1 [&_h4:first-child]:mt-0 [&_p]:mb-1.5 [&_p:last-child]:mb-0 [&_ul]:list-disc [&_ul]:list-outside [&_ul]:pl-5 [&_ul]:my-1.5 [&_ul]:space-y-1 [&_ol]:list-decimal [&_ol]:list-outside [&_ol]:pl-5 [&_ol]:my-1.5 [&_ol]:space-y-1 [&_li]:pl-0.5 [&_li>p]:mb-0 [&_strong]:text-amber-200 [&_blockquote]:border-l-2 [&_blockquote]:border-amber-500/50 [&_blockquote]:pl-3 [&_blockquote]:py-0.5 [&_blockquote]:my-2 [&_blockquote]:text-stone-400 [&_blockquote]:italic [&_hr]:my-3 [&_hr]:border-stone-800 [&_code]:px-1 [&_code]:py-0.5 [&_code]:rounded [&_code]:bg-stone-950 [&_code]:border [&_code]:border-stone-800 [&_code]:font-mono [&_code]:text-[11px] [&_code]:text-amber-300';
+  'max-w-none text-xs text-stone-300 leading-relaxed [&_h1]:font-display [&_h1]:text-lg [&_h1]:sm:text-xl [&_h1]:font-bold [&_h1]:text-stone-100 [&_h1]:tracking-tight [&_h1]:mt-4 [&_h1]:mb-2 [&_h1:first-child]:mt-0 [&_h1]:pb-1 [&_h1]:border-b [&_h1]:border-stone-800 [&_h2]:font-display [&_h2]:text-base [&_h2]:sm:text-lg [&_h2]:font-bold [&_h2]:text-amber-300 [&_h2]:tracking-tight [&_h2]:mt-4 [&_h2]:mb-1.5 [&_h2:first-child]:mt-0 [&_h3]:font-display [&_h3]:text-sm [&_h3]:sm:text-base [&_h3]:font-bold [&_h3]:text-stone-100 [&_h3]:mt-3 [&_h3]:mb-1 [&_h3:first-child]:mt-0 [&_h4]:font-display [&_h4]:text-xs [&_h4]:sm:text-sm [&_h4]:font-semibold [&_h4]:uppercase [&_h4]:tracking-wider [&_h4]:text-stone-200 [&_h4]:mt-2.5 [&_h4]:mb-1 [&_h4:first-child]:mt-0 [&_p]:mb-1.5 [&_p:last-child]:mb-0 [&_ul]:list-disc [&_ul]:list-outside [&_ul]:pl-5 [&_ul]:my-1.5 [&_ul]:space-y-1 [&_ol]:list-decimal [&_ol]:list-outside [&_ol]:pl-5 [&_ol]:my-1.5 [&_ol]:space-y-1 [&_li]:pl-0.5 [&_li>p]:mb-0 [&_strong]:text-amber-200 [&_u]:underline [&_u]:underline-offset-2 [&_del]:line-through [&_del]:text-stone-400 [&_blockquote]:border-l-2 [&_blockquote]:border-amber-500/50 [&_blockquote]:pl-3 [&_blockquote]:py-0.5 [&_blockquote]:my-2 [&_blockquote]:text-stone-400 [&_blockquote]:italic [&_hr]:my-3 [&_hr]:border-stone-800 [&_code]:px-1 [&_code]:py-0.5 [&_code]:rounded [&_code]:bg-stone-950 [&_code]:border [&_code]:border-stone-800 [&_code]:font-mono [&_code]:text-[11px] [&_code]:text-amber-300';
 
 /**
- * Convert inline markdown (**bold**, *italic*, `code`) only in text segments
+ * Convert inline markdown (**bold**, *italic*, __underline__, ~~strike~~, `code`) only in text segments
  * outside of HTML tags so tag attributes and URLs are never corrupted.
  */
 function renderInlineMarkdownInHtml(html: string): string {
@@ -116,7 +116,8 @@ function renderInlineMarkdownInHtml(html: string): string {
       if (part.startsWith('<')) return part;
       return part
         .replace(/\*\*([^*\n]+?)\*\*/g, '<strong>$1</strong>')
-        .replace(/__([^_\n]+?)__/g, '<strong>$1</strong>')
+        .replace(/__([^_\n]+?)__/g, '<u>$1</u>')
+        .replace(/~~([^~\n]+?)~~/g, '<del>$1</del>')
         .replace(/(^|[^\w*])\*([^*\n]+?)\*(?!\*)/g, '$1<em>$2</em>')
         .replace(/`([^`\n]+?)`/g, '<code>$1</code>');
     })
@@ -3303,14 +3304,14 @@ export const CampaignMissionModal: React.FC<CampaignMissionModalProps> = ({
 
               <div>
                 <label className="block text-[11px] font-semibold uppercase tracking-wider text-stone-400 mb-1">
-                  Sortie Briefing Notes
+                  Sortie Briefing Notes (Markdown)
                 </label>
-                <textarea
-                  rows={3}
+                <MarkdownEditor
                   value={sortieForm.notes}
-                  onChange={(e) => setSortieForm((p) => ({ ...p, notes: e.target.value }))}
+                  onChange={(val) => setSortieForm((p) => ({ ...p, notes: val }))}
                   placeholder="Optional sortie instructions, package assignments, or push times..."
-                  className="w-full px-3 py-2 rounded-xl bg-stone-950 border border-stone-800 text-xs text-stone-100 leading-relaxed focus:outline-none focus:border-amber-500/60 resize-y"
+                  minHeightClass="min-h-[100px]"
+                  compactPreview
                 />
               </div>
 

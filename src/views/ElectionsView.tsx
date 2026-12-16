@@ -1,4 +1,4 @@
-import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import React, { useCallback, useEffect, useMemo, useState } from 'react';
 import {
   ArrowsClockwise,
   CaretDown,
@@ -6,7 +6,6 @@ import {
   Check,
   CheckCircle,
   Crown,
-  Eye,
   Handshake,
   Lock,
   Megaphone,
@@ -21,6 +20,7 @@ import {
   WarningCircle,
   X,
 } from '@phosphor-icons/react';
+import { MarkdownEditor } from '../components/MarkdownEditor';
 import { MarkdownViewer } from '../components/MarkdownViewer';
 import { PageHeader } from '../components/PageHeader';
 import { STATIC_CONFIG } from '../config/constants';
@@ -84,8 +84,6 @@ export const ElectionsView: React.FC = () => {
   const [showCallModal, setShowCallModal] = useState(false);
   const [editingElectionId, setEditingElectionId] = useState<number | null>(null);
   const [showCallAdvanced, setShowCallAdvanced] = useState(false);
-  const [descriptionTab, setDescriptionTab] = useState<'write' | 'preview'>('write');
-  const descriptionInputRef = useRef<HTMLTextAreaElement | null>(null);
   const defaultNextYear = new Date().getFullYear() + 1;
   const buildDefaultCallForm = (): CallElectionPayload => ({
     term_year: defaultNextYear,
@@ -180,7 +178,6 @@ export const ElectionsView: React.FC = () => {
     setEditingElectionId(null);
     setCallForm(buildDefaultCallForm());
     setShowCallAdvanced(false);
-    setDescriptionTab('write');
     setShowCallModal(true);
   };
 
@@ -207,30 +204,7 @@ export const ElectionsView: React.FC = () => {
       open_immediately: true,
     });
     setShowCallAdvanced(true);
-    setDescriptionTab('write');
     setShowCallModal(true);
-  };
-
-  const applyMarkdownFormat = (before: string, after = '', placeholder = 'text') => {
-    const el = descriptionInputRef.current;
-    const current = callForm.description || '';
-    if (!el) {
-      setCallForm((f) => ({ ...f, description: `${current}${before}${placeholder}${after}` }));
-      return;
-    }
-
-    const start = el.selectionStart ?? current.length;
-    const end = el.selectionEnd ?? current.length;
-    const selected = current.slice(start, end) || placeholder;
-    const next = current.slice(0, start) + before + selected + after + current.slice(end);
-    setCallForm((f) => ({ ...f, description: next }));
-
-    requestAnimationFrame(() => {
-      el.focus();
-      const cursorStart = start + before.length;
-      const cursorEnd = cursorStart + selected.length;
-      el.setSelectionRange(cursorStart, cursorEnd);
-    });
   };
 
   const handleCallElection = async (e: React.FormEvent) => {
@@ -1707,126 +1681,16 @@ export const ElectionsView: React.FC = () => {
             </div>
 
             <div className="space-y-1.5">
-              <div className="flex flex-wrap items-center justify-between gap-2">
-                <label className="block text-[11px] font-bold uppercase text-stone-400">
-                  Election Notice / Charter Statement (Markdown)
-                </label>
-                <div className="inline-flex rounded-lg border border-stone-800 bg-stone-950 p-0.5 text-[11px]">
-                  <button
-                    type="button"
-                    onClick={() => setDescriptionTab('write')}
-                    className={`px-2.5 py-1 rounded-md font-semibold transition ${
-                      descriptionTab === 'write'
-                        ? 'bg-amber-500/20 text-amber-300'
-                        : 'text-stone-400 hover:text-stone-200'
-                    }`}
-                  >
-                    Write
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => setDescriptionTab('preview')}
-                    className={`px-2.5 py-1 rounded-md font-semibold inline-flex items-center gap-1 transition ${
-                      descriptionTab === 'preview'
-                        ? 'bg-amber-500/20 text-amber-300'
-                        : 'text-stone-400 hover:text-stone-200'
-                    }`}
-                  >
-                    <Eye className="w-3 h-3" />
-                    Preview
-                  </button>
-                </div>
-              </div>
-
-              {descriptionTab === 'write' ? (
-                <div className="rounded-xl border border-stone-800 bg-stone-950 overflow-hidden">
-                  <div className="flex flex-wrap items-center gap-1 border-b border-stone-800 bg-stone-900/70 px-2 py-1.5 text-[11px]">
-                    <button
-                      type="button"
-                      onClick={() => applyMarkdownFormat('### ', '', 'Heading')}
-                      className="px-2 py-1 rounded hover:bg-stone-800 text-stone-300 font-bold"
-                      title="Heading"
-                    >
-                      H3
-                    </button>
-                    <button
-                      type="button"
-                      onClick={() => applyMarkdownFormat('**', '**', 'bold text')}
-                      className="px-2 py-1 rounded hover:bg-stone-800 text-stone-300 font-bold"
-                      title="Bold"
-                    >
-                      B
-                    </button>
-                    <button
-                      type="button"
-                      onClick={() => applyMarkdownFormat('*', '*', 'italic text')}
-                      className="px-2 py-1 rounded hover:bg-stone-800 text-stone-300 italic font-serif"
-                      title="Italic"
-                    >
-                      I
-                    </button>
-                    <button
-                      type="button"
-                      onClick={() => applyMarkdownFormat('~~', '~~', 'strikethrough')}
-                      className="px-2 py-1 rounded hover:bg-stone-800 text-stone-300 line-through"
-                      title="Strikethrough"
-                    >
-                      S
-                    </button>
-                    <span className="h-3.5 w-px bg-stone-800 mx-0.5" />
-                    <button
-                      type="button"
-                      onClick={() => applyMarkdownFormat('\n- ', '', 'List item')}
-                      className="px-2 py-1 rounded hover:bg-stone-800 text-stone-300"
-                      title="Bullet List"
-                    >
-                      • List
-                    </button>
-                    <button
-                      type="button"
-                      onClick={() => applyMarkdownFormat('\n1. ', '', 'List item')}
-                      className="px-2 py-1 rounded hover:bg-stone-800 text-stone-300"
-                      title="Numbered List"
-                    >
-                      1. List
-                    </button>
-                    <button
-                      type="button"
-                      onClick={() => applyMarkdownFormat('\n> ', '', 'Important notice')}
-                      className="px-2 py-1 rounded hover:bg-stone-800 text-stone-300"
-                      title="Blockquote"
-                    >
-                      Quote
-                    </button>
-                    <button
-                      type="button"
-                      onClick={() => applyMarkdownFormat('[', '](https://)', 'link text')}
-                      className="px-2 py-1 rounded hover:bg-stone-800 text-stone-300"
-                      title="Link"
-                    >
-                      Link
-                    </button>
-                  </div>
-                  <textarea
-                    ref={descriptionInputRef}
-                    rows={5}
-                    value={callForm.description || ''}
-                    onChange={(e) => setCallForm((f) => ({ ...f, description: e.target.value }))}
-                    placeholder={'### Annual GTFO Council Election\nUse **Markdown** for headings, bullet lists, quotes, and links across the Portal, Companion App, and Discord.'}
-                    className="w-full px-3 py-2.5 bg-transparent text-sm text-stone-100 focus:outline-none font-mono"
-                  />
-                </div>
-              ) : (
-                <div className="min-h-[140px] rounded-xl border border-stone-800 bg-stone-950 p-3.5">
-                  {callForm.description && callForm.description.trim() !== '' ? (
-                    <MarkdownViewer content={callForm.description} compact />
-                  ) : (
-                    <span className="text-xs italic text-stone-500">
-                      Nothing to preview yet.
-                    </span>
-                  )}
-                </div>
-              )}
+              <label className="block text-[11px] font-bold uppercase text-stone-400">
+                Election Notice / Charter Statement (Markdown)
+              </label>
+              <MarkdownEditor
+                value={callForm.description || ''}
+                onChange={(val) => setCallForm((f) => ({ ...f, description: val }))}
+                placeholder={'### Annual GTFO Council Election\nUse **Markdown** for headings, bullet lists, quotes, timestamps, and links across the Portal, Companion App, and Discord.'}
+                minHeightClass="min-h-[140px]"
+                compactPreview
+              />
             </div>
 
             <button

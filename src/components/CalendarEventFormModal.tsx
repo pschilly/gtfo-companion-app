@@ -24,6 +24,7 @@ import {
   X,
 } from '@phosphor-icons/react';
 import { STATIC_CONFIG } from '../config/constants';
+import { MarkdownEditor } from './MarkdownEditor';
 import { useApp } from '../context/AppContext';
 import {
   fetchCalendarDiscordOptions,
@@ -1168,14 +1169,14 @@ export const CalendarEventFormModal: React.FC<CalendarEventFormModalProps> = ({
 
             <div className="sm:col-span-2 space-y-1">
               <label className="block text-[11px] font-semibold uppercase tracking-wider text-stone-400">
-                Agenda &amp; Notes
+                Agenda &amp; Notes (Markdown)
               </label>
-              <textarea
-                rows={3}
+              <MarkdownEditor
                 value={description}
-                onChange={(e) => setDescription(e.target.value)}
+                onChange={setDescription}
                 placeholder="Topics to cover, attendance expectations, or prep links..."
-                className="w-full px-3 py-2 rounded-xl bg-stone-950 border border-stone-800 text-stone-100 focus:outline-none focus:border-amber-500 resize-y"
+                minHeightClass="min-h-[110px]"
+                compactPreview
               />
             </div>
           </div>
