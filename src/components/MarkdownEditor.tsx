@@ -46,19 +46,13 @@ interface CodeLanguageOption {
 }
 
 const CODE_BLOCK_LANGUAGES: CodeLanguageOption[] = [
-  { id: 'diff', label: 'Diff (Discord Colors)', hint: '+ add, - remove, ! warn', badge: 'DIFF' },
-  { id: '', label: 'Plain Code Block', hint: 'No language highlight' },
-  { id: 'lua', label: 'Lua', hint: 'DCS scripts & triggers' },
+  { id: '', label: 'Plain', hint: 'No language highlight' },
+  { id: 'diff', label: 'Diff', hint: '+ add, - remove, ! warn', badge: 'DIFF' },
+  { id: 'lua', label: 'Lua', hint: 'DCS Scripting' },
   { id: 'json', label: 'JSON', hint: 'Config & payloads' },
-  { id: 'bash', label: 'Bash / Shell', hint: 'CLI & server commands' },
   { id: 'yaml', label: 'YAML', hint: 'Structured configs' },
-  { id: 'ini', label: 'INI', hint: 'Mission & server INI' },
-  { id: 'sql', label: 'SQL', hint: 'Queries' },
-  { id: 'typescript', label: 'TypeScript', hint: 'TS / TSX' },
-  { id: 'javascript', label: 'JavaScript', hint: 'JS / Node' },
-  { id: 'php', label: 'PHP', hint: 'Laravel / PHP' },
-  { id: 'xml', label: 'XML / HTML', hint: 'Markup' },
-  { id: 'css', label: 'CSS', hint: 'Stylesheets' },
+  { id: 'php', label: 'PHP', hint: 'PHP' },
+  { id: 'js', label: 'JS', hint: 'JavaScript' },
 ];
 
 export const MarkdownEditor: React.FC<MarkdownEditorProps> = ({
@@ -97,7 +91,7 @@ export const MarkdownEditor: React.FC<MarkdownEditorProps> = ({
     if (!btn) return;
     const rect = btn.getBoundingClientRect();
     const menuWidth = 248;
-    const estimatedHeight = 360;
+    const estimatedHeight = 300;
     const spaceBelow = window.innerHeight - rect.bottom;
     const openUpwards = spaceBelow < estimatedHeight && rect.top > estimatedHeight;
     const left = Math.max(8, Math.min(rect.left, window.innerWidth - menuWidth - 8));
@@ -127,7 +121,14 @@ export const MarkdownEditor: React.FC<MarkdownEditorProps> = ({
       }
     };
 
-    const handleScrollOrResize = () => {
+    const handleScrollOrResize = (e: Event) => {
+      if (
+        e.type === 'scroll' &&
+        e.target instanceof Node &&
+        codeMenuRef.current?.contains(e.target)
+      ) {
+        return;
+      }
       setCodeMenuOpen(false);
     };
 
