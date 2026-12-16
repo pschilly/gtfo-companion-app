@@ -843,6 +843,9 @@ export function normalizeMemberPortalProfile(
         totalEntries: Number(rawStats.totalEntries ?? rawStats.total_entries ?? recordsArr.length),
       };
     })(),
+    bravoZulu: Array.isArray(raw.bravoZulu ?? raw.bravo_zulu)
+      ? ((raw.bravoZulu ?? raw.bravo_zulu) as any[])
+      : [],
     flightHoursLogged: typeof raw.flightHoursLogged === 'number' ? raw.flightHoursLogged : 0,
     homeLayout: normalizeHomeLayout(rawHomeLayout),
     walkthroughState: extractWalkthroughStateFromPreferences(rawCompanionPrefs),
@@ -908,6 +911,7 @@ export function buildFallbackMemberProfile(
       rateFormatted: 'N/A',
       totalEntries: 0,
     },
+    bravoZulu: [],
     flightHoursLogged: 0,
     permissions: buildDefaultCompanionPermissions(effectiveTier),
     portalSyncSource: 'discord_fallback',
@@ -930,6 +934,8 @@ export function buildDefaultCompanionPermissions(
     is_council: isCouncil,
     is_strict_council: isCouncil,
     is_squadron_leader: isSquadronLeader,
+    is_squadron_leadership: isSquadronLeader,
+    is_instructor: isSpecialist,
     is_specialist: isSpecialist,
     is_core: isCore,
     views: {
@@ -1088,6 +1094,20 @@ export function buildDefaultCompanionPermissions(
         can_view_queue: isCouncil || isSquadronLeader,
         can_view_all: isCouncil,
       },
+      member_notes: {
+        can_view_admin_notes: isCouncil,
+        can_view_leadership_notes: isCouncil || isSquadronLeader,
+        can_view_instructor_notes: isCouncil || isSquadronLeader || isSpecialist,
+        can_create_admin_note: isCouncil,
+        can_create_leadership_note: isCouncil || isSquadronLeader,
+        can_create_instructor_note: isCouncil || isSquadronLeader || isSpecialist,
+        can_nominate_kudos: effectiveTier !== 'guest',
+        can_create_direct_kudos: isCouncil || isSquadronLeader || isSpecialist,
+        can_review_kudos_queue: isCouncil,
+        can_veto: isCouncil,
+        can_restore: isCouncil,
+        can_view_audit: isCouncil,
+      },
     },
   };
 }
@@ -1142,6 +1162,12 @@ export function normalizeCompanionPermissions(
       typeof raw.is_strict_council === 'boolean' ? raw.is_strict_council : defaults.is_strict_council,
     is_squadron_leader:
       typeof raw.is_squadron_leader === 'boolean' ? raw.is_squadron_leader : defaults.is_squadron_leader,
+    is_squadron_leadership:
+      typeof raw.is_squadron_leadership === 'boolean'
+        ? raw.is_squadron_leadership
+        : defaults.is_squadron_leadership,
+    is_instructor:
+      typeof raw.is_instructor === 'boolean' ? raw.is_instructor : defaults.is_instructor,
     is_specialist:
       typeof raw.is_specialist === 'boolean' ? raw.is_specialist : defaults.is_specialist,
     is_core: typeof raw.is_core === 'boolean' ? raw.is_core : defaults.is_core,
@@ -1162,6 +1188,10 @@ export function normalizeCompanionPermissions(
       transfer_requests: mergeBoolGroup(
         defaults.crud.transfer_requests,
         rawCrud.transfer_requests
+      ),
+      member_notes: mergeBoolGroup(
+        defaults.crud.member_notes!,
+        rawCrud.member_notes
       ),
     },
   };

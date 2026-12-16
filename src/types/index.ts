@@ -243,6 +243,7 @@ export interface MemberPortalProfile {
   awardsCount: number;
   serviceRecords?: ServiceRecordEntry[];
   serviceRecordStats?: ServiceRecordStats;
+  bravoZulu?: MemberNoteItem[];
   flightHoursLogged: number;
   homeLayout?: HomeLayoutPreferences | null;
   walkthroughState?: WalkthroughState | null;
@@ -405,12 +406,125 @@ export interface TransferRequestActionResponse {
   note?: string;
 }
 
+export type MemberNoteCategory = 'administrative' | 'leadership' | 'instructor' | 'kudos';
+
+export type MemberNoteVisibility =
+  | 'private_admin'
+  | 'private_leadership'
+  | 'private_instructor'
+  | 'public';
+
+export type MemberNoteStatus = 'pending_review' | 'approved' | 'rejected' | 'hidden';
+
+export interface MemberNoteUserRef {
+  id: number;
+  name: string;
+  callsign: string;
+  discord_id?: string | null;
+  avatar_url?: string | null;
+}
+
+export interface MemberNoteItem {
+  id: number;
+  user_id: number;
+  author_id: number;
+  category: MemberNoteCategory;
+  category_label: string;
+  visibility: MemberNoteVisibility;
+  visibility_label: string;
+  status: MemberNoteStatus;
+  status_label: string;
+  title: string | null;
+  body: string;
+  is_pinned: boolean;
+  created_at: string | null;
+  updated_at: string | null;
+  deleted_at: string | null;
+  is_deleted: boolean;
+  subject: MemberNoteUserRef | null;
+  author: MemberNoteUserRef | null;
+  reviewed_by: number | null;
+  reviewer: MemberNoteUserRef | null;
+  reviewed_at: string | null;
+  rejection_reason: string | null;
+  vetoed_by: number | null;
+  vetoer: MemberNoteUserRef | null;
+  vetoed_at: string | null;
+  veto_reason: string | null;
+  notified_at: string | null;
+  can_edit: boolean;
+  can_pin: boolean;
+  can_approve: boolean;
+  can_reject: boolean;
+  can_veto: boolean;
+  can_restore: boolean;
+  can_delete: boolean;
+}
+
+export interface MemberNotesPermissions {
+  can_view_admin_notes: boolean;
+  can_view_leadership_notes: boolean;
+  can_view_instructor_notes: boolean;
+  can_create_admin_note: boolean;
+  can_create_leadership_note: boolean;
+  can_create_instructor_note: boolean;
+  can_nominate_kudos: boolean;
+  can_create_direct_kudos: boolean;
+  can_review_kudos_queue: boolean;
+  can_veto: boolean;
+  can_restore: boolean;
+  can_view_audit: boolean;
+}
+
+export interface MemberNotesSubjectPermissions extends MemberNotesPermissions {
+  is_self: boolean;
+  can_view_staff_notes: boolean;
+  allowed_categories: MemberNoteCategory[];
+}
+
+export interface MemberNotesCounts {
+  all: number;
+  administrative: number;
+  leadership: number;
+  instructor: number;
+  kudos: number;
+  pinned: number;
+  pending_review: number;
+  rejected: number;
+  hidden: number;
+  deleted: number;
+}
+
+export interface MemberNotesListResponse {
+  success: boolean;
+  notes: MemberNoteItem[];
+  counts: MemberNotesCounts;
+  subject_permissions: MemberNotesSubjectPermissions;
+  viewer_permissions: MemberNotesPermissions;
+}
+
+export interface KudosReviewQueueCounts {
+  pending: number;
+  vetoed: number;
+  rejected: number;
+  deleted: number;
+  all_audit: number;
+}
+
+export interface KudosReviewQueueResponse {
+  success: boolean;
+  notes: MemberNoteItem[];
+  counts: KudosReviewQueueCounts;
+}
+
 export interface CompanionPermissions {
   roles: string[];
   is_super_admin: boolean;
   is_council: boolean;
   is_strict_council: boolean;
   is_squadron_leader: boolean;
+  is_squadron_leadership?: boolean;
+  is_instructor?: boolean;
   is_specialist?: boolean;
   is_core: boolean;
   views: CompanionViewPermissions;
@@ -502,6 +616,7 @@ export interface CompanionPermissions {
     };
     squadrons?: SquadronManagementPermissions;
     transfer_requests: TransferRequestsPermissions;
+    member_notes?: MemberNotesPermissions;
   };
 }
 
@@ -1365,6 +1480,8 @@ export interface RosterMemberDetail extends TaskForceMember {
   serviceRecordStats: ServiceRecordStats;
   flightStats?: PersonalFlightStats | null;
   dcsAvailable?: boolean;
+  bravoZulu?: MemberNoteItem[];
+  bravoZuluCount?: number;
   portalUrl?: string | null;
 }
 

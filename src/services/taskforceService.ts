@@ -570,6 +570,13 @@ function normalizeRosterMemberDetail(raw: any): RosterMemberDetail {
     },
     flightStats: raw.flightStats || null,
     dcsAvailable: raw.dcsAvailable !== undefined ? Boolean(raw.dcsAvailable) : true,
+    bravoZulu: Array.isArray(raw.bravoZulu) ? raw.bravoZulu : [],
+    bravoZuluCount:
+      typeof raw.bravoZuluCount === 'number'
+        ? raw.bravoZuluCount
+        : Array.isArray(raw.bravoZulu)
+          ? raw.bravoZulu.length
+          : 0,
     portalUrl: raw.portalUrl ? String(raw.portalUrl) : null,
   };
 }

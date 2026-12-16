@@ -110,6 +110,7 @@ import {
 import { fetchCampaigns } from '../services/campaignService';
 import { fetchElections } from '../services/electionService';
 import { fetchManagedHeroImages } from '../services/heroService';
+import { fetchPendingKudosCount } from '../services/memberNotesService';
 import { fetchTrainingMaps, fetchTrainingSorties } from '../services/trainingService';
 import {
   fetchQualificationsCatalog,
@@ -238,6 +239,8 @@ interface AppContextValue {
   refreshElectionsSummary: () => Promise<void>;
   pendingHeroImagesCount: number;
   refreshPendingHeroImagesCount: () => Promise<void>;
+  pendingKudosCount: number;
+  refreshPendingKudosCount: () => Promise<void>;
   fetchFiledPlans: (options?: FetchFiledFlightPlansOptions) => Promise<FlightPlanSummary[]>;
   loadFlightPlanDetail: (idOrIdentifier: string | number) => Promise<FlightPlanDetail>;
   deleteFlightPlan: (idOrIdentifier: string | number) => Promise<void>;
@@ -281,8 +284,10 @@ interface AppContextValue {
   setOpenNewsComposerRequested: (open: boolean) => void;
   openMyHeroSubmissionsRequested: boolean;
   setOpenMyHeroSubmissionsRequested: (open: boolean) => void;
-  requestedRosterTab: 'leadership' | 'roster' | 'applicants' | null;
-  setRequestedRosterTab: (tab: 'leadership' | 'roster' | 'applicants' | null) => void;
+  requestedRosterTab: 'leadership' | 'roster' | 'applicants' | 'kudos_queue' | null;
+  setRequestedRosterTab: (
+    tab: 'leadership' | 'roster' | 'applicants' | 'kudos_queue' | null
+  ) => void;
   requestedApplicantId: number | null;
   setRequestedApplicantId: (id: number | null) => void;
   highlightedCertId: number | null;
@@ -669,7 +674,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
   const [openNewsComposerRequested, setOpenNewsComposerRequested] = useState(false);
   const [openMyHeroSubmissionsRequested, setOpenMyHeroSubmissionsRequested] = useState(false);
   const [requestedRosterTab, setRequestedRosterTab] = useState<
-    'leadership' | 'roster' | 'applicants' | null
+    'leadership' | 'roster' | 'applicants' | 'kudos_queue' | null
   >(null);
   const [requestedApplicantId, setRequestedApplicantId] = useState<number | null>(null);
   const [highlightedCertId, setHighlightedCertId] = useState<number | null>(null);
@@ -697,6 +702,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
   const [upcomingCalendarEvents, setUpcomingCalendarEvents] = useState<CalendarEventItem[]>([]);
   const [activeElectionSummary, setActiveElectionSummary] = useState<ElectionSummary | null>(null);
   const [pendingHeroImagesCount, setPendingHeroImagesCount] = useState(0);
+  const [pendingKudosCount, setPendingKudosCount] = useState(0);
 
   // S1 & S3 Task Force State
   const [squadronsList, setSquadronsList] = useState<SquadronDetail[]>([]);
@@ -1279,6 +1285,22 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
               can_view_queue: false,
               can_view_all: false,
             },
+        member_notes: base.crud.member_notes
+          ? { ...base.crud.member_notes }
+          : {
+              can_view_admin_notes: false,
+              can_view_leadership_notes: false,
+              can_view_instructor_notes: false,
+              can_create_admin_note: false,
+              can_create_leadership_note: false,
+              can_create_instructor_note: false,
+              can_nominate_kudos: true,
+              can_create_direct_kudos: false,
+              can_review_kudos_queue: false,
+              can_veto: false,
+              can_restore: false,
+              can_view_audit: false,
+            },
       },
     };
 
@@ -1450,6 +1472,22 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         can_view_queue: isSqLeaderOverride,
         can_view_all: false,
       };
+      next.crud.member_notes = {
+        can_view_admin_notes: false,
+        can_view_leadership_notes: isSqLeaderOverride,
+        can_view_instructor_notes: isSqLeaderOverride || isSpecialistOverride,
+        can_create_admin_note: false,
+        can_create_leadership_note: isSqLeaderOverride,
+        can_create_instructor_note: isSqLeaderOverride || isSpecialistOverride,
+        can_nominate_kudos:
+          devPermissionOverrides.tierOverride !== 'guest' &&
+          !devPermissionOverrides.forceRecordsReadOnly,
+        can_create_direct_kudos: isSqLeaderOverride || isSpecialistOverride,
+        can_review_kudos_queue: false,
+        can_veto: false,
+        can_restore: false,
+        can_view_audit: false,
+      };
     } else if (mp.isCouncil === true || mp.isSuperAdmin === true) {
       next.crud.roster = {
         can_manage_member: true,
@@ -1508,6 +1546,20 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         can_reject: true,
         can_view_queue: true,
         can_view_all: true,
+      };
+      next.crud.member_notes = {
+        can_view_admin_notes: true,
+        can_view_leadership_notes: true,
+        can_view_instructor_notes: true,
+        can_create_admin_note: true,
+        can_create_leadership_note: true,
+        can_create_instructor_note: true,
+        can_nominate_kudos: true,
+        can_create_direct_kudos: true,
+        can_review_kudos_queue: true,
+        can_veto: true,
+        can_restore: true,
+        can_view_audit: true,
       };
       next.views.squadron_manage = true;
       next.views.instructor_zone = true;
@@ -1612,6 +1664,20 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         can_reject: false,
         can_view_queue: false,
         can_view_all: false,
+      };
+      next.crud.member_notes = {
+        can_view_admin_notes: false,
+        can_view_leadership_notes: false,
+        can_view_instructor_notes: false,
+        can_create_admin_note: false,
+        can_create_leadership_note: false,
+        can_create_instructor_note: false,
+        can_nominate_kudos: false,
+        can_create_direct_kudos: false,
+        can_review_kudos_queue: false,
+        can_veto: false,
+        can_restore: false,
+        can_view_audit: false,
       };
       next.crud.calendar = {
         ...next.crud.calendar,
@@ -3083,6 +3149,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         refreshTaskforceData();
         refreshElectionsSummary();
         refreshPendingHeroImagesCount();
+        refreshPendingKudosCount();
         refreshCampaigns();
         refreshTrainingMaps();
         refreshTrainingSorties();
@@ -4685,6 +4752,31 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     }
   }, [permissions.views?.hero_images, userSession?.hasPortalToken]);
 
+  const refreshPendingKudosCount = useCallback(async () => {
+    if (
+      !latestPermissionsRef.current.crud.member_notes?.can_review_kudos_queue ||
+      !userSession?.hasPortalToken
+    ) {
+      setPendingKudosCount(0);
+      return;
+    }
+    const baseUrl = settings.memberPortalApiUrl || STATIC_CONFIG.portalBaseUrl;
+    try {
+      const res = await fetchPendingKudosCount(baseUrl, userSession?.accessToken);
+      if (res?.success) {
+        setPendingKudosCount(Number(res.pending_count || 0));
+      }
+    } catch {
+      // Non-blocking background sync
+    }
+  }, [settings.memberPortalApiUrl, userSession?.accessToken, userSession?.hasPortalToken]);
+
+  useEffect(() => {
+    if (!permissions.crud.member_notes?.can_review_kudos_queue || !userSession?.hasPortalToken) {
+      setPendingKudosCount(0);
+    }
+  }, [permissions.crud.member_notes?.can_review_kudos_queue, userSession?.hasPortalToken]);
+
   const toggleTrackedQualification = useCallback((certId: number) => {
     setSettings((prev) => {
       const currentTracked = prev.trackedQualificationIds || [];
@@ -5022,6 +5114,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     autoTriggeredWalkthroughForIdRef.current = null;
     setMemberProfile(buildFallbackMemberProfile(null, 'guest'));
     latestPermissionsRef.current = buildDefaultCompanionPermissions('guest');
+    setPendingKudosCount(0);
     seenServerNotificationIdsRef.current.clear();
     setMemberFlightPlans([]);
     setUpcomingCalendarEvents([]);
@@ -5087,6 +5180,8 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         refreshElectionsSummary,
         pendingHeroImagesCount,
         refreshPendingHeroImagesCount,
+        pendingKudosCount,
+        refreshPendingKudosCount,
         fetchFiledPlans,
         loadFlightPlanDetail,
         deleteFlightPlan,

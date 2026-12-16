@@ -32,6 +32,7 @@ import { fetchRosterApplicants } from '../services/taskforceService';
 import { EnlistmentApplicant, TaskForceMember } from '../types';
 import { formatShortDate } from '../utils/formatters';
 import { RosterApplicantsTab } from './roster/RosterApplicantsTab';
+import { KudosReviewQueueTab } from './roster/KudosReviewQueueTab';
 import { RosterMemberDetailView } from './roster/RosterMemberDetailView';
 
 interface SquadronLeadershipGroup {
@@ -732,13 +733,15 @@ export const TaskForceRosterView: React.FC = () => {
     setRequestedRosterTab,
     requestedApplicantId,
     setRequestedApplicantId,
+    pendingKudosCount,
   } = useApp();
 
   const canViewApplicants = Boolean(permissions.crud.roster?.can_view_applicants);
   const canProcessApplicants = Boolean(permissions.crud.roster?.can_process_applicants);
+  const canReviewKudosQueue = Boolean(permissions.crud.member_notes?.can_review_kudos_queue);
 
-  // Sub-view: Hierarchical Leadership (default) vs Full Roster vs Applicants (S1/Council only)
-  const [activeView, setActiveView] = useState<'roster' | 'leadership' | 'applicants'>(() =>
+  // Sub-view: Hierarchical Leadership (default) vs Full Roster vs Applicants / Bravo Zulu Queue (Council only)
+  const [activeView, setActiveView] = useState<'roster' | 'leadership' | 'applicants' | 'kudos_queue'>(() =>
     rosterSquadronFilter ? 'roster' : 'leadership'
   );
 
@@ -787,6 +790,10 @@ export const TaskForceRosterView: React.FC = () => {
       setRequestedRosterTab(null);
       return;
     }
+    if (requestedRosterTab === 'kudos_queue' && !canReviewKudosQueue) {
+      setRequestedRosterTab(null);
+      return;
+    }
     setSelectedRosterMemberId(null);
     setActiveView(requestedRosterTab);
     setRequestedRosterTab(null);
@@ -796,6 +803,7 @@ export const TaskForceRosterView: React.FC = () => {
   }, [
     requestedRosterTab,
     canViewApplicants,
+    canReviewKudosQueue,
     setRequestedRosterTab,
     setSelectedRosterMemberId,
     loadApplicants,
@@ -1240,9 +1248,37 @@ export const TaskForceRosterView: React.FC = () => {
             </span>
           </button>
         )}
+
+        {canReviewKudosQueue && (
+          <button
+            type="button"
+            onClick={() => setActiveView('kudos_queue')}
+            className={`px-3.5 py-2 rounded-lg text-xs font-display font-semibold transition-all flex items-center gap-2 cursor-pointer ${
+              activeView === 'kudos_queue'
+                ? 'bg-amber-500 text-stone-950 shadow-md font-bold'
+                : 'text-stone-400 hover:text-stone-200'
+            }`}
+          >
+            <Sparkle className="w-4 h-4" weight={activeView === 'kudos_queue' ? 'fill' : 'regular'} />
+            <span>Bravo Zulu Queue</span>
+            <span
+              className={`px-1.5 py-0.2 rounded-full text-[11px] font-mono tabular-nums ${
+                activeView === 'kudos_queue'
+                  ? 'bg-stone-950/20 text-stone-950 font-bold'
+                  : pendingKudosCount > 0
+                  ? 'bg-amber-500/20 text-amber-300 border border-amber-500/40 font-bold'
+                  : 'bg-stone-800 text-stone-400'
+              }`}
+            >
+              {pendingKudosCount}
+            </span>
+          </button>
+        )}
       </div>
 
-      {activeView === 'applicants' && canViewApplicants ? (
+      {activeView === 'kudos_queue' && canReviewKudosQueue ? (
+        <KudosReviewQueueTab onOpenMember={(id) => setSelectedRosterMemberId(id)} />
+      ) : activeView === 'applicants' && canViewApplicants ? (
         <RosterApplicantsTab
           applicants={applicants}
           isLoading={isLoadingApplicants}

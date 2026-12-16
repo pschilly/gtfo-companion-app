@@ -75,6 +75,9 @@ import {
   MemberManagementControls,
   MemberManagementModalType,
 } from './MemberManagementControls';
+import { BravoZuluNominationModal } from './BravoZuluNominationModal';
+import { BravoZuluSection } from './BravoZuluSection';
+import { MemberNotesPanel } from './MemberNotesPanel';
 
 type MemberDetailSubTab =
   | 'overview'
@@ -82,7 +85,8 @@ type MemberDetailSubTab =
   | 'certificates'
   | 'awards'
   | 'service_record'
-  | 'flight_log';
+  | 'flight_log'
+  | 'notes';
 
 type ServiceFilterGroup =
   | 'all'
@@ -231,10 +235,14 @@ export const RosterMemberDetailView: React.FC<RosterMemberDetailViewProps> = ({
     setActiveTab,
     devPermissionOverrides,
     refreshTaskforceData,
+    permissions,
+    refreshPendingKudosCount,
   } = useApp();
 
   const [externalMgmtModal, setExternalMgmtModal] = useState<MemberManagementModalType>(null);
   const [pendingDeleteEntry, setPendingDeleteEntry] = useState<ServiceRecordEntry | null>(null);
+  const [kudosModalOpen, setKudosModalOpen] = useState(false);
+  const [kudosBanner, setKudosBanner] = useState<string | null>(null);
 
   const [detail, setDetail] = useState<RosterMemberDetail | null>(null);
   const [viewerPermissions, setViewerPermissions] =
@@ -585,6 +593,17 @@ export const RosterMemberDetailView: React.FC<RosterMemberDetailViewProps> = ({
   const isCouncil = Boolean(displayMember.isCouncil || displayMember.isCouncilMember);
   const isLeadership = Boolean(displayMember.isLeadership || displayMember.isSquadronLeader);
   const isSpecialist = Boolean(displayMember.isSpecialist);
+  const memberNotesPerms = permissions.crud.member_notes;
+  const canViewStaffNotes =
+    !isOwnDossier &&
+    Boolean(
+      memberNotesPerms?.can_view_admin_notes ||
+        memberNotesPerms?.can_view_leadership_notes ||
+        memberNotesPerms?.can_view_instructor_notes
+    );
+  const canNominateKudos = !isOwnDossier && Boolean(memberNotesPerms?.can_nominate_kudos ?? true);
+  const canDirectKudos = Boolean(memberNotesPerms?.can_create_direct_kudos);
+  const bravoZuluItems = detail?.bravoZulu || [];
   const statusLabel = detail?.statusLabel || displayMember.status || 'Active';
   const statusColor = detail?.statusColor || 'success';
 
@@ -637,6 +656,15 @@ export const RosterMemberDetailView: React.FC<RosterMemberDetailViewProps> = ({
       label: 'Flight Log',
       icon: <AirplaneInFlight className="w-4 h-4" />,
     },
+    ...(canViewStaffNotes
+      ? [
+          {
+            id: 'notes' as MemberDetailSubTab,
+            label: 'Staff Notes',
+            icon: <NotePencil className="w-4 h-4" />,
+          },
+        ]
+      : []),
   ];
 
   return (
@@ -716,6 +744,17 @@ export const RosterMemberDetailView: React.FC<RosterMemberDetailViewProps> = ({
 
             <ShareLinkButton target={{ type: 'roster', memberId }} size="md" />
 
+            {canNominateKudos && (
+              <button
+                type="button"
+                onClick={() => setKudosModalOpen(true)}
+                className="h-10 px-3.5 rounded-xl bg-amber-500/15 hover:bg-amber-500/25 border border-amber-500/40 text-amber-300 text-xs font-display font-bold flex items-center gap-1.5 transition-colors cursor-pointer"
+              >
+                <Sparkle weight="fill" className="w-3.5 h-3.5 text-amber-400" />
+                <span>{canDirectKudos ? 'Give Bravo Zulu' : 'Nominate Bravo Zulu'}</span>
+              </button>
+            )}
+
             {isOwnDossier && (
               <button
                 type="button"
@@ -733,6 +772,22 @@ export const RosterMemberDetailView: React.FC<RosterMemberDetailViewProps> = ({
       {errorMessage && (
         <div className="rounded-xl border border-red-800/70 bg-red-950/30 p-4 text-xs text-red-300">
           {errorMessage}
+        </div>
+      )}
+
+      {kudosBanner && (
+        <div className="rounded-xl border border-emerald-500/40 bg-emerald-950/35 px-4 py-3 text-xs text-emerald-200 flex items-center justify-between gap-2">
+          <div className="flex items-center gap-2">
+            <CheckCircle className="w-4 h-4 text-emerald-400 shrink-0" />
+            <span>{kudosBanner}</span>
+          </div>
+          <button
+            type="button"
+            onClick={() => setKudosBanner(null)}
+            className="text-emerald-300/80 hover:text-emerald-200 cursor-pointer"
+          >
+            Dismiss
+          </button>
         </div>
       )}
 
@@ -1326,6 +1381,17 @@ export const RosterMemberDetailView: React.FC<RosterMemberDetailViewProps> = ({
               )}
             </div>
           </div>
+
+          {/* Public Bravo Zulu & Commendations */}
+          <BravoZuluSection
+            items={bravoZuluItems}
+            memberCallsign={displayMember.callsign}
+            isOwnProfile={isOwnDossier}
+            canNominate={canNominateKudos}
+            canDirectPublish={canDirectKudos}
+            isLoading={isLoading && !detail}
+            onNominateClick={() => setKudosModalOpen(true)}
+          />
         </div>
       )}
 
@@ -2253,6 +2319,31 @@ export const RosterMemberDetailView: React.FC<RosterMemberDetailViewProps> = ({
             />
           )}
         </div>
+      )}
+
+      {activeSubTab === 'notes' && canViewStaffNotes && (
+        <MemberNotesPanel
+          memberId={detail?.id ?? memberId}
+          memberCallsign={displayMember.callsign}
+          onChanged={async () => {
+            await loadMemberDetail(true);
+          }}
+        />
+      )}
+
+      {canNominateKudos && (
+        <BravoZuluNominationModal
+          isOpen={kudosModalOpen}
+          memberId={detail?.id ?? memberId}
+          memberCallsign={displayMember.callsign}
+          canDirectPublish={canDirectKudos}
+          onClose={() => setKudosModalOpen(false)}
+          onSubmitted={async (msg) => {
+            setKudosBanner(msg);
+            await loadMemberDetail(true);
+            await refreshPendingKudosCount();
+          }}
+        />
       )}
     </div>
   );

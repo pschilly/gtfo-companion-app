@@ -28,6 +28,7 @@ import { computeGradeTierPercentage, GTFO_GRADE_META } from '../data/portalData'
 import { fetchStatisticsOverview } from '../services/statisticsService';
 import { MemberGradeLevel, StatisticsOverviewResponse } from '../types';
 import { partitionMemberCertificates } from '../utils/qualifications';
+import { BravoZuluSection } from './roster/BravoZuluSection';
 
 export const DashboardView: React.FC = () => {
   const {
@@ -633,6 +634,13 @@ export const DashboardView: React.FC = () => {
           </div>
         </div>
       </div>
+
+      {/* PUBLIC BRAVO ZULU & COMMENDATIONS */}
+      <BravoZuluSection
+        items={memberProfile.bravoZulu || []}
+        memberCallsign={memberProfile.callsign}
+        isOwnProfile={true}
+      />
     </div>
   );
 };

@@ -112,6 +112,8 @@ export const Sidebar: React.FC<SidebarProps> = ({ mobileOpen = false, onCloseMob
     setSelectedAnnouncementId,
     setSelectedRosterMemberId,
     pendingHeroImagesCount,
+    pendingKudosCount,
+    permissions,
   } = useApp();
 
   const [showLogoutConfirm, setShowLogoutConfirm] = useState(false);
@@ -356,6 +358,11 @@ export const Sidebar: React.FC<SidebarProps> = ({ mobileOpen = false, onCloseMob
           sectionKey: 'roster',
           label: 'Taskforce Roster',
           icon: <UserList className="w-[18px] h-[18px]" />,
+          badge:
+            permissions.crud.member_notes?.can_review_kudos_queue && pendingKudosCount > 0
+              ? pendingKudosCount
+              : undefined,
+          badgeColor: 'bg-amber-500/20 text-amber-300 border border-amber-500/40 font-bold',
         },
         {
           id: 'elections',
@@ -725,7 +732,10 @@ export const Sidebar: React.FC<SidebarProps> = ({ mobileOpen = false, onCloseMob
                   const hasOutdatedInSection = section.items.some(
                     (item) =>
                       (item.id === 'library' && outdatedAssets.length > 0) ||
-                      (item.id === 'hero_images' && pendingHeroImagesCount > 0)
+                      (item.id === 'hero_images' && pendingHeroImagesCount > 0) ||
+                      (item.id === 'roster' &&
+                        Boolean(permissions.crud.member_notes?.can_review_kudos_queue) &&
+                        pendingKudosCount > 0)
                   );
 
                   return (

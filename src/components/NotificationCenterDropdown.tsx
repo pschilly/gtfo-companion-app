@@ -178,6 +178,22 @@ export const NotificationCenterDropdown: React.FC<NotificationCenterDropdownProp
       return;
     }
 
+    if (
+      item.metadata?.rosterTab === 'kudos_queue' ||
+      item.metadata?.kind === 'kudos_nomination_submitted'
+    ) {
+      setRequestedRosterTab('kudos_queue');
+      setActiveTab('roster');
+      setIsOpen(false);
+      return;
+    }
+
+    if (item.metadata?.openBravoZulu || item.metadata?.kind === 'kudos_approved') {
+      setActiveTab('dashboard');
+      setIsOpen(false);
+      return;
+    }
+
     const wantsMyHeroSubmissions = Boolean(item.metadata?.openHeroSubmissions);
     const isHeroGalleryNotification =
       item.actionTab === 'hero_images' ||
