@@ -85,6 +85,8 @@ export const SettingsView: React.FC = () => {
     syncManifest,
     requestedSettingsSubTab,
     clearRequestedSettingsSubTab,
+    startWalkthrough,
+    walkthroughState,
   } = useApp();
 
   const [logsDir, setLogsDir] = useState<string>('');
@@ -2249,6 +2251,39 @@ export const SettingsView: React.FC = () => {
             <p className="text-xs text-stone-400 leading-relaxed border-t border-stone-800/80 pt-4">
               Official companion application for Global Task Force Overlord. The intent of this application is to ease the onboarding process for new pilots as well as streamline operations for all.
             </p>
+          </div>
+
+          {/* Interface Walkthrough Replay Card */}
+          <div className="p-6 rounded-2xl bg-stone-900/90 border border-stone-800 space-y-4 shadow-xl">
+            <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
+              <div className="flex items-start gap-3.5 min-w-0">
+                <div className="w-10 h-10 rounded-xl bg-amber-500/15 border border-amber-500/35 flex items-center justify-center shrink-0 text-amber-400">
+                  <Path className="w-5 h-5" />
+                </div>
+                <div className="space-y-1 min-w-0">
+                  <h3 className="font-display text-sm font-bold text-stone-100 uppercase tracking-wider">
+                    Interface Walkthrough
+                  </h3>
+                  <p className="text-xs text-stone-400 leading-relaxed">
+                    Take a guided tour of the sidebar navigation, global omnisearch, customizable Home widgets, and Task Force modules.
+                  </p>
+                  {walkthroughState?.seenAt && (
+                    <p className="text-[11px] text-stone-500">
+                      Last viewed on {formatShortDate(walkthroughState.seenAt) || walkthroughState.seenAt}
+                    </p>
+                  )}
+                </div>
+              </div>
+
+              <button
+                type="button"
+                onClick={startWalkthrough}
+                className="px-4 py-2 rounded-xl bg-amber-500 hover:bg-amber-400 text-stone-950 font-display font-bold text-xs flex items-center justify-center gap-2 shadow-lg shadow-amber-500/20 transition-all shrink-0 self-start sm:self-center cursor-pointer"
+              >
+                <Path className="w-4 h-4" />
+                <span>Launch Walkthrough</span>
+              </button>
+            </div>
           </div>
 
           {/* Official Community Links */}

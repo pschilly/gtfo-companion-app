@@ -191,6 +191,15 @@ export interface ServiceRecordStats {
   totalEntries: number;
 }
 
+export type WalkthroughStatus = 'shown' | 'dismissed' | 'completed';
+
+export interface WalkthroughState {
+  seen: boolean;
+  version: number;
+  status: WalkthroughStatus;
+  seenAt: string | null;
+}
+
 export interface MemberPortalProfile {
   discordId: string;
   callsign: string;
@@ -234,6 +243,7 @@ export interface MemberPortalProfile {
   serviceRecordStats?: ServiceRecordStats;
   flightHoursLogged: number;
   homeLayout?: HomeLayoutPreferences | null;
+  walkthroughState?: WalkthroughState | null;
   permissions?: CompanionPermissions | null;
   portalSyncSource: 'portal_api' | 'discord_fallback';
   lastPortalSyncAt: string;

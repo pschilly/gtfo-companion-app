@@ -703,7 +703,7 @@ export const HomeView: React.FC = () => {
             )}
           </div>
 
-          <div className="flex items-center gap-2">
+          <div data-tour="home-customize" className="flex items-center gap-2">
             {isCustomizing ? (
               <>
                 <button

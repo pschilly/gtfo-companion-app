@@ -13,6 +13,7 @@ import {
   UserTier,
 } from '../types';
 import { normalizeHomeLayout } from '../services/homeLayoutService';
+import { extractWalkthroughStateFromPreferences } from '../services/walkthroughService';
 import { normalizeMemberCertificate } from '../utils/qualifications';
 
 export const GTFO_GRADE_META: Record<
@@ -638,6 +639,7 @@ export function normalizeMemberPortalProfile(
       )
     : undefined;
 
+  const rawCompanionPrefs = raw.companionPreferences ?? raw.companion_preferences;
   const rawHomeLayout =
     raw.homeLayout ??
     raw.home_layout ??
@@ -837,6 +839,7 @@ export function normalizeMemberPortalProfile(
     })(),
     flightHoursLogged: typeof raw.flightHoursLogged === 'number' ? raw.flightHoursLogged : 0,
     homeLayout: normalizeHomeLayout(rawHomeLayout),
+    walkthroughState: extractWalkthroughStateFromPreferences(rawCompanionPrefs),
     permissions: normalizeCompanionPermissions(raw.permissions, rosterTier === 'CORE' ? 'core' : 'community', {
       isCouncil: Boolean(raw.isCouncilMember ?? raw.is_council_member ?? false),
       isSquadronLeader: Boolean(raw.isSquadronLeader ?? raw.is_squadron_leader ?? false),

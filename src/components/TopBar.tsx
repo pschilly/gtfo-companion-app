@@ -378,7 +378,11 @@ export const TopBar: React.FC<TopBarProps> = ({
         </div>
 
         {/* Global Omnisearch Search Bar */}
-        <div ref={searchContainerRef} className="relative flex-1 max-w-2xl 2xl:max-w-3xl">
+        <div
+          ref={searchContainerRef}
+          data-tour="topbar-search"
+          className="relative flex-1 max-w-2xl 2xl:max-w-3xl"
+        >
         <MagnifyingGlass className="w-4 h-4 text-stone-400 absolute left-3.5 top-1/2 -translate-y-1/2 pointer-events-none" />
         <input
           ref={searchInputRef}
@@ -977,7 +981,10 @@ export const TopBar: React.FC<TopBarProps> = ({
       </div>
 
       {/* Right Action Controls */}
-      <div className="flex items-center gap-1.5 sm:gap-3 shrink-0">
+      <div
+        data-tour="topbar-actions"
+        className="flex items-center gap-1.5 sm:gap-3 shrink-0"
+      >
         {/* App Update Available Alert Button */}
         {isDesktop && appUpdate?.available && (
           <button

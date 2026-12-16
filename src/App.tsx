@@ -1,6 +1,7 @@
 import React, { useEffect, useState } from 'react';
 import { ShieldWarning } from '@phosphor-icons/react';
 import { AppUpdateModal } from './components/AppUpdateModal';
+import { AppWalkthrough } from './components/AppWalkthrough';
 import { AssetDetailsModal } from './components/AssetDetailsModal';
 import { BugReportModal } from './components/BugReportModal';
 import { LoginModal } from './components/LoginModal';
@@ -286,6 +287,7 @@ const MainShell: React.FC = () => {
       {isDesktop && <PathOnboardingModal />}
       {isDesktop && <AppUpdateModal />}
       <BugReportModal />
+      <AppWalkthrough />
     </div>
   );
 };

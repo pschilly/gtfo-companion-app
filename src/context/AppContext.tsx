@@ -93,6 +93,8 @@ import {
   TrainingMapItem,
   TrainingSortiesPermissions,
   UserTier,
+  WalkthroughState,
+  WalkthroughStatus,
 } from '../types';
 import {
   DEFAULT_DEV_PERMISSION_OVERRIDES,
@@ -118,6 +120,14 @@ import {
   saveCachedHomeLayout,
   saveRemoteHomeLayout,
 } from '../services/homeLayoutService';
+import {
+  CURRENT_WALKTHROUGH_VERSION,
+  fetchRemoteWalkthroughState,
+  hasSeenCurrentWalkthrough,
+  loadCachedWalkthroughState,
+  saveCachedWalkthroughState,
+  saveRemoteWalkthroughState,
+} from '../services/walkthroughService';
 import {
   checkForAppUpdate,
   getRuntimeAppVersion,
@@ -408,6 +418,11 @@ interface AppContextValue {
   updateHomeLayout: (widgets: HomeWidgetItem[]) => void;
   resetHomeLayout: () => void;
   isSyncingHomeLayout: boolean;
+  isWalkthroughOpen: boolean;
+  walkthroughState: WalkthroughState | null;
+  startWalkthrough: () => void;
+  dismissWalkthrough: () => void;
+  completeWalkthrough: () => void;
 }
 
 const AppContext = createContext<AppContextValue | undefined>(undefined);
@@ -1105,6 +1120,15 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
   });
   const [isSyncingHomeLayout, setIsSyncingHomeLayout] = useState(false);
 
+  const [isWalkthroughOpen, setIsWalkthroughOpen] = useState(false);
+  const [walkthroughState, setWalkthroughState] = useState<WalkthroughState | null>(() => {
+    return loadCachedWalkthroughState(userSession?.id);
+  });
+  const [walkthroughRemoteCheckedForId, setWalkthroughRemoteCheckedForId] = useState<string | null>(
+    null
+  );
+  const autoTriggeredWalkthroughForIdRef = useRef<string | null>(null);
+
   const baseDiscordTier: UserTier = useMemo(() => {
     if (!userSession || !userSession.isGuildMember) return 'guest';
     if (userSession.roleIds.includes(STATIC_CONFIG.coreRoleId)) {
@@ -1698,6 +1722,12 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
             userSession?.id || profileRes.profile.discordId,
             profileRes.profile.homeLayout
           );
+        }
+        if (hasSeenCurrentWalkthrough(profileRes.profile.walkthroughState)) {
+          const targetId = userSession?.id || profileRes.profile.discordId;
+          const nextWalkthroughState = profileRes.profile.walkthroughState!;
+          setWalkthroughState(nextWalkthroughState);
+          saveCachedWalkthroughState(targetId, nextWalkthroughState);
         }
         addLog(
           'success',
@@ -2927,6 +2957,8 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
   }, [addLog, settings.memberPortalApiUrl]);
 
   useEffect(() => {
+    let cancelled = false;
+
     if (
       userSession?.id &&
       userSession.isGuildMember &&
@@ -2935,6 +2967,9 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     ) {
       const cached = loadCachedHomeLayout(userSession.id);
       setHomeLayout(cached || buildDefaultHomeLayout());
+
+      const cachedWalkthrough = loadCachedWalkthroughState(userSession.id);
+      setWalkthroughState(cachedWalkthrough);
 
       const baseUrl = settings.memberPortalApiUrl || STATIC_CONFIG.portalBaseUrl;
       setIsSyncingHomeLayout(true);
@@ -2945,6 +2980,25 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         .finally(() => {
           setIsSyncingHomeLayout(false);
         });
+
+      if (hasSeenCurrentWalkthrough(cachedWalkthrough)) {
+        setWalkthroughRemoteCheckedForId(userSession.id);
+      } else {
+        setWalkthroughRemoteCheckedForId(null);
+        fetchRemoteWalkthroughState(baseUrl, userSession.id, userSession.accessToken)
+          .then((remoteWalkthrough) => {
+            if (cancelled) return;
+            if (hasSeenCurrentWalkthrough(remoteWalkthrough)) {
+              setWalkthroughState(remoteWalkthrough);
+              saveCachedWalkthroughState(userSession.id, remoteWalkthrough!);
+            }
+          })
+          .finally(() => {
+            if (!cancelled) {
+              setWalkthroughRemoteCheckedForId(userSession.id);
+            }
+          });
+      }
 
       void syncMemberPortal().finally(() => {
         syncManifest();
@@ -2958,7 +3012,13 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         refreshTrainingMaps();
         refreshTrainingSorties();
       });
+    } else {
+      setWalkthroughRemoteCheckedForId(null);
     }
+
+    return () => {
+      cancelled = true;
+    };
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [
     userSession?.id,
@@ -4760,12 +4820,121 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     }
   }, [userSession, hasConfirmedDcsPath]);
 
+  const persistWalkthroughStatus = useCallback(
+    (status: WalkthroughStatus) => {
+      const targetDiscordId = userSession?.id || memberProfile.discordId;
+      const nextState: WalkthroughState = {
+        seen: true,
+        version: CURRENT_WALKTHROUGH_VERSION,
+        status,
+        seenAt: new Date().toISOString(),
+      };
+      setWalkthroughState(nextState);
+      if (targetDiscordId) {
+        saveCachedWalkthroughState(targetDiscordId, nextState);
+        const baseUrl = settings.memberPortalApiUrl || STATIC_CONFIG.portalBaseUrl;
+        void saveRemoteWalkthroughState(
+          baseUrl,
+          targetDiscordId,
+          nextState,
+          userSession?.accessToken
+        );
+      }
+    },
+    [
+      memberProfile.discordId,
+      settings.memberPortalApiUrl,
+      userSession?.accessToken,
+      userSession?.id,
+    ]
+  );
+
+  useEffect(() => {
+    const currentDiscordId = userSession?.id;
+    const isVerifiedUser = Boolean(
+      currentDiscordId &&
+        userSession?.isGuildMember &&
+        userSession.tier !== 'guest' &&
+        userSession.hasPortalToken
+    );
+
+    if (!isVerifiedUser || !currentDiscordId) return;
+    if (walkthroughRemoteCheckedForId !== currentDiscordId) return;
+    if (hasSeenCurrentWalkthrough(walkthroughState)) return;
+    if (autoTriggeredWalkthroughForIdRef.current === currentDiscordId) return;
+
+    const blockedByOnboarding =
+      isTauriRuntime() && (!hasConfirmedDcsPath || pathOnboardingOpen);
+    const blockedByModal =
+      blockedByOnboarding ||
+      isUpdateModalOpen ||
+      Boolean(isTauriRuntime() && appUpdate?.available && appUpdate.required) ||
+      loginModalOpen ||
+      isBugReportModalOpen;
+
+    if (blockedByModal) return;
+
+    const timer = window.setTimeout(() => {
+      if (autoTriggeredWalkthroughForIdRef.current === currentDiscordId) return;
+      autoTriggeredWalkthroughForIdRef.current = currentDiscordId;
+      setActiveTab('home');
+      const mainEl = document.querySelector('main');
+      if (mainEl) {
+        mainEl.scrollTo({ top: 0, behavior: 'auto' });
+      }
+      setIsWalkthroughOpen(true);
+      persistWalkthroughStatus('shown');
+    }, 350);
+
+    return () => {
+      window.clearTimeout(timer);
+    };
+  }, [
+    appUpdate?.available,
+    appUpdate?.required,
+    hasConfirmedDcsPath,
+    isBugReportModalOpen,
+    isUpdateModalOpen,
+    loginModalOpen,
+    pathOnboardingOpen,
+    persistWalkthroughStatus,
+    userSession?.hasPortalToken,
+    userSession?.id,
+    userSession?.isGuildMember,
+    userSession?.tier,
+    walkthroughRemoteCheckedForId,
+    walkthroughState,
+  ]);
+
+  const startWalkthrough = useCallback(() => {
+    setActiveTab('home');
+    const mainEl = document.querySelector('main');
+    if (mainEl) {
+      mainEl.scrollTo({ top: 0, behavior: 'auto' });
+    }
+    setIsWalkthroughOpen(true);
+  }, []);
+
+  const dismissWalkthrough = useCallback(() => {
+    persistWalkthroughStatus('dismissed');
+    setIsWalkthroughOpen(false);
+  }, [persistWalkthroughStatus]);
+
+  const completeWalkthrough = useCallback(() => {
+    persistWalkthroughStatus('completed');
+    setIsWalkthroughOpen(false);
+  }, [persistWalkthroughStatus]);
+
   const logoutDiscord = useCallback(() => {
     const baseUrl = settings.memberPortalApiUrl || STATIC_CONFIG.portalBaseUrl;
     void logoutPortalSessionCommand(baseUrl);
     setUserSession(null);
     localStorage.removeItem(STORAGE_KEYS.SESSION);
     localStorage.removeItem(STORAGE_KEYS.PORTAL_PROFILE);
+    setIsWalkthroughOpen(false);
+    setWalkthroughState(null);
+    setWalkthroughRemoteCheckedForId(null);
+    autoTriggeredWalkthroughForIdRef.current = null;
     setMemberProfile(buildFallbackMemberProfile(null, 'guest'));
     latestPermissionsRef.current = buildDefaultCompanionPermissions('guest');
     seenServerNotificationIdsRef.current.clear();
@@ -4990,6 +5159,11 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         updateHomeLayout,
         resetHomeLayout,
         isSyncingHomeLayout,
+        isWalkthroughOpen,
+        walkthroughState,
+        startWalkthrough,
+        dismissWalkthrough,
+        completeWalkthrough,
       }}
     >
       {children}

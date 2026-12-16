@@ -60,6 +60,19 @@ import { LogoutConfirmModal } from './LogoutConfirmModal';
 
 const SIDEBAR_COLLAPSED_KEY = 'gtfo_sidebar_collapsed_v1';
 
+const SECTION_TOUR_IDS: Record<string, string> = {
+  'Your Dossier': 'sidebar-section-dossier',
+  'S1 - Personnel': 'sidebar-section-s1',
+  'S2 - Operations': 'sidebar-section-s2',
+  'S3 - Training': 'sidebar-section-s3',
+  'S4 - Logistics': 'sidebar-section-s4',
+  'S5 - Administration': 'sidebar-section-s5',
+};
+
+function getSectionTourId(title: string): string | undefined {
+  return SECTION_TOUR_IDS[title];
+}
+
 interface SidebarProps {
   mobileOpen?: boolean;
   onCloseMobile?: () => void;
@@ -609,6 +622,7 @@ export const Sidebar: React.FC<SidebarProps> = ({ mobileOpen = false, onCloseMob
 
         {/* Navigation Links — Styled after kb.globaltaskforceoverlord.org left-border list */}
         <nav
+          data-tour="sidebar-nav"
           className={`flex-1 ${
             effectiveCollapsed
               ? 'overflow-visible py-3 px-2 space-y-1.5'
@@ -718,6 +732,7 @@ export const Sidebar: React.FC<SidebarProps> = ({ mobileOpen = false, onCloseMob
                     >
                       <button
                         type="button"
+                        data-tour={getSectionTourId(section.title)}
                         onClick={() =>
                           setPinnedSection((prev) =>
                             prev === section.title ? null : section.title
@@ -1022,6 +1037,7 @@ export const Sidebar: React.FC<SidebarProps> = ({ mobileOpen = false, onCloseMob
                   <div key={section.title} className="space-y-1">
                     <button
                       type="button"
+                      data-tour={getSectionTourId(section.title)}
                       onClick={() => toggleSection(section.title, section.items)}
                       className={`w-full flex items-center justify-between px-2.5 py-1.5 text-[13px] font-semibold tracking-wide rounded-lg hover:bg-stone-900/60 transition-all group cursor-pointer ${
                         isSectionActive
@@ -1240,7 +1256,10 @@ export const Sidebar: React.FC<SidebarProps> = ({ mobileOpen = false, onCloseMob
 
       {/* Bottom Section: Settings Action + Member Identity Card */}
       {effectiveCollapsed ? (
-        <div className="p-2 space-y-2.5 border-t border-stone-800/80 bg-stone-950 shrink-0 flex flex-col items-center">
+        <div
+          data-tour="sidebar-settings"
+          className="p-2 space-y-2.5 border-t border-stone-800/80 bg-stone-950 shrink-0 flex flex-col items-center"
+        >
           {!isDesktop && (
             <a
               href={STATIC_CONFIG.desktopDownloadUrl}
@@ -1307,7 +1326,10 @@ export const Sidebar: React.FC<SidebarProps> = ({ mobileOpen = false, onCloseMob
           )}
         </div>
       ) : (
-        <div className="p-3 space-y-3 border-t border-stone-800/80 bg-stone-950 shrink-0">
+        <div
+          data-tour="sidebar-settings"
+          className="p-3 space-y-3 border-t border-stone-800/80 bg-stone-950 shrink-0"
+        >
           {!isDesktop && (
             <a
               href={STATIC_CONFIG.desktopDownloadUrl}
