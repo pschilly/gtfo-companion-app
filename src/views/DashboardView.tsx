@@ -479,52 +479,6 @@ export const DashboardView: React.FC = () => {
             )}
           </div>
         </div>
-
-        {/* Bottom Quick Action Strip */}
-        <div className="relative z-10 px-6 py-4 bg-stone-950/90 border-t border-stone-800 flex flex-wrap items-center justify-between gap-4">
-          <div className="flex flex-wrap items-center gap-3">
-            {missingRequiredAssets.length > 0 && (
-              <button
-                onClick={installAllRequiredForUser}
-                className="px-4 py-2 rounded-xl bg-red-600 hover:bg-red-500 text-white font-bold text-xs flex items-center gap-2 transition-colors shadow"
-              >
-                <DownloadSimple className="w-4 h-4" />
-                <span>Deploy {missingRequiredAssets.length} Required Package(s)</span>
-              </button>
-            )}
-            <button
-              onClick={() => setActiveTab('liveries')}
-              className="px-4 py-2 rounded-xl bg-amber-500 hover:bg-amber-400 text-stone-950 font-bold text-xs flex items-center gap-2 transition-colors shadow"
-            >
-              <PaintBrush className="w-4 h-4" />
-              <span>Airframe Liveries</span>
-            </button>
-            <button
-              onClick={() => setActiveTab('mods')}
-              className="px-4 py-2 rounded-xl bg-stone-800 hover:bg-stone-700 border border-stone-700 text-stone-200 font-semibold text-xs flex items-center gap-2 transition-colors"
-            >
-              <Package className="w-4 h-4 text-amber-400" />
-              <span>Mods</span>
-            </button>
-            <button
-              onClick={() => setActiveTab('library')}
-              className="px-4 py-2 rounded-xl bg-stone-800 hover:bg-stone-700 border border-stone-700 text-stone-200 font-semibold text-xs flex items-center gap-2 transition-colors"
-            >
-              <Folder className="w-4 h-4 text-amber-400" />
-              <span>Installed Library ({installedCount})</span>
-            </button>
-          </div>
-
-          {outdatedAssets.length > 0 && (
-            <button
-              onClick={updateAllOutdated}
-              className="px-4 py-2 rounded-xl bg-amber-500/20 hover:bg-amber-500/30 border border-amber-500/50 text-amber-300 font-bold text-xs flex items-center gap-1.5"
-            >
-              <ArrowCircleUp className="w-4 h-4" />
-              <span>Update {outdatedAssets.length} Outdated Package(s)</span>
-            </button>
-          )}
-        </div>
       </div>
 
       {/* PERSONAL FLIGHT RECORD (DCSServerBot Telemetry) */}
