@@ -927,6 +927,7 @@ export function buildDefaultCompanionPermissions(
       servers: true,
       calendar: true,
       squadrons: true,
+      squadron_manage: isCouncil || isSquadronLeader,
       roster: true,
       elections: true,
       transfer_requests: true,
@@ -947,6 +948,7 @@ export function buildDefaultCompanionPermissions(
       admin_airframes: false,
       admin_ranks: false,
       admin_dcs_servers: false,
+      admin_squadrons: false,
     },
     crud: {
       announcements: {
@@ -1056,6 +1058,15 @@ export function buildDefaultCompanionPermissions(
         can_manage_airframes: false,
         can_manage_ranks: false,
         can_manage_dcs_servers: false,
+        can_manage_squadrons: false,
+      },
+      squadrons: {
+        can_view_management: isCouncil || isSquadronLeader,
+        can_manage_leadership: isCouncil || isSquadronLeader,
+        can_manage_admin: false,
+        can_assign_all_positions: isCouncil,
+        can_manage_roster_membership: false,
+        managed_squadron_ids: [],
       },
       transfer_requests: {
         can_submit: effectiveTier !== 'guest',
@@ -1104,7 +1115,15 @@ export function normalizeCompanionPermissions(
     return next;
   };
 
-  return {
+    const rawSquadrons = (rawCrud.squadrons && typeof rawCrud.squadrons === 'object'
+      ? rawCrud.squadrons
+      : {}) as Record<string, unknown>;
+    const mergedSquadrons = mergeBoolGroup(defaults.crud.squadrons!, rawSquadrons);
+    mergedSquadrons.managed_squadron_ids = Array.isArray(rawSquadrons.managed_squadron_ids)
+      ? rawSquadrons.managed_squadron_ids.map((id) => Number(id)).filter((id) => Number.isFinite(id) && id > 0)
+      : defaults.crud.squadrons!.managed_squadron_ids;
+
+    return {
     roles: Array.isArray(raw.roles) ? raw.roles.map(String) : defaults.roles,
     is_super_admin: typeof raw.is_super_admin === 'boolean' ? raw.is_super_admin : defaults.is_super_admin,
     is_council: typeof raw.is_council === 'boolean' ? raw.is_council : defaults.is_council,
@@ -1126,6 +1145,7 @@ export function normalizeCompanionPermissions(
       hero_images: mergeBoolGroup(defaults.crud.hero_images, rawCrud.hero_images),
       awards: mergeBoolGroup(defaults.crud.awards, rawCrud.awards),
       super_admin: mergeBoolGroup(defaults.crud.super_admin!, rawCrud.super_admin),
+      squadrons: mergedSquadrons,
       transfer_requests: mergeBoolGroup(
         defaults.crud.transfer_requests,
         rawCrud.transfer_requests

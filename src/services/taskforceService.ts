@@ -382,6 +382,7 @@ const DEFAULT_ROSTER_PERMISSIONS: RosterMemberPermissions = {
   can_add_service_record: false,
   can_delete_service_record: false,
   can_issue_certificate: false,
+  can_manage_airframes: false,
   is_council: false,
   is_super_admin: false,
 };
@@ -745,6 +746,7 @@ export async function fetchRosterManagementOptions(
       certificates: [],
       service_record_types: [],
       available_positions: [],
+      airframes: [],
     }
   );
 }
@@ -906,6 +908,60 @@ export async function deleteMemberServiceRecord(
   const cleanBase = normalizeCompanionBaseUrl(baseUrl);
   return await sendPortalApiRequest<MemberActionApiResponse>(
     `${cleanBase}/roster/${memberId}/service-records/${serviceRecordId}`,
+    'DELETE',
+    undefined,
+    token
+  );
+}
+
+export interface MemberAirframeMutationPayload {
+  status?: 'qualified' | 'in_training';
+  is_primary?: boolean;
+  is_pilot?: boolean;
+  is_crew?: boolean;
+  is_instructor?: boolean;
+}
+
+export async function assignMemberAirframe(
+  baseUrl: string,
+  memberId: number,
+  payload: MemberAirframeMutationPayload & { airframe_id: number },
+  token?: string
+): Promise<MemberActionApiResponse & { airframes?: unknown[] }> {
+  const cleanBase = normalizeCompanionBaseUrl(baseUrl);
+  return await sendPortalApiRequest<MemberActionApiResponse & { airframes?: unknown[] }>(
+    `${cleanBase}/roster/${memberId}/airframes`,
+    'POST',
+    payload,
+    token
+  );
+}
+
+export async function updateMemberAirframe(
+  baseUrl: string,
+  memberId: number,
+  airframeId: number,
+  payload: MemberAirframeMutationPayload,
+  token?: string
+): Promise<MemberActionApiResponse & { airframes?: unknown[] }> {
+  const cleanBase = normalizeCompanionBaseUrl(baseUrl);
+  return await sendPortalApiRequest<MemberActionApiResponse & { airframes?: unknown[] }>(
+    `${cleanBase}/roster/${memberId}/airframes/${airframeId}`,
+    'PATCH',
+    payload,
+    token
+  );
+}
+
+export async function removeMemberAirframe(
+  baseUrl: string,
+  memberId: number,
+  airframeId: number,
+  token?: string
+): Promise<MemberActionApiResponse & { airframes?: unknown[] }> {
+  const cleanBase = normalizeCompanionBaseUrl(baseUrl);
+  return await sendPortalApiRequest<MemberActionApiResponse & { airframes?: unknown[] }>(
+    `${cleanBase}/roster/${memberId}/airframes/${airframeId}`,
     'DELETE',
     undefined,
     token

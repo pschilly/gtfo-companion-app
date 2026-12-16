@@ -5,18 +5,26 @@ import {
   Broadcast,
   CheckCircle,
   Compass,
+  Crown,
   Funnel,
+  GearSix,
   MagnifyingGlass,
+  Plus,
   Radio,
   ShieldCheck,
+  ShieldStar,
   Sparkle,
   UsersFour,
   X,
 } from '@phosphor-icons/react';
+import { MarkdownViewer } from '../components/MarkdownViewer';
 import { PageHeader } from '../components/PageHeader';
 import { useApp } from '../context/AppContext';
 import { SquadronDetail } from '../types';
 import { KNOWN_AIRFRAME_NAMES } from '../services/taskforceService';
+import { htmlToSimpleMarkdown } from '../utils/markdown';
+import { SquadronAdminView } from './SquadronAdminView';
+import { SquadronManagementView } from './SquadronManagementView';
 
 export const SquadronsView: React.FC = () => {
   const {
@@ -28,9 +36,13 @@ export const SquadronsView: React.FC = () => {
     navigateToRoster,
     selectedSquadronId,
     setSelectedSquadronId,
+    permissions,
+    devPermissionOverrides,
   } = useApp();
   const [searchQuery, setSearchQuery] = useState('');
   const [inspectedSquadron, setInspectedSquadron] = useState<SquadronDetail | null>(null);
+  const [activeSubView, setActiveSubView] = useState<'directory' | 'leadership' | 'admin'>('directory');
+  const [manageTargetId, setManageTargetId] = useState<number | 'new' | null>(null);
 
   useEffect(() => {
     if (selectedSquadronId === null || squadronsList.length === 0) return;
@@ -110,6 +122,50 @@ export const SquadronsView: React.FC = () => {
   const userSquadronName =
     memberProfile.squadronAssignment?.name || memberProfile.squadronAssignment?.code;
 
+  const isSquadronAssignedToUser = (sq: SquadronDetail): boolean => {
+    if (!userSquadronName) return false;
+    const u = userSquadronName.toLowerCase();
+    return (
+      u === sq.name.toLowerCase() ||
+      u === sq.code.toLowerCase() ||
+      u === (sq.abbreviation || '').toLowerCase()
+    );
+  };
+
+  const isSuperAdmin = permissions.is_super_admin;
+  const isCouncil = permissions.is_council && !isSuperAdmin;
+  const isCoXoLeader = !isSuperAdmin && !isCouncil && permissions.is_squadron_leader;
+
+  const canManageSquadron = (sq: SquadronDetail): boolean => {
+    if (isSuperAdmin || isCouncil) {
+      return true;
+    }
+    if (isCoXoLeader) {
+      if (import.meta.env.DEV && devPermissionOverrides.enabled) {
+        return isSquadronAssignedToUser(sq);
+      }
+      const managedIds = permissions.crud.squadrons?.managed_squadron_ids ?? [];
+      return managedIds.length > 0
+        ? managedIds.includes(sq.id)
+        : isSquadronAssignedToUser(sq);
+    }
+    return false;
+  };
+
+  const openSquadronManagement = (sqId: number | 'new' | null) => {
+    setInspectedSquadron(null);
+    setManageTargetId(sqId);
+    setActiveSubView(isSuperAdmin ? 'admin' : 'leadership');
+  };
+
+  useEffect(() => {
+    if (activeSubView === 'admin' && !isSuperAdmin) {
+      setActiveSubView('directory');
+    } else if (activeSubView === 'leadership' && !isSuperAdmin && !isCouncil && !isCoXoLeader) {
+      setActiveSubView('directory');
+    }
+  }, [activeSubView, isSuperAdmin, isCouncil, isCoXoLeader]);
+
   // Distinct airframes across squadrons
   const uniqueAirframesCount = useMemo(() => {
     const set = new Set<string>();
@@ -135,6 +191,36 @@ export const SquadronsView: React.FC = () => {
     return count;
   }, [squadronsList]);
 
+  if (activeSubView === 'leadership') {
+    return (
+      <SquadronManagementView
+        initialSquadronId={typeof manageTargetId === 'number' ? manageTargetId : null}
+        onBack={() => setActiveSubView('directory')}
+        onOpenAdmin={
+          isSuperAdmin
+            ? (sqId) => {
+                setManageTargetId(sqId);
+                setActiveSubView('admin');
+              }
+            : undefined
+        }
+      />
+    );
+  }
+
+  if (activeSubView === 'admin' && isSuperAdmin) {
+    return (
+      <SquadronAdminView
+        initialSquadronId={manageTargetId}
+        onBack={() => setActiveSubView('directory')}
+        onOpenLeadership={(sqId) => {
+          setManageTargetId(sqId);
+          setActiveSubView('leadership');
+        }}
+      />
+    );
+  }
+
   return (
     <div className="space-y-6 pb-12 w-full max-w-[2400px] mx-auto">
       {/* Top Banner */}
@@ -151,14 +237,46 @@ export const SquadronsView: React.FC = () => {
         title="Task Force Squadrons"
         subtitle="Operational tactical aviation units within Global Task Force Overlord."
         actions={
-          <button
-            onClick={() => refreshTaskforceData()}
-            disabled={isLoadingTaskforce}
-            className="h-10 px-3.5 rounded-xl bg-stone-950 hover:bg-stone-800 border border-stone-800 hover:border-amber-500/40 text-stone-300 hover:text-amber-300 text-xs font-medium flex items-center gap-2 transition-colors shrink-0 disabled:opacity-50 cursor-pointer"
-          >
-            <Compass className={`w-3.5 h-3.5 text-amber-400 ${isLoadingTaskforce ? 'animate-spin' : ''}`} />
-            <span>{isLoadingTaskforce ? 'Refreshing...' : 'Refresh Squadrons'}</span>
-          </button>
+          <div className="flex flex-wrap items-center gap-2">
+            {isSuperAdmin && (
+              <>
+                <button
+                  type="button"
+                  onClick={() => openSquadronManagement('new')}
+                  className="h-10 px-3.5 rounded-xl bg-amber-500 hover:bg-amber-400 text-stone-950 text-xs font-display font-bold flex items-center gap-1.5 transition-colors shrink-0 cursor-pointer shadow"
+                >
+                  <Plus className="w-4 h-4" weight="bold" />
+                  <span>Create Squadron</span>
+                </button>
+                <button
+                  type="button"
+                  onClick={() => openSquadronManagement(squadronsList[0]?.id ?? null)}
+                  className="h-10 px-3.5 rounded-xl bg-stone-950 hover:bg-stone-800 border border-stone-800 hover:border-amber-500/40 text-stone-200 hover:text-amber-300 text-xs font-semibold flex items-center gap-2 transition-colors shrink-0 cursor-pointer"
+                >
+                  <Crown className="w-3.5 h-3.5 text-amber-400" weight="fill" />
+                  <span>Squadron Admin</span>
+                </button>
+              </>
+            )}
+            {isCouncil && (
+              <button
+                type="button"
+                onClick={() => openSquadronManagement(squadronsList[0]?.id ?? null)}
+                className="h-10 px-3.5 rounded-xl bg-amber-500 hover:bg-amber-400 text-stone-950 text-xs font-display font-bold flex items-center gap-1.5 transition-colors shrink-0 cursor-pointer shadow"
+              >
+                <ShieldStar className="w-3.5 h-3.5" weight="fill" />
+                <span>Manage Squadrons</span>
+              </button>
+            )}
+            <button
+              onClick={() => refreshTaskforceData()}
+              disabled={isLoadingTaskforce}
+              className="h-10 px-3.5 rounded-xl bg-stone-950 hover:bg-stone-800 border border-stone-800 hover:border-amber-500/40 text-stone-300 hover:text-amber-300 text-xs font-medium flex items-center gap-2 transition-colors shrink-0 disabled:opacity-50 cursor-pointer"
+            >
+              <Compass className={`w-3.5 h-3.5 text-amber-400 ${isLoadingTaskforce ? 'animate-spin' : ''}`} />
+              <span>{isLoadingTaskforce ? 'Refreshing...' : 'Refresh Squadrons'}</span>
+            </button>
+          </div>
         }
       />
 
@@ -354,6 +472,22 @@ export const SquadronsView: React.FC = () => {
                       {getSquadronMemberCount(sq)}
                     </span>
                   </button>
+
+                  {canManageSquadron(sq) && (
+                    <button
+                      type="button"
+                      onClick={() => openSquadronManagement(sq.id)}
+                      className="py-1.5 px-2.5 rounded-xl bg-amber-500/15 hover:bg-amber-500/25 border border-amber-500/40 text-amber-300 text-xs font-semibold flex items-center gap-1 transition-colors shrink-0 cursor-pointer"
+                      title={
+                        isSuperAdmin
+                          ? `Administer ${sq.name}`
+                          : `Manage ${sq.name} Flight Positions & Identifiers`
+                      }
+                    >
+                      <GearSix className="w-3.5 h-3.5" />
+                      <span>Manage</span>
+                    </button>
+                  )}
                 </div>
               </div>
             );
@@ -436,10 +570,12 @@ export const SquadronsView: React.FC = () => {
                   <h4 className="text-xs uppercase text-stone-400 font-bold tracking-wider">
                     Squadron Overview &amp; Doctrine
                   </h4>
-                  <div
-                    className="p-4 rounded-xl bg-stone-950/80 border border-stone-800 text-stone-300 prose prose-invert prose-xs max-w-none leading-relaxed"
-                    dangerouslySetInnerHTML={{ __html: inspectedSquadron.description }}
-                  />
+                  <div className="p-4 rounded-xl bg-stone-950/80 border border-stone-800 text-stone-300 leading-relaxed">
+                    <MarkdownViewer
+                      content={htmlToSimpleMarkdown(inspectedSquadron.description)}
+                      compact
+                    />
+                  </div>
                 </div>
               )}
 
@@ -597,12 +733,24 @@ export const SquadronsView: React.FC = () => {
                 </span>
               </button>
 
-              <button
-                onClick={() => setInspectedSquadron(null)}
-                className="px-4 py-2 rounded-xl bg-amber-500 hover:bg-amber-400 text-stone-950 font-bold text-xs shadow transition-colors"
-              >
-                Close Inspector
-              </button>
+              <div className="flex items-center gap-2">
+                {canManageSquadron(inspectedSquadron) && (
+                  <button
+                    type="button"
+                    onClick={() => openSquadronManagement(inspectedSquadron.id)}
+                    className="px-4 py-2 rounded-xl bg-stone-900 hover:bg-stone-800 border border-amber-500/40 text-amber-300 font-bold text-xs flex items-center gap-1.5 transition-colors cursor-pointer"
+                  >
+                    <GearSix className="w-4 h-4" />
+                    <span>Manage Squadron</span>
+                  </button>
+                )}
+                <button
+                  onClick={() => setInspectedSquadron(null)}
+                  className="px-4 py-2 rounded-xl bg-amber-500 hover:bg-amber-400 text-stone-950 font-bold text-xs shadow transition-colors"
+                >
+                  Close Inspector
+                </button>
+              </div>
             </div>
           </div>
         </div>,

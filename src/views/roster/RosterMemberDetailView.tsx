@@ -16,6 +16,7 @@ import {
   CaretUp,
   Certificate,
   CheckCircle,
+  CircleNotch,
   Crosshair,
   Crown,
   GraduationCap,
@@ -24,6 +25,7 @@ import {
   MagnifyingGlass,
   Medal,
   NotePencil,
+  Plus,
   Scroll,
   Shield,
   ShieldCheck,
@@ -54,9 +56,14 @@ import { AugmenteeBadge } from '../../components/SortieAarWorkbench';
 import { STATIC_CONFIG } from '../../config/constants';
 import { useApp } from '../../context/AppContext';
 import { computeGradeTierPercentage, GTFO_GRADE_META } from '../../data/portalData';
-import { fetchRosterMemberDetail } from '../../services/taskforceService';
+import {
+  fetchRosterMemberDetail,
+  removeMemberAirframe,
+  updateMemberAirframe,
+} from '../../services/taskforceService';
 import {
   MemberGradeLevel,
+  QualifiedAirframe,
   RosterMemberDetail,
   RosterMemberPermissions,
   ServiceRecordEntry,
@@ -98,6 +105,7 @@ const DEFAULT_VIEWER_PERMISSIONS: RosterMemberPermissions = {
   can_add_service_record: false,
   can_delete_service_record: false,
   can_issue_certificate: false,
+  can_manage_airframes: false,
   is_council: false,
   is_super_admin: false,
 };
@@ -247,6 +255,9 @@ export const RosterMemberDetailView: React.FC<RosterMemberDetailViewProps> = ({
   const [certsPage, setCertsPage] = useState(1);
   const [awardsPage, setAwardsPage] = useState(1);
   const [recordsPage, setRecordsPage] = useState(1);
+  const [airframeActionBusyId, setAirframeActionBusyId] = useState<number | null>(null);
+  const [confirmRemoveAirframeId, setConfirmRemoveAirframeId] = useState<number | null>(null);
+  const [airframeActionError, setAirframeActionError] = useState<string | null>(null);
 
   const loadMemberDetail = useCallback(
     async (silent = false) => {
@@ -337,11 +348,15 @@ export const RosterMemberDetailView: React.FC<RosterMemberDetailViewProps> = ({
         can_add_service_record: true,
         can_delete_service_record: Boolean(mp.isSuperAdmin),
         can_issue_certificate: true,
+        can_manage_airframes: true,
         is_council: Boolean(mp.isCouncil || mp.isSuperAdmin),
         is_super_admin: Boolean(mp.isSuperAdmin),
       };
     } else if (mp.isCouncil === false && mp.isSuperAdmin === false) {
-      resolved = { ...DEFAULT_VIEWER_PERMISSIONS };
+      resolved = {
+        ...DEFAULT_VIEWER_PERMISSIONS,
+        can_manage_airframes: Boolean(devPermissionOverrides.isSquadronLeader),
+      };
     }
 
     const rp = devPermissionOverrides.rosterPermissions || {};
@@ -1314,16 +1329,233 @@ export const RosterMemberDetailView: React.FC<RosterMemberDetailViewProps> = ({
         </div>
       )}
 
-      {activeSubTab === 'airframes' && (
+      {activeSubTab === 'airframes' && (() => {
+        const baseUrl = settings.memberPortalApiUrl || STATIC_CONFIG.portalBaseUrl;
+        const canEditAirframes = Boolean(effectivePermissions.can_manage_airframes);
+
+        const handleInlineAirframeToggle = async (
+          af: QualifiedAirframe,
+          patch: Partial<{
+            status: 'qualified' | 'in_training';
+            is_primary: boolean;
+            is_pilot: boolean;
+            is_crew: boolean;
+            is_instructor: boolean;
+          }>
+        ) => {
+          setAirframeActionBusyId(af.id);
+          setAirframeActionError(null);
+          try {
+            const res = await updateMemberAirframe(
+              baseUrl,
+              detail?.id ?? memberId,
+              af.id,
+              patch,
+              userSession?.accessToken
+            );
+            if (!res.success) {
+              throw new Error(res.error || 'Failed to update airframe.');
+            }
+            await loadMemberDetail(true);
+            await refreshTaskforceData();
+          } catch (err) {
+            setAirframeActionError(err instanceof Error ? err.message : 'Failed to update airframe.');
+          } finally {
+            setAirframeActionBusyId(null);
+          }
+        };
+
+        const handleInlineAirframeRemove = async (af: QualifiedAirframe) => {
+          setAirframeActionBusyId(af.id);
+          setAirframeActionError(null);
+          try {
+            const res = await removeMemberAirframe(
+              baseUrl,
+              detail?.id ?? memberId,
+              af.id,
+              userSession?.accessToken
+            );
+            if (!res.success) {
+              throw new Error(res.error || 'Failed to remove airframe.');
+            }
+            setConfirmRemoveAirframeId(null);
+            await loadMemberDetail(true);
+            await refreshTaskforceData();
+          } catch (err) {
+            setAirframeActionError(err instanceof Error ? err.message : 'Failed to remove airframe.');
+          } finally {
+            setAirframeActionBusyId(null);
+          }
+        };
+
+        const renderAirframeRoleControls = (af: QualifiedAirframe) => {
+          const isBusy = airframeActionBusyId === af.id;
+          const isTraining = (af.status || 'qualified').toLowerCase() === 'in_training';
+
+          if (!canEditAirframes) {
+            return (
+              <div className="flex flex-wrap gap-1.5 pt-2 border-t border-stone-800/80 text-[11px]">
+                {af.isPrimary && (
+                  <span className="px-2 py-0.5 rounded bg-emerald-500/20 border border-emerald-500/40 text-emerald-300 font-bold uppercase">
+                    Primary
+                  </span>
+                )}
+                {af.isPilot && (
+                  <span className="px-2 py-0.5 rounded bg-sky-500/15 border border-sky-500/35 text-sky-300 font-semibold">
+                    Pilot
+                  </span>
+                )}
+                {af.isCrew && (
+                  <span className="px-2 py-0.5 rounded bg-violet-500/15 border border-violet-500/35 text-violet-300 font-semibold">
+                    Crew
+                  </span>
+                )}
+                {af.isInstructor && (
+                  <span className="px-2 py-0.5 rounded bg-amber-500/20 border border-amber-500/40 text-amber-300 font-bold">
+                    Instructor
+                  </span>
+                )}
+              </div>
+            );
+          }
+
+          return (
+            <div className="space-y-2 pt-2 border-t border-stone-800/80 text-[11px]">
+              <div className="flex flex-wrap items-center gap-1.5">
+                <button
+                  type="button"
+                  disabled={isBusy}
+                  onClick={() => void handleInlineAirframeToggle(af, { is_primary: !af.isPrimary })}
+                  className={`px-2 py-0.5 rounded border font-semibold cursor-pointer transition-colors disabled:opacity-40 ${
+                    af.isPrimary
+                      ? 'bg-emerald-500/20 border-emerald-500/45 text-emerald-300'
+                      : 'bg-stone-900 border-stone-800 text-stone-400 hover:text-stone-200'
+                  }`}
+                >
+                  {af.isPrimary ? '✓ Primary' : 'Primary'}
+                </button>
+                <button
+                  type="button"
+                  disabled={isBusy}
+                  onClick={() => void handleInlineAirframeToggle(af, { is_pilot: !af.isPilot })}
+                  className={`px-2 py-0.5 rounded border font-semibold cursor-pointer transition-colors disabled:opacity-40 ${
+                    af.isPilot
+                      ? 'bg-sky-500/20 border-sky-500/45 text-sky-300'
+                      : 'bg-stone-900 border-stone-800 text-stone-400 hover:text-stone-200'
+                  }`}
+                >
+                  {af.isPilot ? '✓ Pilot' : 'Pilot'}
+                </button>
+                <button
+                  type="button"
+                  disabled={isBusy}
+                  onClick={() => void handleInlineAirframeToggle(af, { is_crew: !af.isCrew })}
+                  className={`px-2 py-0.5 rounded border font-semibold cursor-pointer transition-colors disabled:opacity-40 ${
+                    af.isCrew
+                      ? 'bg-violet-500/20 border-violet-500/45 text-violet-300'
+                      : 'bg-stone-900 border-stone-800 text-stone-400 hover:text-stone-200'
+                  }`}
+                >
+                  {af.isCrew ? '✓ Crew' : 'Crew'}
+                </button>
+                <button
+                  type="button"
+                  disabled={isBusy}
+                  onClick={() => void handleInlineAirframeToggle(af, { is_instructor: !af.isInstructor })}
+                  className={`px-2 py-0.5 rounded border font-semibold cursor-pointer transition-colors disabled:opacity-40 ${
+                    af.isInstructor
+                      ? 'bg-amber-500/20 border-amber-500/45 text-amber-300'
+                      : 'bg-stone-900 border-stone-800 text-stone-400 hover:text-stone-200'
+                  }`}
+                >
+                  {af.isInstructor ? '✓ Instructor' : 'Instructor'}
+                </button>
+              </div>
+              <div className="flex items-center justify-between gap-2">
+                <button
+                  type="button"
+                  disabled={isBusy}
+                  onClick={() =>
+                    void handleInlineAirframeToggle(af, {
+                      status: isTraining ? 'qualified' : 'in_training',
+                    })
+                  }
+                  className={`px-2 py-0.5 rounded border font-semibold cursor-pointer transition-colors disabled:opacity-40 ${
+                    isTraining
+                      ? 'bg-amber-500/15 border-amber-500/40 text-amber-300'
+                      : 'bg-stone-900 border-stone-800 text-stone-300 hover:border-amber-500/40'
+                  }`}
+                >
+                  {isTraining ? 'Mark Qualified' : 'Move to Training'}
+                </button>
+                {confirmRemoveAirframeId === af.id ? (
+                  <div className="flex items-center gap-1">
+                    <button
+                      type="button"
+                      disabled={isBusy}
+                      onClick={() => void handleInlineAirframeRemove(af)}
+                      className="px-2 py-0.5 rounded bg-red-600 hover:bg-red-500 text-white font-bold cursor-pointer disabled:opacity-40"
+                    >
+                      Confirm
+                    </button>
+                    <button
+                      type="button"
+                      disabled={isBusy}
+                      onClick={() => setConfirmRemoveAirframeId(null)}
+                      className="px-2 py-0.5 rounded bg-stone-800 text-stone-300 cursor-pointer"
+                    >
+                      Cancel
+                    </button>
+                  </div>
+                ) : (
+                  <button
+                    type="button"
+                    disabled={isBusy}
+                    onClick={() => setConfirmRemoveAirframeId(af.id)}
+                    className="px-2 py-0.5 rounded bg-red-500/10 hover:bg-red-500/20 border border-red-500/30 text-red-300 font-semibold inline-flex items-center gap-1 cursor-pointer disabled:opacity-40"
+                  >
+                    <Trash className="w-3 h-3" />
+                    <span>Remove</span>
+                  </button>
+                )}
+              </div>
+            </div>
+          );
+        };
+
+        return (
         <div className="space-y-6">
+          {airframeActionError && (
+            <div className="rounded-xl border border-red-800/70 bg-red-950/30 p-3 text-xs text-red-300 flex items-center justify-between gap-2">
+              <span>{airframeActionError}</span>
+              <button
+                type="button"
+                onClick={() => setAirframeActionError(null)}
+                className="text-red-300 hover:text-red-100 cursor-pointer"
+              >
+                <X className="w-3.5 h-3.5" />
+              </button>
+            </div>
+          )}
+
           <section className="rounded-2xl border border-stone-800 bg-stone-900/90 p-5 space-y-4 shadow-lg">
-            <div className="flex items-center justify-between pb-3 border-b border-stone-800/80">
+            <div className="flex items-center justify-between gap-2 pb-3 border-b border-stone-800/80">
               <div className="flex items-center gap-2">
                 <ShieldCheck className="w-5 h-5 text-emerald-400" weight="duotone" />
                 <h3 className="font-display font-bold text-base text-stone-100">
                   Qualified Airframes ({qualifiedAirframes.length})
                 </h3>
               </div>
+              {canEditAirframes && (
+                <button
+                  type="button"
+                  onClick={() => setExternalMgmtModal('airframes')}
+                  className="px-3 py-1.5 rounded-xl bg-emerald-500/15 hover:bg-emerald-500/25 border border-emerald-500/40 text-emerald-300 text-xs font-semibold inline-flex items-center gap-1.5 cursor-pointer transition-colors"
+                >
+                  <Plus className="w-3.5 h-3.5" />
+                  <span>Assign / Manage Airframes</span>
+                </button>
+              )}
             </div>
 
             {qualifiedAirframes.length === 0 ? (
@@ -1362,34 +1594,16 @@ export const RosterMemberDetailView: React.FC<RosterMemberDetailViewProps> = ({
                                 {af.abbreviation}
                               </span>
                             )}
+                            {airframeActionBusyId === af.id && (
+                              <CircleNotch className="w-3.5 h-3.5 animate-spin text-amber-400 shrink-0" />
+                            )}
                           </div>
                           {af.squadron && (
                             <div className="text-xs text-stone-400 truncate mt-0.5">{af.squadron}</div>
                           )}
                         </div>
                       </div>
-                      <div className="flex flex-wrap gap-1.5 pt-2 border-t border-stone-800/80 text-[11px]">
-                        {af.isPrimary && (
-                          <span className="px-2 py-0.5 rounded bg-emerald-500/20 border border-emerald-500/40 text-emerald-300 font-bold uppercase">
-                            Primary
-                          </span>
-                        )}
-                        {af.isPilot && (
-                          <span className="px-2 py-0.5 rounded bg-sky-500/15 border border-sky-500/35 text-sky-300 font-semibold">
-                            Pilot
-                          </span>
-                        )}
-                        {af.isCrew && (
-                          <span className="px-2 py-0.5 rounded bg-violet-500/15 border border-violet-500/35 text-violet-300 font-semibold">
-                            Crew
-                          </span>
-                        )}
-                        {af.isInstructor && (
-                          <span className="px-2 py-0.5 rounded bg-amber-500/20 border border-amber-500/40 text-amber-300 font-bold">
-                            Instructor
-                          </span>
-                        )}
-                      </div>
+                      {renderAirframeRoleControls(af)}
                     </div>
                   ))}
                 </div>
@@ -1417,39 +1631,48 @@ export const RosterMemberDetailView: React.FC<RosterMemberDetailViewProps> = ({
                 {trainingAirframes.map((af) => (
                   <div
                     key={`train-${af.id}`}
-                    className="rounded-xl border border-amber-500/30 p-4 bg-stone-950/80 flex items-center gap-3"
+                    className="rounded-xl border border-amber-500/30 p-4 bg-stone-950/80 space-y-3"
                   >
-                    {af.imageUrl ? (
-                      <img
-                        src={af.imageUrl}
-                        alt={af.name}
-                        className="w-16 h-12 rounded-lg object-cover border border-stone-800 shrink-0"
-                      />
-                    ) : (
-                      <div className="w-16 h-12 rounded-lg bg-stone-900 border border-stone-800 flex items-center justify-center shrink-0">
-                        <GraduationCap className="w-6 h-6 text-amber-400" />
-                      </div>
-                    )}
-                    <div className="min-w-0 flex-1">
-                      <h4 className="font-display font-bold text-sm text-stone-100 truncate">
-                        {af.name}
-                      </h4>
-                      <div className="flex items-center gap-2 mt-1">
-                        <span className="px-2 py-0.5 rounded bg-amber-500/20 border border-amber-500/40 text-amber-300 text-[10px] font-bold uppercase">
-                          In Training
-                        </span>
-                        {af.squadron && (
-                          <span className="text-xs text-stone-400 truncate">{af.squadron}</span>
-                        )}
+                    <div className="flex items-center gap-3">
+                      {af.imageUrl ? (
+                        <img
+                          src={af.imageUrl}
+                          alt={af.name}
+                          className="w-16 h-12 rounded-lg object-cover border border-stone-800 shrink-0"
+                        />
+                      ) : (
+                        <div className="w-16 h-12 rounded-lg bg-stone-900 border border-stone-800 flex items-center justify-center shrink-0">
+                          <GraduationCap className="w-6 h-6 text-amber-400" />
+                        </div>
+                      )}
+                      <div className="min-w-0 flex-1">
+                        <div className="flex items-center gap-2">
+                          <h4 className="font-display font-bold text-sm text-stone-100 truncate">
+                            {af.name}
+                          </h4>
+                          {airframeActionBusyId === af.id && (
+                            <CircleNotch className="w-3.5 h-3.5 animate-spin text-amber-400 shrink-0" />
+                          )}
+                        </div>
+                        <div className="flex items-center gap-2 mt-1">
+                          <span className="px-2 py-0.5 rounded bg-amber-500/20 border border-amber-500/40 text-amber-300 text-[10px] font-bold uppercase">
+                            In Training
+                          </span>
+                          {af.squadron && (
+                            <span className="text-xs text-stone-400 truncate">{af.squadron}</span>
+                          )}
+                        </div>
                       </div>
                     </div>
+                    {canEditAirframes && renderAirframeRoleControls(af)}
                   </div>
                 ))}
               </div>
             </section>
           )}
         </div>
-      )}
+        );
+      })()}
 
       {activeSubTab === 'certificates' && (
         <div className="rounded-2xl border border-stone-800 bg-stone-900/90 p-5 space-y-6 shadow-lg">

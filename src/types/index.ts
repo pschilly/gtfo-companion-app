@@ -254,6 +254,7 @@ export type CompanionSectionKey =
   | 'servers'
   | 'calendar'
   | 'squadrons'
+  | 'squadron_manage'
   | 'roster'
   | 'elections'
   | 'transfer_requests'
@@ -273,7 +274,8 @@ export type CompanionSectionKey =
   | 'admin_campaign_assets'
   | 'admin_airframes'
   | 'admin_ranks'
-  | 'admin_dcs_servers';
+  | 'admin_dcs_servers'
+  | 'admin_squadrons';
 
 export type CompanionViewPermissions = Record<CompanionSectionKey, boolean>;
 
@@ -292,6 +294,15 @@ export interface AwardsManagePermissions {
   can_delete: boolean;
   can_reorder: boolean;
   can_manage: boolean;
+}
+
+export interface SquadronManagementPermissions {
+  can_view_management: boolean;
+  can_manage_leadership: boolean;
+  can_manage_admin: boolean;
+  can_assign_all_positions: boolean;
+  can_manage_roster_membership: boolean;
+  managed_squadron_ids: number[];
 }
 
 export interface TransferRequestsPermissions {
@@ -484,7 +495,9 @@ export interface CompanionPermissions {
       can_manage_airframes: boolean;
       can_manage_ranks: boolean;
       can_manage_dcs_servers?: boolean;
+      can_manage_squadrons?: boolean;
     };
+    squadrons?: SquadronManagementPermissions;
     transfer_requests: TransferRequestsPermissions;
   };
 }
@@ -1257,6 +1270,7 @@ export interface RosterMemberPermissions {
   can_add_service_record?: boolean;
   can_delete_service_record?: boolean;
   can_issue_certificate?: boolean;
+  can_manage_airframes?: boolean;
   is_council: boolean;
   is_super_admin: boolean;
 }
@@ -1287,6 +1301,13 @@ export interface RosterManagementOptions {
     label: string;
   }>;
   available_positions?: string[];
+  airframes?: Array<{
+    id: number;
+    name: string;
+    abbreviation?: string | null;
+    squadron_name?: string | null;
+    image_url?: string | null;
+  }>;
 }
 
 export interface RosterMemberSquadronEntry {

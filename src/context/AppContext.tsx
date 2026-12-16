@@ -1343,6 +1343,16 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         can_process_applicants: false,
       };
       next.views.hero_images = false;
+      next.views.squadron_manage = false;
+      next.views.admin_squadrons = false;
+      next.crud.squadrons = {
+        can_view_management: false,
+        can_manage_leadership: false,
+        can_manage_admin: false,
+        can_assign_all_positions: false,
+        can_manage_roster_membership: false,
+        managed_squadron_ids: [],
+      };
       next.crud.hero_images = {
         ...next.crud.hero_images,
         can_manage: false,
@@ -1355,6 +1365,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       next.views.admin_airframes = false;
       next.views.admin_ranks = false;
       next.views.admin_dcs_servers = false;
+      next.views.admin_squadrons = false;
       next.crud.awards = {
         can_view: false,
         can_create: false,
@@ -1366,6 +1377,15 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       const isSqLeaderOverride = Boolean(next.is_squadron_leader);
       const isSpecialistOverride = devPermissionOverrides.presetId === 'specialist';
       next.is_specialist = isSpecialistOverride;
+      next.views.squadron_manage = isSqLeaderOverride;
+      next.crud.squadrons = {
+        can_view_management: isSqLeaderOverride,
+        can_manage_leadership: isSqLeaderOverride,
+        can_manage_admin: false,
+        can_assign_all_positions: false,
+        can_manage_roster_membership: false,
+        managed_squadron_ids: next.crud.squadrons?.managed_squadron_ids ?? [],
+      };
       next.crud.announcements = {
         ...next.crud.announcements,
         canViewDrafts: false,
@@ -1415,6 +1435,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         can_manage_airframes: false,
         can_manage_ranks: false,
         can_manage_dcs_servers: false,
+        can_manage_squadrons: false,
       };
       next.crud.transfer_requests = {
         can_submit:
@@ -1486,27 +1507,40 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         can_view_queue: true,
         can_view_all: true,
       };
+      next.views.squadron_manage = true;
+      next.crud.squadrons = {
+        can_view_management: true,
+        can_manage_leadership: true,
+        can_manage_admin: Boolean(mp.isSuperAdmin === true),
+        can_assign_all_positions: true,
+        can_manage_roster_membership: Boolean(mp.isSuperAdmin === true),
+        managed_squadron_ids: next.crud.squadrons?.managed_squadron_ids ?? [],
+      };
       if (mp.isSuperAdmin === true) {
         next.views.admin_campaign_assets = true;
         next.views.admin_airframes = true;
         next.views.admin_ranks = true;
         next.views.admin_dcs_servers = true;
+        next.views.admin_squadrons = true;
         next.crud.super_admin = {
           can_manage_campaign_assets: true,
           can_manage_airframes: true,
           can_manage_ranks: true,
           can_manage_dcs_servers: true,
+          can_manage_squadrons: true,
         };
       } else if (mp.isSuperAdmin === false) {
         next.views.admin_campaign_assets = false;
         next.views.admin_airframes = false;
         next.views.admin_ranks = false;
         next.views.admin_dcs_servers = false;
+        next.views.admin_squadrons = false;
         next.crud.super_admin = {
           can_manage_campaign_assets: false,
           can_manage_airframes: false,
           can_manage_ranks: false,
           can_manage_dcs_servers: false,
+          can_manage_squadrons: false,
         };
       }
     }
@@ -1550,6 +1584,16 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         can_process_applicants: false,
       };
       next.views.hero_images = false;
+      next.views.squadron_manage = false;
+      next.views.admin_squadrons = false;
+      next.crud.squadrons = {
+        can_view_management: false,
+        can_manage_leadership: false,
+        can_manage_admin: false,
+        can_assign_all_positions: false,
+        can_manage_roster_membership: false,
+        managed_squadron_ids: [],
+      };
       next.crud.hero_images = {
         can_submit: false,
         can_manage: false,

@@ -1,5 +1,6 @@
 import React, { useEffect, useMemo, useState } from 'react';
 import {
+  AirplaneTilt,
   ArrowSquareOut,
   ArrowsLeftRight,
   Certificate,
@@ -24,6 +25,7 @@ import { useApp } from '../../context/AppContext';
 import {
   addMemberServiceRecord,
   adjustMemberXp,
+  assignMemberAirframe,
   assignMemberSquadron,
   changeMemberCallsign,
   deleteMemberServiceRecord,
@@ -31,10 +33,13 @@ import {
   fetchRosterManagementOptions,
   issueMemberAward,
   issueMemberCertificate,
+  removeMemberAirframe,
+  updateMemberAirframe,
   updateMemberRosterGroup,
   updateMemberRosterPositions,
 } from '../../services/taskforceService';
 import {
+  QualifiedAirframe,
   RosterManagementOptions,
   RosterMemberDetail,
   RosterMemberPermissions,
@@ -46,6 +51,7 @@ export type MemberManagementModalType =
   | 'group'
   | 'positions'
   | 'squadron'
+  | 'airframes'
   | 'callsign'
   | 'xp'
   | 'award'
@@ -145,12 +151,24 @@ export const MemberManagementControls: React.FC<MemberManagementControlsProps> =
   const [srType, setSrType] = useState('note');
   const [srDetails, setSrDetails] = useState('');
 
+  // Airframe Assignment state
+  const [selectedAirframeId, setSelectedAirframeId] = useState('');
+  const [airframeFilterText, setAirframeFilterText] = useState('');
+  const [assignAfStatus, setAssignAfStatus] = useState<'qualified' | 'in_training'>('qualified');
+  const [assignAfPrimary, setAssignAfPrimary] = useState(false);
+  const [assignAfPilot, setAssignAfPilot] = useState(true);
+  const [assignAfCrew, setAssignAfCrew] = useState(false);
+  const [assignAfInstructor, setAssignAfInstructor] = useState(false);
+  const [airframeBusyId, setAirframeBusyId] = useState<number | null>(null);
+  const [confirmRemoveAirframeId, setConfirmRemoveAirframeId] = useState<number | null>(null);
+
   const effectiveModal = externalModal ?? activeModal;
 
   const hasAnyAction = Boolean(
     permissions.can_update_group ||
       permissions.can_manage_positions ||
       permissions.can_assign_squadron ||
+      permissions.can_manage_airframes ||
       permissions.can_change_callsign ||
       permissions.can_manage_xp ||
       permissions.can_issue_award ||
@@ -174,7 +192,9 @@ export const MemberManagementControls: React.FC<MemberManagementControlsProps> =
   useEffect(() => {
     if (
       effectiveModal &&
-      ['positions', 'squadron', 'award', 'certificate', 'service_record'].includes(effectiveModal)
+      ['positions', 'squadron', 'airframes', 'award', 'certificate', 'service_record'].includes(
+        effectiveModal
+      )
     ) {
       void ensureOptionsLoaded();
     }
@@ -185,15 +205,26 @@ export const MemberManagementControls: React.FC<MemberManagementControlsProps> =
       setAwardCitationDirty(false);
       setAnnounceAwardDiscord(true);
     }
+    if (externalModal === 'airframes') {
+      setSelectedAirframeId('');
+      setAirframeFilterText('');
+      setAssignAfStatus('qualified');
+      setAssignAfPrimary(false);
+      setAssignAfPilot(true);
+      setAssignAfCrew(false);
+      setAssignAfInstructor(false);
+      setConfirmRemoveAirframeId(null);
+    }
   }, [effectiveModal, externalModal]);
 
   const closeModal = () => {
-    if (isSubmitting) return;
+    if (isSubmitting || airframeBusyId !== null) return;
     setActiveModal(null);
     onCloseExternalModal();
     setErrorMsg(null);
     setRequiresOverridePrompt(false);
     setConfirmDismissSquadron(false);
+    setConfirmRemoveAirframeId(null);
   };
 
   const openModal = (type: MemberManagementModalType) => {
@@ -234,9 +265,132 @@ export const MemberManagementControls: React.FC<MemberManagementControlsProps> =
     } else if (type === 'service_record') {
       setSrType('note');
       setSrDetails('');
+    } else if (type === 'airframes') {
+      setSelectedAirframeId('');
+      setAirframeFilterText('');
+      setAssignAfStatus('qualified');
+      setAssignAfPrimary(false);
+      setAssignAfPilot(true);
+      setAssignAfCrew(false);
+      setAssignAfInstructor(false);
+      setConfirmRemoveAirframeId(null);
     }
 
     setActiveModal(type);
+  };
+
+  const unassignedAirframes = useMemo(() => {
+    const all = options?.airframes ?? [];
+    const assignedIds = new Set((member.qualifiedAirframes ?? []).map((af) => af.id));
+    const q = airframeFilterText.trim().toLowerCase();
+    return all.filter((af) => {
+      if (assignedIds.has(af.id)) return false;
+      if (!q) return true;
+      return (
+        af.name.toLowerCase().includes(q) ||
+        (af.abbreviation && af.abbreviation.toLowerCase().includes(q)) ||
+        (af.squadron_name && af.squadron_name.toLowerCase().includes(q))
+      );
+    });
+  }, [options?.airframes, member.qualifiedAirframes, airframeFilterText]);
+
+  const handleAssignNewAirframe = async () => {
+    if (!selectedAirframeId) return;
+    setIsSubmitting(true);
+    setErrorMsg(null);
+    try {
+      const res = await assignMemberAirframe(
+        baseUrl,
+        member.id,
+        {
+          airframe_id: Number(selectedAirframeId),
+          status: assignAfStatus,
+          is_primary: assignAfPrimary,
+          is_pilot: assignAfPilot,
+          is_crew: assignAfCrew,
+          is_instructor: assignAfInstructor,
+        },
+        userSession?.accessToken
+      );
+      if (!res.success) {
+        throw new Error(res.error || 'Failed to assign airframe.');
+      }
+      const msg = res.message || 'Airframe assigned.';
+      addLog('success', 'PORTAL', msg);
+      setStatusBanner(msg);
+      setSelectedAirframeId('');
+      setAssignAfPrimary(false);
+      await onActionSuccess(msg, true);
+    } catch (err) {
+      const msg = err instanceof Error ? err.message : String(err);
+      setErrorMsg(msg);
+      addLog('error', 'PORTAL', `Airframe assignment failed: ${msg}`);
+    } finally {
+      setIsSubmitting(false);
+    }
+  };
+
+  const handleToggleAirframeField = async (
+    af: QualifiedAirframe,
+    patch: Partial<{
+      status: 'qualified' | 'in_training';
+      is_primary: boolean;
+      is_pilot: boolean;
+      is_crew: boolean;
+      is_instructor: boolean;
+    }>
+  ) => {
+    setAirframeBusyId(af.id);
+    setErrorMsg(null);
+    try {
+      const res = await updateMemberAirframe(
+        baseUrl,
+        member.id,
+        af.id,
+        patch,
+        userSession?.accessToken
+      );
+      if (!res.success) {
+        throw new Error(res.error || 'Failed to update airframe.');
+      }
+      const msg = res.message || `Updated ${af.name}.`;
+      addLog('success', 'PORTAL', msg);
+      setStatusBanner(msg);
+      await onActionSuccess(msg, true);
+    } catch (err) {
+      const msg = err instanceof Error ? err.message : String(err);
+      setErrorMsg(msg);
+      addLog('error', 'PORTAL', `Airframe update failed: ${msg}`);
+    } finally {
+      setAirframeBusyId(null);
+    }
+  };
+
+  const handleRemoveAssignedAirframe = async (af: QualifiedAirframe) => {
+    setAirframeBusyId(af.id);
+    setErrorMsg(null);
+    try {
+      const res = await removeMemberAirframe(
+        baseUrl,
+        member.id,
+        af.id,
+        userSession?.accessToken
+      );
+      if (!res.success) {
+        throw new Error(res.error || 'Failed to remove airframe.');
+      }
+      const msg = res.message || `Removed ${af.name}.`;
+      addLog('success', 'PORTAL', msg);
+      setStatusBanner(msg);
+      setConfirmRemoveAirframeId(null);
+      await onActionSuccess(msg, true);
+    } catch (err) {
+      const msg = err instanceof Error ? err.message : String(err);
+      setErrorMsg(msg);
+      addLog('error', 'PORTAL', `Airframe removal failed: ${msg}`);
+    } finally {
+      setAirframeBusyId(null);
+    }
   };
 
   // Certificates not already issued to this member
@@ -372,6 +526,17 @@ export const MemberManagementControls: React.FC<MemberManagementControlsProps> =
               </button>
             )}
 
+            {permissions.can_manage_airframes && (
+              <button
+                type="button"
+                onClick={() => openModal('airframes')}
+                className="px-3 py-1.5 rounded-xl bg-stone-950 hover:bg-stone-800 border border-stone-700 hover:border-emerald-500/50 text-xs font-semibold text-stone-200 hover:text-emerald-300 inline-flex items-center gap-1.5 transition-colors cursor-pointer"
+              >
+                <AirplaneTilt className="w-3.5 h-3.5 text-emerald-400" />
+                <span>Manage Airframes</span>
+              </button>
+            )}
+
             {permissions.can_change_callsign && (
               <button
                 type="button"
@@ -462,7 +627,9 @@ export const MemberManagementControls: React.FC<MemberManagementControlsProps> =
               ? `Administrative Positions — ${member.callsign}`
               : effectiveModal === 'squadron'
                 ? `Squadron Assignment — ${member.callsign}`
-                : effectiveModal === 'callsign'
+                : effectiveModal === 'airframes'
+                  ? `Manage Airframes — ${member.callsign}`
+                  : effectiveModal === 'callsign'
                   ? `Change Callsign — ${member.callsign}`
                   : effectiveModal === 'xp'
                     ? `Adjust Experience Points — ${member.callsign}`
@@ -490,7 +657,7 @@ export const MemberManagementControls: React.FC<MemberManagementControlsProps> =
                 )}
 
                 {isLoadingOptions &&
-                  ['positions', 'squadron', 'award', 'certificate', 'service_record'].includes(
+                  ['positions', 'squadron', 'airframes', 'award', 'certificate', 'service_record'].includes(
                     effectiveModal
                   ) && (
                     <div className="py-6 text-center text-xs text-stone-400 flex items-center justify-center gap-2">
@@ -760,6 +927,298 @@ export const MemberManagementControls: React.FC<MemberManagementControlsProps> =
                         </label>
                       </div>
                     )}
+                  </div>
+                )}
+
+                {/* 2b. Airframes Assignment & Role Flags */}
+                {effectiveModal === 'airframes' && !isLoadingOptions && (
+                  <div className="space-y-5">
+                    {/* Assign New Airframe */}
+                    <div className="p-4 rounded-xl bg-stone-950/80 border border-stone-800 space-y-3">
+                      <div className="text-[11px] font-bold uppercase tracking-wider text-amber-400 flex items-center gap-1.5">
+                        <Plus className="w-3.5 h-3.5" />
+                        <span>Assign New Airframe</span>
+                      </div>
+
+                      <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+                        <input
+                          type="text"
+                          value={airframeFilterText}
+                          onChange={(e) => setAirframeFilterText(e.target.value)}
+                          placeholder="Filter airframes..."
+                          className="px-3 py-2 rounded-xl bg-stone-900 border border-stone-800 focus:border-amber-500/60 focus:outline-none text-xs text-stone-100"
+                        />
+                        <select
+                          value={selectedAirframeId}
+                          onChange={(e) => setSelectedAirframeId(e.target.value)}
+                          className="px-3 py-2 rounded-xl bg-stone-900 border border-stone-800 focus:border-amber-500/60 focus:outline-none text-xs text-stone-100"
+                        >
+                          <option value="">
+                            Select airframe ({unassignedAirframes.length} available)...
+                          </option>
+                          {unassignedAirframes.map((af) => (
+                            <option key={af.id} value={af.id}>
+                              {af.name}
+                              {af.squadron_name ? ` (${af.squadron_name})` : ''}
+                            </option>
+                          ))}
+                        </select>
+                      </div>
+
+                      <div className="flex flex-wrap items-center gap-2 pt-1">
+                        <div className="inline-flex rounded-lg border border-stone-800 overflow-hidden text-[11px] font-semibold">
+                          <button
+                            type="button"
+                            onClick={() => setAssignAfStatus('qualified')}
+                            className={`px-2.5 py-1 cursor-pointer transition-colors ${
+                              assignAfStatus === 'qualified'
+                                ? 'bg-emerald-500/20 text-emerald-300'
+                                : 'bg-stone-900 text-stone-400 hover:text-stone-200'
+                            }`}
+                          >
+                            Qualified
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => setAssignAfStatus('in_training')}
+                            className={`px-2.5 py-1 cursor-pointer transition-colors ${
+                              assignAfStatus === 'in_training'
+                                ? 'bg-amber-500/20 text-amber-300'
+                                : 'bg-stone-900 text-stone-400 hover:text-stone-200'
+                            }`}
+                          >
+                            In Training
+                          </button>
+                        </div>
+
+                        {(
+                          [
+                            {
+                              label: 'Primary',
+                              active: assignAfPrimary,
+                              toggle: () => setAssignAfPrimary((v) => !v),
+                              activeClass: 'bg-emerald-500/20 border-emerald-500/50 text-emerald-300',
+                            },
+                            {
+                              label: 'Pilot',
+                              active: assignAfPilot,
+                              toggle: () => setAssignAfPilot((v) => !v),
+                              activeClass: 'bg-sky-500/20 border-sky-500/50 text-sky-300',
+                            },
+                            {
+                              label: 'Crew',
+                              active: assignAfCrew,
+                              toggle: () => setAssignAfCrew((v) => !v),
+                              activeClass: 'bg-violet-500/20 border-violet-500/50 text-violet-300',
+                            },
+                            {
+                              label: 'Instructor',
+                              active: assignAfInstructor,
+                              toggle: () => setAssignAfInstructor((v) => !v),
+                              activeClass: 'bg-amber-500/20 border-amber-500/50 text-amber-300',
+                            },
+                          ] as const
+                        ).map((flag) => (
+                          <button
+                            key={flag.label}
+                            type="button"
+                            onClick={flag.toggle}
+                            className={`px-2.5 py-1 rounded-lg border text-[11px] font-semibold cursor-pointer transition-colors ${
+                              flag.active
+                                ? flag.activeClass
+                                : 'bg-stone-900 border-stone-800 text-stone-400 hover:text-stone-200'
+                            }`}
+                          >
+                            {flag.active ? '✓ ' : ''}
+                            {flag.label}
+                          </button>
+                        ))}
+
+                        <button
+                          type="button"
+                          disabled={isSubmitting || !selectedAirframeId}
+                          onClick={() => void handleAssignNewAirframe()}
+                          className="ml-auto px-3 py-1.5 rounded-lg bg-amber-500 hover:bg-amber-400 text-stone-950 text-xs font-bold inline-flex items-center gap-1.5 cursor-pointer disabled:opacity-40"
+                        >
+                          {isSubmitting ? (
+                            <CircleNotch className="w-3.5 h-3.5 animate-spin" />
+                          ) : (
+                            <Plus className="w-3.5 h-3.5" />
+                          )}
+                          <span>Assign</span>
+                        </button>
+                      </div>
+                    </div>
+
+                    {/* Assigned Airframes List */}
+                    <div className="space-y-2">
+                      <div className="text-[11px] font-bold uppercase tracking-wider text-stone-400">
+                        Assigned Airframes ({(member.qualifiedAirframes ?? []).length})
+                      </div>
+
+                      {(member.qualifiedAirframes ?? []).length === 0 ? (
+                        <div className="p-4 rounded-xl bg-stone-950 border border-stone-800 text-xs text-stone-500 text-center">
+                          No airframes assigned yet.
+                        </div>
+                      ) : (
+                        <div className="space-y-2">
+                          {(member.qualifiedAirframes ?? []).map((af) => {
+                            const isBusy = airframeBusyId === af.id;
+                            const isTraining = (af.status || 'qualified').toLowerCase() === 'in_training';
+
+                            return (
+                              <div
+                                key={af.id}
+                                className={`p-3 rounded-xl border bg-stone-950/90 space-y-2.5 ${
+                                  af.isPrimary ? 'border-emerald-500/45' : 'border-stone-800'
+                                }`}
+                              >
+                                <div className="flex items-center justify-between gap-2">
+                                  <div className="min-w-0">
+                                    <div className="flex items-center gap-2">
+                                      <span className="font-display font-bold text-xs text-stone-100 truncate">
+                                        {af.name}
+                                      </span>
+                                      {af.abbreviation && (
+                                        <span className="px-1.5 py-0.2 rounded bg-stone-900 border border-stone-800 text-[10px] font-mono text-amber-300">
+                                          {af.abbreviation}
+                                        </span>
+                                      )}
+                                      {isBusy && (
+                                        <CircleNotch className="w-3.5 h-3.5 animate-spin text-amber-400 shrink-0" />
+                                      )}
+                                    </div>
+                                    {af.squadron && (
+                                      <div className="text-[11px] text-stone-400 truncate">
+                                        {af.squadron}
+                                      </div>
+                                    )}
+                                  </div>
+
+                                  {confirmRemoveAirframeId === af.id ? (
+                                    <div className="flex items-center gap-1.5 shrink-0">
+                                      <button
+                                        type="button"
+                                        disabled={isBusy}
+                                        onClick={() => void handleRemoveAssignedAirframe(af)}
+                                        className="px-2.5 py-1 rounded-lg bg-red-600 hover:bg-red-500 text-white text-[11px] font-bold cursor-pointer disabled:opacity-50"
+                                      >
+                                        Confirm
+                                      </button>
+                                      <button
+                                        type="button"
+                                        disabled={isBusy}
+                                        onClick={() => setConfirmRemoveAirframeId(null)}
+                                        className="px-2 py-1 rounded-lg bg-stone-800 text-stone-300 text-[11px] cursor-pointer"
+                                      >
+                                        Cancel
+                                      </button>
+                                    </div>
+                                  ) : (
+                                    <button
+                                      type="button"
+                                      disabled={isBusy}
+                                      onClick={() => setConfirmRemoveAirframeId(af.id)}
+                                      className="px-2.5 py-1 rounded-lg bg-red-500/10 hover:bg-red-500/20 border border-red-500/30 text-red-300 text-[11px] font-semibold inline-flex items-center gap-1 cursor-pointer shrink-0 disabled:opacity-40"
+                                    >
+                                      <Trash className="w-3 h-3" />
+                                      <span>Remove</span>
+                                    </button>
+                                  )}
+                                </div>
+
+                                <div className="flex flex-wrap items-center gap-1.5 pt-2 border-t border-stone-800/80">
+                                  <button
+                                    type="button"
+                                    disabled={isBusy}
+                                    onClick={() =>
+                                      void handleToggleAirframeField(af, {
+                                        status: isTraining ? 'qualified' : 'in_training',
+                                      })
+                                    }
+                                    className={`px-2 py-0.5 rounded-lg border text-[11px] font-semibold cursor-pointer transition-colors disabled:opacity-40 ${
+                                      isTraining
+                                        ? 'bg-amber-500/20 border-amber-500/45 text-amber-300'
+                                        : 'bg-emerald-500/15 border-emerald-500/40 text-emerald-300'
+                                    }`}
+                                  >
+                                    {isTraining ? 'In Training' : 'Qualified'}
+                                  </button>
+
+                                  <button
+                                    type="button"
+                                    disabled={isBusy}
+                                    onClick={() =>
+                                      void handleToggleAirframeField(af, {
+                                        is_primary: !af.isPrimary,
+                                      })
+                                    }
+                                    className={`px-2 py-0.5 rounded-lg border text-[11px] font-semibold cursor-pointer transition-colors disabled:opacity-40 ${
+                                      af.isPrimary
+                                        ? 'bg-emerald-500/20 border-emerald-500/50 text-emerald-300'
+                                        : 'bg-stone-900 border-stone-800 text-stone-400 hover:text-stone-200'
+                                    }`}
+                                  >
+                                    {af.isPrimary ? '✓ Primary' : 'Primary'}
+                                  </button>
+
+                                  <button
+                                    type="button"
+                                    disabled={isBusy}
+                                    onClick={() =>
+                                      void handleToggleAirframeField(af, {
+                                        is_pilot: !af.isPilot,
+                                      })
+                                    }
+                                    className={`px-2 py-0.5 rounded-lg border text-[11px] font-semibold cursor-pointer transition-colors disabled:opacity-40 ${
+                                      af.isPilot
+                                        ? 'bg-sky-500/20 border-sky-500/50 text-sky-300'
+                                        : 'bg-stone-900 border-stone-800 text-stone-400 hover:text-stone-200'
+                                    }`}
+                                  >
+                                    {af.isPilot ? '✓ Pilot' : 'Pilot'}
+                                  </button>
+
+                                  <button
+                                    type="button"
+                                    disabled={isBusy}
+                                    onClick={() =>
+                                      void handleToggleAirframeField(af, {
+                                        is_crew: !af.isCrew,
+                                      })
+                                    }
+                                    className={`px-2 py-0.5 rounded-lg border text-[11px] font-semibold cursor-pointer transition-colors disabled:opacity-40 ${
+                                      af.isCrew
+                                        ? 'bg-violet-500/20 border-violet-500/50 text-violet-300'
+                                        : 'bg-stone-900 border-stone-800 text-stone-400 hover:text-stone-200'
+                                    }`}
+                                  >
+                                    {af.isCrew ? '✓ Crew' : 'Crew'}
+                                  </button>
+
+                                  <button
+                                    type="button"
+                                    disabled={isBusy}
+                                    onClick={() =>
+                                      void handleToggleAirframeField(af, {
+                                        is_instructor: !af.isInstructor,
+                                      })
+                                    }
+                                    className={`px-2 py-0.5 rounded-lg border text-[11px] font-semibold cursor-pointer transition-colors disabled:opacity-40 ${
+                                      af.isInstructor
+                                        ? 'bg-amber-500/20 border-amber-500/50 text-amber-300'
+                                        : 'bg-stone-900 border-stone-800 text-stone-400 hover:text-stone-200'
+                                    }`}
+                                  >
+                                    {af.isInstructor ? '✓ Instructor' : 'Instructor'}
+                                  </button>
+                                </div>
+                              </div>
+                            );
+                          })}
+                        </div>
+                      )}
+                    </div>
                   </div>
                 )}
 
@@ -1118,10 +1577,10 @@ export const MemberManagementControls: React.FC<MemberManagementControlsProps> =
                 <button
                   type="button"
                   onClick={closeModal}
-                  disabled={isSubmitting}
+                  disabled={isSubmitting || airframeBusyId !== null}
                   className="px-4 py-2 rounded-xl bg-stone-800 hover:bg-stone-700 text-xs font-medium text-stone-300 cursor-pointer disabled:opacity-40"
                 >
-                  Cancel
+                  {effectiveModal === 'airframes' ? 'Close' : 'Cancel'}
                 </button>
 
                 {effectiveModal === 'group' && (
