@@ -17,6 +17,9 @@ export const STATIC_CONFIG = {
   discordGuildId: import.meta.env.VITE_DISCORD_GUILD_ID || '',
   communityRoleId: import.meta.env.VITE_DISCORD_COMMUNITY_ROLE_ID || '',
   coreRoleId: import.meta.env.VITE_DISCORD_CORE_ROLE_ID || '',
+  betaRoleId: import.meta.env.VITE_DISCORD_BETA_ROLE_ID || '1578825759441813624',
+  /** Optional separate API (and database) for the beta channel. Falls back to the live API when unset. */
+  betaPortalBaseUrl: import.meta.env.VITE_BETA_PORTAL_BASE_URL || '',
   oauthRedirectPort: Number(import.meta.env.VITE_OAUTH_REDIRECT_PORT) || 54321,
   cartoKey: (import.meta.env.CARTO_KEY as string | undefined) || (import.meta.env.VITE_CARTO_KEY as string | undefined) || '',
 } as const;
@@ -36,6 +39,7 @@ export const DEFAULT_SETTINGS: AppSettings = {
   autoSyncOnStartup: true,
   verifyFileHash: true,
   memberPortalApiUrl: import.meta.env.VITE_PORTAL_BASE_URL || 'https://members.globaltaskforceoverlord.org/api/v1/companion',
+  releaseChannel: 'live',
   hasConfirmedDcsPath: false,
   startMinimized: false,
   minimizeToTray: true,

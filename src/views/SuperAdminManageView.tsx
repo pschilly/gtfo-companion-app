@@ -40,6 +40,7 @@ import {
   fetchAdminList,
   updateAdminRecord,
 } from '../services/superAdminService';
+import { syncAllDcsUcids } from '../services/taskforceService';
 
 interface SuperAdminManageViewProps {
   section: 'campaign_assets' | 'airframes' | 'ranks' | 'dcs_servers';
@@ -106,6 +107,33 @@ export const SuperAdminManageView: React.FC<SuperAdminManageViewProps> = ({ sect
   const [removeRankImage, setRemoveRankImage] = useState(false);
   const [isSaving, setIsSaving] = useState(false);
   const [formError, setFormError] = useState<string | null>(null);
+
+  const [isUcidSyncing, setIsUcidSyncing] = useState(false);
+  const [ucidSyncResult, setUcidSyncResult] = useState<{ ok: boolean; message: string } | null>(null);
+
+  const handleUcidSync = async () => {
+    setIsUcidSyncing(true);
+    setUcidSyncResult(null);
+    try {
+      const res = await syncAllDcsUcids(baseUrl, userSession?.accessToken);
+      if (!res.success) {
+        throw new Error(res.error || res.message || 'DCS UCID sync failed.');
+      }
+      setUcidSyncResult({
+        ok: true,
+        message:
+          res.message ||
+          `Checked ${res.checked ?? 0} member(s); updated ${res.updated ?? 0}.`,
+      });
+    } catch (err) {
+      setUcidSyncResult({
+        ok: false,
+        message: err instanceof Error ? err.message : 'DCS UCID sync failed.',
+      });
+    } finally {
+      setIsUcidSyncing(false);
+    }
+  };
 
   const loadRecords = useCallback(
     async (silent = false) => {
@@ -558,6 +586,31 @@ export const SuperAdminManageView: React.FC<SuperAdminManageViewProps> = ({ sect
               </button>
             );
           })}
+        </div>
+      )}
+
+      {section === 'dcs_servers' && (
+        <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 rounded-2xl border border-stone-800 bg-stone-900/75 px-4 py-3">
+          <div className="min-w-0">
+            <div className="text-sm font-bold text-stone-100">DCS UCID Sync</div>
+            <p className="text-xs text-stone-400">
+              Force a full sync of DCS UCIDs for all members from the DCS server database.
+            </p>
+            {ucidSyncResult && (
+              <p className={`text-xs mt-1.5 ${ucidSyncResult.ok ? 'text-emerald-300' : 'text-red-300'}`}>
+                {ucidSyncResult.message}
+              </p>
+            )}
+          </div>
+          <button
+            type="button"
+            onClick={() => void handleUcidSync()}
+            disabled={isUcidSyncing}
+            className="h-10 px-3.5 rounded-xl bg-stone-950 hover:bg-stone-800 border border-stone-800 text-stone-300 hover:text-amber-300 text-xs font-medium inline-flex items-center gap-1.5 cursor-pointer disabled:opacity-50 shrink-0"
+          >
+            <ArrowsClockwise className={`w-3.5 h-3.5 text-amber-400 ${isUcidSyncing ? 'animate-spin' : ''}`} />
+            <span>{isUcidSyncing ? 'Syncing...' : 'Sync All UCIDs'}</span>
+          </button>
         </div>
       )}
 

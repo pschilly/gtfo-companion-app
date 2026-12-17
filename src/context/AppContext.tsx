@@ -57,7 +57,7 @@ import {
   ActiveSortie,
   AnnouncementItem,
   AppSettings,
-  AssetItem,
+  ReleaseChannel,  AssetItem,
   AssetManifest,
   AtcFlightPlanPackage,
   CalendarEventItem,
@@ -274,6 +274,10 @@ interface AppContextValue {
   isUpdateAvailable: (asset: AssetItem) => boolean;
   loginWithDiscordOAuth: () => Promise<void>;
   logoutDiscord: () => void;
+  releaseChannel: ReleaseChannel;
+  /** True when the signed-in Discord account holds the Beta Tester role (or in dev builds). */
+  hasBetaAccess: boolean;
+  setReleaseChannel: (channel: ReleaseChannel) => void;
   selectedFlightPlanId: string | number | null;
   setSelectedFlightPlanId: (id: string | number | null) => void;
   selectedCalendarEventUid: string | null;
@@ -2532,7 +2536,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     setIsCheckingAppUpdate(true);
     try {
       const portalBaseUrl = settings.memberPortalApiUrl || STATIC_CONFIG.portalBaseUrl;
-      const info = await checkForAppUpdate(portalBaseUrl);
+      const info = await checkForAppUpdate(portalBaseUrl, settings.releaseChannel);
       appUpdateRef.current = info;
       setAppUpdate(info);
       if (info.currentVersion) {
@@ -2566,7 +2570,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       isCheckingAppUpdateRef.current = false;
       setIsCheckingAppUpdate(false);
     }
-  }, [addLog, addNotification, currentAppVersion, settings.memberPortalApiUrl]);
+  }, [addLog, addNotification, currentAppVersion, settings.memberPortalApiUrl, settings.releaseChannel]);
 
   // Listen for Tray "Check for Updates..." trigger
   useEffect(() => {
@@ -5126,6 +5130,47 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     addLog('info', 'AUTH', 'Signed out of Discord and revoked portal token.');
   }, [addLog, persistNotifications, settings.memberPortalApiUrl]);
 
+  const releaseChannel: ReleaseChannel = settings.releaseChannel === 'beta' ? 'beta' : 'live';
+  const hasBetaAccess =
+    import.meta.env.DEV ||
+    Boolean(STATIC_CONFIG.betaRoleId && userSession?.roleIds?.includes(STATIC_CONFIG.betaRoleId));
+
+  const setReleaseChannel = useCallback(
+    (channel: ReleaseChannel) => {
+      if (channel === releaseChannel) return;
+      if (channel === 'beta' && !hasBetaAccess) {
+        addLog('warn', 'SYSTEM', 'Beta channel requires the Beta Tester Discord role.');
+        return;
+      }
+      const liveUrl = import.meta.env.VITE_PORTAL_BASE_URL || DEFAULT_SETTINGS.memberPortalApiUrl;
+      const targetUrl =
+        channel === 'beta' && STATIC_CONFIG.betaPortalBaseUrl
+          ? STATIC_CONFIG.betaPortalBaseUrl
+          : liveUrl;
+      const environmentChanged = targetUrl !== settings.memberPortalApiUrl;
+      updateSettings({ releaseChannel: channel, memberPortalApiUrl: targetUrl });
+      addLog('info', 'SYSTEM', `Switched to the ${channel === 'beta' ? 'BETA' : 'LIVE'} release channel.`);
+      if (environmentChanged && userSession) {
+        logoutDiscord();
+        addLog('info', 'AUTH', 'Channel uses a different API environment; please sign in again.');
+      }
+    },
+    [addLog, hasBetaAccess, logoutDiscord, releaseChannel, settings.memberPortalApiUrl, updateSettings, userSession]
+  );
+
+  useEffect(() => {
+    if (releaseChannel === 'beta' && userSession && !hasBetaAccess) {
+      setReleaseChannel('live');
+    }
+  }, [hasBetaAccess, releaseChannel, setReleaseChannel, userSession]);
+
+  const previousChannelRef = useRef<ReleaseChannel>(releaseChannel);
+  useEffect(() => {
+    if (previousChannelRef.current === releaseChannel) return;
+    previousChannelRef.current = releaseChannel;
+    void checkForAppUpdateAction();
+  }, [checkForAppUpdateAction, releaseChannel]);
+
   return (
     <AppContext.Provider
       value={{
@@ -5231,6 +5276,9 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         isUpdateAvailable,
         loginWithDiscordOAuth,
         logoutDiscord,
+        releaseChannel,
+        hasBetaAccess,
+        setReleaseChannel,
         hasConfirmedDcsPath,
         pathOnboardingOpen,
         setPathOnboardingOpen,

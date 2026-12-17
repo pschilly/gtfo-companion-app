@@ -2,6 +2,15 @@
 
 All notable changes to the GTFO Companion App are documented in this file.
 
+## [0.0.46] - 2026-12-17
+- **LIVE / BETA Release Channels**:
+  - Added a role-gated **Release Channel** switcher (`LIVE` / `BETA`) in **Settings → Application Updates**, visible only to Discord accounts holding the Beta Tester role.
+  - Added a pulsing **BETA** indicator badge in the **Top Bar** whenever on the Beta channel or running a beta build, linking directly to Settings.
+  - Added channel-aware updater support (`check_app_update_for_channel`) allowing cross-channel switching between Live and Beta releases, plus rolling `beta` pre-release publishing in CI with optional separate Beta API URL configuration.
+- **Super Admin Member Override & DCS UCID Sync**:
+  - Added the **Admin Override** modal in **Roster Member Detail** for editing callsign, Discord ID, DCS UCID, XP, roles, and positions, alongside one-click per-member UCID syncing.
+  - Added bulk **Sync All UCIDs** in **Super Admin → DCS Servers** to force-sync DCS UCIDs for all members from the DCS server database.
+
 ## [0.0.45] - 2026-12-16
 - **Pilot Notes & Bravo Zulu Commendations**:
   - Added **Pilot Notes** to **Roster Member Detail** with role-scoped visibility categories, note pinning, soft-delete, and audit history.

@@ -121,6 +121,8 @@ export const TopBar: React.FC<TopBarProps> = ({
     canGoForward,
     goBack,
     goForward,
+    releaseChannel,
+    currentAppVersion,
   } = useApp();
 
   const [isSearchOpen, setIsSearchOpen] = useState(false);
@@ -1592,6 +1594,23 @@ export const TopBar: React.FC<TopBarProps> = ({
             </span>
           )}
         </button> */}
+
+        {(releaseChannel === 'beta' || /-/.test(currentAppVersion)) && (
+          <button
+            type="button"
+            onClick={() => setActiveTab('settings')}
+            title={
+              releaseChannel === 'beta'
+                ? 'You are on the BETA release channel. Open Settings to switch back to Live.'
+                : 'You are currently running a BETA build. Install the Live update in Settings to return to Live.'
+            }
+            className="hidden sm:flex items-center gap-1.5 px-2.5 py-1 rounded-full bg-fuchsia-500/15 hover:bg-fuchsia-500/25 border border-fuchsia-500/50 text-fuchsia-300 font-mono text-[11px] font-bold uppercase tracking-wider cursor-pointer shrink-0"
+          >
+            <span className="w-1.5 h-1.5 rounded-full bg-fuchsia-400 animate-pulse" />
+            <span>Beta</span>
+            <span className="text-fuchsia-400/70">v{currentAppVersion}</span>
+          </button>
+        )}
 
         {/* Dev-Only Permission Switcher */}
         {import.meta.env.DEV && <DevPermissionsDropdown />}

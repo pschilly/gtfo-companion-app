@@ -30,7 +30,10 @@ import {
   changeMemberCallsign,
   deleteMemberServiceRecord,
   dismissMemberSquadron,
+  fetchAdminMember,
   fetchRosterManagementOptions,
+  syncAdminMemberUcid,
+  updateAdminMember,
   issueMemberAward,
   issueMemberCertificate,
   removeMemberAirframe,
@@ -39,6 +42,9 @@ import {
   updateMemberRosterPositions,
 } from '../../services/taskforceService';
 import {
+  AdminMemberOptions,
+  AdminMemberRecord,
+  AdminMemberUpdatePayload,
   QualifiedAirframe,
   RosterManagementOptions,
   RosterMemberDetail,
@@ -57,7 +63,8 @@ export type MemberManagementModalType =
   | 'award'
   | 'certificate'
   | 'service_record'
-  | 'delete_service_record';
+  | 'delete_service_record'
+  | 'admin_override';
 
 interface MemberManagementControlsProps {
   member: RosterMemberDetail;
@@ -117,6 +124,20 @@ export const MemberManagementControls: React.FC<MemberManagementControlsProps> =
   const [selectedPositions, setSelectedPositions] = useState<string[]>(member.adminPositions ?? []);
   const [customPositionInput, setCustomPositionInput] = useState('');
 
+  // Super Admin override state
+  const [adminRecord, setAdminRecord] = useState<AdminMemberRecord | null>(null);
+  const [adminOptions, setAdminOptions] = useState<AdminMemberOptions>({ roles: [], positions: [] });
+  const [isLoadingAdmin, setIsLoadingAdmin] = useState(false);
+  const [adminName, setAdminName] = useState('');
+  const [adminDiscordId, setAdminDiscordId] = useState('');
+  const [adminUcid, setAdminUcid] = useState('');
+  const [adminXp, setAdminXp] = useState('0');
+  const [adminReason, setAdminReason] = useState('');
+  const [adminRoles, setAdminRoles] = useState<string[]>([]);
+  const [adminPositions, setAdminPositions] = useState<string[]>([]);
+  const [adminCustomPosition, setAdminCustomPosition] = useState('');
+  const [isSyncingUcid, setIsSyncingUcid] = useState(false);
+
   // Squadron state
   const [selectedSquadronId, setSelectedSquadronId] = useState<string>('');
   const [overrideQualifications, setOverrideQualifications] = useState(false);
@@ -173,8 +194,100 @@ export const MemberManagementControls: React.FC<MemberManagementControlsProps> =
       permissions.can_manage_xp ||
       permissions.can_issue_award ||
       permissions.can_issue_certificate ||
-      permissions.can_add_service_record
+      permissions.can_add_service_record ||
+      permissions.is_super_admin
   );
+
+  const applyAdminRecord = (rec: AdminMemberRecord) => {
+    setAdminRecord(rec);
+    setAdminName(rec.name ?? '');
+    setAdminDiscordId(rec.discord_id ?? '');
+    setAdminUcid(rec.dcs_ucid ?? '');
+    setAdminXp(String(rec.xp ?? 0));
+    setAdminReason('');
+    setAdminRoles(rec.roles ?? []);
+    setAdminPositions(rec.positions ?? []);
+    setAdminCustomPosition('');
+  };
+
+  const loadAdminMember = async () => {
+    if (!userSession?.hasPortalToken) return;
+    setIsLoadingAdmin(true);
+    setErrorMsg(null);
+    try {
+      const res = await fetchAdminMember(baseUrl, member.id, userSession.accessToken);
+      if (!res.success || !res.member) {
+        throw new Error(res.error || 'Unable to load member record.');
+      }
+      setAdminOptions({
+        roles: res.options?.roles ?? [],
+        positions: res.options?.positions ?? [],
+      });
+      applyAdminRecord(res.member);
+    } catch (err) {
+      setErrorMsg(err instanceof Error ? err.message : 'Unable to load member record.');
+    } finally {
+      setIsLoadingAdmin(false);
+    }
+  };
+
+  const handleSyncUcid = async () => {
+    setIsSyncingUcid(true);
+    setErrorMsg(null);
+    try {
+      const res = await syncAdminMemberUcid(baseUrl, member.id, userSession?.accessToken);
+      if (!res.success) {
+        throw new Error(res.error || res.message || 'UCID sync failed.');
+      }
+      setAdminUcid(res.dcs_ucid ?? '');
+      setAdminRecord((prev) => (prev ? { ...prev, dcs_ucid: res.dcs_ucid ?? null } : prev));
+      const msg = res.message || (res.changed ? 'UCID updated.' : 'UCID already up to date.');
+      addLog('success', 'PORTAL', msg);
+      setStatusBanner(msg);
+    } catch (err) {
+      const msg = err instanceof Error ? err.message : String(err);
+      setErrorMsg(msg);
+      addLog('error', 'PORTAL', `UCID sync failed: ${msg}`);
+    } finally {
+      setIsSyncingUcid(false);
+    }
+  };
+
+  const adminPayload = (): AdminMemberUpdatePayload => {
+    const payload: AdminMemberUpdatePayload = {};
+    if (!adminRecord) return payload;
+    const sameSet = (a: string[], b: string[]) =>
+      a.length === b.length && a.every((v) => b.includes(v));
+    if (adminName.trim() !== adminRecord.name) payload.name = adminName.trim();
+    if (adminDiscordId.trim() !== adminRecord.discord_id) payload.discord_id = adminDiscordId.trim();
+    if ((adminUcid.trim() || null) !== (adminRecord.dcs_ucid || null)) {
+      payload.dcs_ucid = adminUcid.trim() || null;
+    }
+    const xpNum = Math.floor(Number(adminXp));
+    if (xpNum !== adminRecord.xp) {
+      payload.xp = xpNum;
+      if (adminReason.trim()) payload.reason = adminReason.trim();
+    }
+    if (!sameSet(adminRoles, adminRecord.roles)) payload.roles = adminRoles;
+    if (!sameSet(adminPositions, adminRecord.positions)) payload.positions = adminPositions;
+    return payload;
+  };
+
+  const adminFormValid =
+    adminRecord !== null &&
+    adminName.trim().length >= 2 &&
+    /^\d+$/.test(adminDiscordId.trim()) &&
+    Number.isFinite(Number(adminXp)) &&
+    Number(adminXp) >= 0;
+  const adminHasChanges = Object.keys(adminPayload()).length > 0;
+
+  const addAdminCustomPosition = () => {
+    const trimmed = adminCustomPosition.trim();
+    if (trimmed && !adminPositions.some((p) => p.toLowerCase() === trimmed.toLowerCase())) {
+      setAdminPositions((prev) => [...prev, trimmed]);
+    }
+    setAdminCustomPosition('');
+  };
 
   const ensureOptionsLoaded = async () => {
     if (options || isLoadingOptions || !userSession?.hasPortalToken) return;
@@ -197,6 +310,9 @@ export const MemberManagementControls: React.FC<MemberManagementControlsProps> =
       )
     ) {
       void ensureOptionsLoaded();
+    }
+    if (effectiveModal === 'admin_override' && permissions.is_super_admin) {
+      void loadAdminMember();
     }
     if (externalModal === 'award') {
       setSelectedAwardId('');
@@ -233,7 +349,9 @@ export const MemberManagementControls: React.FC<MemberManagementControlsProps> =
     setRequiresOverridePrompt(false);
     setConfirmDismissSquadron(false);
 
-    if (type === 'group') {
+    if (type === 'admin_override') {
+      setAdminRecord(null);
+    } else if (type === 'group') {
       setTargetGroup(member.isCore ? 'community' : 'core');
     } else if (type === 'positions') {
       setSelectedPositions(member.adminPositions ?? []);
@@ -581,6 +699,17 @@ export const MemberManagementControls: React.FC<MemberManagementControlsProps> =
               </button>
             )}
 
+            {permissions.is_super_admin && (
+              <button
+                type="button"
+                onClick={() => openModal('admin_override')}
+                className="px-3 py-1.5 rounded-xl bg-stone-950 hover:bg-stone-800 border border-red-500/40 hover:border-red-400/70 text-xs font-semibold text-stone-200 hover:text-red-300 inline-flex items-center gap-1.5 transition-colors cursor-pointer"
+              >
+                <ShieldCheck className="w-3.5 h-3.5 text-red-400" />
+                <span>Admin Override</span>
+              </button>
+            )}
+
             {permissions.can_add_service_record && (
               <button
                 type="button"
@@ -621,7 +750,9 @@ export const MemberManagementControls: React.FC<MemberManagementControlsProps> =
         minWidth={480}
         minHeight={360}
         title={
-          effectiveModal === 'group'
+          effectiveModal === 'admin_override'
+            ? `Admin Override — ${member.callsign}`
+            : effectiveModal === 'group'
             ? `Transfer Roster Tier — ${member.callsign}`
             : effectiveModal === 'positions'
               ? `Administrative Positions — ${member.callsign}`
@@ -665,6 +796,185 @@ export const MemberManagementControls: React.FC<MemberManagementControlsProps> =
                       <span>Loading options...</span>
                     </div>
                   )}
+
+                {/* 0. Super Admin Override */}
+                {effectiveModal === 'admin_override' && isLoadingAdmin && (
+                  <div className="py-6 text-center text-xs text-stone-400 flex items-center justify-center gap-2">
+                    <CircleNotch className="w-4 h-4 animate-spin text-amber-400" />
+                    <span>Loading member record...</span>
+                  </div>
+                )}
+                {effectiveModal === 'admin_override' && !isLoadingAdmin && adminRecord && (
+                  <div className="space-y-4">
+                    <div className="p-3 rounded-xl bg-amber-500/10 border border-amber-500/30 text-[11px] text-amber-200 leading-relaxed">
+                      Only changed fields are sent. Adding a <strong>Specialist: *</strong> position auto-grants
+                      the Specialist role; <strong>Director</strong> / <strong>Senior Director</strong> auto-grants
+                      Council Member; a <strong>Squadron Leadership</strong> position auto-grants the squadron
+                      leadership role. Roles are additive only and are never auto-removed.
+                    </div>
+
+                    <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                      <div className="space-y-1.5">
+                        <label className="block text-xs font-semibold text-stone-200">Name</label>
+                        <input
+                          type="text"
+                          value={adminName}
+                          onChange={(e) => setAdminName(e.target.value)}
+                          maxLength={100}
+                          className="w-full px-3 py-2 rounded-xl bg-stone-950 border border-stone-800 focus:border-amber-500/60 focus:outline-none text-xs text-stone-100"
+                        />
+                        {adminName.trim().length < 2 && (
+                          <p className="text-[11px] text-red-300">Name must be at least 2 characters.</p>
+                        )}
+                      </div>
+                      <div className="space-y-1.5">
+                        <label className="block text-xs font-semibold text-stone-200">Discord ID</label>
+                        <input
+                          type="text"
+                          inputMode="numeric"
+                          value={adminDiscordId}
+                          onChange={(e) => setAdminDiscordId(e.target.value)}
+                          className="w-full px-3 py-2 rounded-xl bg-stone-950 border border-stone-800 focus:border-amber-500/60 focus:outline-none text-xs text-stone-100 font-mono"
+                        />
+                        {!/^\d+$/.test(adminDiscordId.trim()) && (
+                          <p className="text-[11px] text-red-300">Discord ID must be digits only.</p>
+                        )}
+                      </div>
+                    </div>
+
+                    <div className="space-y-1.5">
+                      <label className="block text-xs font-semibold text-stone-200">DCS UCID</label>
+                      <div className="flex items-center gap-2">
+                        <input
+                          type="text"
+                          value={adminUcid}
+                          onChange={(e) => setAdminUcid(e.target.value)}
+                          placeholder="None"
+                          className="flex-1 px-3 py-2 rounded-xl bg-stone-950 border border-stone-800 focus:border-amber-500/60 focus:outline-none text-xs text-stone-100 font-mono"
+                        />
+                        <button
+                          type="button"
+                          disabled={isSyncingUcid || isSubmitting}
+                          onClick={() => void handleSyncUcid()}
+                          className="px-3 py-2 rounded-xl bg-stone-800 hover:bg-stone-700 border border-stone-700 text-xs font-semibold text-stone-200 inline-flex items-center gap-1.5 cursor-pointer disabled:opacity-40"
+                        >
+                          <CircleNotch className={`w-3.5 h-3.5 ${isSyncingUcid ? 'animate-spin' : 'hidden'}`} />
+                          <span>Sync UCID now</span>
+                        </button>
+                      </div>
+                    </div>
+
+                    <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                      <div className="space-y-1.5">
+                        <label className="block text-xs font-semibold text-stone-200">
+                          XP (absolute value)
+                        </label>
+                        <input
+                          type="number"
+                          min={0}
+                          value={adminXp}
+                          onChange={(e) => setAdminXp(e.target.value)}
+                          className="w-full px-3 py-2 rounded-xl bg-stone-950 border border-stone-800 focus:border-amber-500/60 focus:outline-none text-xs text-stone-100 tabular-nums"
+                        />
+                        {(!Number.isFinite(Number(adminXp)) || Number(adminXp) < 0) && (
+                          <p className="text-[11px] text-red-300">XP must be 0 or greater.</p>
+                        )}
+                      </div>
+                      <div className="space-y-1.5">
+                        <label className="block text-xs font-semibold text-stone-200">
+                          XP Change Reason (optional)
+                        </label>
+                        <input
+                          type="text"
+                          value={adminReason}
+                          onChange={(e) => setAdminReason(e.target.value)}
+                          maxLength={255}
+                          className="w-full px-3 py-2 rounded-xl bg-stone-950 border border-stone-800 focus:border-amber-500/60 focus:outline-none text-xs text-stone-100"
+                        />
+                      </div>
+                    </div>
+
+                    <div className="space-y-1.5">
+                      <div className="text-[11px] font-bold uppercase tracking-wider text-stone-400">
+                        Roles ({adminRoles.length})
+                      </div>
+                      <div className="grid grid-cols-1 sm:grid-cols-2 gap-1.5 p-3 rounded-xl bg-stone-950 border border-stone-800 max-h-48 overflow-y-auto">
+                        {Array.from(new Set([...adminOptions.roles, ...adminRoles])).map((role) => (
+                          <label key={role} className="flex items-center gap-2 text-xs text-stone-200 cursor-pointer">
+                            <input
+                              type="checkbox"
+                              checked={adminRoles.includes(role)}
+                              onChange={(e) =>
+                                setAdminRoles((prev) =>
+                                  e.target.checked ? [...prev, role] : prev.filter((r) => r !== role)
+                                )
+                              }
+                              className="accent-amber-500"
+                            />
+                            <span>{role}</span>
+                          </label>
+                        ))}
+                      </div>
+                    </div>
+
+                    <div className="space-y-1.5">
+                      <div className="text-[11px] font-bold uppercase tracking-wider text-stone-400">
+                        Positions ({adminPositions.length})
+                      </div>
+                      <div className="flex flex-wrap gap-1.5">
+                        {Array.from(new Set([...adminOptions.positions, ...adminPositions])).map((pos) => {
+                          const active = adminPositions.some((p) => p.toLowerCase() === pos.toLowerCase());
+                          return (
+                            <button
+                              key={pos}
+                              type="button"
+                              onClick={() =>
+                                setAdminPositions((prev) =>
+                                  active
+                                    ? prev.filter((p) => p.toLowerCase() !== pos.toLowerCase())
+                                    : [...prev, pos]
+                                )
+                              }
+                              className={`px-2.5 py-1 rounded-lg border text-xs font-semibold transition-colors cursor-pointer ${
+                                active
+                                  ? 'bg-amber-500/20 border-amber-500/60 text-amber-200'
+                                  : 'bg-stone-950 border-stone-800 text-stone-300 hover:border-stone-600 hover:text-stone-100'
+                              }`}
+                            >
+                              {active ? '✓ ' : '+ '}
+                              {pos}
+                            </button>
+                          );
+                        })}
+                      </div>
+                      <div className="flex items-center gap-2">
+                        <input
+                          type="text"
+                          value={adminCustomPosition}
+                          onChange={(e) => setAdminCustomPosition(e.target.value)}
+                          onKeyDown={(e) => {
+                            if (e.key === 'Enter') {
+                              e.preventDefault();
+                              addAdminCustomPosition();
+                            }
+                          }}
+                          maxLength={100}
+                          placeholder="Custom position, e.g. Specialist: ATC"
+                          className="flex-1 px-3 py-2 rounded-xl bg-stone-950 border border-stone-800 focus:border-amber-500/60 focus:outline-none text-xs text-stone-100"
+                        />
+                        <button
+                          type="button"
+                          onClick={addAdminCustomPosition}
+                          disabled={!adminCustomPosition.trim()}
+                          className="px-3 py-2 rounded-xl bg-stone-800 hover:bg-stone-700 border border-stone-700 text-xs font-semibold text-stone-200 inline-flex items-center gap-1 cursor-pointer disabled:opacity-40"
+                        >
+                          <Plus className="w-3.5 h-3.5" />
+                          <span>Add</span>
+                        </button>
+                      </div>
+                    </div>
+                  </div>
+                )}
 
                 {/* 1. Transfer CORE / Community */}
                 {effectiveModal === 'group' && (
@@ -1774,6 +2084,29 @@ export const MemberManagementControls: React.FC<MemberManagementControlsProps> =
                   >
                     {isSubmitting && <CircleNotch className="w-3.5 h-3.5 animate-spin" />}
                     <span>Add Entry</span>
+                  </button>
+                )}
+
+                {effectiveModal === 'admin_override' && (
+                  <button
+                    type="button"
+                    disabled={isSubmitting || isLoadingAdmin || !adminFormValid || !adminHasChanges}
+                    onClick={() =>
+                      void runAction(
+                        () =>
+                          updateAdminMember(
+                            baseUrl,
+                            member.id,
+                            adminPayload(),
+                            userSession?.accessToken
+                          ),
+                        true
+                      )
+                    }
+                    className="px-4 py-2 rounded-xl bg-amber-500 hover:bg-amber-400 text-stone-950 text-xs font-bold inline-flex items-center gap-1.5 cursor-pointer disabled:opacity-50"
+                  >
+                    {isSubmitting && <CircleNotch className="w-3.5 h-3.5 animate-spin" />}
+                    <span>Save Changes</span>
                   </button>
                 )}
 

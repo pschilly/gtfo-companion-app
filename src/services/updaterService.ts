@@ -1,4 +1,6 @@
-import { check, Update } from '@tauri-apps/plugin-updater';
+import { invoke } from '@tauri-apps/api/core';
+import { Update } from '@tauri-apps/plugin-updater';
+import type { ReleaseChannel } from '../types';
 import { exit, relaunch } from '@tauri-apps/plugin-process';
 import { getVersion } from '@tauri-apps/api/app';
 import { isTauriRuntime, sendPortalApiRequest } from './tauriBridge';
@@ -111,10 +113,49 @@ export async function fetchPortalVersionPolicy(
   }
 }
 
+interface ChannelUpdateMetadata {
+  rid: number;
+  currentVersion: string;
+  version: string;
+  dateUnix?: number | null;
+  body?: string | null;
+  rawJson: Record<string, unknown>;
+}
+
 /**
- * Checks GitHub Releases endpoint and Portal version policy for an available / required update.
+ * Checks the updater manifest for the given release channel. Beta builds are semver
+ * pre-releases, so cross-channel switches (beta -> live or live -> beta) allow
+ * installing the target channel's build even when its semver sorts lower.
  */
-export async function checkForAppUpdate(portalBaseUrl?: string): Promise<AppUpdateInfo> {
+async function checkChannelUpdate(
+  channel: ReleaseChannel,
+  currentVersion: string
+): Promise<Update | null> {
+  const isBetaBuild = /-/.test(currentVersion);
+  const allowDowngrade =
+    (channel === 'live' && isBetaBuild) || (channel === 'beta' && !isBetaBuild);
+  const meta = await invoke<ChannelUpdateMetadata | null>('check_app_update_for_channel', {
+    channel,
+    allowDowngrade,
+  });
+  if (!meta) return null;
+  return new Update({
+    rid: meta.rid,
+    currentVersion: meta.currentVersion,
+    version: meta.version,
+    date: meta.dateUnix ? new Date(meta.dateUnix * 1000).toISOString() : undefined,
+    body: meta.body ?? undefined,
+    rawJson: meta.rawJson,
+  });
+}
+
+/**
+ * Checks the channel's updater endpoint and Portal version policy for an available / required update.
+ */
+export async function checkForAppUpdate(
+  portalBaseUrl?: string,
+  channel: ReleaseChannel = 'live'
+): Promise<AppUpdateInfo> {
   let runtimeVersion: string = STATIC_CONFIG.appVersion;
   if (isTauriRuntime()) {
     try {
@@ -133,7 +174,7 @@ export async function checkForAppUpdate(portalBaseUrl?: string): Promise<AppUpda
   }
 
   const [updateResult, portalPolicy] = await Promise.all([
-    check().catch((err) => {
+    checkChannelUpdate(channel, runtimeVersion).catch((err) => {
       console.warn('Tauri update check notice:', err);
       return null;
     }),

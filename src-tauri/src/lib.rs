@@ -2731,6 +2731,65 @@ async fn verify_asset_integrity(
     })
 }
 
+const LIVE_UPDATER_ENDPOINT: &str =
+    "https://github.com/pschilly/gtfo-companion-app/releases/latest/download/latest.json";
+const BETA_UPDATER_ENDPOINT: &str =
+    "https://github.com/pschilly/gtfo-companion-app/releases/download/beta/latest.json";
+
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
+struct ChannelUpdateMetadata {
+    rid: tauri::ResourceId,
+    current_version: String,
+    version: String,
+    date_unix: Option<i64>,
+    body: Option<String>,
+    raw_json: serde_json::Value,
+}
+
+/// Checks the updater manifest for the selected release channel (`live` or `beta`).
+/// The returned `rid` is stored in the calling webview's resource table, so the JS `Update`
+/// class can download and install it. `allow_downgrade` allows cross-channel installs.
+#[tauri::command]
+async fn check_app_update_for_channel(
+    webview: tauri::Webview,
+    channel: String,
+    allow_downgrade: bool,
+) -> Result<Option<ChannelUpdateMetadata>, String> {
+    use tauri_plugin_updater::UpdaterExt;
+
+    let endpoint = if channel.eq_ignore_ascii_case("beta") {
+        BETA_UPDATER_ENDPOINT
+    } else {
+        LIVE_UPDATER_ENDPOINT
+    };
+    let url: tauri::Url = endpoint.parse().map_err(|e| format!("Invalid updater endpoint: {e}"))?;
+
+    let mut builder = webview
+        .updater_builder()
+        .endpoints(vec![url])
+        .map_err(|e| e.to_string())?;
+    if allow_downgrade {
+        builder = builder.version_comparator(|current, update| update.version != current);
+    }
+
+    let update = builder
+        .build()
+        .map_err(|e| e.to_string())?
+        .check()
+        .await
+        .map_err(|e| e.to_string())?;
+
+    Ok(update.map(|update| ChannelUpdateMetadata {
+        current_version: update.current_version.clone(),
+        version: update.version.clone(),
+        date_unix: update.date.map(|d| d.unix_timestamp()),
+        body: update.body.clone(),
+        raw_json: update.raw_json.clone(),
+        rid: webview.resources_table().add(update),
+    }))
+}
+
 #[tauri::command]
 async fn verify_discord_token(
     access_token: String,
@@ -7557,6 +7616,7 @@ pub fn run() {
             verify_asset_integrity,
             start_discord_oauth,
             verify_discord_token,
+            check_app_update_for_channel,
             exchange_discord_token_for_portal_token,
             refresh_portal_token,
             logout_portal_session,

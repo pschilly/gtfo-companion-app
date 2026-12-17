@@ -68,6 +68,7 @@ try {
   const requiredReason = rawReason || null;
 
   const tag = process.env.GITHUB_REF_NAME || `v${version}`;
+  const releaseTag = process.env.RELEASE_TAG || tag;
 
   // Automatically determine release notes directly from CHANGELOG.md
   let notes = process.env.RELEASE_NOTES || '';
@@ -122,7 +123,7 @@ try {
     platforms: {
       'windows-x86_64': {
         signature: sigContent,
-        url: `https://github.com/pschilly/gtfo-companion-app/releases/download/${tag}/${gitHubReleaseFile}`,
+        url: `https://github.com/pschilly/gtfo-companion-app/releases/download/${releaseTag}/${gitHubReleaseFile}`,
       },
     },
   };

@@ -1162,6 +1162,8 @@ export interface EnlistmentApplicant {
   };
 }
 
+export type ReleaseChannel = 'live' | 'beta';
+
 export interface AppSettings {
   dcsSavedGamesPath: string;
   dcsWorldRootPath: string;
@@ -1169,6 +1171,7 @@ export interface AppSettings {
   autoSyncOnStartup: boolean;
   verifyFileHash: boolean;
   memberPortalApiUrl: string;
+  releaseChannel: ReleaseChannel;
   hasConfirmedDcsPath?: boolean;
   startMinimized: boolean;
   minimizeToTray: boolean;
@@ -4276,3 +4279,59 @@ export interface InstructorZoneReportResponse {
 }
 
 
+
+/** Super Admin member override (GET/PATCH admin/members/{id}). */
+export interface AdminMemberRecord {
+  id: number;
+  name: string;
+  discord_id: string;
+  dcs_ucid: string | null;
+  xp: number;
+  roles: string[];
+  positions: string[];
+}
+
+export interface AdminMemberOptions {
+  roles: string[];
+  positions: string[];
+}
+
+export interface AdminMemberDetailResponse {
+  success: boolean;
+  member: AdminMemberRecord;
+  options: AdminMemberOptions;
+  error?: string;
+}
+
+export interface AdminMemberUpdatePayload {
+  name?: string;
+  discord_id?: string;
+  dcs_ucid?: string | null;
+  xp?: number;
+  reason?: string;
+  roles?: string[];
+  positions?: string[];
+}
+
+export interface AdminMemberUpdateResponse {
+  success: boolean;
+  message?: string;
+  error?: string;
+  member?: AdminMemberRecord;
+}
+
+export interface AdminMemberUcidSyncResponse {
+  success: boolean;
+  changed?: boolean;
+  dcs_ucid?: string | null;
+  message?: string;
+  error?: string;
+}
+
+export interface AdminDcsUcidSyncResponse {
+  success: boolean;
+  checked?: number;
+  updated?: number;
+  message?: string;
+  error?: string;
+}

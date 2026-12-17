@@ -72,6 +72,9 @@ export const SettingsView: React.FC = () => {
     hasConfirmedDcsPath,
     setPathOnboardingOpen,
     currentAppVersion,
+    releaseChannel,
+    hasBetaAccess,
+    setReleaseChannel,
     appUpdate,
     isCheckingAppUpdate,
     checkForAppUpdateAction,
@@ -1984,6 +1987,40 @@ export const SettingsView: React.FC = () => {
               <div className="p-3 rounded-xl bg-stone-950 border border-stone-800 text-xs text-stone-300 flex items-center gap-2">
                 <Info className="w-4 h-4 text-amber-400 shrink-0" />
                 <span>{manualCheckFeedback}</span>
+              </div>
+            )}
+
+            {(hasBetaAccess || releaseChannel === 'beta') && (
+              <div className="p-4 rounded-xl bg-stone-950 border border-fuchsia-500/30 space-y-3">
+                <div className="flex items-start sm:items-center justify-between gap-4 flex-col sm:flex-row">
+                  <div>
+                    <span className="text-[11px] font-semibold uppercase text-fuchsia-300 tracking-wider">
+                      Release Channel
+                    </span>
+                    <p className="text-xs text-stone-400 mt-0.5">
+                      Beta builds contain untested features and may be unstable. Switching channels
+                      checks for the matching build; the BETA flag appears in the top bar.
+                    </p>
+                  </div>
+                  <div className="flex rounded-xl border border-stone-700 overflow-hidden shrink-0">
+                    {(['live', 'beta'] as const).map((channel) => (
+                      <button
+                        key={channel}
+                        type="button"
+                        onClick={() => setReleaseChannel(channel)}
+                        className={`px-4 py-2 text-xs font-bold uppercase tracking-wider cursor-pointer transition-colors ${
+                          releaseChannel === channel
+                            ? channel === 'beta'
+                              ? 'bg-fuchsia-500/25 text-fuchsia-200'
+                              : 'bg-emerald-500/20 text-emerald-300'
+                            : 'bg-stone-900 text-stone-400 hover:text-stone-200'
+                        }`}
+                      >
+                        {channel}
+                      </button>
+                    ))}
+                  </div>
+                </div>
               </div>
             )}
 

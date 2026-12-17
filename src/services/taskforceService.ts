@@ -2,6 +2,11 @@ import { computeGradeTierPercentage, GTFO_SQUADRONS, normalizePortalCdnUrl } fro
 import { stripHtml } from '../utils/formatters';
 import { normalizeMemberCertificate } from '../utils/qualifications';
 import {
+  AdminDcsUcidSyncResponse,
+  AdminMemberDetailResponse,
+  AdminMemberUcidSyncResponse,
+  AdminMemberUpdatePayload,
+  AdminMemberUpdateResponse,
   EnlistmentApplicant,
   QualificationCourse,
   RosterManagementOptions,
@@ -769,6 +774,62 @@ export async function updateMemberRosterGroup(
     `${cleanBase}/roster/${memberId}/group`,
     'POST',
     { group },
+    token
+  );
+}
+
+export async function fetchAdminMember(
+  baseUrl: string,
+  memberId: number,
+  token?: string
+): Promise<AdminMemberDetailResponse> {
+  const cleanBase = normalizeCompanionBaseUrl(baseUrl);
+  return await sendPortalApiRequest<AdminMemberDetailResponse>(
+    `${cleanBase}/admin/members/${memberId}`,
+    'GET',
+    undefined,
+    token
+  );
+}
+
+export async function updateAdminMember(
+  baseUrl: string,
+  memberId: number,
+  payload: AdminMemberUpdatePayload,
+  token?: string
+): Promise<AdminMemberUpdateResponse> {
+  const cleanBase = normalizeCompanionBaseUrl(baseUrl);
+  return await sendPortalApiRequest<AdminMemberUpdateResponse>(
+    `${cleanBase}/admin/members/${memberId}`,
+    'PATCH',
+    payload,
+    token
+  );
+}
+
+export async function syncAdminMemberUcid(
+  baseUrl: string,
+  memberId: number,
+  token?: string
+): Promise<AdminMemberUcidSyncResponse> {
+  const cleanBase = normalizeCompanionBaseUrl(baseUrl);
+  return await sendPortalApiRequest<AdminMemberUcidSyncResponse>(
+    `${cleanBase}/admin/members/${memberId}/sync-ucid`,
+    'POST',
+    {},
+    token
+  );
+}
+
+export async function syncAllDcsUcids(
+  baseUrl: string,
+  token?: string
+): Promise<AdminDcsUcidSyncResponse> {
+  const cleanBase = normalizeCompanionBaseUrl(baseUrl);
+  return await sendPortalApiRequest<AdminDcsUcidSyncResponse>(
+    `${cleanBase}/admin/dcs-ucid-sync`,
+    'POST',
+    {},
     token
   );
 }
