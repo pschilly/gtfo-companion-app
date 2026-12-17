@@ -106,5 +106,4 @@ jobs:
         run: node scripts/notify-discord-release.js
         env:
           DISCORD_TESTERS_WEBHOOK_URL: ${{ secrets.DISCORD_TESTERS_WEBHOOK_URL }}
-          DISCORD_TESTERS_ROLE_ID: ${{ secrets.DISCORD_TESTERS_ROLE_ID || '1578825759441813624' }}
           CDN_LOGO_URL: ${{ secrets.VITE_CDN_LOGO_URL }}

@@ -10,7 +10,9 @@ import {
   Certificate,
   ChalkboardTeacher,
   ChartBar,
+  ChatText,
   Check,
+  CircleNotch,
   Clock,
   Copy,
   FileText,
@@ -19,7 +21,8 @@ import {
   GraduationCap,
   MagnifyingGlass,
   MapTrifold,
-  ShieldCheck,
+  PencilSimple,
+  PushPin,
   Sparkle,
   User,
   UsersFour,
@@ -28,15 +31,25 @@ import {
   X,
 } from '@phosphor-icons/react';
 import { AvatarImage } from '../components/AvatarImage';
+import {
+  InstructorStudentNotesModal,
+  InstructorStudentNotesTarget,
+} from '../components/InstructorStudentNotesModal';
 import { PageHeader } from '../components/PageHeader';
 import { ShareLinkButton } from '../components/ShareLinkButton';
 import { STATIC_CONFIG } from '../config/constants';
 import { useApp } from '../context/AppContext';
-import { fetchInstructorZoneReport } from '../services/instructorZoneService';
+import {
+  fetchInstructorZoneReport,
+  pinInstructorZoneStudent,
+  unpinInstructorZoneStudent,
+  updateInstructorZonePinNote,
+} from '../services/instructorZoneService';
 import {
   InstructorZoneAirframeItem,
   InstructorZoneAirframeTrainee,
   InstructorZoneMemberRow,
+  InstructorZonePinnedStudent,
   InstructorZoneQualificationItem,
   InstructorZoneReportResponse,
   InstructorZoneSubTab,
@@ -149,11 +162,20 @@ export const InstructorZoneView: React.FC = () => {
   const [groupFilter, setGroupFilter] = useState<GroupFilterMode>('all');
   const [selectedAirframeId, setSelectedAirframeId] = useState<string>('all');
   const [onlyMyAirframes, setOnlyMyAirframes] = useState(false);
+  const [pinnedOnly, setPinnedOnly] = useState(false);
   const [showZeroDemand, setShowZeroDemand] = useState(false);
   const [searchQuery, setSearchQuery] = useState('');
+  const [trackedSearch, setTrackedSearch] = useState('');
   const [expandedAirframes, setExpandedAirframes] = useState<Record<number, boolean>>({});
 
   const [report, setReport] = useState<InstructorZoneReportResponse | null>(null);
+  const [pinnedStudents, setPinnedStudents] = useState<InstructorZonePinnedStudent[]>([]);
+  const [pinBusyIds, setPinBusyIds] = useState<Record<number, boolean>>({});
+  const [editingWipStudentId, setEditingWipStudentId] = useState<number | null>(null);
+  const [editingWipNote, setEditingWipNote] = useState('');
+  const [savingWipStudentId, setSavingWipStudentId] = useState<number | null>(null);
+  const [notesTarget, setNotesTarget] = useState<InstructorStudentNotesTarget | null>(null);
+  const [actionError, setActionError] = useState<string | null>(null);
   const [isLoading, setIsLoading] = useState(true);
   const [isRefreshing, setIsRefreshing] = useState(false);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
@@ -170,6 +192,7 @@ export const InstructorZoneView: React.FC = () => {
       try {
         const res = await fetchInstructorZoneReport(baseUrl, userSession?.accessToken);
         setReport(res);
+        setPinnedStudents(res.pinned_students || []);
         setExpandedAirframes((prev) => {
           if (Object.keys(prev).length > 0) return prev;
           const initial: Record<number, boolean> = {};
@@ -199,6 +222,115 @@ export const InstructorZoneView: React.FC = () => {
   const instructedSet = useMemo(
     () => new Set<number>(report?.viewer?.instructed_airframe_ids || []),
     [report?.viewer?.instructed_airframe_ids]
+  );
+
+  const pinnedIdSet = useMemo(
+    () => new Set<number>(pinnedStudents.map((student) => student.id)),
+    [pinnedStudents]
+  );
+
+  const viewerUserId = report?.viewer?.user_id ?? null;
+
+  const handleTogglePinStudent = useCallback(
+    async (student: InstructorZoneTraineeBase) => {
+      if (pinBusyIds[student.id] || (viewerUserId !== null && student.id === viewerUserId)) {
+        return;
+      }
+
+      setActionError(null);
+      setPinBusyIds((prev) => ({ ...prev, [student.id]: true }));
+      const currentlyPinned = pinnedIdSet.has(student.id);
+
+      try {
+        if (currentlyPinned) {
+          await unpinInstructorZoneStudent(baseUrl, student.id, userSession?.accessToken);
+          setPinnedStudents((prev) => prev.filter((item) => item.id !== student.id));
+          if (editingWipStudentId === student.id) {
+            setEditingWipStudentId(null);
+            setEditingWipNote('');
+          }
+        } else {
+          const res = await pinInstructorZoneStudent(
+            baseUrl,
+            student.id,
+            undefined,
+            userSession?.accessToken
+          );
+          setPinnedStudents((prev) => [
+            res.pin,
+            ...prev.filter((item) => item.id !== res.pin.id),
+          ]);
+        }
+      } catch (err) {
+        setActionError(
+          err instanceof Error ? err.message : 'Unable to update Tracked Students list.'
+        );
+      } finally {
+        setPinBusyIds((prev) => ({ ...prev, [student.id]: false }));
+      }
+    },
+    [baseUrl, editingWipStudentId, pinBusyIds, pinnedIdSet, userSession?.accessToken, viewerUserId]
+  );
+
+  const handleStartEditWipNote = (student: InstructorZonePinnedStudent) => {
+    setActionError(null);
+    setEditingWipStudentId(student.id);
+    setEditingWipNote(student.wip_note || '');
+  };
+
+  const handleSaveWipNote = async (studentId: number) => {
+    if (savingWipStudentId !== null) return;
+    setActionError(null);
+    setSavingWipStudentId(studentId);
+    try {
+      const res = await updateInstructorZonePinNote(
+        baseUrl,
+        studentId,
+        editingWipNote.trim() || null,
+        userSession?.accessToken
+      );
+      setPinnedStudents((prev) =>
+        prev.map((item) => (item.id === studentId ? res.pin : item))
+      );
+      setEditingWipStudentId(null);
+      setEditingWipNote('');
+    } catch (err) {
+      setActionError(err instanceof Error ? err.message : 'Unable to save personal note.');
+    } finally {
+      setSavingWipStudentId(null);
+    }
+  };
+
+  const handleNotesCountChanged = useCallback(
+    (memberId: number, instructorNotesCount: number) => {
+      setPinnedStudents((prev) =>
+        prev.map((item) =>
+          item.id === memberId ? { ...item, instructor_notes_count: instructorNotesCount } : item
+        )
+      );
+      setReport((prev) => {
+        if (!prev) return prev;
+        return {
+          ...prev,
+          airframes: prev.airframes.map((af) => ({
+            ...af,
+            trainees: af.trainees.map((t) =>
+              t.id === memberId ? { ...t, instructor_notes_count: instructorNotesCount } : t
+            ),
+          })),
+          qualifications: prev.qualifications.map((q) => ({
+            ...q,
+            trainees: q.trainees.map((t) =>
+              t.id === memberId ? { ...t, instructor_notes_count: instructorNotesCount } : t
+            ),
+          })),
+          trainees: prev.trainees.map((m) =>
+            m.id === memberId ? { ...m, instructor_notes_count: instructorNotesCount } : m
+          ),
+        };
+      });
+    },
+    []
   );
 
   const hasInstructedAirframes = instructedSet.size > 0;
@@ -246,6 +378,7 @@ export const InstructorZoneView: React.FC = () => {
 
         const matchingTrainees = af.trainees.filter((t) => {
           if (!matchesGroupFilter(t.is_core, groupFilter)) return false;
+          if (pinnedOnly && !pinnedIdSet.has(t.id)) return false;
           if (airframeMatchesSelf) return true;
           const qualNames = t.tracked_qualifications.flatMap((q) => [q.code, q.name]);
           return traineeMatchesSearch(t, qualNames);
@@ -281,6 +414,8 @@ export const InstructorZoneView: React.FC = () => {
     report,
     selectedAirframeId,
     onlyMyAirframes,
+    pinnedOnly,
+    pinnedIdSet,
     instructedSet,
     normalizedSearch,
     groupFilter,
@@ -293,6 +428,7 @@ export const InstructorZoneView: React.FC = () => {
 
     return report.trainees.filter((member) => {
       if (!matchesGroupFilter(member.is_core, groupFilter)) return false;
+      if (pinnedOnly && !pinnedIdSet.has(member.id)) return false;
 
       if (selectedAirframeId !== 'all') {
         const hasSelectedAf = member.in_training_airframes.some(
@@ -320,6 +456,8 @@ export const InstructorZoneView: React.FC = () => {
     groupFilter,
     selectedAirframeId,
     onlyMyAirframes,
+    pinnedOnly,
+    pinnedIdSet,
     instructedSet,
     normalizedSearch,
     traineeMatchesSearch,
@@ -347,6 +485,7 @@ export const InstructorZoneView: React.FC = () => {
 
         const trainees = qual.trainees.filter((t) => {
           if (!matchesGroupFilter(t.is_core, groupFilter)) return false;
+          if (pinnedOnly && !pinnedIdSet.has(t.id)) return false;
           if (qualMatchesSelf) return true;
           return traineeMatchesSearch(t);
         });
@@ -362,11 +501,34 @@ export const InstructorZoneView: React.FC = () => {
     report,
     selectedAirframeId,
     onlyMyAirframes,
+    pinnedOnly,
+    pinnedIdSet,
     instructedSet,
     normalizedSearch,
     groupFilter,
     traineeMatchesSearch,
   ]);
+
+  const filteredTrackedStudents = useMemo<InstructorZonePinnedStudent[]>(() => {
+    const query = trackedSearch.trim().toLowerCase();
+    if (!query) return pinnedStudents;
+    return pinnedStudents.filter((student) => {
+      const haystack = [
+        student.callsign,
+        student.name,
+        student.squadron,
+        student.squadron_abbreviation,
+        student.timezone,
+        student.wip_note,
+        ...student.in_training_airframes.flatMap((af) => [af.name, af.abbreviation]),
+        ...student.tracked_qualifications.flatMap((q) => [q.code, q.name]),
+      ]
+        .filter(Boolean)
+        .join(' ')
+        .toLowerCase();
+      return haystack.includes(query);
+    });
+  }, [pinnedStudents, trackedSearch]);
 
   const clearanceBadges = useMemo(() => {
     const badges: Array<{ label: string; className: string }> = [];
@@ -464,6 +626,60 @@ export const InstructorZoneView: React.FC = () => {
 
   const summary = report?.summary;
 
+  const renderStudentActions = (student: InstructorZoneTraineeBase) => {
+    if (viewerUserId !== null && student.id === viewerUserId) {
+      return null;
+    }
+
+    const isPinned = pinnedIdSet.has(student.id);
+    const isBusy = Boolean(pinBusyIds[student.id]);
+    const notesCount = student.instructor_notes_count ?? 0;
+
+    return (
+      <div className="inline-flex items-center gap-1.5 shrink-0">
+        <button
+          type="button"
+          onClick={() =>
+            setNotesTarget({
+              id: student.id,
+              callsign: student.callsign,
+              avatar_url: student.avatar_url,
+            })
+          }
+          title="View or post instructor comments & notes"
+          className="px-2.5 py-1 rounded-lg bg-stone-950 hover:bg-stone-800 border border-stone-700 hover:border-teal-500/50 text-stone-200 hover:text-teal-300 text-[11px] font-semibold inline-flex items-center gap-1.5 transition-colors cursor-pointer"
+        >
+          <ChatText className="w-3.5 h-3.5 text-teal-400" />
+          <span>Notes</span>
+          {notesCount > 0 && (
+            <span className="px-1.5 py-0.2 rounded-full bg-teal-500/20 border border-teal-500/40 text-teal-300 text-[10px] font-mono font-bold tabular-nums">
+              {notesCount}
+            </span>
+          )}
+        </button>
+
+        <button
+          type="button"
+          disabled={isBusy}
+          onClick={() => void handleTogglePinStudent(student)}
+          title={isPinned ? 'Remove from Tracked Students' : 'Pin to Tracked Students'}
+          className={`px-2.5 py-1 rounded-lg border text-[11px] font-semibold inline-flex items-center gap-1 transition-colors cursor-pointer disabled:opacity-50 ${
+            isPinned
+              ? 'bg-amber-500/20 border-amber-500/50 text-amber-200 hover:bg-amber-500/30'
+              : 'bg-stone-950 border-stone-700 text-stone-300 hover:text-amber-300 hover:border-amber-500/40'
+          }`}
+        >
+          {isBusy ? (
+            <CircleNotch className="w-3.5 h-3.5 animate-spin text-amber-400" />
+          ) : (
+            <PushPin weight={isPinned ? 'fill' : 'regular'} className="w-3.5 h-3.5 text-amber-400" />
+          )}
+          <span>{isPinned ? 'Tracked' : 'Track'}</span>
+        </button>
+      </div>
+    );
+  };
+
   return (
     <div className="space-y-6 pb-12 w-full max-w-[2400px] mx-auto">
       <PageHeader
@@ -526,6 +742,28 @@ export const InstructorZoneView: React.FC = () => {
 
               <button
                 type="button"
+                onClick={() => setSubTab('tracked')}
+                className={`px-3.5 py-2 rounded-xl text-xs font-display font-bold flex items-center gap-2 transition-all cursor-pointer ${
+                  subTab === 'tracked'
+                    ? 'bg-amber-500 text-stone-950 shadow'
+                    : 'bg-stone-950/70 text-stone-400 hover:text-stone-200 border border-stone-800'
+                }`}
+              >
+                <PushPin weight={subTab === 'tracked' ? 'fill' : 'duotone'} className="w-4 h-4" />
+                <span>Tracked Students</span>
+                <span
+                  className={`px-1.5 py-0.2 rounded-full text-[10px] font-mono tabular-nums ${
+                    subTab === 'tracked'
+                      ? 'bg-stone-950/20 text-stone-950'
+                      : 'bg-stone-800 text-stone-300'
+                  }`}
+                >
+                  {pinnedStudents.length}
+                </span>
+              </button>
+
+              <button
+                type="button"
                 onClick={() => setSubTab('resources')}
                 className={`px-3.5 py-2 rounded-xl text-xs font-display font-bold flex items-center gap-2 transition-all cursor-pointer ${
                   subTab === 'resources'
@@ -548,7 +786,236 @@ export const InstructorZoneView: React.FC = () => {
         }
       />
 
-      {subTab === 'resources' ? (
+      {actionError && (
+        <div className="p-3.5 rounded-xl bg-rose-950/40 border border-rose-500/40 text-xs text-rose-200 flex items-center justify-between gap-2">
+          <div className="flex items-center gap-2">
+            <WarningCircle className="w-4 h-4 text-rose-400 shrink-0" />
+            <span>{actionError}</span>
+          </div>
+          <button
+            type="button"
+            onClick={() => setActionError(null)}
+            className="text-rose-300/80 hover:text-rose-200 text-[11px] cursor-pointer"
+          >
+            Dismiss
+          </button>
+        </div>
+      )}
+
+      {subTab === 'tracked' ? (
+        isLoading ? (
+          <div className="py-16 flex flex-col items-center justify-center gap-3 text-sm text-stone-400 rounded-2xl bg-stone-900/75 border border-stone-800">
+            <ArrowsClockwise className="w-6 h-6 text-amber-400 animate-spin" />
+            <span>Loading your Tracked Students...</span>
+          </div>
+        ) : (
+          <div className="space-y-4">
+            <div className="p-4 rounded-2xl bg-stone-900/90 border border-stone-800 flex flex-wrap items-center justify-between gap-3 shadow-lg">
+              <div className="space-y-0.5">
+                <h2 className="font-display font-bold text-sm text-stone-100 flex items-center gap-2">
+                  <PushPin weight="fill" className="w-4 h-4 text-amber-400" />
+                  <span>Personal Tracked Students</span>
+                </h2>
+                <p className="text-xs text-stone-400">
+                  Private instructor work-in-progress list. Pin students from the Training Demand Report, jot down personal focus notes, and post comments directly.
+                </p>
+              </div>
+
+              <div className="relative w-full sm:w-72">
+                <MagnifyingGlass className="w-4 h-4 text-stone-500 absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none" />
+                <input
+                  type="text"
+                  value={trackedSearch}
+                  onChange={(e) => setTrackedSearch(e.target.value)}
+                  placeholder="Filter tracked students or notes..."
+                  className="w-full pl-9 pr-8 py-2 rounded-xl bg-stone-950 border border-stone-800 text-stone-200 text-xs placeholder:text-stone-500 focus:outline-none focus:border-amber-500/60"
+                />
+                {trackedSearch && (
+                  <button
+                    type="button"
+                    onClick={() => setTrackedSearch('')}
+                    className="absolute right-2.5 top-1/2 -translate-y-1/2 text-stone-500 hover:text-stone-300 cursor-pointer"
+                  >
+                    <X className="w-3.5 h-3.5" />
+                  </button>
+                )}
+              </div>
+            </div>
+
+            {pinnedStudents.length === 0 ? (
+              <div className="p-10 rounded-2xl bg-stone-900/75 border border-dashed border-stone-800 text-center space-y-3">
+                <PushPin className="w-9 h-9 text-amber-400/70 mx-auto" />
+                <div className="space-y-1">
+                  <h3 className="font-display font-bold text-sm text-stone-200">
+                    No Tracked Students Yet
+                  </h3>
+                  <p className="text-xs text-stone-400 max-w-md mx-auto">
+                    Use the <span className="text-amber-300 font-semibold">Track</span> button on any trainee row in the Training Demand Report to pin them to your personal Tracked Students list.
+                  </p>
+                </div>
+                <button
+                  type="button"
+                  onClick={() => setSubTab('report')}
+                  className="px-4 py-2 rounded-xl bg-amber-500 hover:bg-amber-400 text-stone-950 text-xs font-display font-bold cursor-pointer"
+                >
+                  Browse Training Demand Report
+                </button>
+              </div>
+            ) : filteredTrackedStudents.length === 0 ? (
+              <div className="p-10 rounded-2xl bg-stone-900/75 border border-stone-800 text-center space-y-1.5">
+                <h3 className="font-display font-bold text-sm text-stone-200">
+                  No Tracked Students Match &ldquo;{trackedSearch}&rdquo;
+                </h3>
+                <p className="text-xs text-stone-400">Try clearing the filter above.</p>
+              </div>
+            ) : (
+              <div className="space-y-3">
+                {filteredTrackedStudents.map((student) => {
+                  const isEditingWip = editingWipStudentId === student.id;
+                  const isSavingWip = savingWipStudentId === student.id;
+
+                  return (
+                    <div
+                      key={`tracked-${student.id}`}
+                      className="rounded-2xl bg-stone-900/90 border border-stone-800 hover:border-amber-500/35 p-4 sm:p-5 space-y-3.5 shadow-lg transition-colors"
+                    >
+                      <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-3">
+                        <TraineeIdentityCell member={student} onSelect={openRosterMember} />
+
+                        <div className="flex flex-wrap items-center gap-2 lg:justify-end">
+                          {student.pinned_at && (
+                            <span className="text-[11px] text-stone-400 tabular-nums">
+                              Tracked {formatShortDate(student.pinned_at)}
+                            </span>
+                          )}
+
+                          <button
+                            type="button"
+                            onClick={() => openRosterMember(student.id)}
+                            className="px-2.5 py-1 rounded-lg bg-stone-950 hover:bg-stone-800 border border-stone-700 text-stone-300 hover:text-amber-300 text-[11px] font-semibold inline-flex items-center gap-1 cursor-pointer"
+                          >
+                            <span>Profile</span>
+                            <ArrowSquareOut className="w-3.5 h-3.5" />
+                          </button>
+
+                          {renderStudentActions(student)}
+                        </div>
+                      </div>
+
+                      {/* Training Context Badges */}
+                      <div className="flex flex-wrap items-center gap-1.5">
+                        {student.in_training_airframes.length === 0 &&
+                        student.tracked_qualifications.length === 0 ? (
+                          <span className="text-xs text-stone-500 italic">
+                            No active in-training airframes or syllabi
+                          </span>
+                        ) : (
+                          <>
+                            {student.in_training_airframes.map((af) => (
+                              <span
+                                key={`tracked-${student.id}-af-${af.airframe_id}`}
+                                className={`inline-flex items-center gap-1 px-2.5 py-1 rounded-lg border text-xs font-semibold ${
+                                  af.is_primary
+                                    ? 'bg-amber-500/15 border-amber-500/40 text-amber-200'
+                                    : 'bg-stone-950 border-stone-700 text-stone-200'
+                                }`}
+                              >
+                                <AirplaneTilt className="w-3.5 h-3.5 text-amber-400" />
+                                <span>{af.name}</span>
+                              </span>
+                            ))}
+                            {student.tracked_qualifications.map((q) => (
+                              <span
+                                key={`tracked-${student.id}-q-${q.certificate_id}`}
+                                title={q.name}
+                                className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg bg-sky-500/15 border border-sky-500/35 text-sky-200 text-xs font-semibold"
+                              >
+                                <Certificate className="w-3.5 h-3.5 text-sky-400" />
+                                <span className="font-mono">{q.code}</span>
+                              </span>
+                            ))}
+                          </>
+                        )}
+                      </div>
+
+                      {/* Personal WIP Focus Note */}
+                      <div className="rounded-xl bg-stone-950/75 border border-stone-800/90 p-3">
+                        {isEditingWip ? (
+                          <div className="space-y-2">
+                            <div className="flex items-center justify-between text-[11px] text-stone-400">
+                              <span className="font-semibold uppercase tracking-wider text-amber-400">
+                                Personal Focus Note (Only visible to you)
+                              </span>
+                              <span className="font-mono">{editingWipNote.length}/280</span>
+                            </div>
+                            <input
+                              type="text"
+                              value={editingWipNote}
+                              onChange={(e) => setEditingWipNote(e.target.value)}
+                              maxLength={280}
+                              placeholder="e.g. Needs Case I pattern debrief and AAR practice..."
+                              className="w-full px-3 py-1.5 rounded-lg bg-stone-900 border border-stone-700 focus:border-amber-500/60 focus:outline-none text-xs text-stone-100 placeholder:text-stone-500"
+                              autoFocus
+                            />
+                            <div className="flex items-center justify-end gap-2">
+                              <button
+                                type="button"
+                                onClick={() => {
+                                  setEditingWipStudentId(null);
+                                  setEditingWipNote('');
+                                }}
+                                disabled={isSavingWip}
+                                className="px-3 py-1 rounded-lg bg-stone-900 border border-stone-700 text-stone-300 text-xs font-semibold cursor-pointer"
+                              >
+                                Cancel
+                              </button>
+                              <button
+                                type="button"
+                                disabled={isSavingWip}
+                                onClick={() => void handleSaveWipNote(student.id)}
+                                className="px-3 py-1 rounded-lg bg-amber-500 hover:bg-amber-400 text-stone-950 text-xs font-display font-bold inline-flex items-center gap-1 cursor-pointer disabled:opacity-50"
+                              >
+                                {isSavingWip && <CircleNotch className="w-3.5 h-3.5 animate-spin" />}
+                                <span>Save Note</span>
+                              </button>
+                            </div>
+                          </div>
+                        ) : (
+                          <div className="flex items-start justify-between gap-3">
+                            <div className="min-w-0 space-y-0.5">
+                              <span className="text-[10px] font-semibold uppercase tracking-wider text-stone-500 block">
+                                Personal Focus Note
+                              </span>
+                              {student.wip_note ? (
+                                <p className="text-xs text-stone-200 leading-relaxed">
+                                  {student.wip_note}
+                                </p>
+                              ) : (
+                                <p className="text-xs text-stone-500 italic">
+                                  No focus note yet — jot down what to cover next with {student.callsign}.
+                                </p>
+                              )}
+                            </div>
+
+                            <button
+                              type="button"
+                              onClick={() => handleStartEditWipNote(student)}
+                              className="px-2.5 py-1 rounded-lg bg-stone-900 hover:bg-stone-800 border border-stone-700 text-stone-300 hover:text-amber-300 text-[11px] font-semibold inline-flex items-center gap-1 shrink-0 cursor-pointer"
+                            >
+                              <PencilSimple className="w-3.5 h-3.5" />
+                              <span>{student.wip_note ? 'Edit' : 'Add Note'}</span>
+                            </button>
+                          </div>
+                        )}
+                      </div>
+                    </div>
+                  );
+                })}
+              </div>
+            )}
+          </div>
+        )
+      ) : subTab === 'resources' ? (
         <div className="space-y-6">
           <div className="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-3 gap-4">
             <button
@@ -919,6 +1386,20 @@ export const InstructorZoneView: React.FC = () => {
                 </button>
               )}
 
+              <button
+                type="button"
+                title="Show only students pinned to your Tracked Students list"
+                onClick={() => setPinnedOnly((prev) => !prev)}
+                className={`px-3 py-1.5 rounded-xl border text-xs font-semibold inline-flex items-center gap-1.5 transition-colors cursor-pointer ${
+                  pinnedOnly
+                    ? 'bg-amber-500/20 border-amber-500/50 text-amber-200'
+                    : 'bg-stone-950 border-stone-800 text-stone-400 hover:text-stone-200'
+                }`}
+              >
+                <PushPin weight={pinnedOnly ? 'fill' : 'regular'} className="w-3.5 h-3.5" />
+                <span>Tracked Only</span>
+              </button>
+
               {viewMode === 'by_airframe' && (
                 <label className="inline-flex items-center gap-2 px-3 py-1.5 rounded-xl bg-stone-950 border border-stone-800 text-xs text-stone-300 cursor-pointer select-none">
                   <input
@@ -1108,6 +1589,8 @@ export const InstructorZoneView: React.FC = () => {
                                         Since {formatShortDate(trainee.started_at)}
                                       </span>
                                     )}
+
+                                    {renderStudentActions(trainee)}
                                   </div>
                                 </div>
                               ))}
@@ -1142,6 +1625,7 @@ export const InstructorZoneView: React.FC = () => {
                         <th className="py-3 px-4">Member</th>
                         <th className="py-3 px-4">In-Training Airframes</th>
                         <th className="py-3 px-4">Tracked Qualifications</th>
+                        <th className="py-3 px-4 text-right">Actions</th>
                       </tr>
                     </thead>
                     <tbody className="divide-y divide-stone-800/70">
@@ -1197,6 +1681,11 @@ export const InstructorZoneView: React.FC = () => {
                               </div>
                             )}
                           </td>
+                          <td className="py-3.5 px-4 align-top text-right">
+                            <div className="flex justify-end">
+                              {renderStudentActions(member)}
+                            </div>
+                          </td>
                         </tr>
                       ))}
                     </tbody>
@@ -1251,10 +1740,11 @@ export const InstructorZoneView: React.FC = () => {
                           className="p-3.5 sm:px-5 flex flex-col sm:flex-row sm:items-center justify-between gap-3"
                         >
                           <TraineeIdentityCell member={trainee} onSelect={openRosterMember} />
-                          <div className="flex items-center gap-2 text-xs text-stone-400 shrink-0">
+                          <div className="flex flex-wrap items-center gap-2.5 text-xs text-stone-400 shrink-0">
                             {trainee.started_at && (
                               <span>Pinned {formatShortDate(trainee.started_at)}</span>
                             )}
+                            {renderStudentActions(trainee)}
                           </div>
                         </div>
                       ))}
@@ -1266,6 +1756,14 @@ export const InstructorZoneView: React.FC = () => {
           )}
         </>
       )}
+
+      <InstructorStudentNotesModal
+        isOpen={Boolean(notesTarget)}
+        student={notesTarget}
+        onClose={() => setNotesTarget(null)}
+        onOpenProfile={openRosterMember}
+        onNotesCountChanged={handleNotesCountChanged}
+      />
     </div>
   );
 };

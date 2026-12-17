@@ -110,7 +110,6 @@ async function main() {
   const logoUrl = (
     process.env.CDN_LOGO_URL || 'https://cdn.globaltaskforceoverlord.org/GTFO-Logo.png'
   ).trim();
-  const roleId = (process.env.DISCORD_TESTERS_ROLE_ID || '').trim().replace(/\D/g, '');
   const releaseUrl = `https://github.com/${repo}/releases/tag/${tag}`;
 
   const fields = [];
@@ -148,16 +147,10 @@ async function main() {
   const payload = {
     username: 'GTFO Companion Release',
     avatar_url: logoUrl,
-    ...(roleId
-      ? {
-          content: isRequired
-            ? `<@&${roleId}> **REQUIRED UPDATE:** **GTFO Companion App v${version}** is live and required to continue using the app!`
-            : `<@&${roleId}> New **GTFO Companion App v${version}** build is live and ready for testing!`,
-          allowed_mentions: { roles: [roleId] },
-        }
-      : {
-          allowed_mentions: { parse: [] },
-        }),
+    content: isRequired
+      ? `**REQUIRED UPDATE:** **GTFO Companion App v${version}** is live and required to continue using the app!`
+      : `New **GTFO Companion App v${version}** build is live and ready for testing!`,
+    allowed_mentions: { parse: [] },
     embeds: [
       {
         author: {

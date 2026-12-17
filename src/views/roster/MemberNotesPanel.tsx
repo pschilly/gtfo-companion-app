@@ -63,6 +63,7 @@ const DEFAULT_COUNTS: MemberNotesCounts = {
   administrative: 0,
   leadership: 0,
   instructor: 0,
+  instructor_note: 0,
   kudos: 0,
   pinned: 0,
   pending_review: 0,
@@ -105,6 +106,14 @@ const CATEGORY_META: Record<
     badgeClass: 'bg-sky-500/15 border-sky-500/35 text-sky-300',
     visibilityClass: 'bg-sky-950/70 border-sky-500/40 text-sky-200',
     icon: <GraduationCap weight="duotone" className="w-3.5 h-3.5" />,
+  },
+  instructor_note: {
+    label: 'Instructor Note',
+    visibilityBadge: 'Private (Instructor)',
+    visibilityDesc: 'Visible to Instructors, Squadron Leadership & Council. Never visible to the subject member.',
+    badgeClass: 'bg-teal-500/15 border-teal-500/35 text-teal-300',
+    visibilityClass: 'bg-teal-950/70 border-teal-500/40 text-teal-200',
+    icon: <NotePencil weight="duotone" className="w-3.5 h-3.5" />,
   },
   kudos: {
     label: 'Bravo Zulu',
@@ -207,7 +216,10 @@ export const MemberNotesPanel: React.FC<MemberNotesPanelProps> = ({
       const cats: MemberNoteCategory[] = [];
       if (mn.can_create_admin_note) cats.push('administrative');
       if (mn.can_create_leadership_note) cats.push('leadership');
-      if (mn.can_create_instructor_note) cats.push('instructor');
+      if (mn.can_create_instructor_note) {
+        cats.push('instructor');
+        cats.push('instructor_note');
+      }
       if (mn.can_nominate_kudos) cats.push('kudos');
       return {
         ...mn,
@@ -230,7 +242,10 @@ export const MemberNotesPanel: React.FC<MemberNotesPanelProps> = ({
     const cats: MemberNoteCategory[] = [];
     if (mn.can_create_admin_note) cats.push('administrative');
     if (mn.can_create_leadership_note) cats.push('leadership');
-    if (mn.can_create_instructor_note) cats.push('instructor');
+    if (mn.can_create_instructor_note) {
+      cats.push('instructor');
+      cats.push('instructor_note');
+    }
     if (mn.can_nominate_kudos) cats.push('kudos');
 
     return {
@@ -254,7 +269,8 @@ export const MemberNotesPanel: React.FC<MemberNotesPanelProps> = ({
     if (
       (categoryFilter === 'administrative' && !effectiveSubjectPerms.can_view_admin_notes) ||
       (categoryFilter === 'leadership' && !effectiveSubjectPerms.can_view_leadership_notes) ||
-      (categoryFilter === 'instructor' && !effectiveSubjectPerms.can_view_instructor_notes)
+      ((categoryFilter === 'instructor' || categoryFilter === 'instructor_note') &&
+        !effectiveSubjectPerms.can_view_instructor_notes)
     ) {
       setCategoryFilter('all');
     }
@@ -274,7 +290,12 @@ export const MemberNotesPanel: React.FC<MemberNotesPanelProps> = ({
       pills.push({ id: 'leadership', label: 'Leadership', count: counts.leadership });
     }
     if (effectiveSubjectPerms?.can_view_instructor_notes) {
-      pills.push({ id: 'instructor', label: 'Instructor', count: counts.instructor });
+      pills.push({ id: 'instructor', label: 'Instructor Eval', count: counts.instructor });
+      pills.push({
+        id: 'instructor_note',
+        label: 'Instructor Notes',
+        count: counts.instructor_note,
+      });
     }
     pills.push({ id: 'kudos', label: 'Bravo Zulu', count: counts.kudos });
     return pills;
@@ -309,6 +330,15 @@ export const MemberNotesPanel: React.FC<MemberNotesPanelProps> = ({
       return true;
     });
   }, [effectiveSubjectPerms, isDevOverrideActive, notes]);
+
+  const editableCategories = useMemo<MemberNoteCategory[]>(() => {
+    if (!editingNote) return allowedCategories;
+    if (editingNote.category === 'kudos') return [];
+    const privateCats = allowedCategories.filter((cat) => cat !== 'kudos');
+    return privateCats.includes(editingNote.category)
+      ? privateCats
+      : [editingNote.category, ...privateCats];
+  }, [allowedCategories, editingNote]);
 
   const openCreateModal = () => {
     const defaultCat =
@@ -353,6 +383,7 @@ export const MemberNotesPanel: React.FC<MemberNotesPanelProps> = ({
           baseUrl,
           editingNote.id,
           {
+            category: formCategory !== editingNote.category ? formCategory : undefined,
             title: formTitle.trim() || null,
             body: formBody.trim(),
             is_pinned: formPinned,
@@ -360,7 +391,7 @@ export const MemberNotesPanel: React.FC<MemberNotesPanelProps> = ({
           userSession?.accessToken
         );
         setFeedbackMessage('Note updated.');
-        addLog('info', 'PORTAL', `Updated ${editingNote.category} note #${editingNote.id} for ${memberCallsign}.`);
+        addLog('info', 'PORTAL', `Updated ${formCategory} note #${editingNote.id} for ${memberCallsign}.`);
       } else {
         const res = await createMemberNote(
           baseUrl,
@@ -914,7 +945,7 @@ export const MemberNotesPanel: React.FC<MemberNotesPanelProps> = ({
             </div>
           )}
 
-          {!editingNote && (
+          {(!editingNote || editableCategories.length > 1) && (
             <div className="space-y-1.5">
               <label className="block text-xs font-semibold uppercase tracking-wider text-stone-300">
                 Category &amp; Visibility
@@ -924,7 +955,7 @@ export const MemberNotesPanel: React.FC<MemberNotesPanelProps> = ({
                 onChange={(e) => setFormCategory(e.target.value as MemberNoteCategory)}
                 className="w-full px-3 py-2 rounded-xl bg-stone-950 border border-stone-800 focus:border-amber-500/60 focus:outline-none text-sm text-stone-100"
               >
-                {allowedCategories.map((cat) => (
+                {editableCategories.map((cat) => (
                   <option key={cat} value={cat}>
                     {CATEGORY_META[cat].label} — {CATEGORY_META[cat].visibilityBadge}
                   </option>

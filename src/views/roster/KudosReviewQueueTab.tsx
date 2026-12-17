@@ -283,6 +283,7 @@ export const KudosReviewQueueTab: React.FC<KudosReviewQueueTabProps> = ({ onOpen
                 <option value="all">All Categories</option>
                 <option value="kudos">Bravo Zulu</option>
                 <option value="instructor">Instructor Evaluation</option>
+                <option value="instructor_note">Instructor Note</option>
                 <option value="leadership">Leadership</option>
                 <option value="administrative">Administrative</option>
               </select>

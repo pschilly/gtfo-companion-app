@@ -15,6 +15,7 @@ export interface CreateMemberNotePayload {
 }
 
 export interface UpdateMemberNotePayload {
+  category?: MemberNoteCategory;
   title?: string | null;
   body?: string;
   is_pinned?: boolean;

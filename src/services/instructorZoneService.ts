@@ -4,6 +4,7 @@ import {
   InstructorZoneAirframeTrainee,
   InstructorZoneInstructor,
   InstructorZoneMemberRow,
+  InstructorZonePinnedStudent,
   InstructorZoneQualificationItem,
   InstructorZoneQualificationTrainee,
   InstructorZoneReportResponse,
@@ -26,6 +27,17 @@ function normalizeTraineeBase<T extends InstructorZoneTraineeBase>(item: T): T {
   };
 }
 
+function normalizeMemberRow<T extends InstructorZoneMemberRow>(member: T): T {
+  return {
+    ...normalizeTraineeBase(member),
+    in_training_airframes: (member.in_training_airframes || []).map((af) => ({
+      ...af,
+      image_url: normalizeOptionalCdnUrl(af.image_url),
+    })),
+    tracked_qualifications: member.tracked_qualifications || [],
+  };
+}
+
 function normalizeInstructor(item: InstructorZoneInstructor): InstructorZoneInstructor {
   return {
     ...item,
@@ -35,7 +47,7 @@ function normalizeInstructor(item: InstructorZoneInstructor): InstructorZoneInst
 
 /**
  * Fetch the S3 Instructor Zone training demand report (in-training airframes,
- * interested pilots, endorsed instructors, and tracked qualifications).
+ * interested pilots, endorsed instructors, tracked qualifications, and pinned Tracked Students).
  */
 export async function fetchInstructorZoneReport(
   baseUrl: string,
@@ -67,19 +79,81 @@ export async function fetchInstructorZoneReport(
     })
   );
 
-  const trainees: InstructorZoneMemberRow[] = (res.trainees || []).map((member) => ({
-    ...normalizeTraineeBase(member),
-    in_training_airframes: (member.in_training_airframes || []).map((af) => ({
-      ...af,
-      image_url: normalizeOptionalCdnUrl(af.image_url),
-    })),
-    tracked_qualifications: member.tracked_qualifications || [],
-  }));
+  const trainees: InstructorZoneMemberRow[] = (res.trainees || []).map((member) =>
+    normalizeMemberRow(member)
+  );
+
+  const pinned_students: InstructorZonePinnedStudent[] = (res.pinned_students || []).map((pin) =>
+    normalizeMemberRow(pin)
+  );
 
   return {
     ...res,
     airframes,
     qualifications,
     trainees,
+    pinned_students,
+    pinned_student_ids: res.pinned_student_ids || pinned_students.map((p) => p.id),
   };
+}
+
+/**
+ * Pin a student to the authenticated instructor's Tracked Students list.
+ */
+export async function pinInstructorZoneStudent(
+  baseUrl: string,
+  studentId: number,
+  note?: string | null,
+  token?: string
+): Promise<{ success: boolean; pinned: boolean; pin: InstructorZonePinnedStudent }> {
+  const cleanBase = normalizeCompanionBaseUrl(baseUrl);
+  const body = note !== undefined ? { note } : {};
+  const res = await sendPortalApiRequest<{
+    success: boolean;
+    pinned: boolean;
+    pin: InstructorZonePinnedStudent;
+  }>(`${cleanBase}/instructor-zone/pins/${studentId}`, 'POST', body, token);
+
+  return {
+    ...res,
+    pin: normalizeMemberRow(res.pin),
+  };
+}
+
+/**
+ * Update the personal focus note for a student on the instructor's Tracked Students list.
+ */
+export async function updateInstructorZonePinNote(
+  baseUrl: string,
+  studentId: number,
+  note: string | null,
+  token?: string
+): Promise<{ success: boolean; pin: InstructorZonePinnedStudent }> {
+  const cleanBase = normalizeCompanionBaseUrl(baseUrl);
+  const res = await sendPortalApiRequest<{
+    success: boolean;
+    pin: InstructorZonePinnedStudent;
+  }>(`${cleanBase}/instructor-zone/pins/${studentId}`, 'PATCH', { note }, token);
+
+  return {
+    ...res,
+    pin: normalizeMemberRow(res.pin),
+  };
+}
+
+/**
+ * Remove a student from the authenticated instructor's Tracked Students list.
+ */
+export async function unpinInstructorZoneStudent(
+  baseUrl: string,
+  studentId: number,
+  token?: string
+): Promise<{ success: boolean; pinned: boolean; student_id: number }> {
+  const cleanBase = normalizeCompanionBaseUrl(baseUrl);
+  return await sendPortalApiRequest<{ success: boolean; pinned: boolean; student_id: number }>(
+    `${cleanBase}/instructor-zone/pins/${studentId}`,
+    'DELETE',
+    undefined,
+    token
+  );
 }

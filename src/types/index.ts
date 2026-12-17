@@ -406,7 +406,12 @@ export interface TransferRequestActionResponse {
   note?: string;
 }
 
-export type MemberNoteCategory = 'administrative' | 'leadership' | 'instructor' | 'kudos';
+export type MemberNoteCategory =
+  | 'administrative'
+  | 'leadership'
+  | 'instructor'
+  | 'instructor_note'
+  | 'kudos';
 
 export type MemberNoteVisibility =
   | 'private_admin'
@@ -487,6 +492,7 @@ export interface MemberNotesCounts {
   administrative: number;
   leadership: number;
   instructor: number;
+  instructor_note: number;
   kudos: number;
   pinned: number;
   pending_review: number;
@@ -4149,7 +4155,7 @@ export interface DcsServerDetailResponse {
   fetched_at: string;
 }
 
-export type InstructorZoneSubTab = 'report' | 'resources';
+export type InstructorZoneSubTab = 'report' | 'tracked' | 'resources';
 
 export interface InstructorZoneViewerContext {
   user_id: number;
@@ -4170,6 +4176,7 @@ export interface InstructorZoneSummary {
   total_tracked_qualifications: number;
   total_unique_trainees: number;
   airframes_needing_instructors: number;
+  pinned_students_count?: number;
 }
 
 export interface InstructorZoneInstructor {
@@ -4210,6 +4217,7 @@ export interface InstructorZoneTraineeBase {
   timezone: string | null;
   enlisted_at: string | null;
   qualified_airframes_count: number;
+  instructor_notes_count?: number;
 }
 
 export interface InstructorZoneAirframeTrainee extends InstructorZoneTraineeBase {
@@ -4268,6 +4276,11 @@ export interface InstructorZoneMemberRow extends InstructorZoneTraineeBase {
   tracked_qualifications: InstructorZoneTrackedQualificationRef[];
 }
 
+export interface InstructorZonePinnedStudent extends InstructorZoneMemberRow {
+  pinned_at: string | null;
+  wip_note: string | null;
+}
+
 export interface InstructorZoneReportResponse {
   success: boolean;
   generated_at: string;
@@ -4276,6 +4289,8 @@ export interface InstructorZoneReportResponse {
   airframes: InstructorZoneAirframeItem[];
   qualifications: InstructorZoneQualificationItem[];
   trainees: InstructorZoneMemberRow[];
+  pinned_students?: InstructorZonePinnedStudent[];
+  pinned_student_ids?: number[];
 }
 
 

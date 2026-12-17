@@ -2,6 +2,16 @@
 
 All notable changes to the GTFO Companion App are documented in this file.
 
+## [0.0.47] - 2026-12-17
+- **Instructor Zone: Tracked Students**:
+  - Added a personal **Tracked Students** list so instructors can pin students, with a private per-student focus note, a **Tracked Only** report filter, and **Track / Tracked** toggles on every trainee row.
+  - Added a **Notes** button on every trainee row that opens a quick-comment window to read and post instructor notes and evaluations without leaving the Instructor Zone.
+- **Instructor Note Category**:
+  - Added a new private **Instructor Note** note category alongside **Instructor Evaluation**.
+  - Private notes can now be re-categorised from the edit window (within your clearance); Bravo Zulu notes remain locked.
+- **Release Notifications**:
+  - New-build Discord notifications no longer ping the testers role.
+
 ## [0.0.46] - 2026-12-17
 - **LIVE / BETA Release Channels**:
   - Added a role-gated **Release Channel** switcher (`LIVE` / `BETA`) in **Settings → Application Updates**, visible only to Discord accounts holding the Beta Tester role.
