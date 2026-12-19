@@ -1,5 +1,6 @@
 import {
   CampaignMapAirbaseWeatherReport,
+  CampaignMapCmdsPreset,
   CampaignMapFlightPlanBrief,
   CampaignMapIsrRequest,
   CampaignMapIsrTarget,
@@ -474,6 +475,60 @@ export async function deleteLoadoutPreset(
   });
 
   const res = await sendPortalApiRequest<{ presets?: CampaignMapLoadoutPreset[] }>(
+    endpoint,
+    'DELETE',
+    undefined,
+    options.token || undefined
+  );
+
+  return res?.presets || [];
+}
+
+/**
+ * POST /api/v1/companion/cmds-presets
+ */
+export async function saveCmdsPreset(
+  baseUrl: string,
+  payload: {
+    name: string;
+    description?: string;
+    airframe_id?: number | null;
+    airframe_key?: string;
+    scope: 'personal' | 'airframe';
+    config: Record<string, unknown>;
+  },
+  options: CampaignMapAuthOptions = {}
+): Promise<CampaignMapCmdsPreset[]> {
+  const cleanBase = normalizeCompanionBaseUrl(baseUrl);
+  const endpoint = `${cleanBase}/cmds-presets`;
+
+  const res = await sendPortalApiRequest<{ presets?: CampaignMapCmdsPreset[] }>(
+    endpoint,
+    'POST',
+    {
+      ...payload,
+      discord_id: options.discordId || undefined,
+    },
+    options.token || undefined
+  );
+
+  return res?.presets || [];
+}
+
+/**
+ * DELETE /api/v1/companion/cmds-presets/{preset}
+ */
+export async function deleteCmdsPreset(
+  baseUrl: string,
+  presetId: number,
+  options: CampaignMapAuthOptions = {}
+): Promise<CampaignMapCmdsPreset[]> {
+  const cleanBase = normalizeCompanionBaseUrl(baseUrl);
+  const endpoint = appendQuery(`${cleanBase}/cmds-presets/${presetId}`, {
+    discord_id: options.discordId || undefined,
+  });
+
+  const res = await sendPortalApiRequest<{ presets?: CampaignMapCmdsPreset[] }>(
     endpoint,
     'DELETE',
     undefined,

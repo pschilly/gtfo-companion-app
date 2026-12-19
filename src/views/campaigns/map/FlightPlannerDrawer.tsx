@@ -56,6 +56,7 @@ import {
 } from '../../../services/flightPlanService';
 import {
   CampaignMapAirframeCatalogItem,
+  CampaignMapCmdsPreset,
   CampaignMapLoadoutPreset,
   CampaignMapPayload,
   CampaignMapProcedure,
@@ -118,6 +119,7 @@ export interface FlightPlannerDrawerProps {
   onMutatePlan: (updater: (prev: FlightPlanDetail) => FlightPlanDetail) => void;
   onFlightPlansListChange: (nextList: CampaignMapPayload['flightPlans']) => void;
   onLoadoutPresetsChange: (presets: CampaignMapLoadoutPreset[]) => void;
+  onCmdsPresetsChange: (presets: CampaignMapCmdsPreset[]) => void;
   onSelectFlightPlan: (flightPlanId: number) => Promise<void> | void;
   unit: 'nm' | 'km';
   activeSequence: number;
@@ -170,6 +172,7 @@ export const FlightPlannerDrawer: React.FC<FlightPlannerDrawerProps> = ({
   onMutatePlan,
   onFlightPlansListChange,
   onLoadoutPresetsChange,
+  onCmdsPresetsChange,
   onSelectFlightPlan,
   unit,
   activeSequence,
@@ -2073,6 +2076,12 @@ export const FlightPlannerDrawer: React.FC<FlightPlannerDrawerProps> = ({
                   plan={activePlan}
                   selectedAirframe={selectedAirframe}
                   canEdit={canEdit}
+                  apiBaseUrl={baseUrl}
+                  discordId={discordId}
+                  token={authToken}
+                  cmdsPresets={mapData.cmdsPresets || []}
+                  canManageSharedPresets={Boolean(mapData.permissions?.canManageSharedCmdsPresets)}
+                  onCmdsPresetsChange={onCmdsPresetsChange}
                   onMutatePlan={onMutatePlan}
                   onNotify={onNotify}
                 />

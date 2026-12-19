@@ -5,24 +5,32 @@ import {
   Buildings,
   Copy,
   DotsSixVertical,
+  FloppyDisk,
   Gauge,
+  Lightning,
   ShieldCheck,
   ShieldWarning,
+  Trash,
   WarningCircle,
+  X,
 } from '@phosphor-icons/react';
 import {
+  deleteCmdsPreset,
   pullCampaignAirfieldComms,
   pullCampaignDefaultComms,
   pullCampaignDefaultMids,
+  saveCmdsPreset,
 } from '../../../../services/campaignMapService';
 import {
   CampaignMapAirframeCatalogItem,
+  CampaignMapCmdsPreset,
   CampaignMapPayload,
   FlightPlanCommsEntry,
   FlightPlanDetail,
 } from '../../../../types';
 import {
   getDefaultCmdsConfig,
+  getAirframeKey,
   getRadioBandsSummary,
   isF14BUAirframe,
   isF16Airframe,
@@ -677,6 +685,12 @@ interface CmdsTabProps {
   plan: FlightPlanDetail;
   selectedAirframe: CampaignMapAirframeCatalogItem | null;
   canEdit: boolean;
+  apiBaseUrl: string;
+  discordId?: string | null;
+  token?: string | null;
+  cmdsPresets: CampaignMapCmdsPreset[];
+  canManageSharedPresets: boolean;
+  onCmdsPresetsChange: (presets: CampaignMapCmdsPreset[]) => void;
   onMutatePlan: (updater: (prev: FlightPlanDetail) => FlightPlanDetail) => void;
   onNotify: (level: 'info' | 'success' | 'warning' | 'error', msg: string) => void;
 }
@@ -685,6 +699,12 @@ export const CmdsTab: React.FC<CmdsTabProps> = ({
   plan,
   selectedAirframe,
   canEdit,
+  apiBaseUrl,
+  discordId,
+  token,
+  cmdsPresets,
+  canManageSharedPresets,
+  onCmdsPresetsChange,
   onMutatePlan,
   onNotify,
 }) => {
@@ -700,6 +720,144 @@ export const CmdsTab: React.FC<CmdsTabProps> = ({
   const [activeProg, setActiveProg] = useState<string>(progKeys[0] || 'MAN1');
 
   const resolvedActiveProg = progKeys.includes(activeProg) ? activeProg : progKeys[0] || '';
+
+  const afKey = useMemo(
+    () => getAirframeKey(selectedAirframe || plan.airframe),
+    [selectedAirframe, plan.airframe]
+  );
+
+  const [showLoadPresetModal, setShowLoadPresetModal] = useState(false);
+  const [showSavePresetModal, setShowSavePresetModal] = useState(false);
+  const [newPresetName, setNewPresetName] = useState('');
+  const [newPresetDesc, setNewPresetDesc] = useState('');
+  const [newPresetScope, setNewPresetScope] = useState<'personal' | 'airframe'>('personal');
+  const [isSavingPreset, setIsSavingPreset] = useState(false);
+  const [deleteTarget, setDeleteTarget] = useState<CampaignMapCmdsPreset | null>(null);
+
+  const filteredCmdsPresets = useMemo(() => {
+    return (cmdsPresets || []).filter((p) => {
+      if (afKey && p.airframe_key && p.airframe_key.toLowerCase() === afKey.toLowerCase()) {
+        return true;
+      }
+      if (plan.airframe_id && p.airframe_id && Number(p.airframe_id) === Number(plan.airframe_id)) {
+        return true;
+      }
+      return !p.airframe_key && !p.airframe_id;
+    });
+  }, [cmdsPresets, afKey, plan.airframe_id]);
+
+  const personalCmdsPresets = useMemo(
+    () => filteredCmdsPresets.filter((p) => p.scope === 'personal'),
+    [filteredCmdsPresets]
+  );
+  const sharedCmdsPresets = useMemo(
+    () => filteredCmdsPresets.filter((p) => p.scope === 'airframe'),
+    [filteredCmdsPresets]
+  );
+
+  const handleApplyCmdsPreset = (preset: CampaignMapCmdsPreset) => {
+    const applied = JSON.parse(JSON.stringify(preset.config || {})) as Record<string, any>;
+    onMutatePlan((p) => ({ ...p, cmds_settings: applied }));
+    const keys = Object.keys(applied?.programs || {});
+    if (keys.length > 0) setActiveProg(keys[0]);
+    setShowLoadPresetModal(false);
+    onNotify('success', `Applied CMDS preset '${preset.name}'.`);
+  };
+
+  const handleSaveCmdsPreset = async () => {
+    if (!newPresetName.trim()) {
+      onNotify('warning', 'Please enter a preset name');
+      return;
+    }
+    setIsSavingPreset(true);
+    try {
+      const next = await saveCmdsPreset(
+        apiBaseUrl,
+        {
+          name: newPresetName.trim(),
+          description: newPresetDesc.trim() || undefined,
+          airframe_id: plan.airframe_id,
+          airframe_key: afKey || 'GENERIC',
+          scope: canManageSharedPresets ? newPresetScope : 'personal',
+          config: JSON.parse(JSON.stringify(cmds || {})),
+        },
+        { discordId, token }
+      );
+      onCmdsPresetsChange(next);
+      setShowSavePresetModal(false);
+      setNewPresetName('');
+      setNewPresetDesc('');
+      setNewPresetScope('personal');
+      onNotify('success', 'Saved CMDS preset.');
+    } catch (err: any) {
+      onNotify('error', err?.message || 'Failed to save CMDS preset.');
+    } finally {
+      setIsSavingPreset(false);
+    }
+  };
+
+  const handleDeleteCmdsPreset = async () => {
+    if (!deleteTarget) return;
+    const { id, name } = deleteTarget;
+    try {
+      const next = await deleteCmdsPreset(apiBaseUrl, id, { discordId, token });
+      onCmdsPresetsChange(next);
+      onNotify('success', `Deleted CMDS preset '${name}'`);
+    } catch (err: any) {
+      onNotify('error', err?.message || 'Failed to delete CMDS preset.');
+    } finally {
+      setDeleteTarget(null);
+    }
+  };
+
+  const renderCmdsPresetRow = (preset: CampaignMapCmdsPreset) => (
+    <div
+      key={`cmds-${preset.id}`}
+      className="p-2.5 rounded-lg bg-stone-950 border border-stone-800 hover:border-rose-500/50 transition-all flex items-center justify-between gap-3"
+    >
+      <div className="min-w-0 flex-1">
+        <div className="flex items-center gap-1.5 min-w-0">
+          <span className="font-bold text-stone-100 text-xs truncate">{preset.name}</span>
+          <span
+            className={`shrink-0 px-1.5 py-0.5 rounded text-[10px] font-bold uppercase tracking-wide border ${
+              preset.scope === 'personal'
+                ? 'bg-stone-900 border-stone-700 text-stone-400'
+                : 'bg-rose-950/60 border-rose-800 text-rose-300'
+            }`}
+          >
+            {preset.scope === 'personal' ? 'Personal' : 'Airframe'}
+          </span>
+          {preset.scope === 'airframe' && preset.author_name && (
+            <span className="text-[11px] text-stone-500 truncate">by {preset.author_name}</span>
+          )}
+        </div>
+        {preset.description && (
+          <p className="text-xs text-stone-400 truncate mt-0.5">{preset.description}</p>
+        )}
+      </div>
+      <div className="flex items-center gap-1.5 shrink-0">
+        {canEdit && (
+          <button
+            type="button"
+            onClick={() => handleApplyCmdsPreset(preset)}
+            className="px-2.5 py-1 rounded bg-rose-500 hover:bg-rose-400 text-white text-xs font-bold cursor-pointer"
+          >
+            Apply
+          </button>
+        )}
+        {canEdit && preset.can_delete && (
+          <button
+            type="button"
+            onClick={() => setDeleteTarget(preset)}
+            className="p-1 rounded text-stone-500 hover:text-rose-400 hover:bg-stone-900 cursor-pointer"
+            title="Delete preset"
+          >
+            <Trash className="w-3.5 h-3.5" weight="duotone" />
+          </button>
+        )}
+      </div>
+    </div>
+  );
 
   const isF16 = cmds?.type === 'F_16C' || isF16Airframe(plan, selectedAirframe);
   const isF14 = cmds?.type === 'F_14BU' || isF14BUAirframe(plan, selectedAirframe);
@@ -761,16 +919,48 @@ export const CmdsTab: React.FC<CmdsTabProps> = ({
           </div>
         </div>
 
-        {canEdit && (
+        <div className="flex items-center gap-1.5 shrink-0">
           <button
             type="button"
-            onClick={handleLoadDefaults}
-            className="px-2.5 py-1.5 rounded bg-stone-800 hover:bg-stone-700 text-stone-200 text-xs font-semibold border border-stone-700 flex items-center gap-1 shrink-0 cursor-pointer"
+            onClick={() => setShowLoadPresetModal(true)}
+            className="px-2.5 py-1.5 rounded bg-stone-800 hover:bg-stone-700 text-rose-300 hover:text-rose-200 text-xs font-semibold border border-stone-700 flex items-center gap-1 shrink-0 cursor-pointer"
+            title="Load a saved CMDS preset"
           >
-            <ArrowsClockwise className="size-3.5 text-rose-400" weight="duotone" />
-            <span>Pull Defaults</span>
+            <Lightning className="size-3.5 text-rose-400" weight="duotone" />
+            <span>Load Preset...</span>
+            <span className="text-[11px] text-stone-400 font-mono tabular-nums">
+              ({filteredCmdsPresets.length})
+            </span>
           </button>
-        )}
+
+          {canEdit && (
+            <button
+              type="button"
+              onClick={() => {
+                setNewPresetName('');
+                setNewPresetDesc('');
+                setNewPresetScope('personal');
+                setShowSavePresetModal(true);
+              }}
+              className="px-2.5 py-1.5 rounded bg-rose-950/70 hover:bg-rose-900/80 text-rose-300 hover:text-rose-200 text-xs font-semibold border border-rose-700/60 flex items-center gap-1 shrink-0 cursor-pointer"
+              title="Save current CMDS configuration as a preset"
+            >
+              <FloppyDisk className="size-3.5 text-rose-400" weight="duotone" />
+              <span>Save Current as Preset</span>
+            </button>
+          )}
+
+          {canEdit && (
+            <button
+              type="button"
+              onClick={handleLoadDefaults}
+              className="px-2.5 py-1.5 rounded bg-stone-800 hover:bg-stone-700 text-stone-200 text-xs font-semibold border border-stone-700 flex items-center gap-1 shrink-0 cursor-pointer"
+            >
+              <ArrowsClockwise className="size-3.5 text-rose-400" weight="duotone" />
+              <span>Pull Defaults</span>
+            </button>
+          )}
+        </div>
       </div>
 
       {/* ==================== F-16C CMDS EDITOR ==================== */}
@@ -1262,9 +1452,9 @@ export const CmdsTab: React.FC<CmdsTabProps> = ({
                           }
                           className="rounded border border-stone-700 bg-stone-900 text-stone-200 text-xs py-1 px-1 text-center focus:border-rose-400 focus:outline-none"
                         >
-                          <option value={1}>1 (Low)</option>
-                          <option value={2}>2 (Medium)</option>
-                          <option value={3}>3 (High)</option>
+                          <option value={1}>1 (SEARCH)</option>
+                          <option value={2}>2 (LOCK)</option>
+                          <option value={3}>3 (LAUNCH)</option>
                         </select>
                       </div>
                     );
@@ -1391,6 +1581,240 @@ export const CmdsTab: React.FC<CmdsTabProps> = ({
               </div>
             </div>
           )}
+        </div>
+      )}
+
+      {/* Save CMDS Preset Modal */}
+      {showSavePresetModal && (
+        <div className="fixed inset-0 z-[1500] flex items-center justify-center p-4 bg-black/70 backdrop-blur-xs">
+          <div className="w-full max-w-md bg-stone-900 border border-rose-500/40 rounded-xl shadow-2xl overflow-hidden p-4 space-y-4">
+            <div className="flex items-center justify-between border-b border-stone-800 pb-2.5">
+              <div className="flex items-center gap-2">
+                <FloppyDisk className="size-5 text-rose-400" weight="duotone" />
+                <h3 className="text-sm font-bold text-stone-100">Save CMDS Preset</h3>
+              </div>
+              <button
+                type="button"
+                onClick={() => setShowSavePresetModal(false)}
+                className="text-stone-400 hover:text-stone-200 cursor-pointer"
+              >
+                <X className="size-4" weight="bold" />
+              </button>
+            </div>
+
+            <div className="space-y-3 text-xs">
+              <div>
+                <label className="block text-stone-400 font-medium mb-1">
+                  Preset Name <span className="text-rose-400">*</span>
+                </label>
+                <input
+                  type="text"
+                  value={newPresetName}
+                  onChange={(e) => setNewPresetName(e.target.value)}
+                  onKeyDown={(e) => {
+                    if (e.key === 'Enter') {
+                      e.preventDefault();
+                      void handleSaveCmdsPreset();
+                    }
+                  }}
+                  placeholder="e.g. CAP Flare Salvo, Strike Bingo Dump"
+                  className="w-full rounded bg-stone-950 border border-stone-700 text-stone-100 text-xs px-3 py-2 focus:border-rose-400 focus:outline-none"
+                />
+              </div>
+              <div>
+                <label className="block text-stone-400 font-medium mb-1">
+                  Description (Optional)
+                </label>
+                <textarea
+                  rows={2}
+                  value={newPresetDesc}
+                  onChange={(e) => setNewPresetDesc(e.target.value)}
+                  placeholder="Brief description of the mission role or threat profile..."
+                  className="w-full rounded bg-stone-950 border border-stone-700 text-stone-100 text-xs px-3 py-1.5 focus:border-rose-400 focus:outline-none"
+                />
+              </div>
+              {canManageSharedPresets && (
+                <div>
+                  <label className="block text-stone-400 font-medium mb-1">Scope</label>
+                  <div className="grid grid-cols-2 gap-1.5">
+                    <button
+                      type="button"
+                      onClick={() => setNewPresetScope('personal')}
+                      className={`px-2.5 py-1.5 rounded border text-xs font-semibold transition-colors cursor-pointer ${
+                        newPresetScope === 'personal'
+                          ? 'bg-rose-950/80 border-rose-500 text-rose-300 ring-1 ring-rose-500/50'
+                          : 'bg-stone-950 border-stone-700 text-stone-400 hover:text-stone-200'
+                      }`}
+                    >
+                      Personal (only me)
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => setNewPresetScope('airframe')}
+                      className={`px-2.5 py-1.5 rounded border text-xs font-semibold transition-colors cursor-pointer ${
+                        newPresetScope === 'airframe'
+                          ? 'bg-rose-950/80 border-rose-500 text-rose-300 ring-1 ring-rose-500/50'
+                          : 'bg-stone-950 border-stone-700 text-stone-400 hover:text-stone-200'
+                      }`}
+                    >
+                      Shared (airframe-wide)
+                    </button>
+                  </div>
+                </div>
+              )}
+            </div>
+
+            <div className="flex items-center justify-end gap-2 pt-2 border-t border-stone-800">
+              <button
+                type="button"
+                onClick={() => setShowSavePresetModal(false)}
+                className="px-3 py-1.5 rounded bg-stone-800 hover:bg-stone-700 text-stone-300 text-xs font-semibold cursor-pointer"
+              >
+                Cancel
+              </button>
+              <button
+                type="button"
+                disabled={isSavingPreset || !newPresetName.trim()}
+                onClick={() => void handleSaveCmdsPreset()}
+                className="px-3.5 py-1.5 rounded bg-rose-600 hover:bg-rose-500 disabled:opacity-50 text-white font-bold text-xs cursor-pointer"
+              >
+                {isSavingPreset ? 'Saving...' : 'Save Preset'}
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* Load CMDS Preset Modal */}
+      {showLoadPresetModal && (
+        <div className="fixed inset-0 z-[1500] flex items-center justify-center p-4 bg-black/75 backdrop-blur-xs">
+          <div className="w-full max-w-xl bg-stone-900 border border-rose-500/40 rounded-xl shadow-2xl overflow-hidden flex flex-col max-h-[75vh]">
+            <div className="flex items-center justify-between p-3.5 border-b border-stone-800 bg-stone-950/80 shrink-0">
+              <div className="flex items-center gap-2">
+                <Lightning className="w-4 h-4 text-rose-400 shrink-0" weight="duotone" />
+                <div>
+                  <h3 className="text-xs font-bold text-stone-100 uppercase tracking-wide">
+                    Load CMDS Preset
+                  </h3>
+                  <p className="text-xs text-stone-400">
+                    {isF16 ? 'F-16C Viper' : isF14 ? 'F-14B(U) Tomcat' : 'F/A-18C Hornet'}
+                  </p>
+                </div>
+              </div>
+              <button
+                type="button"
+                onClick={() => setShowLoadPresetModal(false)}
+                className="text-stone-400 hover:text-stone-200 p-1 rounded hover:bg-stone-800 cursor-pointer"
+              >
+                <X className="w-3.5 h-3.5" weight="bold" />
+              </button>
+            </div>
+
+            <div className="p-3.5 space-y-3 overflow-y-auto flex-1">
+              {personalCmdsPresets.length > 0 && (
+                <div className="space-y-1.5">
+                  <div className="flex items-center gap-1.5 text-[11px] font-bold text-rose-400 uppercase tracking-wider">
+                    <span>My Presets</span>
+                  </div>
+                  <div className="space-y-1.5">
+                    {personalCmdsPresets.map((preset) => renderCmdsPresetRow(preset))}
+                  </div>
+                </div>
+              )}
+
+              {sharedCmdsPresets.length > 0 && (
+                <div className="space-y-1.5">
+                  <div className="flex items-center gap-1.5 text-[11px] font-bold text-stone-400 uppercase tracking-wider">
+                    <span>Shared Airframe Presets</span>
+                  </div>
+                  <div className="space-y-1.5">
+                    {sharedCmdsPresets.map((preset) => renderCmdsPresetRow(preset))}
+                  </div>
+                </div>
+              )}
+
+              {filteredCmdsPresets.length === 0 && (
+                <div className="py-8 text-center text-xs text-stone-500 italic">
+                  No CMDS presets available for this airframe.
+                </div>
+              )}
+            </div>
+
+            <div className="p-3 border-t border-stone-800 bg-stone-950/80 flex items-center justify-end shrink-0">
+              <button
+                type="button"
+                onClick={() => setShowLoadPresetModal(false)}
+                className="px-3.5 py-1.5 rounded bg-stone-800 hover:bg-stone-700 text-stone-300 text-xs font-semibold cursor-pointer"
+              >
+                Close
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* Delete CMDS Preset Confirmation Modal */}
+      {deleteTarget && (
+        <div className="fixed inset-0 z-[1500] flex items-center justify-center p-4 bg-black/70 backdrop-blur-xs">
+          <div className="w-full max-w-md bg-stone-900 border border-rose-500/40 rounded-xl shadow-2xl overflow-hidden p-4 space-y-4">
+            <div className="flex items-center justify-between border-b border-stone-800 pb-2.5">
+              <div className="flex items-center gap-2">
+                <Trash className="size-5 text-rose-400" weight="duotone" />
+                <h3 className="text-sm font-bold text-stone-100">Delete CMDS Preset?</h3>
+              </div>
+              <button
+                type="button"
+                onClick={() => setDeleteTarget(null)}
+                className="text-stone-400 hover:text-stone-200 cursor-pointer"
+              >
+                <X className="size-4" weight="bold" />
+              </button>
+            </div>
+
+            <div className="space-y-3 text-xs">
+              <p className="text-stone-300">
+                This will permanently delete the CMDS preset{' '}
+                <span className="font-mono font-bold text-rose-300">{deleteTarget.name}</span>. This
+                action cannot be undone.
+              </p>
+              {deleteTarget.description && (
+                <p className="text-stone-400 italic">"{deleteTarget.description}"</p>
+              )}
+              <div className="flex items-center gap-1.5">
+                <span
+                  className={`px-1.5 py-0.5 rounded text-[10px] font-bold uppercase tracking-wide border ${
+                    deleteTarget.scope === 'personal'
+                      ? 'bg-stone-900 border-stone-700 text-stone-400'
+                      : 'bg-rose-950/60 border-rose-800 text-rose-300'
+                  }`}
+                >
+                  {deleteTarget.scope === 'personal' ? 'Personal' : 'Airframe'}
+                </span>
+                {deleteTarget.scope === 'airframe' && deleteTarget.author_name && (
+                  <span className="text-[11px] text-stone-500 truncate">
+                    by {deleteTarget.author_name}
+                  </span>
+                )}
+              </div>
+            </div>
+
+            <div className="flex items-center justify-end gap-2 pt-2 border-t border-stone-800">
+              <button
+                type="button"
+                onClick={() => setDeleteTarget(null)}
+                className="px-3 py-1.5 rounded bg-stone-800 hover:bg-stone-700 text-stone-300 text-xs font-semibold cursor-pointer"
+              >
+                Cancel
+              </button>
+              <button
+                type="button"
+                onClick={() => void handleDeleteCmdsPreset()}
+                className="px-3.5 py-1.5 rounded bg-rose-600 hover:bg-rose-500 text-white font-bold text-xs cursor-pointer"
+              >
+                Delete
+              </button>
+            </div>
+          </div>
         </div>
       )}
     </div>

@@ -4106,6 +4106,9 @@ export const CampaignMapTab: React.FC<CampaignMapTabProps> = ({
               onLoadoutPresetsChange={(loadoutPresets) =>
                 setMapData((prev) => (prev ? { ...prev, loadoutPresets } : prev))
               }
+              onCmdsPresetsChange={(cmdsPresets) =>
+                setMapData((prev) => (prev ? { ...prev, cmdsPresets } : prev))
+              }
               onSelectFlightPlan={(id) => handleOpenFlightPlan(Number(id))}
               unit={unit}
               activeSequence={activeSequence}

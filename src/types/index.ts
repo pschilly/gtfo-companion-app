@@ -2468,6 +2468,7 @@ export interface CampaignMapPermissions {
   canManageIsr: boolean;
   canMarkupIsr: boolean;
   canEditMissionAor: boolean;
+  canManageSharedCmdsPresets: boolean;
   isSuperAdmin: boolean;
   isCouncil: boolean;
 }
@@ -2995,6 +2996,18 @@ export interface CampaignMapLoadoutPreset {
   countermeasures?: string | null;
 }
 
+export interface CampaignMapCmdsPreset {
+  id: number;
+  name: string;
+  description?: string | null;
+  scope: 'personal' | 'airframe';
+  airframe_id?: number | null;
+  airframe_key?: string | null;
+  author_name?: string | null;
+  config: Record<string, any>;
+  can_delete: boolean;
+}
+
 export interface CampaignMapTasking {
   id: number;
   name: string;
@@ -3061,6 +3074,7 @@ export interface CampaignMapPayload {
   };
   airframesCatalog: CampaignMapAirframeCatalogItem[];
   loadoutPresets: CampaignMapLoadoutPreset[];
+  cmdsPresets?: CampaignMapCmdsPreset[];
   warehouseItems?: Array<{ id: number; name: string; dcs_entity?: string | null }>;
   aorPresets?: Array<{
     id: string;
