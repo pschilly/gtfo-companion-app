@@ -4,6 +4,7 @@ import { AppUpdateModal } from './components/AppUpdateModal';
 import { AppWalkthrough } from './components/AppWalkthrough';
 import { AssetDetailsModal } from './components/AssetDetailsModal';
 import { BugReportModal } from './components/BugReportModal';
+import { CampaignMissionBriefingHost } from './components/CampaignMissionBriefingHost';
 import { FloatingWindowHost } from './components/FloatingWindowHost';
 import { LoginModal } from './components/LoginModal';
 import { ManualDownloadModal } from './components/ManualDownloadModal';
@@ -293,6 +294,7 @@ const MainShell: React.FC = () => {
       {isDesktop && <AppUpdateModal />}
       <BugReportModal />
       <FloatingWindowHost />
+      <CampaignMissionBriefingHost />
       <AppWalkthrough />
     </div>
   );

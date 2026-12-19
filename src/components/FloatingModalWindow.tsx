@@ -96,6 +96,7 @@ export interface FloatingModalWindowProps {
   minimizedWidth?: number;
   closeDisabled?: boolean;
   focusSignal?: number;
+  minimizedSignal?: number;
   ariaLabel?: string;
   borderClassName?: string;
 }
@@ -118,12 +119,14 @@ export const FloatingModalWindow: React.FC<FloatingModalWindowProps> = ({
   minimizedWidth = 440,
   closeDisabled = false,
   focusSignal = 0,
+  minimizedSignal,
   ariaLabel,
   borderClassName = 'border-stone-700/90',
 }) => {
   const windowIdRef = useRef<symbol>(Symbol('floating-modal'));
   const winRef = useRef<HTMLDivElement | null>(null);
   const prevFocusSignalRef = useRef<number>(focusSignal);
+  const prevMinimizeSignalRef = useRef<number>(minimizedSignal ?? 0);
 
   const computeCenteredBounds = useCallback((): WindowBounds => {
     if (typeof window === 'undefined') {
@@ -225,6 +228,15 @@ export const FloatingModalWindow: React.FC<FloatingModalWindowProps> = ({
     }
     prevFocusSignalRef.current = focusSignal;
   }, [isOpen, focusSignal, bringToFront]);
+
+  // External minimize requests: when the minimizedSignal prop increases, dock the window
+  useEffect(() => {
+    if (minimizedSignal === undefined) return;
+    if (minimizedSignal > prevMinimizeSignalRef.current) {
+      prevMinimizeSignalRef.current = minimizedSignal;
+      setMinimized(true);
+    }
+  }, [minimizedSignal]);
 
   // Register window & reset bounds/state when opened
   useEffect(() => {

@@ -24,10 +24,10 @@ import { CampaignItem, CampaignMissionItem, CampaignSubTab } from '../types';
 import { CampaignAirframesTab } from './campaigns/CampaignAirframesTab';
 import { CampaignIntelTab } from './campaigns/CampaignIntelTab';
 import { CampaignLoreTab } from './campaigns/CampaignLoreTab';
-import { CampaignMissionModal, MissionModalSection } from './campaigns/CampaignMissionModal';
+import { MissionModalSection } from './campaigns/CampaignMissionModal';
 import { CampaignMissionsTab } from './campaigns/CampaignMissionsTab';
 import { CampaignOverviewTab } from './campaigns/CampaignOverviewTab';
-import { CampaignMapTab, MainMapAorDrawRequest } from './campaigns/map/CampaignMapTab';
+import { CampaignMapTab } from './campaigns/map/CampaignMapTab';
 import { getCampaignTotalIntelCount, getStatusBadgeClasses } from './campaigns/utils';
 
 export const CampaignsView: React.FC = () => {
@@ -52,8 +52,9 @@ export const CampaignsView: React.FC = () => {
     setMapFocusMissionId,
     mapFocusCoords,
     setMapFocusCoords,
+    pendingMapAorDraw,
+    setPendingMapAorDraw,
   } = useApp();
-  const [pendingMapAorDraw, setPendingMapAorDraw] = useState<MainMapAorDrawRequest | null>(null);
 
   const activeCampaigns = useMemo(
     () => campaignsList.filter((c) => c.isActive),
@@ -130,25 +131,6 @@ export const CampaignsView: React.FC = () => {
     setSelectedCampaignMissionSection(section);
     setSelectedCampaignMissionId(mission.id);
   };
-
-  const inspectedMissionContext = useMemo(() => {
-    if (!selectedCampaignMissionId) return null;
-    if (selectedCampaign) {
-      const localMatch = selectedCampaign.missions.find(
-        (m) => m.id === selectedCampaignMissionId
-      );
-      if (localMatch) {
-        return { campaign: selectedCampaign, mission: localMatch };
-      }
-    }
-    for (const camp of activeCampaigns) {
-      const match = camp.missions.find((m) => m.id === selectedCampaignMissionId);
-      if (match) {
-        return { campaign: camp, mission: match };
-      }
-    }
-    return null;
-  }, [activeCampaigns, selectedCampaign, selectedCampaignMissionId]);
 
   const campaignPrefix = selectedCampaign ? `${selectedCampaign.name} — ` : '';
 
@@ -766,35 +748,6 @@ export const CampaignsView: React.FC = () => {
             )}
           </>
         )
-      )}
-
-      {inspectedMissionContext && (
-        <CampaignMissionModal
-          campaign={inspectedMissionContext.campaign}
-          mission={inspectedMissionContext.mission}
-          initialSection={selectedCampaignMissionSection}
-          onClose={() => {
-            setSelectedCampaignMissionId(null);
-            setSelectedCampaignMissionSection('overview');
-          }}
-          onOpenExternal={handleOpenExternal}
-          onOpenOnMap={(missionId) => {
-            if (!canViewCampaignMap) return;
-            setSelectedCampaignId(inspectedMissionContext.campaign.id);
-            setMapFocusMissionId(missionId);
-            setActiveCampaignSubTab('map');
-          }}
-          onDrawAorOnMainMap={
-            canViewCampaignMap
-              ? (req) => {
-                  setSelectedCampaignMissionId(null);
-                  setSelectedCampaignId(inspectedMissionContext.campaign.id);
-                  setPendingMapAorDraw(req);
-                  setActiveCampaignSubTab('map');
-                }
-              : undefined
-          }
-        />
       )}
     </div>
   );

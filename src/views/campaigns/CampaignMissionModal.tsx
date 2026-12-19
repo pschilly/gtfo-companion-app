@@ -1,17 +1,20 @@
-import React, { useEffect, useMemo, useRef, useState } from 'react';
+import React, { useEffect, useMemo, useState } from 'react';
 import { createPortal } from 'react-dom';
 import {
   AirplaneTakeoff,
   AirplaneTilt,
   ArrowDown,
+  ArrowsDownUp,
   ArrowSquareOut,
   ArrowsClockwise,
-  ArrowsOutSimple,
   ArrowUp,
   Binoculars,
   CalendarBlank,
+  CaretDown,
+  CaretUp,
   Check,
   CheckCircle,
+  Circle,
   CircleNotch,
   Clock,
   Coins,
@@ -22,9 +25,9 @@ import {
   GlobeHemisphereWest,
   Image as ImageIcon,
   Lock,
+  MagnifyingGlass,
   MapPin,
   MapTrifold,
-  Minus,
   Note,
   PencilSimple,
   Plus,
@@ -43,7 +46,7 @@ import { AttendeeCallsignControl } from '../../components/AttendeeCallsignContro
 import { FloatingModalWindow } from '../../components/FloatingModalWindow';
 import { MarkdownEditor } from '../../components/MarkdownEditor';
 import { ShareLinkButton } from '../../components/ShareLinkButton';
-import { AugmenteeBadge } from '../../components/SortieAarWorkbench';
+import { AugmenteeBadge, SortieAarWorkbench } from '../../components/SortieAarWorkbench';
 import { STATIC_CONFIG } from '../../config/constants';
 import {
   createMissionSortie,
@@ -55,6 +58,7 @@ import {
   updateCampaignMission,
   updateMissionSortie,
 } from '../../services/campaignCrudService';
+import { createCampaignFlightPlanDraft } from '../../services/campaignMapService';
 import { AorMapDrawModal, AorMapDrawResult } from './AorMapDrawModal';
 import { htmlToSimpleMarkdown } from '../../utils/markdown';
 import type { MainMapAorDrawRequest } from './map/CampaignMapTab';
@@ -63,6 +67,7 @@ import {
   CampaignItem,
   CampaignMissionAor,
   CampaignMissionItem,
+  CampaignMissionSortieBrief,
   CampaignSortieAttendeeItem,
   EVENT_XP_REWARD_OPTIONS,
 } from '../../types';
@@ -327,6 +332,7 @@ export const CampaignMissionModal: React.FC<CampaignMissionModalProps> = ({
     permissions,
     squadronsList,
     openSortieInCalendar,
+    openFlightPlanOnMap,
     setSelectedFlightPlanId,
     setActiveTab,
     upcomingCalendarEvents,
@@ -340,63 +346,8 @@ export const CampaignMissionModal: React.FC<CampaignMissionModalProps> = ({
   const [lightboxImage, setLightboxImage] = useState<{ url: string; title: string } | null>(null);
   const [callsignOverrides, setCallsignOverrides] = useState<Record<number, string>>({});
 
-  // Floating draggable / collapsible window state (matching FloatingToolWindow)
-  const [minimized, setMinimized] = useState(false);
-  const [pos, setPos] = useState<{ x: number; y: number }>(() => {
-    if (typeof window === 'undefined') return { x: 48, y: 56 };
-    const defaultW = Math.min(1080, window.innerWidth - 32);
-    const defaultH = Math.min(Math.round(window.innerHeight * 0.86), 860);
-    return {
-      x: Math.max(16, Math.round((window.innerWidth - defaultW) / 2)),
-      y: Math.max(16, Math.round((window.innerHeight - defaultH) / 2)),
-    };
-  });
-  const winRef = useRef<HTMLDivElement | null>(null);
-  const dragStateRef = useRef<{ active: boolean; offsetX: number; offsetY: number }>({
-    active: false,
-    offsetX: 0,
-    offsetY: 0,
-  });
-
-  useEffect(() => {
-    const clampToViewport = () => {
-      const winWidth = winRef.current?.offsetWidth || 420;
-      const maxX = Math.max(8, window.innerWidth - Math.min(winWidth, 260));
-      const maxY = Math.max(8, window.innerHeight - 56);
-      setPos((prev) => {
-        const clampedX = Math.max(8, Math.min(maxX, prev.x));
-        const clampedY = Math.max(8, Math.min(maxY, prev.y));
-        if (clampedX === prev.x && clampedY === prev.y) return prev;
-        return { x: clampedX, y: clampedY };
-      });
-    };
-
-    const rafId = window.requestAnimationFrame(clampToViewport);
-
-    const handleMove = (e: MouseEvent) => {
-      if (!dragStateRef.current.active) return;
-      const winWidth = winRef.current?.offsetWidth || 420;
-      const maxX = Math.max(8, window.innerWidth - Math.min(winWidth, 260));
-      const maxY = Math.max(8, window.innerHeight - 56);
-      const nextX = Math.max(8, Math.min(maxX, e.clientX - dragStateRef.current.offsetX));
-      const nextY = Math.max(8, Math.min(maxY, e.clientY - dragStateRef.current.offsetY));
-      setPos({ x: nextX, y: nextY });
-    };
-
-    const handleUp = () => {
-      dragStateRef.current.active = false;
-    };
-
-    window.addEventListener('mousemove', handleMove);
-    window.addEventListener('mouseup', handleUp);
-    window.addEventListener('resize', clampToViewport);
-    return () => {
-      window.cancelAnimationFrame(rafId);
-      window.removeEventListener('mousemove', handleMove);
-      window.removeEventListener('mouseup', handleUp);
-      window.removeEventListener('resize', clampToViewport);
-    };
-  }, [minimized]);
+  // Bumped to request the shared FloatingModalWindow chrome dock itself (e.g. "Open on Map")
+  const [minimizeSignal, setMinimizeSignal] = useState(0);
 
   // Inline Markdown Editing State (Council & Super Admin)
   const [inlineEditKey, setInlineEditKey] = useState<
@@ -547,6 +498,18 @@ export const CampaignMissionModal: React.FC<CampaignMissionModalProps> = ({
   });
   const [isSavingSortie, setIsSavingSortie] = useState(false);
   const [sortieFormError, setSortieFormError] = useState<string | null>(null);
+
+  // Sorties listing toolbar state (search / sort / filter / collapse)
+  const [sortieSearchQuery, setSortieSearchQuery] = useState('');
+  const [sortieSortOrder, setSortieSortOrder] = useState<'newest' | 'oldest'>('newest');
+  const [sortieFilter, setSortieFilter] = useState<'all' | 'concluded' | 'aar' | 'open'>('all');
+  const [isSortiesCollapsed, setIsSortiesCollapsed] = useState(false);
+
+  // Objective completion toggle / mission status / sortie completion / flight plan state
+  const [togglingObjectiveIdx, setTogglingObjectiveIdx] = useState<number | null>(null);
+  const [isUpdatingMissionStatus, setIsUpdatingMissionStatus] = useState(false);
+  const [sortieCompletionOpenId, setSortieCompletionOpenId] = useState<number | null>(null);
+  const [planningSortieId, setPlanningSortieId] = useState<number | null>(null);
 
   const openEditObjectives = () => {
     setInlineError(null);
@@ -782,6 +745,106 @@ export const CampaignMissionModal: React.FC<CampaignMissionModalProps> = ({
     }
   };
 
+  const handleToggleObjectiveComplete = async (idx: number) => {
+    const objectives = mission.objectives || [];
+    const target = objectives[idx];
+    if (!target) return;
+    const nextStatus = target.isCompleted ? 'pending' : 'completed';
+    setTogglingObjectiveIdx(idx);
+    const baseUrl = settings.memberPortalApiUrl || STATIC_CONFIG.portalBaseUrl;
+    try {
+      await updateCampaignMission(
+        baseUrl,
+        campaign.id,
+        mission.id,
+        {
+          objectives: objectives.map((o, i) => {
+            const status =
+              i === idx ? nextStatus : o.isCompleted ? 'completed' : o.status || 'pending';
+            const title = o.name || o.objective || '';
+            return {
+              objective: title,
+              name: title,
+              title,
+              points: Math.max(0, Number(o.points ?? 0) || 0),
+              priority: o.priority === 'high' || o.priority === 'low' ? o.priority : 'medium',
+              resource_type: o.resourceType || 'command_points',
+              status,
+              completed: status === 'completed',
+              mgrs: o.mgrs || null,
+              aor:
+                o.aor && (o.aor.type === 'circle' || o.aor.type === 'box' || o.aor.type === 'polygon')
+                  ? {
+                      ...o.aor,
+                      type: o.aor.type as 'circle' | 'box' | 'polygon',
+                      coordinates: Array.isArray(o.aor.coordinates)
+                        ? (o.aor.coordinates as Array<[number, number]>)
+                        : undefined,
+                    }
+                  : null,
+              squadron_ids: (o.squadrons || []).map((sq) => sq.id),
+            };
+          }),
+        },
+        userSession?.accessToken
+      );
+      await refreshCampaigns();
+    } catch (err) {
+      window.alert(err instanceof Error ? err.message : 'Unable to update objective status.');
+    } finally {
+      setTogglingObjectiveIdx(null);
+    }
+  };
+
+  const handleToggleMissionComplete = async () => {
+    const isCompleted = mission.status === 'completed';
+    if (!isCompleted && !window.confirm('Mark this mission as Completed?')) return;
+    setIsUpdatingMissionStatus(true);
+    const baseUrl = settings.memberPortalApiUrl || STATIC_CONFIG.portalBaseUrl;
+    try {
+      await updateCampaignMission(
+        baseUrl,
+        campaign.id,
+        mission.id,
+        { status: isCompleted ? 'active' : 'completed' },
+        userSession?.accessToken
+      );
+      await refreshCampaigns();
+    } catch (err) {
+      window.alert(err instanceof Error ? err.message : 'Unable to update mission status.');
+    } finally {
+      setIsUpdatingMissionStatus(false);
+    }
+  };
+
+  const handlePlanForSortie = async (sortie: CampaignMissionSortieBrief) => {
+    setPlanningSortieId(sortie.id);
+    const baseUrl = settings.memberPortalApiUrl || STATIC_CONFIG.portalBaseUrl;
+    try {
+      const res = await createCampaignFlightPlanDraft(
+        baseUrl,
+        campaign.id,
+        {
+          name: `Sortie ${sortie.sortieNumber} — ${sortie.name}`.trim(),
+          sortie_id: sortie.id,
+          mission_id: mission.id,
+          route_points: [],
+        },
+        {
+          discordId: userSession?.id ? String(userSession.id) : null,
+          token: userSession?.accessToken,
+        }
+      );
+      openFlightPlanOnMap(campaign.id, res.plan.id);
+    } catch (err) {
+      window.alert(
+        err instanceof Error ? err.message : 'Unable to create a flight plan linked to this sortie.'
+      );
+    } finally {
+      setPlanningSortieId(null);
+    }
+  };
+
   const canInlineEditMission = Boolean(
     import.meta.env.DEV && devPermissionOverrides.enabled
       ? permissions.crud.missions?.can_update
@@ -789,6 +852,8 @@ export const CampaignMissionModal: React.FC<CampaignMissionModalProps> = ({
         ? permissions.crud.missions.can_update
         : permissions.is_super_admin || permissions.is_council
   );
+
+  const canPlanFlightPlans = Boolean(permissions.crud.flight_plans?.can_create);
 
   const startInlineEdit = (
     key: 'description' | keyof NonNullable<CampaignMissionItem['smeac']>,
@@ -901,6 +966,46 @@ export const CampaignMissionModal: React.FC<CampaignMissionModalProps> = ({
 
   const sorties = mission.sorties || [];
   const sortiesWithAar = useMemo(() => sorties.filter((s) => s.hasAar), [sorties]);
+
+  // Search / filter / sort pipeline for the sorties listing toolbar
+  const visibleSorties = useMemo(() => {
+    const query = sortieSearchQuery.trim().toLowerCase();
+    let list = sorties;
+    if (sortieFilter === 'concluded') {
+      list = list.filter((s) => s.isConcluded);
+    } else if (sortieFilter === 'aar') {
+      list = list.filter((s) => s.hasAar);
+    } else if (sortieFilter === 'open') {
+      list = list.filter((s) => !s.isConcluded);
+    }
+    if (query) {
+      list = list.filter((s) => {
+        const isoDate = s.scheduledAt ? s.scheduledAt.slice(0, 10) : '';
+        let localeDate = '';
+        if (s.scheduledAt) {
+          const parsed = new Date(s.scheduledAt);
+          localeDate = Number.isNaN(parsed.getTime()) ? '' : parsed.toLocaleDateString();
+        }
+        return (
+          (s.name || '').toLowerCase().includes(query) ||
+          `sortie ${s.sortieNumber}`.includes(query) ||
+          isoDate.includes(query) ||
+          localeDate.includes(query)
+        );
+      });
+    }
+    return [...list].sort((a, b) => {
+      const aTime = a.scheduledAt ? new Date(a.scheduledAt).getTime() : NaN;
+      const bTime = b.scheduledAt ? new Date(b.scheduledAt).getTime() : NaN;
+      const aHasDate = !Number.isNaN(aTime);
+      const bHasDate = !Number.isNaN(bTime);
+      if (aHasDate && bHasDate) {
+        return sortieSortOrder === 'newest' ? bTime - aTime : aTime - bTime;
+      }
+      if (aHasDate !== bHasDate) return aHasDate ? -1 : 1;
+      return a.sortieNumber - b.sortieNumber;
+    });
+  }, [sorties, sortieSearchQuery, sortieSortOrder, sortieFilter]);
   const linkedIntels = useMemo(
     () => (campaign.intelReports || []).filter((r) => r.missionId === mission.id),
     [campaign.intelReports, mission.id]
@@ -971,205 +1076,165 @@ export const CampaignMissionModal: React.FC<CampaignMissionModalProps> = ({
 
   return createPortal(
     <>
-      <div
-        ref={winRef}
-        style={{ left: pos.x, top: pos.y, zIndex: 1400 }}
-        className={`fixed flex flex-col bg-stone-900/95 backdrop-blur-md border border-stone-700/90 shadow-[0_24px_70px_rgba(0,0,0,0.85)] overflow-hidden transition-[width,height,border-radius] duration-150 ${
-          minimized
-            ? 'w-[440px] max-w-[92vw] rounded-2xl'
-            : 'w-[1080px] max-w-[95vw] h-[86vh] max-h-[880px] rounded-3xl'
-        }`}
-      >
-        {/* ==================== DRAGGABLE WINDOW HEADER ==================== */}
-        <div
-          onMouseDown={(e) => {
-            if ((e.target as HTMLElement).closest('button, a, input')) return;
-            dragStateRef.current = {
-              active: true,
-              offsetX: e.clientX - pos.x,
-              offsetY: e.clientY - pos.y,
-            };
-          }}
-          onDoubleClick={(e) => {
-            if ((e.target as HTMLElement).closest('button, a, input')) return;
-            setMinimized((m) => !m);
-          }}
-          className={`${
-            minimized ? 'px-3.5 py-2.5' : 'p-4 sm:p-5 border-b border-stone-800'
-          } bg-stone-950/95 flex items-center justify-between gap-3 shrink-0 cursor-move select-none`}
-          title="Drag to move • Double-click to collapse/expand"
-        >
-          <div className="flex items-start gap-2.5 min-w-0 flex-1">
-            <DotsSixVertical
-              className={`w-4 h-4 text-stone-500 shrink-0 ${minimized ? 'mt-0.5' : 'mt-1.5'}`}
-              weight="bold"
+      <FloatingModalWindow
+        isOpen
+        onClose={onClose}
+        title={mission.name}
+        subtitle={
+          <>
+            <span className="text-amber-300 font-semibold">{campaign.name}</span>
+            {campaign.theatre && <> • {campaign.theatre}</>}
+            {mission.planningUserName && (
+              <> • Planner: <strong className="text-stone-200">{mission.planningUserName}</strong></>
+            )}
+            {mission.missionTime && (
+              <> • <span className="font-mono text-sky-300">{mission.missionTime}</span></>
+            )}
+          </>
+        }
+        headerBadges={
+          <>
+            <span
+              className={`px-2 py-0.5 rounded text-[10px] font-semibold uppercase tracking-wider border ${getMissionStatusBadgeClasses(
+                mission.status
+              )}`}
+            >
+              {mission.statusLabel}
+            </span>
+            <span className="px-2 py-0.5 rounded text-[10px] font-semibold uppercase tracking-wider bg-amber-500/15 text-amber-300 border border-amber-500/30">
+              {mission.taskingName}
+            </span>
+            {mission.squadronName && (
+              <span className="px-2 py-0.5 rounded text-[10px] font-medium bg-stone-900 text-stone-300 border border-stone-800 flex items-center gap-1">
+                <ShieldChevron className="w-3 h-3 text-amber-400" />
+                {mission.squadronName}
+              </span>
+            )}
+            {sortiesWithAar.length > 0 && (
+              <span className="px-2 py-0.5 rounded text-[10px] font-semibold uppercase tracking-wider bg-cyan-500/15 text-cyan-300 border border-cyan-500/30">
+                {sortiesWithAar.length} AAR Filed
+              </span>
+            )}
+            {isUserAttendingAny && (
+              <span className="px-2 py-0.5 rounded text-[10px] font-semibold uppercase tracking-wider bg-emerald-500/20 text-emerald-300 border border-emerald-500/35">
+                ✓ Attending Sortie
+              </span>
+            )}
+          </>
+        }
+        headerActions={
+          <>
+            <ShareLinkButton
+              target={{
+                type: 'campaigns',
+                campaignId: campaign.id,
+                subTab: 'missions',
+                missionId: mission.id,
+                missionSection: activeSection,
+              }}
+              label="Share"
+              size="sm"
             />
-            <div className="space-y-1 min-w-0 flex-1">
-              <div className="flex flex-wrap items-center gap-1.5">
-                <span
-                  className={`px-2 py-0.5 rounded text-[10px] font-semibold uppercase tracking-wider border ${getMissionStatusBadgeClasses(
-                    mission.status
-                  )}`}
-                >
-                  {mission.statusLabel}
-                </span>
-                <span className="px-2 py-0.5 rounded text-[10px] font-semibold uppercase tracking-wider bg-amber-500/15 text-amber-300 border border-amber-500/30">
-                  {mission.taskingName}
-                </span>
-                {!minimized && mission.squadronName && (
-                  <span className="px-2 py-0.5 rounded text-[10px] font-medium bg-stone-900 text-stone-300 border border-stone-800 flex items-center gap-1">
-                    <ShieldChevron className="w-3 h-3 text-amber-400" />
-                    {mission.squadronName}
-                  </span>
-                )}
-                {!minimized && sortiesWithAar.length > 0 && (
-                  <span className="px-2 py-0.5 rounded text-[10px] font-semibold uppercase tracking-wider bg-cyan-500/15 text-cyan-300 border border-cyan-500/30">
-                    {sortiesWithAar.length} AAR Filed
-                  </span>
-                )}
-                {!minimized && isUserAttendingAny && (
-                  <span className="px-2 py-0.5 rounded text-[10px] font-semibold uppercase tracking-wider bg-emerald-500/20 text-emerald-300 border border-emerald-500/35">
-                    ✓ Attending Sortie
-                  </span>
-                )}
-              </div>
-
-              <h2
-                className={`font-display font-bold text-stone-100 leading-tight truncate ${
-                  minimized ? 'text-sm' : 'text-lg sm:text-xl'
-                }`}
+            {mission.discordThreadUrl && (
+              <button
+                type="button"
+                onClick={() => onOpenExternal(mission.discordThreadUrl)}
+                className="px-2.5 py-1.5 rounded-xl bg-indigo-500/15 hover:bg-indigo-500/25 border border-indigo-500/30 text-indigo-300 text-xs font-medium flex items-center gap-1.5 transition-colors cursor-pointer"
               >
-                {mission.name}
-              </h2>
-
-              {!minimized && (
-                <div className="flex flex-wrap items-center gap-x-2.5 gap-y-0.5 text-xs text-stone-400">
-                  <span className="text-amber-300 font-semibold">{campaign.name}</span>
-                  {campaign.theatre && (
-                    <>
-                      <span>•</span>
-                      <span>{campaign.theatre}</span>
-                    </>
-                  )}
-                  {mission.planningUserName && (
-                    <>
-                      <span>•</span>
-                      <span>
-                        Planner: <strong className="text-stone-200">{mission.planningUserName}</strong>
-                      </span>
-                    </>
-                  )}
-                  {mission.missionTime && (
-                    <>
-                      <span>•</span>
-                      <span className="font-mono text-sky-300">{mission.missionTime}</span>
-                    </>
-                  )}
-                </div>
-              )}
-            </div>
-          </div>
-
-          <div className="flex items-center gap-1.5 shrink-0">
-            {!minimized && (
-              <>
-                <ShareLinkButton
-                  target={{
-                    type: 'campaigns',
-                    campaignId: campaign.id,
-                    subTab: 'missions',
-                    missionId: mission.id,
-                    missionSection: activeSection,
-                  }}
-                  label="Share"
-                  size="sm"
-                />
-                {mission.discordThreadUrl && (
-                  <button
-                    type="button"
-                    onClick={() => onOpenExternal(mission.discordThreadUrl)}
-                    className="px-2.5 py-1.5 rounded-xl bg-indigo-500/15 hover:bg-indigo-500/25 border border-indigo-500/30 text-indigo-300 text-xs font-medium flex items-center gap-1.5 transition-colors cursor-pointer"
-                  >
-                    <DiscordLogo className="w-4 h-4" />
-                    <span className="hidden sm:inline">Briefing Thread</span>
-                    <ArrowSquareOut className="w-3.5 h-3.5" />
-                  </button>
-                )}
-
-                {canInlineEditMission && (
-                  <button
-                    type="button"
-                    disabled={isPublishingDiscord}
-                    onClick={() => void handlePublishMissionDiscord()}
-                    className="px-2.5 py-1.5 rounded-xl bg-indigo-500/20 hover:bg-indigo-500/30 border border-indigo-400/45 text-indigo-200 text-xs font-semibold flex items-center gap-1.5 transition-colors cursor-pointer disabled:opacity-50"
-                    title={
-                      mission.discordThreadUrl
-                        ? 'Sync mission briefing & intel changes to existing Discord thread'
-                        : 'Publish this mission briefing thread to Discord'
-                    }
-                  >
-                    {isPublishingDiscord ? (
-                      <CircleNotch className="w-3.5 h-3.5 animate-spin" />
-                    ) : mission.discordThreadUrl ? (
-                      <ArrowsClockwise className="w-3.5 h-3.5" />
-                    ) : (
-                      <DiscordLogo className="w-4 h-4" weight="fill" />
-                    )}
-                    <span className="hidden sm:inline">
-                      {isPublishingDiscord
-                        ? 'Publishing...'
-                        : mission.discordThreadUrl
-                          ? 'Sync Discord'
-                          : 'Publish to Discord'}
-                    </span>
-                  </button>
-                )}
-
-                {onOpenOnMap && (
-                  <button
-                    type="button"
-                    onClick={() => {
-                      setMinimized(true);
-                      setPos({ x: 24, y: 68 });
-                      onOpenOnMap(mission.id);
-                    }}
-                    className="px-2.5 py-1.5 rounded-xl bg-sky-500/15 hover:bg-sky-500/25 border border-sky-500/35 text-sky-300 text-xs font-semibold flex items-center gap-1.5 transition-colors cursor-pointer"
-                    title="Focus mission on tactical map & dock briefing bar"
-                  >
-                    <MapTrifold weight="duotone" className="w-4 h-4" />
-                    <span className="hidden sm:inline">Open on Map</span>
-                  </button>
-                )}
-              </>
+                <DiscordLogo className="w-4 h-4" />
+                <span className="hidden sm:inline">Briefing Thread</span>
+                <ArrowSquareOut className="w-3.5 h-3.5" />
+              </button>
             )}
 
-            <button
-              type="button"
-              onClick={() => setMinimized((m) => !m)}
-              className="p-2 rounded-xl bg-stone-900 hover:bg-stone-800 border border-stone-800 text-stone-300 hover:text-amber-300 transition-colors cursor-pointer"
-              title={minimized ? 'Expand Mission Dossier' : 'Collapse to Header Bar'}
-            >
-              {minimized ? (
-                <ArrowsOutSimple className="w-4 h-4" />
-              ) : (
-                <Minus className="w-4 h-4" weight="bold" />
-              )}
-            </button>
+            {canInlineEditMission && (
+              <button
+                type="button"
+                disabled={isPublishingDiscord}
+                onClick={() => void handlePublishMissionDiscord()}
+                className="px-2.5 py-1.5 rounded-xl bg-indigo-500/20 hover:bg-indigo-500/30 border border-indigo-400/45 text-indigo-200 text-xs font-semibold flex items-center gap-1.5 transition-colors cursor-pointer disabled:opacity-50"
+                title={
+                  mission.discordThreadUrl
+                    ? 'Sync mission briefing & intel changes to existing Discord thread'
+                    : 'Publish this mission briefing thread to Discord'
+                }
+              >
+                {isPublishingDiscord ? (
+                  <CircleNotch className="w-3.5 h-3.5 animate-spin" />
+                ) : mission.discordThreadUrl ? (
+                  <ArrowsClockwise className="w-3.5 h-3.5" />
+                ) : (
+                  <DiscordLogo className="w-4 h-4" weight="fill" />
+                )}
+                <span className="hidden sm:inline">
+                  {isPublishingDiscord
+                    ? 'Publishing...'
+                    : mission.discordThreadUrl
+                      ? 'Sync Discord'
+                      : 'Publish to Discord'}
+                </span>
+              </button>
+            )}
 
-            <button
-              type="button"
-              onClick={onClose}
-              className="p-2 rounded-xl bg-stone-900 hover:bg-stone-800 text-stone-400 hover:text-rose-400 border border-stone-800 transition-colors cursor-pointer"
-              title="Close Mission Modal (ESC)"
-              aria-label="Close Mission Modal"
-            >
-              <X className="w-4 h-4" />
-            </button>
-          </div>
-        </div>
+            {canInlineEditMission && (
+              <button
+                type="button"
+                disabled={isUpdatingMissionStatus}
+                onClick={() => void handleToggleMissionComplete()}
+                className={`px-2.5 py-1.5 rounded-xl border text-xs font-semibold flex items-center gap-1.5 transition-colors cursor-pointer disabled:opacity-50 ${
+                  mission.status === 'completed'
+                    ? 'bg-stone-800/60 hover:bg-stone-700/60 border-stone-700 text-stone-300 hover:text-stone-100'
+                    : 'bg-emerald-500/15 hover:bg-emerald-500/25 border-emerald-500/40 text-emerald-300'
+                }`}
+                title={
+                  mission.status === 'completed'
+                    ? 'Reopen this mission (set status back to Active)'
+                    : 'Mark this mission as Completed'
+                }
+              >
+                {isUpdatingMissionStatus ? (
+                  <CircleNotch className="w-3.5 h-3.5 animate-spin" />
+                ) : mission.status === 'completed' ? (
+                  <ArrowsClockwise className="w-3.5 h-3.5" />
+                ) : (
+                  <CheckCircle className="w-4 h-4" />
+                )}
+                <span className="hidden sm:inline">
+                  {isUpdatingMissionStatus
+                    ? 'Updating...'
+                    : mission.status === 'completed'
+                      ? 'Reopen Mission'
+                      : 'Mark Complete'}
+                </span>
+              </button>
+            )}
+
+            {onOpenOnMap && (
+              <button
+                type="button"
+                onClick={() => {
+                  setMinimizeSignal((n) => n + 1);
+                  onOpenOnMap(mission.id);
+                }}
+                className="px-2.5 py-1.5 rounded-xl bg-sky-500/15 hover:bg-sky-500/25 border border-sky-500/35 text-sky-300 text-xs font-semibold flex items-center gap-1.5 transition-colors cursor-pointer"
+                title="Focus mission on tactical map & dock briefing bar"
+              >
+                <MapTrifold weight="duotone" className="w-4 h-4" />
+                <span className="hidden sm:inline">Open on Map</span>
+              </button>
+            )}
+          </>
+        }
+        defaultWidth={1080}
+        defaultHeight={860}
+        minWidth={640}
+        minHeight={420}
+        minimizedSignal={minimizeSignal}
+        ariaLabel="Mission Briefing"
+      >
 
         {/* Discord Publish / Sync Status Banner */}
-        {!minimized && discordStatusNotice && (
+        {discordStatusNotice && (
           <div
             className={`px-4 py-2 border-b text-xs flex items-center justify-between gap-2 shrink-0 ${
               discordStatusNotice.level === 'success'
@@ -1196,7 +1261,6 @@ export const CampaignMissionModal: React.FC<CampaignMissionModalProps> = ({
         )}
 
         {/* ==================== TWO-PANE SIDEBAR + CONTENT BODY ==================== */}
-        {!minimized && (
         <div className="flex-1 min-h-0 flex flex-col md:flex-row overflow-hidden">
           {/* Left Navigation Sidebar */}
           <aside className="w-full md:w-64 lg:w-72 shrink-0 bg-stone-950/90 border-b md:border-b-0 md:border-r border-stone-800 flex flex-col justify-between p-3 sm:p-4 overflow-y-auto">
@@ -2022,40 +2086,72 @@ export const CampaignMissionModal: React.FC<CampaignMissionModalProps> = ({
                                   )}
                                 </div>
 
-                                <h4 className="text-sm font-bold text-stone-100 leading-snug">
+                                <h4
+                                  className={`text-sm font-bold leading-snug ${
+                                    obj.isCompleted
+                                      ? 'text-stone-400 line-through decoration-emerald-500/60'
+                                      : 'text-stone-100'
+                                  }`}
+                                >
                                   {obj.objective || obj.name}
                                 </h4>
                               </div>
 
                               {canInlineEditMission && !isEditingObjectives && (
-                                <button
-                                  type="button"
-                                  disabled={isSavingInline}
-                                  onClick={() => {
-                                    if (onDrawAorOnMainMap) {
-                                      onDrawAorOnMainMap({
-                                        missionId: mission.id,
-                                        missionName: mission.name,
-                                        targetKind: 'objective',
-                                        objectiveIndex: idx,
-                                        objectiveTitle: obj.objective || obj.name,
-                                        initialAor: toAorInput(obj.aor),
-                                        missionCoords:
-                                          mission.lat != null && mission.lng != null
-                                            ? { lat: mission.lat, lng: mission.lng }
-                                            : null,
-                                        returnSection: 'objectives',
-                                      });
-                                    } else {
-                                      setAorDrawTarget({ kind: 'objective_direct', index: idx });
+                                <div className="flex items-center gap-1.5 shrink-0">
+                                  <button
+                                    type="button"
+                                    disabled={togglingObjectiveIdx === idx}
+                                    onClick={() => void handleToggleObjectiveComplete(idx)}
+                                    className={`h-7 px-2.5 rounded-lg border text-[11px] font-bold inline-flex items-center gap-1.5 cursor-pointer shrink-0 transition-colors disabled:opacity-50 ${
+                                      obj.isCompleted
+                                        ? 'bg-stone-900 hover:bg-stone-800 border-stone-700 text-stone-400 hover:text-stone-200'
+                                        : 'bg-emerald-500/15 hover:bg-emerald-500/25 border-emerald-500/40 text-emerald-300'
+                                    }`}
+                                    title={
+                                      obj.isCompleted
+                                        ? 'Reopen this objective (set status back to Pending)'
+                                        : 'Mark this objective as Completed'
                                     }
-                                  }}
-                                  className="h-7 px-2.5 rounded-lg bg-sky-500/20 hover:bg-sky-500/30 border border-sky-500/45 text-sky-200 text-[11px] font-bold inline-flex items-center gap-1.5 cursor-pointer shrink-0 transition-colors disabled:opacity-50"
-                                  title="Click on the tactical map to draw Polygon, Circle, or Box AOR for this objective"
-                                >
-                                  <MapTrifold className="w-3.5 h-3.5" weight="duotone" />
-                                  <span>{objAor ? 'Edit AOR on Map' : 'Draw AOR on Map'}</span>
-                                </button>
+                                  >
+                                    {togglingObjectiveIdx === idx ? (
+                                      <CircleNotch className="w-3.5 h-3.5 animate-spin" />
+                                    ) : obj.isCompleted ? (
+                                      <Circle className="w-3.5 h-3.5" />
+                                    ) : (
+                                      <CheckCircle className="w-3.5 h-3.5" />
+                                    )}
+                                    <span>{obj.isCompleted ? 'Reopen' : 'Complete'}</span>
+                                  </button>
+                                  <button
+                                    type="button"
+                                    disabled={isSavingInline}
+                                    onClick={() => {
+                                      if (onDrawAorOnMainMap) {
+                                        onDrawAorOnMainMap({
+                                          missionId: mission.id,
+                                          missionName: mission.name,
+                                          targetKind: 'objective',
+                                          objectiveIndex: idx,
+                                          objectiveTitle: obj.objective || obj.name,
+                                          initialAor: toAorInput(obj.aor),
+                                          missionCoords:
+                                            mission.lat != null && mission.lng != null
+                                              ? { lat: mission.lat, lng: mission.lng }
+                                              : null,
+                                          returnSection: 'objectives',
+                                        });
+                                      } else {
+                                        setAorDrawTarget({ kind: 'objective_direct', index: idx });
+                                      }
+                                    }}
+                                    className="h-7 px-2.5 rounded-lg bg-sky-500/20 hover:bg-sky-500/30 border border-sky-500/45 text-sky-200 text-[11px] font-bold inline-flex items-center gap-1.5 cursor-pointer shrink-0 transition-colors disabled:opacity-50"
+                                    title="Click on the tactical map to draw Polygon, Circle, or Box AOR for this objective"
+                                  >
+                                    <MapTrifold className="w-3.5 h-3.5" weight="duotone" />
+                                    <span>{objAor ? 'Edit AOR on Map' : 'Draw AOR on Map'}</span>
+                                  </button>
+                                </div>
                               )}
                             </div>
 
@@ -2125,6 +2221,93 @@ export const CampaignMissionModal: React.FC<CampaignMissionModalProps> = ({
                   )}
                 </div>
 
+                {sorties.length > 0 && (
+                  <div className="flex flex-wrap items-center gap-2">
+                    <div className="relative flex-1 min-w-[200px] max-w-xs">
+                      <MagnifyingGlass className="w-3.5 h-3.5 text-stone-500 absolute left-2.5 top-1/2 -translate-y-1/2 pointer-events-none" />
+                      <input
+                        type="text"
+                        value={sortieSearchQuery}
+                        onChange={(e) => setSortieSearchQuery(e.target.value)}
+                        placeholder="Search by name, number, or date..."
+                        className="w-full h-8 pl-8 pr-7 rounded-lg bg-stone-950 border border-stone-800 focus:border-amber-500/50 text-xs text-stone-200 placeholder:text-stone-600 outline-none transition-colors"
+                      />
+                      {sortieSearchQuery && (
+                        <button
+                          type="button"
+                          onClick={() => setSortieSearchQuery('')}
+                          className="absolute right-1.5 top-1/2 -translate-y-1/2 p-1 rounded text-stone-500 hover:text-stone-200 cursor-pointer transition-colors"
+                          title="Clear search"
+                          aria-label="Clear search"
+                        >
+                          <X className="w-3 h-3" />
+                        </button>
+                      )}
+                    </div>
+
+                    <button
+                      type="button"
+                      onClick={() =>
+                        setSortieSortOrder((prev) => (prev === 'newest' ? 'oldest' : 'newest'))
+                      }
+                      className="h-8 px-2.5 rounded-lg bg-stone-950 hover:bg-stone-900 border border-stone-800 hover:border-amber-500/40 text-stone-300 hover:text-amber-300 text-[11px] font-semibold inline-flex items-center gap-1.5 cursor-pointer transition-colors"
+                      title={
+                        sortieSortOrder === 'newest'
+                          ? 'Showing newest first — click to sort oldest first'
+                          : 'Showing oldest first — click to sort newest first'
+                      }
+                    >
+                      <ArrowsDownUp className="w-3.5 h-3.5 text-amber-400" />
+                      <span>{sortieSortOrder === 'newest' ? 'Newest first' : 'Oldest first'}</span>
+                    </button>
+
+                    <div className="inline-flex items-center gap-1">
+                      {(
+                        [
+                          { key: 'all', label: 'All' },
+                          { key: 'concluded', label: 'Concluded' },
+                          { key: 'aar', label: 'AAR Filed' },
+                          { key: 'open', label: 'Open' },
+                        ] as const
+                      ).map((chip) => (
+                        <button
+                          key={chip.key}
+                          type="button"
+                          onClick={() => setSortieFilter(chip.key)}
+                          className={`h-8 px-2.5 rounded-lg border text-[11px] font-semibold cursor-pointer transition-colors ${
+                            sortieFilter === chip.key
+                              ? 'bg-amber-500/20 border-amber-500/50 text-amber-200'
+                              : 'bg-stone-950 border-stone-800 text-stone-400 hover:text-stone-200 hover:border-stone-700'
+                          }`}
+                        >
+                          {chip.label}
+                        </button>
+                      ))}
+                    </div>
+
+                    <div className="ml-auto flex items-center gap-2">
+                      {visibleSorties.length !== sorties.length && (
+                        <span className="text-[11px] text-stone-500 tabular-nums">
+                          Showing {visibleSorties.length} of {sorties.length}
+                        </span>
+                      )}
+                      <button
+                        type="button"
+                        onClick={() => setIsSortiesCollapsed((v) => !v)}
+                        className="h-8 px-2.5 rounded-lg bg-stone-950 hover:bg-stone-900 border border-stone-800 hover:border-amber-500/40 text-stone-300 hover:text-amber-300 text-[11px] font-semibold inline-flex items-center gap-1.5 cursor-pointer transition-colors"
+                        title={isSortiesCollapsed ? 'Expand sortie list' : 'Collapse sortie list'}
+                      >
+                        {isSortiesCollapsed ? (
+                          <CaretDown className="w-3.5 h-3.5" />
+                        ) : (
+                          <CaretUp className="w-3.5 h-3.5" />
+                        )}
+                        <span>{isSortiesCollapsed ? 'Expand' : 'Collapse'}</span>
+                      </button>
+                    </div>
+                  </div>
+                )}
+
                 {sorties.length === 0 ? (
                   <div className="p-8 rounded-2xl border border-dashed border-stone-800 bg-stone-950/40 text-center space-y-2">
                     <AirplaneTakeoff className="w-9 h-9 text-stone-600 mx-auto" />
@@ -2133,9 +2316,19 @@ export const CampaignMissionModal: React.FC<CampaignMissionModalProps> = ({
                       Execution dates and sortie sign-up rosters will appear here once scheduled by mission planners.
                     </p>
                   </div>
-                ) : (
+                ) : visibleSorties.length === 0 ? (
+                  <div className="p-8 rounded-2xl border border-dashed border-stone-800 bg-stone-950/40 text-center space-y-2">
+                    <MagnifyingGlass className="w-9 h-9 text-stone-600 mx-auto" />
+                    <p className="text-sm font-semibold text-stone-300">
+                      No Sorties Match Your Filters
+                    </p>
+                    <p className="text-xs text-stone-500">
+                      Try adjusting the search query or filter chips above to find the sortie you need.
+                    </p>
+                  </div>
+                ) : isSortiesCollapsed ? null : (
                   <div className="space-y-4">
-                    {sorties.map((sortie) => {
+                    {visibleSorties.map((sortie) => {
                       const grouped = groupAttendeeRoster(
                         sortie.attendees || [],
                         callsignOverrides
@@ -2202,6 +2395,51 @@ export const CampaignMissionModal: React.FC<CampaignMissionModalProps> = ({
                                       <Trash className="w-3.5 h-3.5" />
                                     </button>
                                   </div>
+                                )}
+
+                                {sortie.canComplete && !sortie.isConcluded && (
+                                  <button
+                                    type="button"
+                                    onClick={(e) => {
+                                      e.stopPropagation();
+                                      if (matchingCalEvent) {
+                                        setSortieCompletionOpenId((prev) =>
+                                          prev === sortie.id ? null : sortie.id
+                                        );
+                                      } else {
+                                        openSortieInCalendar(sortie.id, {
+                                          missionId: mission.id,
+                                          missionSection: 'sorties',
+                                        });
+                                      }
+                                    }}
+                                    className="px-2.5 py-1 rounded-lg bg-emerald-500/15 hover:bg-emerald-500/25 border border-emerald-500/40 text-emerald-300 text-[11px] font-bold inline-flex items-center gap-1.5 cursor-pointer transition-colors"
+                                    title="Complete this sortie — file AAR & attendance"
+                                  >
+                                    <CheckCircle className="w-3.5 h-3.5" />
+                                    <span>Complete Sortie</span>
+                                  </button>
+                                )}
+
+                                {canPlanFlightPlans && (
+                                  <button
+                                    type="button"
+                                    disabled={planningSortieId === sortie.id}
+                                    onClick={(e) => {
+                                      e.stopPropagation();
+                                      void handlePlanForSortie(sortie);
+                                    }}
+                                    className="px-2.5 py-1 rounded-lg bg-amber-500/15 hover:bg-amber-500/25 border border-amber-500/40 text-amber-300 text-[11px] font-bold inline-flex items-center gap-1.5 cursor-pointer transition-colors disabled:opacity-50"
+                                    title="Plan for this Sortie"
+                                    aria-label="Plan for this Sortie"
+                                  >
+                                    {planningSortieId === sortie.id ? (
+                                      <CircleNotch className="w-3.5 h-3.5 animate-spin" />
+                                    ) : (
+                                      <AirplaneTilt className="w-3.5 h-3.5" />
+                                    )}
+                                    <span>Plan</span>
+                                  </button>
                                 )}
 
                                 {sortie.hasAar ? (
@@ -2298,6 +2536,18 @@ export const CampaignMissionModal: React.FC<CampaignMissionModalProps> = ({
                               )}
                             </div>
                           </div>
+
+                          {/* Inline Sortie Completion Workbench (AAR & Attendance) */}
+                          {sortieCompletionOpenId === sortie.id && matchingCalEvent && (
+                            <SortieAarWorkbench
+                              event={matchingCalEvent}
+                              collapsible
+                              onCompleted={async () => {
+                                setSortieCompletionOpenId(null);
+                                await refreshCampaigns();
+                              }}
+                            />
+                          )}
 
                           {/* Support Slots Allocation Strip */}
                           {(sortie.gameMasterSlots > 0 ||
@@ -3091,8 +3341,7 @@ export const CampaignMissionModal: React.FC<CampaignMissionModalProps> = ({
             )}
           </div>
         </div>
-        )}
-      </div>
+      </FloatingModalWindow>
 
       {/* ==================== SORTIE CREATE / EDIT MODAL ==================== */}
       <FloatingModalWindow

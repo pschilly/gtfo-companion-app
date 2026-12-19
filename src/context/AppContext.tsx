@@ -1,4 +1,5 @@
 import React, { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState } from 'react';
+import type { MainMapAorDrawRequest } from '../views/campaigns/map/CampaignMapTab';
 import { DEFAULT_SETTINGS, EMPTY_MANIFEST, STATIC_CONFIG } from '../config/constants';
 import {
   buildDefaultCompanionPermissions,
@@ -378,6 +379,9 @@ interface AppContextValue {
   setMapFocusMissionId: (id: number | null) => void;
   mapFocusCoords: { lat: number; lng: number } | null;
   setMapFocusCoords: (coords: { lat: number; lng: number } | null) => void;
+  /** Pending AOR draw request handed from the mission briefing modal to the campaign map. */
+  pendingMapAorDraw: MainMapAorDrawRequest | null;
+  setPendingMapAorDraw: (req: MainMapAorDrawRequest | null) => void;
   selectedQualificationTarget: string | null;
   setSelectedQualificationTarget: (target: string | null) => void;
   handleDeepLinkUrl: (rawUrl: string) => boolean;
@@ -725,6 +729,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
   const [selectedCampaignMissionSection, setSelectedCampaignMissionSection] =
     useState<CampaignMissionModalSection>('overview');
   const [activeCampaignSubTab, setActiveCampaignSubTab] = useState<CampaignSubTab>('overview');
+  const [pendingMapAorDraw, setPendingMapAorDraw] = useState<MainMapAorDrawRequest | null>(null);
   const [calendarReturnContext, setCalendarReturnContext] =
     useState<CalendarReturnContext | null>(null);
   const [isLoadingCampaigns, setIsLoadingCampaigns] = useState(false);
@@ -5348,6 +5353,8 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         setMapFocusMissionId,
         mapFocusCoords,
         setMapFocusCoords,
+        pendingMapAorDraw,
+        setPendingMapAorDraw,
         selectedQualificationTarget,
         setSelectedQualificationTarget,
         handleDeepLinkUrl,
