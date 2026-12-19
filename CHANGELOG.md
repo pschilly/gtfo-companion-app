@@ -2,6 +2,13 @@
 
 All notable changes to the GTFO Companion App are documented in this file.
 
+## [0.0.48] - 2026-12-19
+- **Flight Planner: CMDS Presets**:
+  - Added personal and shared **CMDS presets** to the Flight Planner CMDS tab. Everyone can save and delete their own personal presets; only Specialists, Squadron Leadership and Council Members can save or delete shared airframe presets.
+  - Delete buttons no longer depend on the flight plan being editable.
+- **Campaign Missions**:
+  - Reworked the Campaign Mission modal and added a floating mission briefing window.
+
 ## [0.0.47] - 2026-12-17
 - **Instructor Zone: Tracked Students**:
   - Added a personal **Tracked Students** list so instructors can pin students, with a private per-student focus note, a **Tracked Only** report filter, and **Track / Tracked** toggles on every trainee row.
