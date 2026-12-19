@@ -845,7 +845,7 @@ export const CmdsTab: React.FC<CmdsTabProps> = ({
             Apply
           </button>
         )}
-        {canEdit && preset.can_delete && (
+        {preset.can_delete && (
           <button
             type="button"
             onClick={() => setDeleteTarget(preset)}

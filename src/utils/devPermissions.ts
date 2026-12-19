@@ -62,6 +62,7 @@ export const DEV_PERMISSION_PRESETS: DevPermissionPreset[] = [
       canManageMissionTacticalMarkings: false,
       canManageSortieTacticalMarkings: false,
       canManageSharedTacticalMarkings: false,
+      canManageSharedCmdsPresets: false,
       canViewIsr: false,
       canRequestIsr: false,
       canManageIsr: false,
@@ -107,6 +108,7 @@ export const DEV_PERMISSION_PRESETS: DevPermissionPreset[] = [
       canManageMissionTacticalMarkings: false,
       canManageSortieTacticalMarkings: true,
       canManageSharedTacticalMarkings: true,
+      canManageSharedCmdsPresets: false,
       canViewIsr: true,
       canRequestIsr: true,
       canManageIsr: false,
@@ -152,6 +154,7 @@ export const DEV_PERMISSION_PRESETS: DevPermissionPreset[] = [
       canManageMissionTacticalMarkings: true,
       canManageSortieTacticalMarkings: true,
       canManageSharedTacticalMarkings: true,
+      canManageSharedCmdsPresets: true,
       canViewIsr: true,
       canRequestIsr: true,
       canManageIsr: false,
@@ -197,6 +200,7 @@ export const DEV_PERMISSION_PRESETS: DevPermissionPreset[] = [
       canManageMissionTacticalMarkings: true,
       canManageSortieTacticalMarkings: true,
       canManageSharedTacticalMarkings: true,
+      canManageSharedCmdsPresets: true,
       canViewIsr: true,
       canRequestIsr: true,
       canManageIsr: false,
@@ -242,6 +246,7 @@ export const DEV_PERMISSION_PRESETS: DevPermissionPreset[] = [
       canManageMissionTacticalMarkings: true,
       canManageSortieTacticalMarkings: true,
       canManageSharedTacticalMarkings: true,
+      canManageSharedCmdsPresets: true,
       canViewIsr: true,
       canRequestIsr: true,
       canManageIsr: true,
@@ -287,6 +292,7 @@ export const DEV_PERMISSION_PRESETS: DevPermissionPreset[] = [
       canManageMissionTacticalMarkings: true,
       canManageSortieTacticalMarkings: true,
       canManageSharedTacticalMarkings: true,
+      canManageSharedCmdsPresets: true,
       canViewIsr: true,
       canRequestIsr: true,
       canManageIsr: true,
@@ -379,6 +385,10 @@ export const DEV_MAP_PERMISSION_GROUPS: DevMapPermissionGroupDef[] = [
     ],
   },
   {
+    groupLabel: 'CMDS Presets',
+    items: [{ key: 'canManageSharedCmdsPresets', label: 'Manage Shared CMDS Presets' }],
+  },
+  {
     groupLabel: 'Admin Roles',
     items: [
       { key: 'isCouncil', label: 'Council Member' },
@@ -408,10 +418,12 @@ export function loadDevPermissionOverrides(): DevPermissionOverrides {
         parsed.tierOverride === 'default'
           ? parsed.tierOverride
           : 'default',
-      mapPermissions:
-        parsed.mapPermissions && typeof parsed.mapPermissions === 'object'
+      mapPermissions: {
+        ...(DEV_PERMISSION_PRESETS.find((p) => p.id === parsed.presetId)?.mapPermissions ?? {}),
+        ...(parsed.mapPermissions && typeof parsed.mapPermissions === 'object'
           ? parsed.mapPermissions
-          : {},
+          : {}),
+      },
       trainingPermissions:
         parsed.trainingPermissions && typeof parsed.trainingPermissions === 'object'
           ? parsed.trainingPermissions
@@ -477,10 +489,15 @@ export function applyDevOverridesToMapPayload(
     ? (payload.tacticalMarkings || []).map((m) => ({ ...m, can_edit: false }))
     : payload.tacticalMarkings;
 
+  const cmdsPresets = payload.cmdsPresets?.map((p) =>
+    p.scope === 'airframe' ? { ...p, can_delete: Boolean(permissions.canManageSharedCmdsPresets) } : p
+  );
+
   return {
     ...payload,
     permissions,
     tacticalMarkings,
+    cmdsPresets,
   };
 }
 
