@@ -1396,7 +1396,10 @@ async fn install_asset(
             let dcs_roots = ["Mods/", "Liveries/", "Scripts/", "Bazar/", "Kneeboard/", "Config/"];
             for i in 0..archive.len() {
                 if let Ok(entry) = archive.by_index(i) {
-                    let name = entry.name().replace('\\', "/");
+                    let Ok(entry_name) = entry.name() else {
+                        continue;
+                    };
+                    let name = entry_name.replace('\\', "/");
                     // Direct layout: Mods/..., Liveries/..., etc.
                     if dcs_roots.iter().any(|r| name.starts_with(r)) {
                         ovgme_strip_prefix = Some(String::new());
@@ -1466,7 +1469,7 @@ async fn install_asset(
                 destination_dir.join(enclosed_path)
             };
 
-            if entry.name().ends_with('/') {
+            if entry.name().map_err(|e| e.to_string())?.ends_with('/') {
                 fs::create_dir_all(&outpath).map_err(|e| e.to_string())?;
             } else {
                 if let Some(parent) = outpath.parent() {
@@ -2520,7 +2523,7 @@ async fn manual_download_asset(
             dest_root.join(enclosed_path)
         };
 
-        if entry.name().ends_with('/') {
+        if entry.name().map_err(|e| e.to_string())?.ends_with('/') {
             fs::create_dir_all(&outpath).map_err(|e| e.to_string())?;
         } else {
             if let Some(parent) = outpath.parent() {

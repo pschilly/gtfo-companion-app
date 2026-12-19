@@ -2,12 +2,20 @@
 
 All notable changes to the GTFO Companion App are documented in this file.
 
+## [0.0.49] - 2026-12-19
+- **Security & Dependency Updates**:
+  - Updated `zip` crate from `2.2` (`2.6.1`) to `9.0.5` (`9.10.0`) and adapted `entry.name()` error handling in `src-tauri/src/lib.rs`.
+  - Updated `cookie` crate from `0.18.2` to `0.18.4`.
+  - Ensured `vite` is `>=6.4.6` (`6.4.6`) and `postcss-selector-parser` is `6.1.6`.
+
 ## [0.0.48] - 2026-12-19
 - **Flight Planner: CMDS Presets**:
   - Added personal and shared **CMDS presets** to the Flight Planner CMDS tab. Everyone can save and delete their own personal presets; only Specialists, Squadron Leadership and Council Members can save or delete shared airframe presets.
   - Delete buttons no longer depend on the flight plan being editable.
 - **Campaign Missions**:
   - Reworked the Campaign Mission modal and added a floating mission briefing window.
+- **Dev Role Previewer**:
+  - The previewer now simulates shared CMDS preset permissions per role and refreshes stale saved snapshots.
 
 ## [0.0.47] - 2026-12-17
 - **Instructor Zone: Tracked Students**:
