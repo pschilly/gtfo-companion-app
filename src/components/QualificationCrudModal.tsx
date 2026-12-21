@@ -449,7 +449,7 @@ export const QualificationCrudModal: React.FC<QualificationCrudModalProps> = ({
                   Evaluation Template Metrics
                 </h3>
                 <p className="text-[11px] text-stone-400">
-                  Each metric renders with [N/A, 1, 2, 3, 4] ratings and a remarks line when filing
+                  Each metric renders with [N/A, 1, 2 | 3, 4] ratings and a remarks line when filing
                   an Instructor Evaluation.
                 </p>
               </div>
@@ -492,6 +492,9 @@ export const QualificationCrudModal: React.FC<QualificationCrudModalProps> = ({
                     key={item.id || idx}
                     className="p-2.5 rounded-xl bg-stone-950/70 border border-stone-800 flex flex-col sm:flex-row items-stretch sm:items-center gap-2"
                   >
+                    <span className="text-[11px] font-mono font-bold text-stone-400 tabular-nums sm:w-7 sm:text-right shrink-0 select-none">
+                      #{idx + 1}
+                    </span>
                     <input
                       type="text"
                       list="qual-eval-template-categories"

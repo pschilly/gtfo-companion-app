@@ -367,6 +367,29 @@ function renderHighlightedCodeBlock(
   );
 }
 
+const EVALUATION_RATING_BADGE_CLASSES: Record<string, string> = {
+  'N/A': 'bg-stone-700/45 border-stone-500/30 text-stone-200',
+  '1 - Below Standard': 'bg-red-500/20 border-red-500/30 text-red-200',
+  '2 - Barely Below Standard': 'bg-amber-500/20 border-amber-500/30 text-amber-200',
+  '3 - At Standard': 'bg-sky-500/20 border-sky-500/30 text-sky-200',
+  '4 - Outstanding': 'bg-emerald-600/25 border-emerald-600/35 text-emerald-200',
+};
+
+function renderEvaluationRatingCell(rawCell: string, compact: boolean): React.ReactNode {
+  const cleaned = rawCell.replace(/^\*\*|\*\*$/g, '').trim();
+  const badgeClass = EVALUATION_RATING_BADGE_CLASSES[cleaned];
+  if (!badgeClass) {
+    return renderInlineMarkdown(rawCell, compact);
+  }
+  return (
+    <span
+      className={`inline-flex items-center px-2 py-0.5 rounded-md border text-[11px] font-semibold whitespace-nowrap ${badgeClass}`}
+    >
+      {cleaned}
+    </span>
+  );
+}
+
 /**
  * Lightweight, zero-dependency Markdown renderer tailored for GTFO Companion App.
  * Supports Headings (H1-H3), Subtext (-#), Bold, Italic, Underline (__), Strikethrough (~~),
@@ -534,35 +557,54 @@ export const MarkdownViewer: React.FC<MarkdownViewerProps> = ({
           <table className="w-full text-left border-collapse">
             <thead>
               <tr className="bg-stone-900/90 border-b border-stone-800">
-                {headers.map((header, hIdx) => (
-                  <th
-                    key={hIdx}
-                    className={
-                      compact
-                        ? 'px-2.5 py-1.5 text-[10px] font-bold uppercase tracking-wider text-stone-300'
-                        : 'px-3 py-2 text-[11px] font-bold uppercase tracking-wider text-stone-300'
-                    }
-                  >
-                    {renderInlineMarkdown(header, compact)}
-                  </th>
-                ))}
+                {headers.map((header, hIdx) => {
+                  const isLineNumberCol = header.trim() === '#';
+                  return (
+                    <th
+                      key={hIdx}
+                      className={`${
+                        compact
+                          ? 'px-2.5 py-1.5 text-[10px] font-bold uppercase tracking-wider text-stone-300'
+                          : 'px-3 py-2 text-[11px] font-bold uppercase tracking-wider text-stone-300'
+                      }${
+                        isLineNumberCol
+                          ? ' w-10 text-stone-400 font-mono tabular-nums whitespace-nowrap'
+                          : ''
+                      }`}
+                    >
+                      {renderInlineMarkdown(header, compact)}
+                    </th>
+                  );
+                })}
               </tr>
             </thead>
             <tbody className="divide-y divide-stone-800/70">
               {rows.map((cells, rIdx) => (
                 <tr key={rIdx} className="hover:bg-stone-900/40">
-                  {headers.map((_, cIdx) => (
-                    <td
-                      key={cIdx}
-                      className={
-                        compact
-                          ? 'px-2.5 py-1.5 text-xs text-stone-200 align-top'
-                          : 'px-3 py-2 text-xs text-stone-200 align-top'
-                      }
-                    >
-                      {renderInlineMarkdown(cells[cIdx] ?? '', compact)}
-                    </td>
-                  ))}
+                  {headers.map((header, cIdx) => {
+                    const headerTrimmed = header.trim();
+                    const isLineNumberCol = headerTrimmed === '#';
+                    const isRatingCol = headerTrimmed.toLowerCase() === 'rating';
+                    const rawCell = cells[cIdx] ?? '';
+                    return (
+                      <td
+                        key={cIdx}
+                        className={`${
+                          compact
+                            ? 'px-2.5 py-1.5 text-xs text-stone-200 align-top'
+                            : 'px-3 py-2 text-xs text-stone-200 align-top'
+                        }${
+                          isLineNumberCol
+                            ? ' w-10 text-stone-400 font-mono tabular-nums whitespace-nowrap'
+                            : ''
+                        }`}
+                      >
+                        {isRatingCol
+                          ? renderEvaluationRatingCell(rawCell, compact)
+                          : renderInlineMarkdown(rawCell, compact)}
+                      </td>
+                    );
+                  })}
                 </tr>
               ))}
             </tbody>

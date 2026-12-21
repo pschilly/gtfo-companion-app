@@ -106,7 +106,7 @@ export const DefaultEvaluationTemplateModal: React.FC<DefaultEvaluationTemplateM
         <div className="flex items-center justify-between gap-2">
           <p className="text-xs text-stone-400">
             Each metric renders with{' '}
-            <span className="font-mono text-stone-300">[N/A, 1, 2, 3, 4]</span> ratings and a
+            <span className="font-mono text-stone-300">[N/A, 1, 2 | 3, 4]</span> ratings and a
             remarks line when filing an Instructor Evaluation.
           </p>
           <button
@@ -148,6 +148,9 @@ export const DefaultEvaluationTemplateModal: React.FC<DefaultEvaluationTemplateM
                 key={item.id || idx}
                 className="p-2.5 rounded-xl bg-stone-950/70 border border-stone-800 flex flex-col sm:flex-row items-stretch sm:items-center gap-2"
               >
+                <span className="text-[11px] font-mono font-bold text-stone-400 tabular-nums sm:w-7 sm:text-right shrink-0 select-none">
+                  #{idx + 1}
+                </span>
                 <input
                   type="text"
                   list="default-eval-template-categories"

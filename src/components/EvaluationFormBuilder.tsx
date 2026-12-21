@@ -29,11 +29,24 @@ const RATING_SHORT_LABELS: Record<EvaluationRating, string> = {
 };
 
 const RATING_ACTIVE_CLASSES: Record<EvaluationRating, string> = {
-  'N/A': 'bg-stone-700 border-stone-500 text-stone-100',
-  '1 - Below Standard': 'bg-rose-500/25 border-rose-400/70 text-rose-200',
-  '2 - Barely Below Standard': 'bg-amber-500/25 border-amber-400/70 text-amber-200',
-  '3 - At Standard': 'bg-emerald-500/25 border-emerald-400/70 text-emerald-200',
-  '4 - Outstanding': 'bg-sky-500/25 border-sky-400/70 text-sky-200',
+  'N/A': 'bg-stone-600 border-stone-500/50 text-stone-100 shadow-sm',
+  '1 - Below Standard': 'bg-red-500 border-red-400/40 text-white shadow-sm',
+  '2 - Barely Below Standard': 'bg-amber-500 border-amber-400/40 text-stone-950 shadow-sm',
+  '3 - At Standard': 'bg-sky-500 border-sky-400/40 text-stone-950 shadow-sm',
+  '4 - Outstanding': 'bg-emerald-600 border-emerald-500/40 text-white shadow-sm',
+};
+
+const RATING_INACTIVE_CLASSES: Record<EvaluationRating, string> = {
+  'N/A':
+    'bg-stone-700/20 border-stone-600/25 text-stone-400/75 hover:bg-stone-700/35 hover:border-stone-500/40 hover:text-stone-200',
+  '1 - Below Standard':
+    'bg-red-500/10 border-red-500/20 text-red-400/65 hover:bg-red-500/20 hover:border-red-500/35 hover:text-red-200',
+  '2 - Barely Below Standard':
+    'bg-amber-500/10 border-amber-500/20 text-amber-400/65 hover:bg-amber-500/20 hover:border-amber-500/35 hover:text-amber-200',
+  '3 - At Standard':
+    'bg-sky-500/10 border-sky-500/20 text-sky-400/65 hover:bg-sky-500/20 hover:border-sky-500/35 hover:text-sky-200',
+  '4 - Outstanding':
+    'bg-emerald-600/15 border-emerald-600/25 text-emerald-400/65 hover:bg-emerald-600/25 hover:border-emerald-600/40 hover:text-emerald-200',
 };
 
 interface MetricResponse {
@@ -88,6 +101,7 @@ export function parseEvaluationMarkdown(markdown: string): ParsedEvaluationMarkd
   let outcome: 'Pending' | 'Pass' | 'Fail' | 'Incomplete' = 'Pending';
   const responses: MetricResponse[] = [];
   let currentCategory = 'General';
+  let tableHasLineNumberColumn = false;
   let inOverallRemarks = false;
   const overallLines: string[] = [];
 
@@ -136,16 +150,26 @@ export function parseEvaluationMarkdown(markdown: string): ParsedEvaluationMarkd
     const catMatch = trimmed.match(/^####\s+(.+)$/);
     if (catMatch) {
       currentCategory = catMatch[1].trim() || 'General';
+      tableHasLineNumberColumn = false;
       continue;
     }
 
-    // Grouped table row: | Metric | Rating | Remarks |
+    // Grouped numbered table row: | # | Metric | Rating | Remarks |
+    // Legacy grouped table row: | Metric | Rating | Remarks |
     // Legacy flat table row: | Category | Metric | Rating | Remarks |
     if (trimmed.startsWith('|') && trimmed.endsWith('|')) {
       const inner = trimmed.slice(1, -1);
       const cells = inner.split(/(?<!\\)\|/).map(unescapeCell);
       if (cells.every((c) => /^:?-+:?$/.test(c))) continue;
-      if (cells[0].toLowerCase() === 'metric' || cells[0].toLowerCase() === 'category') continue;
+      const firstCellLower = cells[0].toLowerCase();
+      if (firstCellLower === '#' || firstCellLower === 'line' || firstCellLower === 'line #') {
+        tableHasLineNumberColumn = true;
+        continue;
+      }
+      if (firstCellLower === 'metric' || firstCellLower === 'category') {
+        tableHasLineNumberColumn = false;
+        continue;
+      }
 
       if (cells.length === 3) {
         responses.push({
@@ -153,6 +177,13 @@ export function parseEvaluationMarkdown(markdown: string): ParsedEvaluationMarkd
           metric: cells[0],
           rating: normalizeRating(cells[1]),
           remarks: cells[2] === '—' ? '' : cells[2],
+        });
+      } else if (cells.length >= 4 && (tableHasLineNumberColumn || /^\d+\.?$/.test(cells[0]))) {
+        responses.push({
+          category: currentCategory,
+          metric: cells[1],
+          rating: normalizeRating(cells[2]),
+          remarks: cells[3] === '—' ? '' : cells[3],
         });
       } else if (cells.length >= 4) {
         responses.push({
@@ -162,6 +193,8 @@ export function parseEvaluationMarkdown(markdown: string): ParsedEvaluationMarkd
           remarks: cells[3] === '—' ? '' : cells[3],
         });
       }
+    } else {
+      tableHasLineNumberColumn = false;
     }
   }
 
@@ -315,13 +348,15 @@ export const EvaluationFormBuilder: React.FC<EvaluationFormBuilderProps> = ({
         }
       }
 
+      let lineNumber = 0;
       for (const [catName, items] of grouped.entries()) {
         lines.push(`#### ${catName}`);
-        lines.push('| Metric | Rating | Remarks |');
-        lines.push('| --- | --- | --- |');
+        lines.push('| # | Metric | Rating | Remarks |');
+        lines.push('| --- | --- | --- | --- |');
         for (const r of items) {
+          lineNumber += 1;
           lines.push(
-            `| ${escapeCell(r.metric)} | **${r.rating}** | ${escapeCell(r.remarks || '—')} |`
+            `| ${lineNumber} | ${escapeCell(r.metric)} | **${r.rating}** | ${escapeCell(r.remarks || '—')} |`
           );
         }
         lines.push('');
@@ -410,19 +445,30 @@ export const EvaluationFormBuilder: React.FC<EvaluationFormBuilderProps> = ({
       ) : (
         <div className="space-y-3 max-h-[360px] overflow-y-auto pr-1">
           {(() => {
-            const grouped: Array<{ category: string; items: Array<{ row: MetricResponse; idx: number }> }> = [];
+            const grouped: Array<{
+              category: string;
+              items: Array<{ row: MetricResponse; idx: number; lineNumber: number }>;
+            }> = [];
             const indexByCategory = new Map<string, number>();
 
             responses.forEach((row, idx) => {
               const cat = (row.category || 'General').trim() || 'General';
               const existingIdx = indexByCategory.get(cat);
               if (existingIdx !== undefined) {
-                grouped[existingIdx].items.push({ row, idx });
+                grouped[existingIdx].items.push({ row, idx, lineNumber: 0 });
               } else {
                 indexByCategory.set(cat, grouped.length);
-                grouped.push({ category: cat, items: [{ row, idx }] });
+                grouped.push({ category: cat, items: [{ row, idx, lineNumber: 0 }] });
               }
             });
+
+            let displayLineNumber = 0;
+            for (const group of grouped) {
+              for (const item of group.items) {
+                displayLineNumber += 1;
+                item.lineNumber = displayLineNumber;
+              }
+            }
 
             return grouped.map((group) => (
               <div
@@ -439,12 +485,17 @@ export const EvaluationFormBuilder: React.FC<EvaluationFormBuilderProps> = ({
                 </div>
 
                 <div className="divide-y divide-stone-800/70">
-                  {group.items.map(({ row, idx }) => (
+                  {group.items.map(({ row, idx, lineNumber }) => (
                     <div key={`${row.metric}-${idx}`} className="p-2.5 space-y-2 bg-stone-950/70">
                       <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-2">
-                        <span className="text-xs font-semibold text-stone-100 min-w-0">
-                          {row.metric}
-                        </span>
+                        <div className="flex items-baseline gap-2 min-w-0">
+                          <span className="text-[11px] font-mono font-bold text-stone-400 tabular-nums shrink-0 select-none">
+                            #{lineNumber}
+                          </span>
+                          <span className="text-xs font-semibold text-stone-100 min-w-0">
+                            {row.metric}
+                          </span>
+                        </div>
 
                         <div
                           className="flex flex-wrap items-center gap-1 shrink-0"
@@ -454,23 +505,37 @@ export const EvaluationFormBuilder: React.FC<EvaluationFormBuilderProps> = ({
                           {EVALUATION_RATINGS.map((rating) => {
                             const active = row.rating === rating;
                             return (
-                              <button
-                                key={rating}
-                                type="button"
-                                onClick={() =>
-                                  setResponses((prev) =>
-                                    prev.map((item, i) => (i === idx ? { ...item, rating } : item))
-                                  )
-                                }
-                                title={rating}
-                                className={`px-2 py-1 rounded-md border text-[11px] font-semibold transition-colors cursor-pointer ${
-                                  active
-                                    ? RATING_ACTIVE_CLASSES[rating]
-                                    : 'bg-stone-900 border-stone-700/80 text-stone-400 hover:text-stone-200 hover:border-stone-600'
-                                }`}
-                              >
-                                {RATING_SHORT_LABELS[rating]}
-                              </button>
+                              <React.Fragment key={rating}>
+                                {rating === '3 - At Standard' && (
+                                  <span
+                                    aria-hidden="true"
+                                    title="Pass / Fail Threshold"
+                                    className="inline-flex items-center px-1 self-stretch"
+                                  >
+                                    <span className="h-5 w-0.5 rounded-full bg-stone-400/80" />
+                                  </span>
+                                )}
+                                <button
+                                  type="button"
+                                  role="radio"
+                                  aria-checked={active}
+                                  onClick={() =>
+                                    setResponses((prev) =>
+                                      prev.map((item, i) =>
+                                        i === idx ? { ...item, rating } : item
+                                      )
+                                    )
+                                  }
+                                  title={rating}
+                                  className={`px-2 py-1 rounded-md border text-[11px] font-semibold transition-colors cursor-pointer ${
+                                    active
+                                      ? RATING_ACTIVE_CLASSES[rating]
+                                      : RATING_INACTIVE_CLASSES[rating]
+                                  }`}
+                                >
+                                  {RATING_SHORT_LABELS[rating]}
+                                </button>
+                              </React.Fragment>
                             );
                           })}
                         </div>
@@ -511,8 +576,9 @@ export const EvaluationFormBuilder: React.FC<EvaluationFormBuilderProps> = ({
             compactPreview
           />
           <div className="text-[10px] text-stone-500">
-            Scale: N/A &bull; 1 Below Standard &bull; 2 Barely Below Standard &bull; 3 At Standard
-            &bull; 4 Outstanding. Saved as structured Markdown in the member note.
+            Scale: N/A &middot; 1 Below Standard &middot; 2 Barely Below Standard | 3 At Standard
+            &middot; 4 Outstanding (| = Pass/Fail line). Saved as structured Markdown in the member
+            note.
           </div>
         </div>
       )}
