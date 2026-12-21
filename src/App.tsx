@@ -29,6 +29,7 @@ import { LoginGateView } from './views/LoginGateView';
 import { NewsView } from './views/NewsView';
 import { QualificationsView } from './views/QualificationsView';
 import { ServiceRecordView } from './views/ServiceRecordView';
+import { EvaluationReportsView } from './views/EvaluationReportsView';
 import { SettingsView } from './views/SettingsView';
 import { AtcView } from './views/AtcView';
 import { CampaignsView } from './views/CampaignsView';
@@ -266,6 +267,7 @@ const MainShell: React.FC = () => {
               {activeTab === 'transfer_requests' && <TransferRequestsView />}
               {activeTab === 'awards' && <AwardsView />}
               {activeTab === 'service_record' && <ServiceRecordView />}
+              {activeTab === 'evaluation_reports' && <EvaluationReportsView />}
               {activeTab === 'campaigns' && <CampaignsView />}
               {activeTab === 'atc' && <AtcView />}
               {(activeTab === 'library' || activeTab === 'liveries' || activeTab === 'mods') &&

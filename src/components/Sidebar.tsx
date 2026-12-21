@@ -313,6 +313,12 @@ export const Sidebar: React.FC<SidebarProps> = ({ mobileOpen = false, onCloseMob
           icon: <AirplaneInFlight className="w-[18px] h-[18px]" />,
         },
         {
+          id: 'evaluation_reports',
+          label: 'Evaluation Reports',
+          icon: <GraduationCap className="w-[18px] h-[18px]" />,
+          badge: memberProfile.evaluationReports?.length || undefined,
+        },
+        {
           id: 'dossier_replays',
           label: 'My Replays',
           icon: <FilmStrip className="w-[18px] h-[18px]" />,

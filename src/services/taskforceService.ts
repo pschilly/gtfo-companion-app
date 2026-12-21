@@ -582,6 +582,15 @@ function normalizeRosterMemberDetail(raw: any): RosterMemberDetail {
         : Array.isArray(raw.bravoZulu)
           ? raw.bravoZulu.length
           : 0,
+    evaluationReports: Array.isArray(raw.evaluationReports ?? raw.evaluation_reports)
+      ? ((raw.evaluationReports ?? raw.evaluation_reports) as any[])
+      : [],
+    evaluationReportsCount:
+      typeof raw.evaluationReportsCount === 'number'
+        ? raw.evaluationReportsCount
+        : Array.isArray(raw.evaluationReports ?? raw.evaluation_reports)
+          ? (raw.evaluationReports ?? raw.evaluation_reports).length
+          : 0,
     portalUrl: raw.portalUrl ? String(raw.portalUrl) : null,
   };
 }

@@ -77,6 +77,7 @@ import {
 } from './MemberManagementControls';
 import { BravoZuluNominationModal } from './BravoZuluNominationModal';
 import { BravoZuluSection } from './BravoZuluSection';
+import { EvaluationReportsSection } from '../../components/EvaluationReportsSection';
 import { MemberNotesPanel } from './MemberNotesPanel';
 
 type MemberDetailSubTab =
@@ -86,6 +87,7 @@ type MemberDetailSubTab =
   | 'awards'
   | 'service_record'
   | 'flight_log'
+  | 'evaluations'
   | 'notes';
 
 type ServiceFilterGroup =
@@ -606,6 +608,7 @@ export const RosterMemberDetailView: React.FC<RosterMemberDetailViewProps> = ({
     (isCouncilOrSuperAdmin || !isOwnDossier) && Boolean(memberNotesPerms?.can_nominate_kudos ?? true);
   const canDirectKudos = Boolean(memberNotesPerms?.can_create_direct_kudos);
   const bravoZuluItems = detail?.bravoZulu || [];
+  const evaluationReports = detail?.evaluationReports || [];
   const statusLabel = detail?.statusLabel || displayMember.status || 'Active';
   const statusColor = detail?.statusColor || 'success';
 
@@ -658,6 +661,16 @@ export const RosterMemberDetailView: React.FC<RosterMemberDetailViewProps> = ({
       label: 'Flight Log',
       icon: <AirplaneInFlight className="w-4 h-4" />,
     },
+    ...(isOwnDossier
+      ? [
+          {
+            id: 'evaluations' as MemberDetailSubTab,
+            label: 'Evaluations',
+            icon: <GraduationCap className="w-4 h-4" />,
+            count: evaluationReports.length,
+          },
+        ]
+      : []),
     ...(canViewStaffNotes
       ? [
           {
@@ -2321,6 +2334,14 @@ export const RosterMemberDetailView: React.FC<RosterMemberDetailViewProps> = ({
             />
           )}
         </div>
+      )}
+
+      {activeSubTab === 'evaluations' && isOwnDossier && (
+        <EvaluationReportsSection
+          items={evaluationReports}
+          memberCallsign={displayMember.callsign}
+          isOwnProfile={true}
+        />
       )}
 
       {activeSubTab === 'notes' && canViewStaffNotes && (

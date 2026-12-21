@@ -21,12 +21,15 @@ import { EvaluationFormBuilder } from './EvaluationFormBuilder';
 import { FloatingModalWindow } from './FloatingModalWindow';
 import { MarkdownEditor } from './MarkdownEditor';
 import { MarkdownViewer } from './MarkdownViewer';
+import { MemberNoteCommentsSection } from './MemberNoteCommentsSection';
 import { STATIC_CONFIG } from '../config/constants';
 import { useApp } from '../context/AppContext';
 import {
   createMemberNote,
   deleteMemberNote,
   fetchMemberNotes,
+  fetchMentionableStaff,
+  MentionableStaffItem,
   toggleMemberNotePin,
 } from '../services/memberNotesService';
 import {
@@ -95,9 +98,9 @@ const CATEGORY_META: Record<
   instructor: {
     label: 'Instructor Evaluation',
     shortLabel: 'Instructor Eval',
-    visibilityBadge: 'Private (Instructor)',
+    visibilityBadge: 'Staff & Subject',
     visibilityDesc:
-      'Visible to Instructors, Squadron Leadership & Council. Never visible to the student.',
+      'Visible to all Staff (Specialists, Instructors, Leadership & Council) and the student in their Dossier.',
     badgeClass: 'bg-sky-500/15 border-sky-500/35 text-sky-300',
     activeButtonClass: 'bg-sky-500/20 border-sky-400/60 text-sky-200',
     icon: <GraduationCap weight="duotone" className="w-3.5 h-3.5" />,
@@ -157,6 +160,14 @@ export const InstructorStudentNotesModal: React.FC<InstructorStudentNotesModalPr
   const [useEvalTemplate, setUseEvalTemplate] = useState(true);
   const [evalQualifications, setEvalQualifications] = useState<QualificationCourse[]>([]);
   const [defaultEvalTemplate, setDefaultEvalTemplate] = useState<EvaluationTemplateMetric[]>([]);
+  const [mentionableStaff, setMentionableStaff] = useState<MentionableStaffItem[]>([]);
+
+  useEffect(() => {
+    if (!isOpen || mentionableStaff.length > 0) return;
+    fetchMentionableStaff(baseUrl, userSession?.accessToken)
+      .then(setMentionableStaff)
+      .catch(() => {});
+  }, [isOpen, mentionableStaff.length, baseUrl, userSession?.accessToken]);
 
   useEffect(() => {
     if (!isOpen || formCategory !== 'instructor' || evalQualifications.length > 0) return;
@@ -365,7 +376,6 @@ export const InstructorStudentNotesModal: React.FC<InstructorStudentNotesModalPr
       defaultHeight={780}
       minWidth={560}
       minHeight={480}
-      onSubmit={handleSubmit}
     >
       <div className="flex-1 min-h-0 overflow-y-auto p-5 space-y-5">
         {feedbackMsg && (
@@ -391,12 +401,15 @@ export const InstructorStudentNotesModal: React.FC<InstructorStudentNotesModalPr
           </div>
         )}
 
-        {/* Inline Quick Comment Composer */}
+        {/* Inline Quick Note / Evaluation Composer */}
         {allowedCategories.length > 0 && (
-          <div className="rounded-2xl border border-stone-800 bg-stone-950/75 p-4 space-y-3.5">
+          <form
+            onSubmit={handleSubmit}
+            className="rounded-2xl border border-stone-800 bg-stone-950/75 p-4 space-y-3.5"
+          >
             <div className="flex flex-wrap items-center justify-between gap-2">
               <span className="text-xs font-display font-bold uppercase tracking-wider text-amber-400">
-                Post New Comment
+                Post New Note / Evaluation
               </span>
               <span className="text-[11px] text-stone-400 inline-flex items-center gap-1">
                 <ShieldCheck className="w-3.5 h-3.5 text-teal-400" />
@@ -498,10 +511,10 @@ export const InstructorStudentNotesModal: React.FC<InstructorStudentNotesModalPr
                 ) : (
                   <PaperPlaneRight weight="bold" className="w-4 h-4" />
                 )}
-                <span>{isPosting ? 'Posting...' : 'Post Comment'}</span>
+                <span>{isPosting ? 'Posting...' : 'Post Note'}</span>
               </button>
             </div>
-          </div>
+          </form>
         )}
 
         {/* Existing Notes Section */}
@@ -630,6 +643,18 @@ export const InstructorStudentNotesModal: React.FC<InstructorStudentNotesModalPr
                     <div className="text-xs text-stone-200 leading-relaxed">
                       <MarkdownViewer content={note.body} />
                     </div>
+
+                    {note.category !== 'kudos' && (
+                      <MemberNoteCommentsSection
+                        noteId={note.id}
+                        comments={note.comments || []}
+                        canComment={Boolean(note.can_comment)}
+                        mentionableStaff={mentionableStaff}
+                        baseUrl={baseUrl}
+                        token={userSession?.accessToken}
+                        onChanged={loadNotes}
+                      />
+                    )}
 
                     <div className="flex flex-wrap items-center justify-between gap-2 pt-1.5 border-t border-stone-800/70 text-[11px] text-stone-400">
                       <div className="flex items-center gap-2">

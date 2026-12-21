@@ -847,6 +847,9 @@ export function normalizeMemberPortalProfile(
     bravoZulu: Array.isArray(raw.bravoZulu ?? raw.bravo_zulu)
       ? ((raw.bravoZulu ?? raw.bravo_zulu) as any[])
       : [],
+    evaluationReports: Array.isArray(raw.evaluationReports ?? raw.evaluation_reports)
+      ? ((raw.evaluationReports ?? raw.evaluation_reports) as any[])
+      : [],
     flightHoursLogged: typeof raw.flightHoursLogged === 'number' ? raw.flightHoursLogged : 0,
     homeLayout: normalizeHomeLayout(rawHomeLayout),
     walkthroughState: extractWalkthroughStateFromPreferences(rawCompanionPrefs),
@@ -913,6 +916,7 @@ export function buildFallbackMemberProfile(
       totalEntries: 0,
     },
     bravoZulu: [],
+    evaluationReports: [],
     flightHoursLogged: 0,
     permissions: buildDefaultCompanionPermissions(effectiveTier),
     portalSyncSource: 'discord_fallback',

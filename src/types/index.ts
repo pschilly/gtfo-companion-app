@@ -25,6 +25,7 @@ export type NavigationTab =
   | 'qualifications'
   | 'awards'
   | 'service_record'
+  | 'evaluation_reports'
   | 'atc'
   | 'campaigns'
   | 'calendar'
@@ -244,6 +245,7 @@ export interface MemberPortalProfile {
   serviceRecords?: ServiceRecordEntry[];
   serviceRecordStats?: ServiceRecordStats;
   bravoZulu?: MemberNoteItem[];
+  evaluationReports?: MemberNoteItem[];
   flightHoursLogged: number;
   homeLayout?: HomeLayoutPreferences | null;
   walkthroughState?: WalkthroughState | null;
@@ -1504,6 +1506,8 @@ export interface RosterMemberDetail extends TaskForceMember {
   dcsAvailable?: boolean;
   bravoZulu?: MemberNoteItem[];
   bravoZuluCount?: number;
+  evaluationReports?: MemberNoteItem[];
+  evaluationReportsCount?: number;
   portalUrl?: string | null;
 }
 

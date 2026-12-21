@@ -110,8 +110,8 @@ const CATEGORY_META: Record<
   },
   instructor: {
     label: 'Instructor Evaluation',
-    visibilityBadge: 'Private (Instructor)',
-    visibilityDesc: 'Visible to Instructors, Squadron Leadership & Council. Never visible to the subject member.',
+    visibilityBadge: 'Staff & Subject',
+    visibilityDesc: 'Visible to all Staff (Specialists, Instructors, Leadership & Council) and the subject member in their Dossier.',
     badgeClass: 'bg-sky-500/15 border-sky-500/35 text-sky-300',
     visibilityClass: 'bg-sky-950/70 border-sky-500/40 text-sky-200',
     icon: <GraduationCap weight="duotone" className="w-3.5 h-3.5" />,
@@ -331,6 +331,8 @@ export const MemberNotesPanel: React.FC<MemberNotesPanelProps> = ({
         label: 'Instructor Notes',
         count: counts.instructor_note,
       });
+    } else if (effectiveSubjectPerms?.is_self) {
+      pills.push({ id: 'instructor', label: 'Evaluation Reports', count: counts.instructor });
     }
     pills.push({ id: 'kudos', label: 'Bravo Zulu', count: counts.kudos });
     return pills;
@@ -606,7 +608,7 @@ export const MemberNotesPanel: React.FC<MemberNotesPanelProps> = ({
                 Staff Notes &amp; Instructor Evaluations — {memberCallsign}
               </h3>
               <p className="text-xs text-stone-400">
-                Privacy-isolated by role clearance. Subjects never see private staff notes, pending nominations, or vetoed entries.
+                Privacy-isolated by role clearance. Subjects can view approved Evaluation Reports and Bravo Zulus in their Dossier, while private staff notes, comments, pending nominations, and vetoed entries remain hidden.
               </p>
             </div>
           </div>

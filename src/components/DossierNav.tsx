@@ -5,6 +5,7 @@ import {
   Certificate,
   Check,
   FilmStrip,
+  GraduationCap,
   ListChecks,
   Medal,
   Scroll,
@@ -62,6 +63,12 @@ export const DossierNav: React.FC = () => {
       label: 'Service Record',
       icon: <Scroll className="w-4 h-4" />,
       count: memberProfile.serviceRecords?.length || 0,
+    },
+    {
+      id: 'evaluation_reports',
+      label: 'Evaluations',
+      icon: <GraduationCap className="w-4 h-4" />,
+      count: memberProfile.evaluationReports?.length || 0,
     },
   ];
 
