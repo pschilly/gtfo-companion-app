@@ -258,39 +258,50 @@ export async function loadPdfPreviewPages(
     useSystemFonts: true,
   });
 
-  const pdfDoc = await loadingTask.promise;
-  const numPages = pdfDoc.numPages;
-  const thumbnails: PdfPreviewPageThumbnail[] = [];
+  let pdfDoc: Awaited<typeof loadingTask.promise> | null = null;
+  try {
+    pdfDoc = await loadingTask.promise;
+    const numPages = pdfDoc.numPages;
+    const thumbnails: PdfPreviewPageThumbnail[] = [];
 
-  for (let pageNum = 1; pageNum <= numPages; pageNum++) {
-    const page = await pdfDoc.getPage(pageNum);
-    const viewport = page.getViewport({ scale: previewScale });
+    for (let pageNum = 1; pageNum <= numPages; pageNum++) {
+      const page = await pdfDoc.getPage(pageNum);
+      const viewport = page.getViewport({ scale: previewScale });
 
-    const canvas = document.createElement('canvas');
-    canvas.width = Math.max(1, Math.floor(viewport.width));
-    canvas.height = Math.max(1, Math.floor(viewport.height));
+      const canvas = document.createElement('canvas');
+      canvas.width = Math.max(1, Math.floor(viewport.width));
+      canvas.height = Math.max(1, Math.floor(viewport.height));
 
-    const ctx = canvas.getContext('2d');
-    if (!ctx) {
-      throw new Error(`Could not create 2D canvas context for preview page ${pageNum}`);
+      const ctx = canvas.getContext('2d');
+      if (!ctx) {
+        throw new Error(`Could not create 2D canvas context for preview page ${pageNum}`);
+      }
+
+      ctx.fillStyle = theme === 'dark' ? '#0b1120' : '#ffffff';
+      ctx.fillRect(0, 0, canvas.width, canvas.height);
+
+      await page.render({
+        canvas,
+        canvasContext: ctx,
+        viewport,
+      }).promise;
+
+      thumbnails.push({
+        pageNum,
+        dataUrl: canvas.toDataURL('image/png'),
+      });
+
+      canvas.width = 0;
+      canvas.height = 0;
     }
 
-    ctx.fillStyle = theme === 'dark' ? '#0b1120' : '#ffffff';
-    ctx.fillRect(0, 0, canvas.width, canvas.height);
-
-    await page.render({
-      canvas,
-      canvasContext: ctx,
-      viewport,
-    }).promise;
-
-    thumbnails.push({
-      pageNum,
-      dataUrl: canvas.toDataURL('image/png'),
-    });
+    return { numPages, thumbnails };
+  } finally {
+    if (pdfDoc) {
+      await pdfDoc.cleanup().catch(() => {});
+    }
+    await loadingTask.destroy().catch(() => {});
   }
-
-  return { numPages, thumbnails };
 }
 
 export interface RenderPdfPagesOptions {
@@ -320,53 +331,64 @@ export async function renderPdfPagesToPngBase64(
     useSystemFonts: true,
   });
 
-  const pdfDoc = await loadingTask.promise;
-  const numPages = pdfDoc.numPages;
+  let pdfDoc: Awaited<typeof loadingTask.promise> | null = null;
+  try {
+    pdfDoc = await loadingTask.promise;
+    const numPages = pdfDoc.numPages;
 
-  const targetPages =
-    selectedPages && selectedPages.length > 0
-      ? Array.from(new Set(selectedPages.filter((p) => p >= 1 && p <= numPages))).sort(
-          (a, b) => a - b
-        )
-      : Array.from({ length: numPages }, (_, idx) => idx + 1);
+    const targetPages =
+      selectedPages && selectedPages.length > 0
+        ? Array.from(new Set(selectedPages.filter((p) => p >= 1 && p <= numPages))).sort(
+            (a, b) => a - b
+          )
+        : Array.from({ length: numPages }, (_, idx) => idx + 1);
 
-  if (targetPages.length === 0) {
-    throw new Error('No valid pages selected to render.');
-  }
-
-  const images: RenderedPdfPagePng[] = [];
-
-  for (let i = 0; i < targetPages.length; i++) {
-    const pageNum = targetPages[i];
-    onProgress?.(i + 1, targetPages.length, pageNum);
-    const page = await pdfDoc.getPage(pageNum);
-    const viewport = page.getViewport({ scale });
-
-    const canvas = document.createElement('canvas');
-    canvas.width = Math.floor(viewport.width);
-    canvas.height = Math.floor(viewport.height);
-
-    const ctx = canvas.getContext('2d');
-    if (!ctx) {
-      throw new Error(`Could not create 2D canvas context for page ${pageNum}`);
+    if (targetPages.length === 0) {
+      throw new Error('No valid pages selected to render.');
     }
 
-    // Fill opaque theme backdrop to prevent transparent DCS kneeboard rendering artifacts
-    ctx.fillStyle = theme === 'dark' ? '#0b1120' : '#ffffff';
-    ctx.fillRect(0, 0, canvas.width, canvas.height);
+    const images: RenderedPdfPagePng[] = [];
 
-    await page.render({
-      canvas,
-      canvasContext: ctx,
-      viewport,
-    }).promise;
+    for (let i = 0; i < targetPages.length; i++) {
+      const pageNum = targetPages[i];
+      onProgress?.(i + 1, targetPages.length, pageNum);
+      const page = await pdfDoc.getPage(pageNum);
+      const viewport = page.getViewport({ scale });
 
-    const dataUrl = canvas.toDataURL('image/png');
-    const base64Only = dataUrl.replace(/^data:image\/png;base64,/, '');
-    images.push({ pageNum, base64: base64Only });
+      const canvas = document.createElement('canvas');
+      canvas.width = Math.floor(viewport.width);
+      canvas.height = Math.floor(viewport.height);
+
+      const ctx = canvas.getContext('2d');
+      if (!ctx) {
+        throw new Error(`Could not create 2D canvas context for page ${pageNum}`);
+      }
+
+      // Fill opaque theme backdrop to prevent transparent DCS kneeboard rendering artifacts
+      ctx.fillStyle = theme === 'dark' ? '#0b1120' : '#ffffff';
+      ctx.fillRect(0, 0, canvas.width, canvas.height);
+
+      await page.render({
+        canvas,
+        canvasContext: ctx,
+        viewport,
+      }).promise;
+
+      const dataUrl = canvas.toDataURL('image/png');
+      const base64Only = dataUrl.replace(/^data:image\/png;base64,/, '');
+      images.push({ pageNum, base64: base64Only });
+
+      canvas.width = 0;
+      canvas.height = 0;
+    }
+
+    return images;
+  } finally {
+    if (pdfDoc) {
+      await pdfDoc.cleanup().catch(() => {});
+    }
+    await loadingTask.destroy().catch(() => {});
   }
-
-  return images;
 }
 
 /**

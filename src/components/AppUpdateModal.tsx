@@ -53,8 +53,25 @@ export const AppUpdateModal: React.FC<AppUpdateModalProps> = ({ blocking = false
 
   const isReadyUpdate = Boolean(appUpdate?.available && appUpdate.rawUpdate);
   const targetVersionLabel = appUpdate?.version || appUpdate?.minRequiredVersion || 'Latest';
-  const manualReleaseUrl =
-    appUpdate?.manualDownloadUrl || 'https://github.com/pschilly/gtfo-companion-app/releases/latest';
+  const defaultReleaseUrl = 'https://github.com/pschilly/gtfo-companion-app/releases/latest';
+  const manualReleaseUrl = (() => {
+    const candidate = appUpdate?.manualDownloadUrl;
+    if (!candidate) return defaultReleaseUrl;
+    try {
+      const parsed = new URL(candidate);
+      const host = parsed.hostname.toLowerCase();
+      const trustedHost =
+        host === 'github.com' ||
+        host === 'globaltaskforceoverlord.org' ||
+        host.endsWith('.globaltaskforceoverlord.org');
+      if (parsed.protocol === 'https:' && trustedHost) {
+        return parsed.toString();
+      }
+    } catch {
+      // Fall back to default release URL on invalid input.
+    }
+    return defaultReleaseUrl;
+  })();
 
   const handleStartUpdate = async () => {
     if (isDevPreview) {

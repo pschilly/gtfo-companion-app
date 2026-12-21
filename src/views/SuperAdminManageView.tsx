@@ -1,4 +1,4 @@
-import React, { useCallback, useEffect, useMemo, useState } from 'react';
+import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
   AirplaneTilt,
   ArrowsClockwise,
@@ -135,8 +135,11 @@ export const SuperAdminManageView: React.FC<SuperAdminManageViewProps> = ({ sect
     }
   };
 
+  const loadSeqRef = useRef(0);
+
   const loadRecords = useCallback(
     async (silent = false) => {
+      const seq = ++loadSeqRef.current;
       if (silent) setIsRefreshing(true);
       else setIsLoading(true);
       setErrorMsg(null);
@@ -150,6 +153,8 @@ export const SuperAdminManageView: React.FC<SuperAdminManageViewProps> = ({ sect
             bot_servers?: AdminBotServerCandidate[];
           }
         >(baseUrl, activeResource, userSession?.accessToken);
+
+        if (seq !== loadSeqRef.current) return;
 
         setItems(Array.isArray(res.items) ? res.items : []);
         if (res.options) {
@@ -168,10 +173,13 @@ export const SuperAdminManageView: React.FC<SuperAdminManageViewProps> = ({ sect
           setBotServers([]);
         }
       } catch (err) {
+        if (seq !== loadSeqRef.current) return;
         setErrorMsg(err instanceof Error ? err.message : 'Unable to load S5 Administration records.');
       } finally {
-        setIsLoading(false);
-        setIsRefreshing(false);
+        if (seq === loadSeqRef.current) {
+          setIsLoading(false);
+          setIsRefreshing(false);
+        }
       }
     },
     [activeResource, baseUrl, userSession?.accessToken]

@@ -1225,10 +1225,19 @@ export async function startDiscordOAuthCommand(): Promise<DiscordUserSession> {
     // ignore storage errors
   }
 
+  const stateBytes = new Uint8Array(16);
+  crypto.getRandomValues(stateBytes);
+  const oauthState = Array.from(stateBytes, (b) => b.toString(16).padStart(2, '0')).join('');
+  try {
+    window.sessionStorage?.setItem('gtfo_oauth_state', oauthState);
+  } catch {
+    // ignore storage errors
+  }
+
   const redirectUri = window.location.origin;
   const authUrl = `https://discord.com/oauth2/authorize?client_id=${
     STATIC_CONFIG.discordClientId
-  }&response_type=token&redirect_uri=${encodeURIComponent(
+  }&response_type=token&state=${encodeURIComponent(oauthState)}&redirect_uri=${encodeURIComponent(
     redirectUri
   )}&scope=${encodeURIComponent('identify guilds guilds.members.read')}`;
   window.location.href = authUrl;

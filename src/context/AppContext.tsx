@@ -2579,6 +2579,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
 
   // Listen for Tray "Check for Updates..." trigger
   useEffect(() => {
+    let disposed = false;
     let unlisten: (() => void) | undefined;
     if (isTauriRuntime()) {
       listen('trigger-check-updates', () => {
@@ -2586,10 +2587,15 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
           setIsUpdateModalOpenState(true);
         });
       }).then((fn) => {
-        unlisten = fn;
+        if (disposed) {
+          fn();
+        } else {
+          unlisten = fn;
+        }
       });
     }
     return () => {
+      disposed = true;
       if (unlisten) unlisten();
     };
   }, [checkForAppUpdateAction]);
@@ -2985,7 +2991,22 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     if (window.location.hash.includes('access_token=')) {
       const params = new URLSearchParams(window.location.hash.slice(1));
       const discordToken = params.get('access_token');
+      const returnedState = params.get('state');
       window.history.replaceState({}, document.title, window.location.pathname);
+
+      let expectedState: string | null = null;
+      try {
+        expectedState = window.sessionStorage?.getItem('gtfo_oauth_state') ?? null;
+        window.sessionStorage?.removeItem('gtfo_oauth_state');
+      } catch {
+        expectedState = null;
+      }
+
+      if (expectedState && returnedState !== expectedState) {
+        clearInvalidSession('OAuth state mismatch (possible CSRF). Please sign in again.');
+        return;
+      }
+
       if (discordToken) {
         verifyDiscordAccessToken(discordToken)
           .then(async (session) => {
@@ -3100,7 +3121,12 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       const baseUrl = settings.memberPortalApiUrl || STATIC_CONFIG.portalBaseUrl;
       void logoutPortalSessionCommand(baseUrl);
       setUserSession(null);
-      localStorage.removeItem(STORAGE_KEYS.SESSION);
+      try {
+        localStorage.removeItem(STORAGE_KEYS.SESSION);
+        localStorage.removeItem('gtfo_cached_discord_user');
+      } catch {
+        // ignore storage errors
+      }
       addLog('warn', 'AUTH', `${reason} Please sign in with Discord again.`);
     });
     return unsubscribe;

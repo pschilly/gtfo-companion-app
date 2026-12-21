@@ -29,29 +29,53 @@ export interface PortalVersionPolicy {
 const DEFAULT_RELEASE_URL = 'https://github.com/pschilly/gtfo-companion-app/releases/latest';
 
 /**
- * Compares two semver strings (stripping leading "v" and prerelease/build tags).
+ * Compares two SemVer 2.0.0 strings (stripping leading "v" and build metadata).
+ * Handles prerelease precedence: e.g. 0.6.0-beta.1 < 0.6.0-beta.2 < 0.6.0.
  * Returns 1 if a > b, -1 if a < b, 0 if equal.
  */
 export function compareSemver(a: string, b: string): number {
-  const parse = (raw: string): number[] =>
-    String(raw || '')
-      .trim()
-      .replace(/^v/i, '')
-      .split(/[-+]/)[0]
-      .split('.')
-      .map((part) => {
-        const n = parseInt(part, 10);
-        return Number.isNaN(n) ? 0 : n;
-      });
+  const splitVersion = (raw: string): { core: number[]; prerelease: string[] } => {
+    const cleaned = String(raw || '').trim().replace(/^v/i, '').split('+')[0] || '0.0.0';
+    const hyphenIdx = cleaned.indexOf('-');
+    const corePart = hyphenIdx >= 0 ? cleaned.slice(0, hyphenIdx) : cleaned;
+    const prePart = hyphenIdx >= 0 ? cleaned.slice(hyphenIdx + 1) : '';
+    const core = corePart.split('.').map((part) => {
+      const n = parseInt(part, 10);
+      return Number.isNaN(n) ? 0 : n;
+    });
+    const prerelease = prePart ? prePart.split('.').filter(Boolean) : [];
+    return { core, prerelease };
+  };
 
-  const pa = parse(a);
-  const pb = parse(b);
-  const len = Math.max(pa.length, pb.length, 3);
+  const va = splitVersion(a);
+  const vb = splitVersion(b);
+  const len = Math.max(va.core.length, vb.core.length, 3);
   for (let i = 0; i < len; i += 1) {
-    const da = pa[i] ?? 0;
-    const db = pb[i] ?? 0;
+    const da = va.core[i] ?? 0;
+    const db = vb.core[i] ?? 0;
     if (da > db) return 1;
     if (da < db) return -1;
+  }
+
+  if (va.prerelease.length === 0 && vb.prerelease.length === 0) return 0;
+  if (va.prerelease.length === 0) return 1;
+  if (vb.prerelease.length === 0) return -1;
+
+  const preLen = Math.max(va.prerelease.length, vb.prerelease.length);
+  for (let i = 0; i < preLen; i += 1) {
+    const idA = va.prerelease[i];
+    const idB = vb.prerelease[i];
+    if (idA === undefined) return -1;
+    if (idB === undefined) return 1;
+    if (idA === idB) continue;
+    const numA = /^\d+$/.test(idA);
+    const numB = /^\d+$/.test(idB);
+    if (numA && numB) {
+      return Number(idA) > Number(idB) ? 1 : -1;
+    }
+    if (numA) return -1;
+    if (numB) return 1;
+    return idA > idB ? 1 : -1;
   }
   return 0;
 }

@@ -30,7 +30,7 @@ jobs:
           workspaces: './src-tauri -> target'
 
       - name: Install frontend dependencies
-        run: npm install
+        run: npm ci
 
       - name: Create .env from GitHub Secrets
         shell: bash
@@ -46,19 +46,19 @@ jobs:
           KB_URL: ${{ secrets.VITE_KB_URL }}
           CDN_LOGO_URL: ${{ secrets.VITE_CDN_LOGO_URL }}
         run: |
-          cat << EOF > .env
-          VITE_DISCORD_CLIENT_ID=${DISCORD_CLIENT_ID}
-          VITE_DISCORD_GUILD_ID=${DISCORD_GUILD_ID}
-          VITE_DISCORD_COMMUNITY_ROLE_ID=${COMMUNITY_ROLE_ID}
-          VITE_DISCORD_CORE_ROLE_ID=${CORE_ROLE_ID}
-          VITE_OAUTH_REDIRECT_PORT=54321
-          VITE_DISCORD_BETA_ROLE_ID=${BETA_ROLE_ID:-1578825759441813624}
-          VITE_BETA_PORTAL_BASE_URL=${BETA_PORTAL_BASE_URL}
-          VITE_PORTAL_BASE_URL=${PORTAL_BASE_URL:-https://members.globaltaskforceoverlord.org/api/v1/companion}
-          VITE_MANIFEST_URL=${MANIFEST_URL:-https://members.globaltaskforceoverlord.org/api/v1/companion/manifest}
-          VITE_KB_URL=${KB_URL:-https://kb.globaltaskforceoverlord.org}
-          VITE_CDN_LOGO_URL=${CDN_LOGO_URL:-https://cdn.globaltaskforceoverlord.org/GTFO-Logo.png}
-          EOF
+          {
+            printf 'VITE_DISCORD_CLIENT_ID=%s\n' "$DISCORD_CLIENT_ID"
+            printf 'VITE_DISCORD_GUILD_ID=%s\n' "$DISCORD_GUILD_ID"
+            printf 'VITE_DISCORD_COMMUNITY_ROLE_ID=%s\n' "$COMMUNITY_ROLE_ID"
+            printf 'VITE_DISCORD_CORE_ROLE_ID=%s\n' "$CORE_ROLE_ID"
+            printf 'VITE_OAUTH_REDIRECT_PORT=54321\n'
+            printf 'VITE_DISCORD_BETA_ROLE_ID=%s\n' "${BETA_ROLE_ID:-1578825759441813624}"
+            printf 'VITE_BETA_PORTAL_BASE_URL=%s\n' "$BETA_PORTAL_BASE_URL"
+            printf 'VITE_PORTAL_BASE_URL=%s\n' "${PORTAL_BASE_URL:-https://members.globaltaskforceoverlord.org/api/v1/companion}"
+            printf 'VITE_MANIFEST_URL=%s\n' "${MANIFEST_URL:-https://members.globaltaskforceoverlord.org/api/v1/companion/manifest}"
+            printf 'VITE_KB_URL=%s\n' "${KB_URL:-https://kb.globaltaskforceoverlord.org}"
+            printf 'VITE_CDN_LOGO_URL=%s\n' "${CDN_LOGO_URL:-https://cdn.globaltaskforceoverlord.org/GTFO-Logo.png}"
+          } > .env
 
       - name: Build Tauri Windows Installer
         run: npm run tauri:build

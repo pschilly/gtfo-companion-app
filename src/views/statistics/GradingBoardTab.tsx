@@ -1,4 +1,4 @@
-import React, { useCallback, useEffect, useMemo, useState } from 'react';
+import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
   AirplaneLanding,
   Anchor,
@@ -169,8 +169,11 @@ export const GradingBoardTab: React.FC<GradingBoardTabProps> = ({
     setShowInvalidatedModal(false);
   }, [board]);
 
+  const boardLoadSeqRef = useRef(0);
+
   const loadBoard = useCallback(
     async (silent = false) => {
+      const seq = ++boardLoadSeqRef.current;
       if (silent) {
         setIsRefreshing(true);
       } else {
@@ -199,13 +202,17 @@ export const GradingBoardTab: React.FC<GradingBoardTabProps> = ({
           },
           userSession?.accessToken
         );
+        if (seq !== boardLoadSeqRef.current) return;
         setBoardData(res);
       } catch (err) {
+        if (seq !== boardLoadSeqRef.current) return;
         const msg = err instanceof Error ? err.message : 'Unable to load grading board.';
         setErrorMessage(msg);
       } finally {
-        setIsLoading(false);
-        setIsRefreshing(false);
+        if (seq === boardLoadSeqRef.current) {
+          setIsLoading(false);
+          setIsRefreshing(false);
+        }
       }
     },
     [

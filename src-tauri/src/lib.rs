@@ -202,23 +202,26 @@ fn get_stored_portal_token() -> Option<String> {
         }
     }
 
-    let loaded = match keyring_entry() {
+    let (loaded, should_cache) = match keyring_entry() {
         Ok(entry) => match entry.get_password() {
             Ok(secret) => {
                 let trimmed = secret.trim().to_string();
                 if trimmed.is_empty() {
-                    None
+                    (None, true)
                 } else {
-                    Some(trimmed)
+                    (Some(trimmed), true)
                 }
             }
-            Err(_) => None,
+            Err(keyring::Error::NoEntry) => (None, true),
+            Err(_) => (None, false),
         },
-        Err(_) => None,
+        Err(_) => (None, false),
     };
 
-    if let Ok(mut guard) = portal_token_cache().lock() {
-        *guard = Some(loaded.clone());
+    if should_cache {
+        if let Ok(mut guard) = portal_token_cache().lock() {
+            *guard = Some(loaded.clone());
+        }
     }
 
     loaded
@@ -890,11 +893,81 @@ fn init_app_logger() {
     );
 }
 
+static INSTALLED_ASSETS_LOCK: OnceLock<Mutex<()>> = OnceLock::new();
+
+const MAX_ZIP_ENTRY_BYTES: u64 = 2 * 1024 * 1024 * 1024; // 2 GiB per file
+const MAX_ZIP_TOTAL_BYTES: u64 = 8 * 1024 * 1024 * 1024; // 8 GiB total archive
+
+fn installed_assets_lock() -> &'static Mutex<()> {
+    INSTALLED_ASSETS_LOCK.get_or_init(|| Mutex::new(()))
+}
+
+fn verify_archive_checksum(expected_raw: &str, sha256_hex: &str, sha1_hex: &str) -> Result<(), String> {
+    let expected = expected_raw.trim();
+    if expected.is_empty() {
+        return Ok(());
+    }
+    if !expected.chars().all(|c| c.is_ascii_hexdigit()) {
+        return Err(format!(
+            "Invalid asset checksum format (non-hex characters in {} char value).",
+            expected.len()
+        ));
+    }
+    if expected.len() == 64 {
+        if !sha256_hex.eq_ignore_ascii_case(expected) {
+            return Err(format!(
+                "SHA-256 checksum mismatch! Expected {}, got {}",
+                expected, sha256_hex
+            ));
+        }
+        return Ok(());
+    }
+    if expected.len() == 40 {
+        if !sha1_hex.eq_ignore_ascii_case(expected) {
+            return Err(format!(
+                "SHA-1 checksum mismatch! Expected {}, got {}",
+                expected, sha1_hex
+            ));
+        }
+        return Ok(());
+    }
+    Err(format!(
+        "Invalid asset checksum length (expected 64-char SHA-256 or 40-char SHA-1, got {} chars).",
+        expected.len()
+    ))
+}
+
+fn copy_zip_entry_bounded<R: Read, W: Write>(
+    reader: R,
+    writer: &mut W,
+    max_entry_bytes: u64,
+    total_written: &mut u64,
+    max_total_bytes: u64,
+) -> Result<u64, String> {
+    let mut limited = reader.take(max_entry_bytes.saturating_add(1));
+    let copied = io::copy(&mut limited, writer).map_err(|e| e.to_string())?;
+    if copied > max_entry_bytes {
+        return Err(format!(
+            "Archive entry exceeds safety limit ({} bytes).",
+            max_entry_bytes
+        ));
+    }
+    *total_written = total_written.saturating_add(copied);
+    if *total_written > max_total_bytes {
+        return Err(format!(
+            "Archive extraction exceeds total safety limit ({} bytes).",
+            max_total_bytes
+        ));
+    }
+    Ok(copied)
+}
+
 fn get_installed_state_file() -> PathBuf {
     get_app_data_dir().join("installed_assets.json")
 }
 
 fn load_installed_records() -> Vec<InstalledAssetRecord> {
+    let _guard = installed_assets_lock().lock().ok();
     let path = get_installed_state_file();
     if let Ok(data) = fs::read_to_string(path) {
         if let Ok(records) = serde_json::from_str::<Vec<InstalledAssetRecord>>(&data) {
@@ -905,8 +978,19 @@ fn load_installed_records() -> Vec<InstalledAssetRecord> {
 }
 
 fn save_installed_records(records: &[InstalledAssetRecord]) -> Result<(), String> {
+    let _guard = installed_assets_lock().lock().ok();
     let path = get_installed_state_file();
+    if let Some(parent) = path.parent() {
+        let _ = fs::create_dir_all(parent);
+    }
     let json = serde_json::to_string_pretty(records).map_err(|e| e.to_string())?;
+    let tmp_path = path.with_extension("json.tmp");
+    if fs::write(&tmp_path, &json).is_ok() {
+        if fs::rename(&tmp_path, &path).is_ok() {
+            return Ok(());
+        }
+        let _ = fs::remove_file(&tmp_path);
+    }
     fs::write(path, json).map_err(|e| e.to_string())
 }
 
@@ -1410,6 +1494,8 @@ async fn install_asset(
 
         let client = reqwest::Client::builder()
             .user_agent("GTFO-Companion-App")
+            .connect_timeout(Duration::from_secs(15))
+            .timeout(Duration::from_secs(300))
             .build()
             .map_err(|e| e.to_string())?;
 
@@ -1549,16 +1635,52 @@ async fn install_asset(
                 ));
             }
 
-            let mut out_file = File::create(&local_file_path)
-                .map_err(|e| format!("Failed to create {:?}: {}", local_file_path, e))?;
+            let part_file_path = local_file_path.with_extension("gtfo-part");
+            let mut out_file = File::create(&part_file_path)
+                .map_err(|e| format!("Failed to create {:?}: {}", part_file_path, e))?;
 
+            let mut file_bytes: u64 = 0;
             let mut stream = file_resp.bytes_stream();
             while let Some(chunk_res) = stream.next().await {
-                let chunk = chunk_res.map_err(|e| e.to_string())?;
-                out_file.write_all(&chunk).map_err(|e| e.to_string())?;
+                let chunk = match chunk_res {
+                    Ok(c) => c,
+                    Err(e) => {
+                        drop(out_file);
+                        let _ = fs::remove_file(&part_file_path);
+                        return Err(e.to_string());
+                    }
+                };
+                if let Err(e) = out_file.write_all(&chunk) {
+                    drop(out_file);
+                    let _ = fs::remove_file(&part_file_path);
+                    return Err(e.to_string());
+                }
+                file_bytes += chunk.len() as u64;
                 bytes_processed += chunk.len() as u64;
             }
             out_file.flush().map_err(|e| e.to_string())?;
+            drop(out_file);
+
+            if verify_hash && blob.sha.len() == 40 && blob.sha.chars().all(|c| c.is_ascii_hexdigit()) {
+                let computed = compute_git_blob_sha1(&part_file_path, file_bytes);
+                if !computed
+                    .as_deref()
+                    .map(|h| h.eq_ignore_ascii_case(&blob.sha))
+                    .unwrap_or(false)
+                {
+                    let _ = fs::remove_file(&part_file_path);
+                    return Err(format!(
+                        "Git blob SHA-1 mismatch for {}! Expected {}",
+                        short_name, blob.sha
+                    ));
+                }
+            }
+
+            if fs::rename(&part_file_path, &local_file_path).is_err() {
+                let _ = fs::remove_file(&local_file_path);
+                fs::rename(&part_file_path, &local_file_path)
+                    .map_err(|e| format!("Failed moving {:?} into place: {}", local_file_path, e))?;
+            }
             downloaded_count += 1;
             extracted_files.push(local_file_path.to_string_lossy().to_string());
         }
@@ -1584,6 +1706,8 @@ async fn install_asset(
     } else {
         let client = reqwest::Client::builder()
             .user_agent("GTFO-Companion-App/1.0 (Windows NT 10.0; Win64; x64)")
+            .connect_timeout(Duration::from_secs(15))
+            .timeout(Duration::from_secs(300))
             .redirect(reqwest::redirect::Policy::limited(10))
             .build()
             .unwrap_or_else(|_| reqwest::Client::new());
@@ -1605,6 +1729,7 @@ async fn install_asset(
 
         let mut downloaded: u64 = 0;
         let mut hasher = Sha256::new();
+        let mut sha1_hasher = Sha1::new();
         let mut stream = resp.bytes_stream();
 
         while let Some(chunk_res) = stream.next().await {
@@ -1612,6 +1737,7 @@ async fn install_asset(
             file.write_all(&chunk)
                 .map_err(|e| format!("Disk write error: {}", e))?;
             hasher.update(&chunk);
+            sha1_hasher.update(&chunk);
             downloaded += chunk.len() as u64;
 
             let pct = ((downloaded as f64 / total_size as f64) * 90.0).min(90.0) as u8;
@@ -1634,16 +1760,12 @@ async fn install_asset(
         drop(file);
 
         let computed_hash = hex::encode(hasher.finalize());
-        if verify_hash
-            && !asset.sha256.is_empty()
-            && asset.sha256.len() == 64
-            && !computed_hash.eq_ignore_ascii_case(&asset.sha256)
-        {
-            let _ = fs::remove_file(&temp_zip_path);
-            return Err(format!(
-                "SHA-256 checksum mismatch! Expected {}, got {}",
-                asset.sha256, computed_hash
-            ));
+        let computed_sha1 = hex::encode(sha1_hasher.finalize());
+        if verify_hash {
+            if let Err(msg) = verify_archive_checksum(&asset.sha256, &computed_hash, &computed_sha1) {
+                let _ = fs::remove_file(&temp_zip_path);
+                return Err(msg);
+            }
         }
 
         let mut zip_file = File::open(&temp_zip_path).map_err(|e| e.to_string())?;
@@ -1720,6 +1842,7 @@ async fn install_asset(
         }
 
         // 2. Extract archive entries
+        let mut total_extracted_bytes: u64 = 0;
         for i in 0..archive.len() {
             let mut entry = archive.by_index(i).map_err(|e| e.to_string())?;
             let Some(enclosed_path) = entry.enclosed_name().map(|p| p.to_owned()) else {
@@ -1772,7 +1895,13 @@ async fn install_asset(
                     fs::create_dir_all(parent).map_err(|e| e.to_string())?;
                 }
                 let mut outfile = File::create(&outpath).map_err(|e| e.to_string())?;
-                io::copy(&mut entry, &mut outfile).map_err(|e| e.to_string())?;
+                copy_zip_entry_bounded(
+                    &mut entry,
+                    &mut outfile,
+                    MAX_ZIP_ENTRY_BYTES,
+                    &mut total_extracted_bytes,
+                    MAX_ZIP_TOTAL_BYTES,
+                )?;
                 extracted_files.push(outpath.to_string_lossy().to_string());
             }
         }
@@ -2436,6 +2565,8 @@ async fn manual_download_asset(
 
         let client = reqwest::Client::builder()
             .user_agent("GTFO-Companion-App")
+            .connect_timeout(Duration::from_secs(15))
+            .timeout(Duration::from_secs(300))
             .build()
             .map_err(|e| e.to_string())?;
 
@@ -2533,16 +2664,52 @@ async fn manual_download_asset(
                     return Err(format!("HTTP {} downloading {}", file_resp.status(), raw_url));
                 }
 
-                let mut out_file = File::create(&local_file_path)
-                    .map_err(|e| format!("Failed to create {:?}: {}", local_file_path, e))?;
+                let part_file_path = local_file_path.with_extension("gtfo-part");
+                let mut out_file = File::create(&part_file_path)
+                    .map_err(|e| format!("Failed to create {:?}: {}", part_file_path, e))?;
 
+                let mut file_bytes: u64 = 0;
                 let mut stream = file_resp.bytes_stream();
                 while let Some(chunk_res) = stream.next().await {
-                    let chunk = chunk_res.map_err(|e| e.to_string())?;
-                    out_file.write_all(&chunk).map_err(|e| e.to_string())?;
+                    let chunk = match chunk_res {
+                        Ok(c) => c,
+                        Err(e) => {
+                            drop(out_file);
+                            let _ = fs::remove_file(&part_file_path);
+                            return Err(e.to_string());
+                        }
+                    };
+                    if let Err(e) = out_file.write_all(&chunk) {
+                        drop(out_file);
+                        let _ = fs::remove_file(&part_file_path);
+                        return Err(e.to_string());
+                    }
+                    file_bytes += chunk.len() as u64;
                     bytes_processed += chunk.len() as u64;
                 }
                 out_file.flush().map_err(|e| e.to_string())?;
+                drop(out_file);
+
+                if verify_hash && blob.sha.len() == 40 && blob.sha.chars().all(|c| c.is_ascii_hexdigit()) {
+                    let computed = compute_git_blob_sha1(&part_file_path, file_bytes);
+                    if !computed
+                        .as_deref()
+                        .map(|h| h.eq_ignore_ascii_case(&blob.sha))
+                        .unwrap_or(false)
+                    {
+                        let _ = fs::remove_file(&part_file_path);
+                        return Err(format!(
+                            "Git blob SHA-1 mismatch for {}! Expected {}",
+                            short_name, blob.sha
+                        ));
+                    }
+                }
+
+                if fs::rename(&part_file_path, &local_file_path).is_err() {
+                    let _ = fs::remove_file(&local_file_path);
+                    fs::rename(&part_file_path, &local_file_path)
+                        .map_err(|e| format!("Failed moving {:?} into place: {}", local_file_path, e))?;
+                }
             }
 
             let out_str = dest_root.to_string_lossy().to_string();
@@ -2611,15 +2778,39 @@ async fn manual_download_asset(
                     return Err(format!("HTTP {} downloading {}", file_resp.status(), raw_url));
                 }
 
+                let mut blob_chunks: Vec<Vec<u8>> = Vec::new();
+                let mut file_bytes: u64 = 0;
+                let mut stream = file_resp.bytes_stream();
+                while let Some(chunk_res) = stream.next().await {
+                    let chunk = chunk_res.map_err(|e| e.to_string())?;
+                    file_bytes += chunk.len() as u64;
+                    bytes_processed += chunk.len() as u64;
+                    blob_chunks.push(chunk.to_vec());
+                }
+
+                if verify_hash && blob.sha.len() == 40 && blob.sha.chars().all(|c| c.is_ascii_hexdigit()) {
+                    let mut blob_hasher = Sha1::new();
+                    blob_hasher.update(format!("blob {}\0", file_bytes).as_bytes());
+                    for c in &blob_chunks {
+                        blob_hasher.update(c);
+                    }
+                    let computed = hex::encode(blob_hasher.finalize());
+                    if !computed.eq_ignore_ascii_case(&blob.sha) {
+                        drop(zip_writer);
+                        let _ = fs::remove_file(&zip_path);
+                        return Err(format!(
+                            "Git blob SHA-1 mismatch for {}! Expected {}",
+                            short_name, blob.sha
+                        ));
+                    }
+                }
+
                 zip_writer
                     .start_file(&blob.path, zip_options)
                     .map_err(|e| format!("Failed adding {} to ZIP: {}", blob.path, e))?;
 
-                let mut stream = file_resp.bytes_stream();
-                while let Some(chunk_res) = stream.next().await {
-                    let chunk = chunk_res.map_err(|e| e.to_string())?;
-                    zip_writer.write_all(&chunk).map_err(|e| e.to_string())?;
-                    bytes_processed += chunk.len() as u64;
+                for c in &blob_chunks {
+                    zip_writer.write_all(c).map_err(|e| e.to_string())?;
                 }
             }
 
@@ -2661,6 +2852,8 @@ async fn manual_download_asset(
 
     let client = reqwest::Client::builder()
         .user_agent("GTFO-Companion-App/1.0 (Windows NT 10.0; Win64; x64)")
+        .connect_timeout(Duration::from_secs(15))
+        .timeout(Duration::from_secs(300))
         .redirect(reqwest::redirect::Policy::limited(10))
         .build()
         .unwrap_or_else(|_| reqwest::Client::new());
@@ -2683,6 +2876,7 @@ async fn manual_download_asset(
 
     let mut downloaded: u64 = 0;
     let mut hasher = Sha256::new();
+    let mut sha1_hasher = Sha1::new();
     let mut stream = resp.bytes_stream();
 
     while let Some(chunk_res) = stream.next().await {
@@ -2690,6 +2884,7 @@ async fn manual_download_asset(
         file.write_all(&chunk)
             .map_err(|e| format!("Disk write error: {}", e))?;
         hasher.update(&chunk);
+        sha1_hasher.update(&chunk);
         downloaded += chunk.len() as u64;
 
         let pct = ((downloaded as f64 / total_size as f64) * 90.0).min(90.0) as u8;
@@ -2708,16 +2903,12 @@ async fn manual_download_asset(
     drop(file);
 
     let computed_hash = hex::encode(hasher.finalize());
-    if verify_hash
-        && !asset.sha256.is_empty()
-        && asset.sha256.len() == 64
-        && !computed_hash.eq_ignore_ascii_case(&asset.sha256)
-    {
-        let _ = fs::remove_file(&temp_zip_path);
-        return Err(format!(
-            "SHA-256 checksum mismatch! Expected {}, got {}",
-            asset.sha256, computed_hash
-        ));
+    let computed_sha1 = hex::encode(sha1_hasher.finalize());
+    if verify_hash {
+        if let Err(msg) = verify_archive_checksum(&asset.sha256, &computed_hash, &computed_sha1) {
+            let _ = fs::remove_file(&temp_zip_path);
+            return Err(msg);
+        }
     }
 
     let mut temp_file = File::open(&temp_zip_path).map_err(|e| e.to_string())?;
@@ -2800,6 +2991,7 @@ async fn manual_download_asset(
     });
 
     let mut extracted_count: usize = 0;
+    let mut total_extracted_bytes: u64 = 0;
     for i in 0..archive.len() {
         let mut entry = archive.by_index(i).map_err(|e| e.to_string())?;
         let Some(enclosed_path) = entry.enclosed_name().map(|p| p.to_owned()) else {
@@ -2827,7 +3019,13 @@ async fn manual_download_asset(
                 fs::create_dir_all(parent).map_err(|e| e.to_string())?;
             }
             let mut outfile = File::create(&outpath).map_err(|e| e.to_string())?;
-            io::copy(&mut entry, &mut outfile).map_err(|e| e.to_string())?;
+            copy_zip_entry_bounded(
+                &mut entry,
+                &mut outfile,
+                MAX_ZIP_ENTRY_BYTES,
+                &mut total_extracted_bytes,
+                MAX_ZIP_TOTAL_BYTES,
+            )?;
             extracted_count += 1;
         }
     }
@@ -3759,12 +3957,16 @@ async fn start_discord_oauth(
     hasher.update(code_verifier.as_bytes());
     let code_challenge = URL_SAFE_NO_PAD.encode(hasher.finalize());
 
+    let mut state_bytes = [0u8; 16];
+    rand::thread_rng().fill_bytes(&mut state_bytes);
+    let oauth_state = hex::encode(state_bytes);
+
     let redirect_uri = format!("http://127.0.0.1:{}/callback", redirect_port);
     let encoded_redirect = urlencoding::encode(&redirect_uri);
 
     let auth_url = format!(
-        "https://discord.com/oauth2/authorize?client_id={}&response_type=code&redirect_uri={}&scope=identify%20guilds%20guilds.members.read&code_challenge={}&code_challenge_method=S256",
-        client_id, encoded_redirect, code_challenge
+        "https://discord.com/oauth2/authorize?client_id={}&response_type=code&state={}&redirect_uri={}&scope=identify%20guilds%20guilds.members.read&code_challenge={}&code_challenge_method=S256",
+        client_id, oauth_state, encoded_redirect, code_challenge
     );
 
     let bind_addr = format!("127.0.0.1:{}", redirect_port);
@@ -3777,48 +3979,89 @@ async fn start_discord_oauth(
 
     open_in_default_app(&auth_url).map_err(|e| format!("Failed to open browser: {}", e))?;
 
-    let (mut stream, _) = tokio::time::timeout(
-        std::time::Duration::from_secs(120),
-        listener.accept(),
-    )
-    .await
-    .map_err(|_| "Discord OAuth2 timed out waiting for browser callback.".to_string())?
-    .map_err(|e| e.to_string())?;
+    let deadline = Instant::now() + Duration::from_secs(120);
+    let (mut callback_stream, code, returned_state, oauth_error, oauth_error_description) = loop {
+        let remaining = deadline.saturating_duration_since(Instant::now());
+        if remaining.is_zero() {
+            return Err("Discord OAuth2 timed out waiting for browser callback.".to_string());
+        }
 
-    let mut buffer = [0u8; 4096];
-    let bytes_read = stream.read(&mut buffer).await.map_err(|e| e.to_string())?;
-    let request_str = String::from_utf8_lossy(&buffer[..bytes_read]);
+        let (mut stream, _) = tokio::time::timeout(remaining, listener.accept())
+            .await
+            .map_err(|_| "Discord OAuth2 timed out waiting for browser callback.".to_string())?
+            .map_err(|e| e.to_string())?;
 
-    let first_line = request_str.lines().next().unwrap_or("");
-    let query_str = first_line
-        .split_whitespace()
-        .nth(1)
-        .and_then(|path| path.split('?').nth(1))
-        .unwrap_or("");
+        let mut buffer = [0u8; 4096];
+        let bytes_read = match tokio::time::timeout(Duration::from_secs(5), stream.read(&mut buffer)).await {
+            Ok(Ok(n)) if n > 0 => n,
+            _ => continue,
+        };
+        let request_str = String::from_utf8_lossy(&buffer[..bytes_read]);
+        let first_line = request_str.lines().next().unwrap_or("");
+        let mut req_parts = first_line.split_whitespace();
+        let method = req_parts.next().unwrap_or("");
+        let target = req_parts.next().unwrap_or("");
 
-    let mut code: Option<String> = None;
-    let mut oauth_error: Option<String> = None;
-    let mut oauth_error_description: Option<String> = None;
-
-    for pair in query_str.split('&') {
-        if pair.is_empty() {
+        if method != "GET" || !target.starts_with("/callback") {
+            let _ = stream
+                .write_all(b"HTTP/1.1 204 No Content\r\nConnection: close\r\n\r\n")
+                .await;
+            let _ = stream.flush().await;
             continue;
         }
-        let mut kv = pair.splitn(2, '=');
-        let key = kv.next().unwrap_or("");
-        let raw_val = kv.next().unwrap_or("").replace('+', " ");
-        let decoded_val = urlencoding::decode(&raw_val)
-            .map(|cow| cow.into_owned())
-            .unwrap_or(raw_val);
 
-        match key {
-            "code" if !decoded_val.is_empty() => code = Some(decoded_val),
-            "error" if !decoded_val.is_empty() => oauth_error = Some(decoded_val),
-            "error_description" if !decoded_val.is_empty() => {
-                oauth_error_description = Some(decoded_val)
+        let query_str = target.split('?').nth(1).unwrap_or("");
+        let mut parsed_code: Option<String> = None;
+        let mut parsed_state: Option<String> = None;
+        let mut parsed_error: Option<String> = None;
+        let mut parsed_error_desc: Option<String> = None;
+
+        for pair in query_str.split('&') {
+            if pair.is_empty() {
+                continue;
             }
-            _ => {}
+            let mut kv = pair.splitn(2, '=');
+            let key = kv.next().unwrap_or("");
+            let raw_val = kv.next().unwrap_or("").replace('+', " ");
+            let decoded_val = urlencoding::decode(&raw_val)
+                .map(|cow| cow.into_owned())
+                .unwrap_or(raw_val);
+
+            match key {
+                "code" if !decoded_val.is_empty() => parsed_code = Some(decoded_val),
+                "state" if !decoded_val.is_empty() => parsed_state = Some(decoded_val),
+                "error" if !decoded_val.is_empty() => parsed_error = Some(decoded_val),
+                "error_description" if !decoded_val.is_empty() => {
+                    parsed_error_desc = Some(decoded_val)
+                }
+                _ => {}
+            }
         }
+
+        if parsed_code.is_none() && parsed_error.is_none() {
+            let _ = stream
+                .write_all(b"HTTP/1.1 204 No Content\r\nConnection: close\r\n\r\n")
+                .await;
+            let _ = stream.flush().await;
+            continue;
+        }
+
+        break (stream, parsed_code, parsed_state, parsed_error, parsed_error_desc);
+    };
+
+    if returned_state.as_deref() != Some(oauth_state.as_str()) {
+        let html_body = build_oauth_callback_html(
+            false,
+            Some("OAuth state verification failed. Please retry signing in."),
+        );
+        let http_response = format!(
+            "HTTP/1.1 400 Bad Request\r\nContent-Type: text/html; charset=utf-8\r\nContent-Length: {}\r\nCache-Control: no-store\r\nConnection: close\r\n\r\n{}",
+            html_body.len(),
+            html_body
+        );
+        let _ = callback_stream.write_all(http_response.as_bytes()).await;
+        let _ = callback_stream.flush().await;
+        return Err("Discord OAuth state mismatch (possible CSRF). Please try signing in again.".to_string());
     }
 
     let error_detail = oauth_error_description.or(oauth_error);
@@ -3828,15 +4071,19 @@ async fn start_discord_oauth(
         html_body.len(),
         html_body
     );
-    let _ = stream.write_all(http_response.as_bytes()).await;
-    let _ = stream.flush().await;
+    let _ = callback_stream.write_all(http_response.as_bytes()).await;
+    let _ = callback_stream.flush().await;
 
     let auth_code = code.ok_or_else(|| match error_detail {
         Some(detail) => format!("Discord authorization failed: {}", detail),
         None => "No authorization code received from Discord callback.".to_string(),
     })?;
 
-    let client = reqwest::Client::new();
+    let client = reqwest::Client::builder()
+        .connect_timeout(Duration::from_secs(10))
+        .timeout(Duration::from_secs(30))
+        .build()
+        .unwrap_or_else(|_| reqwest::Client::new());
     let params = [
         ("client_id", client_id.as_str()),
         ("grant_type", "authorization_code"),
@@ -4301,6 +4548,21 @@ fn merge_lua_preset_into_manifest(
         let mut appended_lines: Vec<String> = Vec::new();
         for l in &lines[..last_close_idx] {
             appended_lines.push((*l).to_string());
+        }
+        if let Some(prev_idx) = appended_lines.iter().rposition(|l| {
+            let t = l.trim();
+            !t.is_empty() && !t.starts_with("--")
+        }) {
+            let line = &appended_lines[prev_idx];
+            let (code_part, comment_part) = match line.find("--") {
+                Some(idx) => (&line[..idx], &line[idx..]),
+                None => (line.as_str(), ""),
+            };
+            let code_trimmed = code_part.trim_end();
+            if code_trimmed.ends_with('}') {
+                let trailing_ws = &code_part[code_trimmed.len()..];
+                appended_lines[prev_idx] = format!("{},{}{}", code_trimmed, trailing_ws, comment_part);
+            }
         }
         appended_lines.push(formatted_snippet);
         for l in &lines[last_close_idx..] {
@@ -6494,7 +6756,11 @@ fn parse_nicknames_lua(content: &str) -> Vec<(usize, String)> {
 fn serialize_nicknames_lua(names: &[String]) -> String {
     let mut out = String::from("nicknames = \r\n{\r\n");
     for (i, name) in names.iter().enumerate() {
-        let safe_name = name.replace('\\', "\\\\").replace('"', "\\\"");
+        let safe_name = name
+            .replace('\\', "\\\\")
+            .replace('"', "\\\"")
+            .replace('\r', "\\r")
+            .replace('\n', "\\n");
         out.push_str(&format!("\t[{}] = \"{}\",\r\n", i + 1, safe_name));
     }
     out.push_str("} -- end of nicknames\r\n");
@@ -6678,6 +6944,27 @@ local hookSocket = nil
 local lastRequestId = nil
 local hook = {}
 
+local function loadHookAuthToken()
+    if not lfs or not lfs.writedir then
+        return nil
+    end
+    local keyPath = lfs.writedir() .. "Config/GTFO-Companion-Hook.key"
+    local f = io.open(keyPath, "r")
+    if not f then
+        return nil
+    end
+    local content = f:read("*a")
+    f:close()
+    if type(content) ~= "string" then
+        return nil
+    end
+    local trimmed = content:gsub("^%s+", ""):gsub("%s+$", "")
+    if trimmed == "" then
+        return nil
+    end
+    return trimmed
+end
+
 local function loadConfiguredNickname()
     if not lfs or not lfs.writedir then
         return nil
@@ -6730,7 +7017,8 @@ local function parseConnectPayload(data)
     local payload = {
         id = "",
         addr = "",
-        pass = ""
+        pass = "",
+        token = ""
     }
     local firstLine = true
     for line in (data .. "\n"):gmatch("([^\r\n]*)\r?\n") do
@@ -6770,6 +7058,12 @@ local function handlePacket(data, ip, port)
         local payload = parseConnectPayload(data)
         if not payload then
             log.write('GTFO-Companion', log.WARNING, 'Ignored malformed CONNECT_V1 packet.')
+            return
+        end
+
+        local expectedToken = loadHookAuthToken()
+        if expectedToken and payload.token ~= expectedToken then
+            log.write('GTFO-Companion', log.WARNING, 'Rejected unauthenticated CONNECT_V1 packet.')
             return
         end
 
@@ -6852,6 +7146,58 @@ end
 "#
 }
 
+const DCS_CONNECT_HOOK_KEY_FILENAME: &str = "GTFO-Companion-Hook.key";
+
+fn ensure_dcs_connect_hook_key(
+    saved_games_dir: &Path,
+    preferred_key: Option<&str>,
+) -> Result<String, String> {
+    let config_dir = saved_games_dir.join("Config");
+    fs::create_dir_all(&config_dir).map_err(|e| {
+        format!(
+            "Failed to create DCS Config directory '{}': {}",
+            config_dir.display(),
+            e
+        )
+    })?;
+    let key_path = config_dir.join(DCS_CONNECT_HOOK_KEY_FILENAME);
+
+    if let Some(preferred) = preferred_key.map(str::trim).filter(|k| k.len() >= 16) {
+        let needs_write = fs::read_to_string(&key_path)
+            .map(|existing| existing.trim() != preferred)
+            .unwrap_or(true);
+        if needs_write {
+            fs::write(&key_path, preferred.as_bytes()).map_err(|e| {
+                format!(
+                    "Failed to write DCS connect hook key '{}': {}",
+                    key_path.display(),
+                    e
+                )
+            })?;
+        }
+        return Ok(preferred.to_string());
+    }
+
+    if let Ok(existing) = fs::read_to_string(&key_path) {
+        let trimmed = existing.trim();
+        if trimmed.len() >= 16 && trimmed.chars().all(|c| c.is_ascii_hexdigit()) {
+            return Ok(trimmed.to_string());
+        }
+    }
+
+    let mut raw = [0u8; 16];
+    rand::thread_rng().fill_bytes(&mut raw);
+    let key = hex::encode(raw);
+    fs::write(&key_path, key.as_bytes()).map_err(|e| {
+        format!(
+            "Failed to write DCS connect hook key '{}': {}",
+            key_path.display(),
+            e
+        )
+    })?;
+    Ok(key)
+}
+
 fn install_dcs_connect_hook_in_dir(saved_games_dir: &Path) -> Result<PathBuf, String> {
     let hooks_dir = saved_games_dir.join("Scripts").join("Hooks");
     fs::create_dir_all(&hooks_dir).map_err(|e| {
@@ -6862,6 +7208,7 @@ fn install_dcs_connect_hook_in_dir(saved_games_dir: &Path) -> Result<PathBuf, St
         )
     })?;
 
+    let _ = ensure_dcs_connect_hook_key(saved_games_dir, None)?;
     let hook_path = hooks_dir.join(DCS_CONNECT_HOOK_FILENAME);
     let expected = build_dcs_connect_hook_lua();
 
@@ -6916,10 +7263,11 @@ fn resolve_dcs_saved_games_dirs(
     Ok((primary, dirs))
 }
 
-fn format_dcs_connect_payload(
+fn format_dcs_connect_payload_with_token(
     request_id: &str,
     server_address: &str,
     password: Option<&str>,
+    hook_token: Option<&str>,
 ) -> Result<String, String> {
     let addr = server_address.trim();
     if addr.is_empty() {
@@ -6943,10 +7291,27 @@ fn format_dcs_connect_payload(
         None => "",
     };
 
-    Ok(format!(
+    let mut payload = format!(
         "CONNECT_V1\nid={}\naddr={}\npass={}",
         request_id, addr, clean_pass
-    ))
+    );
+
+    if let Some(tok) = hook_token.map(str::trim).filter(|s| !s.is_empty()) {
+        if tok.contains('\r') || tok.contains('\n') || tok.contains('\0') {
+            return Err("Hook token contains invalid control characters.".to_string());
+        }
+        payload.push_str(&format!("\ntoken={}", tok));
+    }
+
+    Ok(payload)
+}
+
+fn format_dcs_connect_payload(
+    request_id: &str,
+    server_address: &str,
+    password: Option<&str>,
+) -> Result<String, String> {
+    format_dcs_connect_payload_with_token(request_id, server_address, password, None)
 }
 
 fn set_dcs_options_launcher_value(content: &str, value: bool) -> Option<String> {
@@ -7045,14 +7410,26 @@ fn remove_dcs_options_launcher_line(content: &str) -> Option<String> {
 
 struct OptionsLauncherGuard {
     path: PathBuf,
+    backup_path: PathBuf,
     original: String,
     modified: String,
     had_launcher_true: bool,
+    restored: std::sync::atomic::AtomicBool,
 }
 
 impl OptionsLauncherGuard {
     fn apply(saved_games_dir: &Path) -> Option<Self> {
         let options_path = saved_games_dir.join("Config").join("options.lua");
+        let backup_path = saved_games_dir.join("Config").join("options.lua.gtfo-bak");
+
+        // Recover original options.lua if a prior run crashed before restoring it.
+        if let Ok(stale_backup) = fs::read_to_string(&backup_path) {
+            if !stale_backup.trim().is_empty() {
+                let _ = fs::write(&options_path, stale_backup.as_bytes());
+            }
+            let _ = fs::remove_file(&backup_path);
+        }
+
         let original = fs::read_to_string(&options_path).ok()?;
         let had_launcher_true = original.lines().any(|line| {
             let trimmed = line.trim_start();
@@ -7064,19 +7441,29 @@ impl OptionsLauncherGuard {
                 .unwrap_or(false)
         });
         let modified = set_dcs_options_launcher_disabled(&original)?;
-        fs::write(&options_path, modified.as_bytes()).ok()?;
+        let _ = fs::write(&backup_path, original.as_bytes());
+        if fs::write(&options_path, modified.as_bytes()).is_err() {
+            let _ = fs::remove_file(&backup_path);
+            return None;
+        }
         Some(Self {
             path: options_path,
+            backup_path,
             original,
             modified,
             had_launcher_true,
+            restored: std::sync::atomic::AtomicBool::new(false),
         })
     }
 
     fn restore(&self) {
+        if self.restored.swap(true, Ordering::SeqCst) {
+            return;
+        }
         if let Ok(current) = fs::read_to_string(&self.path) {
             if current == self.modified {
                 let _ = fs::write(&self.path, self.original.as_bytes());
+                let _ = fs::remove_file(&self.backup_path);
                 return;
             }
             // Even if DCS rewrote other lines in options.lua, revert the launcher flag we bypassed.
@@ -7089,6 +7476,13 @@ impl OptionsLauncherGuard {
                 let _ = fs::write(&self.path, updated.as_bytes());
             }
         }
+        let _ = fs::remove_file(&self.backup_path);
+    }
+}
+
+impl Drop for OptionsLauncherGuard {
+    fn drop(&mut self) {
+        self.restore();
     }
 }
 
@@ -7264,7 +7658,7 @@ async fn launch_dcs_and_connect(
         .unwrap_or(0);
     let request_id = format!("{}-{}", now_nanos, my_gen);
 
-    let payload = format_dcs_connect_payload(&request_id, &server_address, password.as_deref())?;
+    let _ = format_dcs_connect_payload(&request_id, &server_address, password.as_deref())?;
     let clean_addr = server_address.trim().to_string();
     let used_password = password
         .as_deref()
@@ -7298,9 +7692,17 @@ async fn launch_dcs_and_connect(
     let (primary_saved_games, all_saved_games) =
         resolve_dcs_saved_games_dirs(dcs_saved_games_path)?;
     let primary_hook_path = install_dcs_connect_hook_in_dir(&primary_saved_games)?;
+    let hook_key = ensure_dcs_connect_hook_key(&primary_saved_games, None)?;
     for extra_dir in all_saved_games.iter().skip(1) {
         let _ = install_dcs_connect_hook_in_dir(extra_dir);
+        let _ = ensure_dcs_connect_hook_key(extra_dir, Some(&hook_key));
     }
+    let payload = format_dcs_connect_payload_with_token(
+        &request_id,
+        &server_address,
+        password.as_deref(),
+        Some(&hook_key),
+    )?;
     let hook_display = primary_hook_path.to_string_lossy().to_string();
 
     if udp_ping_dcs_hook(350).await {
@@ -7808,18 +8210,25 @@ fn read_app_log(max_bytes: Option<usize>) -> Result<AppLogSnapshot, String> {
         });
     }
 
-    let bytes = fs::read(&log_path).map_err(|e| format!("Failed to read log file: {}", e))?;
-    let total_bytes = bytes.len() as u64;
+    let mut file = File::open(&log_path).map_err(|e| format!("Failed to open log file: {}", e))?;
+    let total_bytes = file
+        .metadata()
+        .map_err(|e| format!("Failed to stat log file: {}", e))?
+        .len();
     let limit = max_bytes.unwrap_or(120_000).clamp(4_096, 240_000);
+    let truncated = total_bytes > limit as u64;
 
-    let (slice, truncated) = if bytes.len() > limit {
-        let start = bytes.len() - limit;
-        (&bytes[start..], true)
-    } else {
-        (bytes.as_slice(), false)
-    };
+    if truncated {
+        file.seek(SeekFrom::End(-(limit as i64)))
+            .map_err(|e| format!("Failed to seek log file: {}", e))?;
+    }
 
-    let mut content = String::from_utf8_lossy(slice).to_string();
+    let mut bytes = Vec::with_capacity(limit.min(total_bytes as usize));
+    file.take(limit as u64)
+        .read_to_end(&mut bytes)
+        .map_err(|e| format!("Failed to read log file: {}", e))?;
+
+    let mut content = String::from_utf8_lossy(&bytes).to_string();
     if truncated {
         if let Some(newline_idx) = content.find('\n') {
             if newline_idx < 512 {
@@ -8720,5 +9129,80 @@ mod phase1_security_tests {
         assert!(validate_save_binary_target(r"C:\Users\Pilot\AppData\Roaming\Microsoft\Windows\Start Menu\Programs\Startup\evil.pdf", valid_pdf).is_err());
         assert!(validate_custom_viewer_executable(r"C:\Windows\System32\WindowsPowerShell\v1.0\powershell.exe").is_err());
         assert!(validate_custom_viewer_executable(r"\\attacker\share\viewer.exe").is_err());
+    }
+}
+
+#[cfg(test)]
+mod phase2_stabilization_tests {
+    use super::*;
+
+    #[test]
+    fn verify_archive_checksum_handles_sha256_sha1_and_invalid_lengths() {
+        let sha256 = "a".repeat(64);
+        let sha1 = "b".repeat(40);
+
+        assert!(verify_archive_checksum("", &sha256, &sha1).is_ok());
+        assert!(verify_archive_checksum(&sha256, &sha256, &sha1).is_ok());
+        assert!(verify_archive_checksum(&sha256.to_uppercase(), &sha256, &sha1).is_ok());
+        assert!(verify_archive_checksum(&sha1, &sha256, &sha1).is_ok());
+        assert!(verify_archive_checksum(&"c".repeat(64), &sha256, &sha1).is_err());
+        assert!(verify_archive_checksum(&"d".repeat(40), &sha256, &sha1).is_err());
+        assert!(verify_archive_checksum("deadbeef", &sha256, &sha1).is_err());
+        assert!(verify_archive_checksum(&"z".repeat(64), &sha256, &sha1).is_err());
+    }
+
+    #[test]
+    fn copy_zip_entry_bounded_enforces_entry_and_total_limits() {
+        let data = vec![b'x'; 32];
+        let mut out = Vec::new();
+        let mut total = 0u64;
+        assert!(copy_zip_entry_bounded(data.as_slice(), &mut out, 32, &mut total, 64).is_ok());
+        assert_eq!(total, 32);
+
+        let mut out2 = Vec::new();
+        let mut total2 = 0u64;
+        assert!(copy_zip_entry_bounded(data.as_slice(), &mut out2, 16, &mut total2, 64).is_err());
+
+        let mut out3 = Vec::new();
+        assert!(copy_zip_entry_bounded(data.as_slice(), &mut out3, 64, &mut total, 48).is_err());
+    }
+
+    #[test]
+    fn serialize_nicknames_lua_escapes_newlines_and_quotes() {
+        let names = vec!["Call\"sign\r\nEvil".to_string()];
+        let lua = serialize_nicknames_lua(&names);
+        assert!(lua.contains(r#"[1] = "Call\"sign\r\nEvil""#));
+        assert!(!lua.contains("Evil\"\r\n\t"));
+    }
+
+    #[test]
+    fn merge_lua_preset_into_manifest_inserts_missing_trailing_comma() {
+        let existing = "presets = \n{\n    [\"Alpha\"] = \n    {\n        [1] = {},\n    } -- end of [\"Alpha\"]\n} -- end of presets\n";
+        let snippet = "[\"Bravo\"] = \n{\n    [1] = {},\n},";
+        let (merged, action) = merge_lua_preset_into_manifest(Some(existing), "Bravo", snippet);
+        assert_eq!(action, "appended");
+        assert!(merged.contains("    }, -- end of [\"Alpha\"]"));
+        assert!(merged.contains("[\"Bravo\"]"));
+    }
+
+    #[test]
+    fn dcs_connect_hook_generates_key_and_includes_token() {
+        let tmp = std::env::temp_dir().join(format!("gtfo-hook-test-{}", std::process::id()));
+        let _ = fs::remove_dir_all(&tmp);
+        let key = ensure_dcs_connect_hook_key(&tmp, None).unwrap();
+        assert_eq!(key.len(), 32);
+        assert!(key.chars().all(|c| c.is_ascii_hexdigit()));
+
+        let same_key = ensure_dcs_connect_hook_key(&tmp, None).unwrap();
+        assert_eq!(same_key, key);
+
+        let lua = build_dcs_connect_hook_lua();
+        assert!(lua.contains("GTFO-Companion-Hook.key"));
+        assert!(lua.contains("payload.token ~= expectedToken"));
+
+        let payload = format_dcs_connect_payload_with_token("req-1", "127.0.0.1:10308", Some("pw"), Some(&key)).unwrap();
+        assert!(payload.contains(&format!("\ntoken={}", key)));
+
+        let _ = fs::remove_dir_all(&tmp);
     }
 }

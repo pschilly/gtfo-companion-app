@@ -255,7 +255,12 @@ export function parseDeepLinkUrl(rawUrl: string): ShareLinkTarget | null {
     return null;
   }
 
-  const decoded = segments.map((s) => decodeURIComponent(s));
+  let decoded: string[];
+  try {
+    decoded = segments.map((s) => decodeURIComponent(s));
+  } catch {
+    return null;
+  }
   const root = (decoded[0] || 'home').toLowerCase();
 
   if (root === 'home') {

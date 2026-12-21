@@ -676,9 +676,12 @@ export const CampaignMapTab: React.FC<CampaignMapTabProps> = ({
     setContextMenu(null);
   }, []);
 
+  const mapLoadSeqRef = useRef(0);
+
   // Load campaign map payload
   const loadMapData = useCallback(
     async (refresh = false, silent = false) => {
+      const seq = ++mapLoadSeqRef.current;
       if (!silent) {
         if (rawMapData) setIsRefreshing(true);
         else setIsLoading(true);
@@ -692,6 +695,7 @@ export const CampaignMapTab: React.FC<CampaignMapTabProps> = ({
           token: authToken,
           refresh,
         });
+        if (seq !== mapLoadSeqRef.current) return;
         setMapData(data);
 
         if (data.polygonGroups?.length) {
@@ -705,12 +709,15 @@ export const CampaignMapTab: React.FC<CampaignMapTabProps> = ({
           });
         }
       } catch (err) {
+        if (seq !== mapLoadSeqRef.current) return;
         if (!silent || !rawMapData) {
           setError(err instanceof Error ? err.message : 'Failed to load campaign map data');
         }
       } finally {
-        setIsLoading(false);
-        setIsRefreshing(false);
+        if (seq === mapLoadSeqRef.current) {
+          setIsLoading(false);
+          setIsRefreshing(false);
+        }
       }
     },
     [baseUrl, campaign.id, discordId, authToken, rawMapData]

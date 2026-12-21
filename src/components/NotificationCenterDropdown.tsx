@@ -74,15 +74,21 @@ export const NotificationCenterDropdown: React.FC<NotificationCenterDropdownProp
 
   // Open notification dropdown when triggered from Tray Menu "🔔 X New Notifications"
   useEffect(() => {
+    let disposed = false;
     let unlisten: (() => void) | undefined;
     if (isTauriRuntime()) {
       listen('open-notifications', () => {
         setIsOpen(true);
       }).then((fn) => {
-        unlisten = fn;
+        if (disposed) {
+          fn();
+        } else {
+          unlisten = fn;
+        }
       });
     }
     return () => {
+      disposed = true;
       if (unlisten) unlisten();
     };
   }, []);

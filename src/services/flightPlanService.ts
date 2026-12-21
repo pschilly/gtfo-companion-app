@@ -444,6 +444,9 @@ export async function downloadFlightPlanDtc(
       const errJson = await resp.json();
       return { success: false, error: errJson.error || 'DTC not compatible with this airframe' };
     }
+    if (!resp.ok) {
+      return { success: false, error: `HTTP ${resp.status}: Failed to download DTC` };
+    }
     const text = await resp.text();
     try {
       const parsed = JSON.parse(text);

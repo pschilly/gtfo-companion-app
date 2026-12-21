@@ -1,6 +1,7 @@
 import {
   AdminPositionDetail,
   AtcFlightPlanPackage,
+  CalendarEventCategory,
   CompanionPermissions,
   CompanionSectionKey,
   DiscordUserSession,
@@ -1176,7 +1177,16 @@ export function normalizeCompanionPermissions(
       announcements: mergeBoolGroup(defaults.crud.announcements, rawCrud.announcements),
       elections: mergeBoolGroup(defaults.crud.elections, rawCrud.elections),
       training_sorties: mergeBoolGroup(defaults.crud.training_sorties, rawCrud.training_sorties),
-      calendar: mergeBoolGroup(defaults.crud.calendar, rawCrud.calendar),
+      calendar: {
+        ...mergeBoolGroup(defaults.crud.calendar, rawCrud.calendar),
+        ...(Array.isArray(rawCrud.calendar?.allowed_event_categories)
+          ? {
+              allowed_event_categories: rawCrud.calendar.allowed_event_categories.filter(
+                (c: unknown): c is CalendarEventCategory => typeof c === 'string'
+              ),
+            }
+          : {}),
+      },
       flight_plans: mergeBoolGroup(defaults.crud.flight_plans, rawCrud.flight_plans),
       campaign_map: mergeBoolGroup(defaults.crud.campaign_map, rawCrud.campaign_map),
       statistics: mergeBoolGroup(defaults.crud.statistics, rawCrud.statistics),
@@ -1193,6 +1203,43 @@ export function normalizeCompanionPermissions(
         defaults.crud.member_notes!,
         rawCrud.member_notes
       ),
+      ...(rawCrud.qualifications
+        ? {
+            qualifications: mergeBoolGroup(
+              defaults.crud.qualifications || {
+                can_create: false,
+                can_update: false,
+                can_delete: false,
+                can_manage: false,
+              },
+              rawCrud.qualifications
+            ),
+          }
+        : {}),
+      ...(rawCrud.missions
+        ? {
+            missions: mergeBoolGroup(
+              defaults.crud.missions || {
+                can_create: false,
+                can_update: false,
+                can_delete: false,
+                can_manage: false,
+              },
+              rawCrud.missions
+            ),
+          }
+        : {}),
+      ...(rawCrud.intel_reports
+        ? {
+            intel_reports: mergeBoolGroup(
+              defaults.crud.intel_reports || {
+                can_create: false,
+                can_manage_any: false,
+              },
+              rawCrud.intel_reports
+            ),
+          }
+        : {}),
     },
   };
 }
