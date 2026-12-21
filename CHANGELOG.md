@@ -2,6 +2,26 @@
 
 All notable changes to the GTFO Companion App are documented in this file.
 
+## [0.1.0] - 2026-12-21
+- **Campaign Logistics & Warehouse Management**:
+  - Added inline quantity editing, removal (`0`), and searchable **Add Munition** controls in **Airbase Warehouse** for Council/Super Admin.
+  - Added full **Supply Shipments** lifecycle UI (create, add/remove items, submit, dispatch with ETA, deliver, cancel) with warehouse-credited badge and role gating.
+- **Qualification Evaluation Templates & Quick Issue**:
+  - Added per-qualification and global default **Evaluation Template** editors with categories, autocomplete, and move up/down reordering.
+  - Added grouped **EvaluationFormBuilder** with `MarkdownEditor`, locked Pass outcome when issuing, round-trip edit parsing, and shared **QuickIssueQualificationModal** across Instructor Zone, Qualifications, and Member Management.
+- **Staff Notes, Comments & UX Improvements**:
+  - Added **Staff Note Comments** with role-gated `@mentions` and rich formatting toolbar, Bravo Zulu approval XP bonus (default 1000), and Super Admin scoping for soft-deleted notes/purge.
+  - Added 8-way resize handles to **FloatingToolWindow**, converted Event Popup to **FloatingModalWindow**, collapsed sorties by default in the Mission modal with styled Complete confirmation, scoped Election Official Results to concluded elections, added GFM tables/`####` headings to `MarkdownViewer`, and added shared **SearchableSelect**.
+- **Security Hardening (Phase 1 & 2)**:
+  - Enabled a strict Content Security Policy (CSP) in `src-tauri/tauri.conf.json` and matching `CSP` + `HSTS` headers in `public/_headers`.
+  - Hardened asset downloads and extraction (`verify_archive_checksum` for SHA-256/SHA-1, `.gtfo-part` staging with Git blob SHA-1 verification, bounded ZIP extraction limits, atomic `installed_assets.json` writes behind a lock, and HTTP timeouts).
+  - Added CSRF `state` verification to Discord OAuth (Tauri & web fallback), authenticated the local DCS connect hook with `GTFO-Companion-Hook.key`, protected `options.lua` with `options.lua.gtfo-bak` crash recovery and `Drop` restoration, and enforced directory-boundary checks in archive subfolder extraction.
+- **Stability, Performance & Stack Upgrade (Phase 2 & 3)**:
+  - Added `AppErrorBoundary`, SemVer 2.0.0 prerelease precedence in `compareSemver`, trusted-host validation for manual update links, stale async request guards, Tauri listener unmount guards, PDF.js canvas/document cleanup, and EOF-seeking log tailing.
+  - Eliminated high-frequency React re-renders in **Campaign Map** (CSS keyframe auto-refresh ring) and **LSO/RSO Flight Replays** (ref-synced scrubber with 250ms throttled state updates), and skipped authenticated background syncs when signed out.
+  - Upgraded to **React 19.1**, **Vite 7**, **Tailwind CSS v4** (`@tailwindcss/vite`), `reqwest 0.13`, `sha1/sha2 0.11`, `base64 0.23`, and `rand 0.10`, and removed unused `open`, `postcss`, and `autoprefixer`.
+  - Hardened Vite env exposure (`VITE_`-only prefix), disabled `workers_dev` in `wrangler.jsonc`, added `AbortSignal.timeout` to portal/Discord release requests, and wrapped GDI+ resources in `try/finally` disposal blocks in `scripts/create-installer-artwork.ps1`.
+
 ## [0.0.49] - 2026-12-19
 - **Security & Dependency Updates**:
   - Updated `zip` crate from `2.2` (`2.6.1`) to `9.0.5` (`9.10.0`) and adapted `entry.name()` error handling in `src-tauri/src/lib.rs`.
