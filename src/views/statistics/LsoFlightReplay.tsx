@@ -76,10 +76,22 @@ export const LsoFlightReplay: React.FC<LsoFlightReplayProps> = ({ passId, config
 
   const carrierImgRef = useRef<HTMLImageElement | HTMLCanvasElement | null>(cachedCarrierTexture);
   const progressRef = useRef(0);
+  const scrubberInputRef = useRef<HTMLInputElement | null>(null);
+  const progressLabelRef = useRef<HTMLSpanElement | null>(null);
+  const lastProgressStateSyncRef = useRef(0);
   const speedRef = useRef(1);
   const isPlayingRef = useRef(true);
   const viewModeRef = useRef<LsoViewMode>('dual');
   const lastHudUpdateRef = useRef(0);
+
+  const syncProgressDom = useCallback((value: number) => {
+    if (scrubberInputRef.current) {
+      scrubberInputRef.current.value = String(value);
+    }
+    if (progressLabelRef.current) {
+      progressLabelRef.current.textContent = `${Math.round(value * 100)}%`;
+    }
+  }, []);
 
   progressRef.current = progress;
   speedRef.current = speed;
@@ -873,6 +885,8 @@ export const LsoFlightReplay: React.FC<LsoFlightReplayProps> = ({ passId, config
   // Reset playback cleanly when passId changes
   useEffect(() => {
     progressRef.current = 0;
+    lastProgressStateSyncRef.current = 0;
+    syncProgressDom(0);
     setProgress(0);
     setIsPlaying(true);
     if (segments.length > 0 && segments[0].p0) {
@@ -980,6 +994,8 @@ export const LsoFlightReplay: React.FC<LsoFlightReplayProps> = ({ passId, config
   // Animation loop
   useEffect(() => {
     if (!isPlaying) {
+      syncProgressDom(progressRef.current);
+      setProgress(progressRef.current);
       drawAll(progressRef.current);
       return;
     }
@@ -998,7 +1014,11 @@ export const LsoFlightReplay: React.FC<LsoFlightReplayProps> = ({ passId, config
         nextProg = 0;
       }
       progressRef.current = nextProg;
-      setProgress(nextProg);
+      syncProgressDom(nextProg);
+      if (ts - lastProgressStateSyncRef.current >= 250) {
+        lastProgressStateSyncRef.current = ts;
+        setProgress(nextProg);
+      }
       drawAll(nextProg);
 
       rafId = requestAnimationFrame(loop);
@@ -1006,10 +1026,12 @@ export const LsoFlightReplay: React.FC<LsoFlightReplayProps> = ({ passId, config
 
     rafId = requestAnimationFrame(loop);
     return () => cancelAnimationFrame(rafId);
-  }, [isPlaying, drawAll]);
+  }, [isPlaying, drawAll, syncProgressDom]);
 
   const handleRestart = () => {
     progressRef.current = 0;
+    lastProgressStateSyncRef.current = performance.now();
+    syncProgressDom(0);
     setProgress(0);
     setIsPlaying(true);
     drawAll(0);
@@ -1017,6 +1039,8 @@ export const LsoFlightReplay: React.FC<LsoFlightReplayProps> = ({ passId, config
 
   const handleScrub = (val: number) => {
     progressRef.current = val;
+    lastProgressStateSyncRef.current = performance.now();
+    syncProgressDom(val);
     setProgress(val);
     drawAll(val);
   };
@@ -1311,10 +1335,14 @@ export const LsoFlightReplay: React.FC<LsoFlightReplayProps> = ({ passId, config
         </div>
 
         <div className="flex-1 w-full flex items-center gap-3">
-          <span className="text-[11px] text-stone-400 min-w-[36px] tabular-nums">
+          <span
+            ref={progressLabelRef}
+            className="text-[11px] text-stone-400 min-w-[36px] tabular-nums"
+          >
             {Math.round(progress * 100)}%
           </span>
           <input
+            ref={scrubberInputRef}
             type="range"
             min="0"
             max="1"

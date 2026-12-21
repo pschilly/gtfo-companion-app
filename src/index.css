@@ -1,8 +1,32 @@
 @import 'leaflet/dist/leaflet.css';
+@import 'tailwindcss';
 
-@tailwind base;
-@tailwind components;
-@tailwind utilities;
+@theme {
+  --breakpoint-3xl: 1920px;
+  --breakpoint-4xl: 2560px;
+
+  --color-tactical-bg: #0c0a09;
+  --color-tactical-panel: #1c1917;
+  --color-tactical-card: #292524;
+  --color-tactical-border: #44403c;
+  --color-tactical-amber: #f59e0b;
+  --color-tactical-green: #10b981;
+  --color-tactical-cyan: #0ea5e9;
+  --color-tactical-red: #ef4444;
+
+  --font-sans: 'IBM Plex Sans', 'Segoe UI', system-ui, -apple-system, sans-serif;
+  --font-display: 'Barlow Semi Condensed', 'IBM Plex Sans', 'Segoe UI', system-ui, sans-serif;
+  --font-mono: 'IBM Plex Mono', 'Cascadia Mono', Consolas, ui-monospace, monospace;
+}
+
+@keyframes gtfo-refresh-ring {
+  from {
+    stroke-dashoffset: 56.5487;
+  }
+  to {
+    stroke-dashoffset: 0;
+  }
+}
 
 /* Dark Tactical Leaflet Overrides */
 .leaflet-container {
@@ -84,6 +108,19 @@
 }
 
 @layer base {
+  *,
+  ::after,
+  ::before,
+  ::backdrop,
+  ::file-selector-button {
+    border-color: var(--color-gray-200, currentcolor);
+  }
+
+  button:not(:disabled),
+  [role='button']:not(:disabled) {
+    cursor: pointer;
+  }
+
   html,
   body {
     overscroll-behavior-y: none;

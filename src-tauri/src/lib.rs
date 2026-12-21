@@ -1,6 +1,6 @@
 use base64::{engine::general_purpose::URL_SAFE_NO_PAD, Engine as _};
 use futures_util::StreamExt;
-use rand::RngCore;
+use rand::Rng;
 use serde::{Deserialize, Serialize};
 use sha1::Sha1;
 use sha2::{Digest, Sha256};
@@ -937,6 +937,14 @@ fn verify_archive_checksum(expected_raw: &str, sha256_hex: &str, sha1_hex: &str)
     ))
 }
 
+fn matches_archive_subfolder(path_str: &str, prefix: &str) -> bool {
+    if prefix.is_empty() {
+        return true;
+    }
+    let prefix_with_slash = format!("{}/", prefix);
+    path_str == prefix || path_str.starts_with(&prefix_with_slash)
+}
+
 fn copy_zip_entry_bounded<R: Read, W: Write>(
     reader: R,
     writer: &mut W,
@@ -1852,7 +1860,7 @@ async fn install_asset(
             let path_str = enclosed_path.to_string_lossy().replace('\\', "/");
 
             let outpath = if let Some(prefix) = &explicit_prefix {
-                if !path_str.starts_with(prefix) {
+                if !matches_archive_subfolder(&path_str, prefix) {
                     continue;
                 }
                 let rel = path_str[prefix.len()..].trim_start_matches('/').to_string();
@@ -3000,7 +3008,7 @@ async fn manual_download_asset(
 
         let path_str = enclosed_path.to_string_lossy().replace('\\', "/");
         let outpath = if let Some(prefix) = &explicit_prefix {
-            if !path_str.starts_with(prefix) {
+            if !matches_archive_subfolder(&path_str, prefix) {
                 continue;
             }
             let rel = path_str[prefix.len()..].trim_start_matches('/').to_string();
@@ -3950,7 +3958,7 @@ async fn start_discord_oauth(
     redirect_port: u16,
 ) -> Result<DiscordUserSession, String> {
     let mut random_bytes = [0u8; 32];
-    rand::thread_rng().fill_bytes(&mut random_bytes);
+    rand::rng().fill_bytes(&mut random_bytes);
     let code_verifier = URL_SAFE_NO_PAD.encode(random_bytes);
 
     let mut hasher = Sha256::new();
@@ -3958,7 +3966,7 @@ async fn start_discord_oauth(
     let code_challenge = URL_SAFE_NO_PAD.encode(hasher.finalize());
 
     let mut state_bytes = [0u8; 16];
-    rand::thread_rng().fill_bytes(&mut state_bytes);
+    rand::rng().fill_bytes(&mut state_bytes);
     let oauth_state = hex::encode(state_bytes);
 
     let redirect_uri = format!("http://127.0.0.1:{}/callback", redirect_port);
@@ -7186,7 +7194,7 @@ fn ensure_dcs_connect_hook_key(
     }
 
     let mut raw = [0u8; 16];
-    rand::thread_rng().fill_bytes(&mut raw);
+    rand::rng().fill_bytes(&mut raw);
     let key = hex::encode(raw);
     fs::write(&key_path, key.as_bytes()).map_err(|e| {
         format!(
@@ -9204,5 +9212,19 @@ mod phase2_stabilization_tests {
         assert!(payload.contains(&format!("\ntoken={}", key)));
 
         let _ = fs::remove_dir_all(&tmp);
+    }
+}
+
+#[cfg(test)]
+mod phase3_hardening_tests {
+    use super::*;
+
+    #[test]
+    fn matches_archive_subfolder_enforces_directory_boundary() {
+        assert!(matches_archive_subfolder("Mods/aircraft/FA-18C/entry.lua", "Mods/aircraft"));
+        assert!(matches_archive_subfolder("Mods/aircraft", "Mods/aircraft"));
+        assert!(!matches_archive_subfolder("Mods/aircraft_extra/foo.lua", "Mods/aircraft"));
+        assert!(!matches_archive_subfolder("Mods/aircraft2/entry.lua", "Mods/aircraft"));
+        assert!(matches_archive_subfolder("anything/file.lua", ""));
     }
 }

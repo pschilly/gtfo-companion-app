@@ -451,7 +451,7 @@ export const CampaignMapTab: React.FC<CampaignMapTabProps> = ({
     setActiveContextSubmenu(null);
   }, [contextMenu]);
   const [autoRefreshEnabled, setAutoRefreshEnabled] = useState(false);
-  const [refreshProgress, setRefreshProgress] = useState(0);
+  const [refreshCycle, setRefreshCycle] = useState(0);
 
   // Map refs
   const mapContainerRef = useRef<HTMLDivElement | null>(null);
@@ -759,25 +759,17 @@ export const CampaignMapTab: React.FC<CampaignMapTabProps> = ({
     void loadMapData(true, false);
   }, [refreshSignal, loadMapData]);
 
-  // 10-second Auto-Refresh ring timer
+  // 10-second Auto-Refresh timer (visual progress ring animated purely via CSS)
   useEffect(() => {
     if (!autoRefreshEnabled) {
-      setRefreshProgress(0);
+      setRefreshCycle(0);
       return;
     }
-    const tickMs = 200;
-    const totalTicks = (AUTO_REFRESH_SECONDS * 1000) / tickMs;
-    let tick = 0;
 
     const timer = window.setInterval(() => {
-      tick += 1;
-      setRefreshProgress(Math.min(1, tick / totalTicks));
-      if (tick >= totalTicks) {
-        tick = 0;
-        setRefreshProgress(0);
-        loadMapData(true, true);
-      }
-    }, tickMs);
+      setRefreshCycle((cycle) => cycle + 1);
+      loadMapData(true, true);
+    }, AUTO_REFRESH_SECONDS * 1000);
 
     return () => window.clearInterval(timer);
   }, [autoRefreshEnabled, loadMapData]);
@@ -3129,7 +3121,6 @@ export const CampaignMapTab: React.FC<CampaignMapTabProps> = ({
 
   // Auto-refresh radial SVG progress ring circumference (r=9 => 56.55)
   const ringCircumference = 2 * Math.PI * 9;
-  const ringDashOffset = ringCircumference * (1 - refreshProgress);
 
   const wrapperClasses = isFocusMode
     ? 'fixed inset-0 !m-0 z-[1050] h-[100dvh] w-screen bg-stone-950 flex flex-col'
@@ -4075,6 +4066,7 @@ export const CampaignMapTab: React.FC<CampaignMapTabProps> = ({
               />
               {autoRefreshEnabled && (
                 <circle
+                  key={refreshCycle}
                   cx="12"
                   cy="12"
                   r="9"
@@ -4082,8 +4074,11 @@ export const CampaignMapTab: React.FC<CampaignMapTabProps> = ({
                   strokeWidth="2.5"
                   fill="none"
                   strokeDasharray={ringCircumference}
-                  strokeDashoffset={ringDashOffset}
+                  strokeDashoffset={ringCircumference}
                   strokeLinecap="round"
+                  style={{
+                    animation: `gtfo-refresh-ring ${AUTO_REFRESH_SECONDS}s linear forwards`,
+                  }}
                   className={isRefreshing ? 'text-amber-400' : 'text-emerald-400'}
                 />
               )}

@@ -21,7 +21,7 @@ export const STATIC_CONFIG = {
   /** Optional separate API (and database) for the beta channel. Falls back to the live API when unset. */
   betaPortalBaseUrl: import.meta.env.VITE_BETA_PORTAL_BASE_URL || '',
   oauthRedirectPort: Number(import.meta.env.VITE_OAUTH_REDIRECT_PORT) || 54321,
-  cartoKey: (import.meta.env.CARTO_KEY as string | undefined) || (import.meta.env.VITE_CARTO_KEY as string | undefined) || '',
+  cartoKey: (import.meta.env.VITE_CARTO_KEY as string | undefined) || '',
 } as const;
 
 export const EMPTY_MANIFEST: AssetManifest = {

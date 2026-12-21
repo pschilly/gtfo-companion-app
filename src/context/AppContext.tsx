@@ -3388,6 +3388,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     refreshTrainingMaps: () => Promise<void>;
     refreshTrainingSorties: () => Promise<void>;
     checkForAppUpdateAction: () => Promise<AppUpdateInfo>;
+    isPortalAuthenticated: boolean;
     pollingIntervalMinutes: number;
     notifyAppUpdates: boolean;
   } | null>(null);
@@ -3407,6 +3408,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         refreshTrainingMaps: doRefreshTrainingMaps,
         refreshTrainingSorties: doRefreshTrainingSorties,
         checkForAppUpdateAction: doCheckUpdate,
+        isPortalAuthenticated,
         pollingIntervalMinutes,
         notifyAppUpdates,
       } = handlers;
@@ -3418,13 +3420,15 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       ) {
         lastBackgroundSyncRef.current = now;
         doSyncManifest();
-        doSyncMemberPortal();
-        doSyncFlightPlans();
-        doSyncCalendarEvents();
-        doSyncAnnouncements();
-        doRefreshCampaigns();
-        doRefreshTrainingMaps();
-        doRefreshTrainingSorties();
+        if (isPortalAuthenticated) {
+          doSyncMemberPortal();
+          doSyncFlightPlans();
+          doSyncCalendarEvents();
+          doSyncAnnouncements();
+          doRefreshCampaigns();
+          doRefreshTrainingMaps();
+          doRefreshTrainingSorties();
+        }
       }
 
       const updateIntervalMinutes =
@@ -3460,6 +3464,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         refreshTrainingMaps: doRefreshTrainingMaps,
         refreshTrainingSorties: doRefreshTrainingSorties,
         checkForAppUpdateAction: doCheckUpdate,
+        isPortalAuthenticated,
         pollingIntervalMinutes,
         notifyAppUpdates,
       } = handlers;
@@ -3467,13 +3472,15 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       if (pollingIntervalMinutes > 0) {
         lastBackgroundSyncRef.current = now;
         doSyncManifest();
-        doSyncMemberPortal();
-        doSyncFlightPlans();
-        doSyncCalendarEvents();
-        doSyncAnnouncements();
-        doRefreshCampaigns();
-        doRefreshTrainingMaps();
-        doRefreshTrainingSorties();
+        if (isPortalAuthenticated) {
+          doSyncMemberPortal();
+          doSyncFlightPlans();
+          doSyncCalendarEvents();
+          doSyncAnnouncements();
+          doRefreshCampaigns();
+          doRefreshTrainingMaps();
+          doRefreshTrainingSorties();
+        }
       }
 
       if (pollingIntervalMinutes > 0 || notifyAppUpdates) {
@@ -3488,6 +3495,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     };
 
     const intervalId = setInterval(runDueBackgroundTasks, 60 * 1000);
+    let disposed = false;
     let unlistenHeartbeat: (() => void) | undefined;
     let unlistenWindowRestored: (() => void) | undefined;
 
@@ -3495,12 +3503,20 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       listen('background-heartbeat', () => {
         runDueBackgroundTasks();
       }).then((fn) => {
+        if (disposed) {
+          fn();
+          return;
+        }
         unlistenHeartbeat = fn;
       });
 
       listen('window-restored', () => {
         handleResumeSync();
       }).then((fn) => {
+        if (disposed) {
+          fn();
+          return;
+        }
         unlistenWindowRestored = fn;
       });
     }
@@ -3509,6 +3525,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     document.addEventListener('visibilitychange', handleVisibilityChange);
 
     return () => {
+      disposed = true;
       clearInterval(intervalId);
       if (unlistenHeartbeat) unlistenHeartbeat();
       if (unlistenWindowRestored) unlistenWindowRestored();
@@ -4518,6 +4535,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     refreshTrainingMaps,
     refreshTrainingSorties,
     checkForAppUpdateAction,
+    isPortalAuthenticated: Boolean(userSession?.accessToken),
     pollingIntervalMinutes: settings.pollingIntervalMinutes,
     notifyAppUpdates: settings.notifyAppUpdates,
   };

@@ -45,6 +45,7 @@ jobs:
           MANIFEST_URL: ${{ secrets.VITE_MANIFEST_URL }}
           KB_URL: ${{ secrets.VITE_KB_URL }}
           CDN_LOGO_URL: ${{ secrets.VITE_CDN_LOGO_URL }}
+          CARTO_KEY: ${{ secrets.CARTO_KEY }}
         run: |
           {
             printf 'VITE_DISCORD_CLIENT_ID=%s\n' "$DISCORD_CLIENT_ID"
@@ -58,6 +59,7 @@ jobs:
             printf 'VITE_MANIFEST_URL=%s\n' "${MANIFEST_URL:-https://members.globaltaskforceoverlord.org/api/v1/companion/manifest}"
             printf 'VITE_KB_URL=%s\n' "${KB_URL:-https://kb.globaltaskforceoverlord.org}"
             printf 'VITE_CDN_LOGO_URL=%s\n' "${CDN_LOGO_URL:-https://cdn.globaltaskforceoverlord.org/GTFO-Logo.png}"
+            printf 'VITE_CARTO_KEY=%s\n' "$CARTO_KEY"
           } > .env
 
       - name: Build Tauri Windows Installer
@@ -70,7 +72,7 @@ jobs:
           VITE_DISCORD_GUILD_ID: ${{ secrets.VITE_DISCORD_GUILD_ID }}
           VITE_DISCORD_COMMUNITY_ROLE_ID: ${{ secrets.VITE_DISCORD_COMMUNITY_ROLE_ID }}
           VITE_DISCORD_CORE_ROLE_ID: ${{ secrets.VITE_DISCORD_CORE_ROLE_ID }}
-          CARTO_KEY: ${{ secrets.CARTO_KEY }}
+          VITE_CARTO_KEY: ${{ secrets.CARTO_KEY }}
 
       - name: Publish BETA channel release (rolling 'beta' pre-release)
         if: startsWith(github.ref, 'refs/tags/beta-v')

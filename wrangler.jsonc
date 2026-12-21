@@ -2,7 +2,7 @@
   "$schema": "node_modules/wrangler/config-schema.json",
   "name": "gtfo-member-portal",
   "compatibility_date": "2026-12-15",
-  "workers_dev": true,
+  "workers_dev": false,
   "routes": [
     {
       "pattern": "portal.globaltaskforceoverlord.org",

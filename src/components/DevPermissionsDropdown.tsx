@@ -13,6 +13,10 @@ export const DevPermissionsDropdown: React.FC = () => {
     return null;
   }
 
+  return <DevPermissionsDropdownInner />;
+};
+
+const DevPermissionsDropdownInner: React.FC = () => {
   const {
     currentAppVersion,
     devUpdatePreview,
