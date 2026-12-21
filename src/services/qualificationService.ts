@@ -12,12 +12,20 @@ export interface QualificationsManageResponse {
   total: number;
   instructor_topics: InstructorTopicGroup[];
   airframe_options: QualificationAirframeOption[];
+  default_evaluation_template?: EvaluationTemplateMetric[];
   permissions: {
     can_create: boolean;
     can_update: boolean;
     can_delete: boolean;
     can_manage: boolean;
   };
+}
+
+export interface EvaluationTemplateMetric {
+  id?: string;
+  category?: string | null;
+  metric: string;
+  required?: boolean;
 }
 
 export interface QualificationMutationPayload {
@@ -32,6 +40,7 @@ export interface QualificationMutationPayload {
   awarded_role?: 'pilot' | 'crew' | 'both' | null;
   sort_order?: number;
   requirements: Array<{ skill: string; benchmarks: string }>;
+  evaluation_template?: EvaluationTemplateMetric[] | null;
 }
 
 export async function fetchQualificationsFull(
@@ -96,6 +105,20 @@ export interface ToggleQualificationTrainingResponse {
   status: string | null;
   certificate_id: number;
   message?: string;
+}
+
+export async function updateDefaultEvaluationTemplate(
+  portalBaseUrl: string,
+  evaluationTemplate: EvaluationTemplateMetric[],
+  token?: string
+): Promise<{ success: boolean; default_evaluation_template: EvaluationTemplateMetric[] }> {
+  const base = normalizeCompanionBaseUrl(portalBaseUrl);
+  return await sendPortalApiRequest(
+    `${base}/qualifications/default-evaluation-template`,
+    'PUT',
+    { evaluation_template: evaluationTemplate },
+    token
+  );
 }
 
 export async function toggleQualificationTraining(

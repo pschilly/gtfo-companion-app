@@ -17,6 +17,7 @@ import {
   WarningCircle,
 } from '@phosphor-icons/react';
 import { AvatarImage } from './AvatarImage';
+import { EvaluationFormBuilder } from './EvaluationFormBuilder';
 import { FloatingModalWindow } from './FloatingModalWindow';
 import { MarkdownEditor } from './MarkdownEditor';
 import { MarkdownViewer } from './MarkdownViewer';
@@ -29,10 +30,15 @@ import {
   toggleMemberNotePin,
 } from '../services/memberNotesService';
 import {
+  EvaluationTemplateMetric,
+  fetchQualificationsFull,
+} from '../services/qualificationService';
+import {
   MemberNoteCategory,
   MemberNoteItem,
   MemberNotesCounts,
   MemberNotesSubjectPermissions,
+  QualificationCourse,
 } from '../types';
 import { formatShortDate } from '../utils/formatters';
 
@@ -148,6 +154,19 @@ export const InstructorStudentNotesModal: React.FC<InstructorStudentNotesModalPr
   const [formTitle, setFormTitle] = useState('');
   const [formBody, setFormBody] = useState('');
   const [formPinned, setFormPinned] = useState(false);
+  const [useEvalTemplate, setUseEvalTemplate] = useState(true);
+  const [evalQualifications, setEvalQualifications] = useState<QualificationCourse[]>([]);
+  const [defaultEvalTemplate, setDefaultEvalTemplate] = useState<EvaluationTemplateMetric[]>([]);
+
+  useEffect(() => {
+    if (!isOpen || formCategory !== 'instructor' || evalQualifications.length > 0) return;
+    fetchQualificationsFull(baseUrl, userSession?.accessToken)
+      .then((res) => {
+        setEvalQualifications(res.qualifications || []);
+        setDefaultEvalTemplate(res.default_evaluation_template || []);
+      })
+      .catch(() => {});
+  }, [isOpen, formCategory, evalQualifications.length, baseUrl, userSession?.accessToken]);
   const [isPosting, setIsPosting] = useState(false);
   const [busyNoteId, setBusyNoteId] = useState<number | null>(null);
 
@@ -419,16 +438,43 @@ export const InstructorStudentNotesModal: React.FC<InstructorStudentNotesModalPr
               className="w-full px-3 py-2 rounded-xl bg-stone-900 border border-stone-800 focus:border-amber-500/60 focus:outline-none text-xs text-stone-100 placeholder:text-stone-500"
             />
 
-            <MarkdownEditor
-              value={formBody}
-              onChange={setFormBody}
-              placeholder="Write your instructor note, evaluation debrief, or comment..."
-              minHeightClass="min-h-[120px]"
-              maxLength={4000}
-              disabled={isPosting}
-              required
-              compactPreview
-            />
+            {formCategory === 'instructor' && (
+              <div className="flex items-center justify-between gap-2 text-[11px]">
+                <span className="text-sky-300 font-semibold">
+                  {useEvalTemplate ? 'Structured Evaluation Form' : 'Freeform Markdown Evaluation'}
+                </span>
+                <button
+                  type="button"
+                  onClick={() => setUseEvalTemplate((v) => !v)}
+                  className="text-sky-400 hover:text-sky-200 underline cursor-pointer"
+                >
+                  {useEvalTemplate ? 'Switch to Freeform Markdown' : 'Use Evaluation Template'}
+                </button>
+              </div>
+            )}
+
+            {formCategory === 'instructor' && useEvalTemplate ? (
+              <EvaluationFormBuilder
+                qualifications={evalQualifications}
+                defaultTemplate={defaultEvalTemplate}
+                studentCallsign={student?.callsign}
+                onChangeMarkdown={setFormBody}
+                onChangeSuggestedTitle={(suggested) => {
+                  if (!formTitle.trim()) setFormTitle(suggested);
+                }}
+              />
+            ) : (
+              <MarkdownEditor
+                value={formBody}
+                onChange={setFormBody}
+                placeholder="Write your instructor note, evaluation debrief, or comment..."
+                minHeightClass="min-h-[120px]"
+                maxLength={16000}
+                disabled={isPosting}
+                required
+                compactPreview
+              />
+            )}
 
             <div className="flex flex-wrap items-center justify-between gap-3 pt-1">
               <label className="inline-flex items-center gap-2 text-xs text-stone-300 cursor-pointer select-none">

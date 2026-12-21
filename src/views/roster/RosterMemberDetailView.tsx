@@ -594,14 +594,16 @@ export const RosterMemberDetailView: React.FC<RosterMemberDetailViewProps> = ({
   const isLeadership = Boolean(displayMember.isLeadership || displayMember.isSquadronLeader);
   const isSpecialist = Boolean(displayMember.isSpecialist);
   const memberNotesPerms = permissions.crud.member_notes;
+  const isCouncilOrSuperAdmin = Boolean(memberNotesPerms?.can_view_admin_notes);
   const canViewStaffNotes =
-    !isOwnDossier &&
+    (isCouncilOrSuperAdmin || !isOwnDossier) &&
     Boolean(
       memberNotesPerms?.can_view_admin_notes ||
         memberNotesPerms?.can_view_leadership_notes ||
         memberNotesPerms?.can_view_instructor_notes
     );
-  const canNominateKudos = !isOwnDossier && Boolean(memberNotesPerms?.can_nominate_kudos ?? true);
+  const canNominateKudos =
+    (isCouncilOrSuperAdmin || !isOwnDossier) && Boolean(memberNotesPerms?.can_nominate_kudos ?? true);
   const canDirectKudos = Boolean(memberNotesPerms?.can_create_direct_kudos);
   const bravoZuluItems = detail?.bravoZulu || [];
   const statusLabel = detail?.statusLabel || displayMember.status || 'Active';

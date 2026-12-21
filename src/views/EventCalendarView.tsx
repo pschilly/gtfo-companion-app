@@ -41,6 +41,7 @@ import { useApp } from '../context/AppContext';
 import { useFloatingWindows } from '../context/FloatingWindowsContext';
 import { AttendeeCallsignControl } from '../components/AttendeeCallsignControl';
 import { CalendarEventAttendancePanel } from '../components/CalendarEventAttendancePanel';
+import { FloatingModalWindow } from '../components/FloatingModalWindow';
 import { MarkdownViewer } from '../components/MarkdownViewer';
 import { PageHeader } from '../components/PageHeader';
 import { ShareLinkButton } from '../components/ShareLinkButton';
@@ -2245,158 +2246,141 @@ export const EventCalendarView: React.FC = () => {
       )}
 
       {/* EVENT DETAILS & RSVP MODAL */}
-      {selectedEvent &&
-        typeof document !== 'undefined' &&
-        createPortal(
-          <div
-            className="fixed inset-0 !m-0 w-screen h-screen z-[1400] flex items-center justify-center p-4 bg-stone-950/80 backdrop-blur-md animate-in fade-in duration-150"
-            onClick={(e) => e.stopPropagation()}
-          >
-          <div
-            className="w-full max-w-3xl max-h-[90vh] flex flex-col rounded-3xl bg-stone-900 border border-stone-800 shadow-2xl overflow-hidden"
-            onClick={(e) => e.stopPropagation()}
-          >
-            {/* Modal Header */}
-            <div className="p-5 sm:p-6 bg-stone-950/90 border-b border-stone-800 flex items-start justify-between gap-4">
-              <div className="space-y-1.5 min-w-0">
-                <div className="flex flex-wrap items-center gap-2">
-                  {(() => {
-                    const visual = getEventVisualMeta(selectedEvent);
-                    return (
-                      <span
-                        className={`inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full text-[11px] font-semibold uppercase tracking-wider ${visual.badgeClass}`}
-                      >
-                        {selectedEvent.type === 'campaign' ? (
-                          <Crosshair className="w-3 h-3" />
-                        ) : selectedEvent.type === 'training' ? (
-                          <GraduationCap className="w-3 h-3" />
-                        ) : (
-                          <CalendarBlank className="w-3 h-3" />
-                        )}
-                        <span>{visual.label}</span>
-                      </span>
-                    );
-                  })()}
-
-                  {typeof selectedEvent.xp_reward === 'number' && (
-                    <span className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full text-[11px] font-semibold bg-amber-500/15 text-amber-300 border border-amber-500/35 tabular-nums">
-                      <Sparkle className="w-3 h-3" weight="fill" />
-                      <span>
-                        {selectedEvent.xp_reward === 0
-                          ? '0 XP'
-                          : `${selectedEvent.xp_reward.toLocaleString()} XP`}
-                      </span>
-                    </span>
-                  )}
-
-                  {selectedEvent.recurrence_group_id && (
-                    <span className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full text-[11px] font-semibold bg-stone-800 text-stone-300 border border-stone-700">
-                      <Repeat className="w-3 h-3 text-amber-400" />
-                      <span>Recurring</span>
-                    </span>
-                  )}
-
-                  {selectedEvent.has_aar ? (
-                    <span className="px-2.5 py-0.5 rounded-full text-[11px] font-semibold uppercase tracking-wider bg-amber-500/20 text-amber-300 border border-amber-500/40">
-                      AAR Filed
-                    </span>
-                  ) : selectedEvent.is_concluded ? (
-                    <span className="px-2.5 py-0.5 rounded-full text-[11px] font-semibold uppercase tracking-wider bg-stone-800 text-stone-400 border border-stone-700">
-                      Concluded
-                    </span>
-                  ) : selectedEvent.is_signup_open ? (
-                    <span className="px-2.5 py-0.5 rounded-full text-[11px] font-semibold uppercase tracking-wider bg-emerald-500/20 text-emerald-300 border border-emerald-500/40">
-                      Sign-up Open
-                    </span>
-                  ) : (
-                    <span className="px-2.5 py-0.5 rounded-full text-[11px] font-semibold uppercase tracking-wider bg-red-500/20 text-red-300 border border-red-500/40">
-                      Sign-up Cut-off Passed
-                    </span>
-                  )}
-
-                  {selectedEvent.is_attending && (
-                    <span className="px-2.5 py-0.5 rounded-full text-[11px] font-bold uppercase tracking-wider bg-emerald-500 text-stone-950">
-                      ✓ You Are Attending
-                    </span>
-                  )}
-                </div>
-
-                <h2 className="font-display text-xl sm:text-2xl font-bold text-stone-100 leading-tight">
-                  {selectedEvent.title}
-                </h2>
-                {selectedEvent.subtitle && (
-                  <p className="text-xs sm:text-sm text-stone-400">
-                    {selectedEvent.subtitle}
-                  </p>
-                )}
-              </div>
-
-              <div className="flex flex-wrap items-center gap-2 shrink-0">
-                <ShareLinkButton
-                  target={{ type: 'calendar', eventUid: selectedEvent.uid }}
-                  label="Share"
-                  size="sm"
-                />
-                {selectedEvent.type === 'event' && selectedEvent.can_edit && (
-                  <button
-                    type="button"
-                    onClick={() =>
-                      openCalendarEventWindow({ mode: 'edit', editingEvent: selectedEvent })
-                    }
-                    className="p-2 rounded-xl bg-stone-900 hover:bg-stone-800 border border-stone-800 text-stone-300 hover:text-amber-300 transition-colors cursor-pointer"
-                    title="Edit Event"
+      {selectedEvent && (
+        <FloatingModalWindow
+          isOpen={Boolean(selectedEvent)}
+          onClose={handleCloseEventModal}
+          title={selectedEvent.title}
+          subtitle={selectedEvent.subtitle || undefined}
+          defaultWidth={820}
+          defaultHeight={740}
+          minWidth={460}
+          minHeight={360}
+          ariaLabel={selectedEvent.title}
+          borderClassName="border-stone-800"
+          headerBadges={
+            <>
+              {(() => {
+                const visual = getEventVisualMeta(selectedEvent);
+                return (
+                  <span
+                    className={`inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full text-[11px] font-semibold uppercase tracking-wider ${visual.badgeClass}`}
                   >
-                    <PencilSimple className="w-4 h-4" />
-                  </button>
-                )}
-                {selectedEvent.type === 'training' && selectedEvent.can_edit && (
-                  <button
-                    type="button"
-                    onClick={() =>
-                      openTrainingMissionWindow({ mode: 'edit', editingSortie: selectedEvent })
-                    }
-                    className="p-2 rounded-xl bg-stone-900 hover:bg-stone-800 border border-stone-800 text-stone-300 hover:text-amber-300 transition-colors cursor-pointer"
-                    title="Edit Training Mission"
-                  >
-                    <PencilSimple className="w-4 h-4" />
-                  </button>
-                )}
-                {selectedEvent.type === 'event' && selectedEvent.can_delete && (
-                  <button
-                    type="button"
-                    onClick={() => setConfirmDeleteEvent((prev) => !prev)}
-                    className="p-2 rounded-xl bg-stone-900 hover:bg-red-500/15 border border-stone-800 hover:border-red-500/40 text-stone-300 hover:text-red-300 transition-colors cursor-pointer"
-                    title="Delete Event"
-                  >
-                    <Trash className="w-4 h-4" />
-                  </button>
-                )}
-                {selectedEvent.type === 'campaign' && selectedEvent.mission_id && (
-                  <button
-                    type="button"
-                    onClick={() => {
-                      const missionId = selectedEvent.mission_id!;
-                      const campaignId = selectedEvent.campaign_id ?? null;
-                      setSelectedEventUid(null);
-                      openCampaignMissionModal(campaignId, missionId);
-                    }}
-                    className="px-3 py-1.5 rounded-xl bg-amber-500/15 hover:bg-amber-500/25 border border-amber-500/40 text-amber-300 text-xs font-semibold flex items-center gap-1.5 transition-colors cursor-pointer"
-                    title="Jump to full Campaign Mission Briefing, Objectives & AAR"
-                  >
-                    <Target weight="duotone" className="w-4 h-4" />
-                    <span>Mission Briefing</span>
-                  </button>
-                )}
+                    {selectedEvent.type === 'campaign' ? (
+                      <Crosshair className="w-3 h-3" />
+                    ) : selectedEvent.type === 'training' ? (
+                      <GraduationCap className="w-3 h-3" />
+                    ) : (
+                      <CalendarBlank className="w-3 h-3" />
+                    )}
+                    <span>{visual.label}</span>
+                  </span>
+                );
+              })()}
 
+              {typeof selectedEvent.xp_reward === 'number' && (
+                <span className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full text-[11px] font-semibold bg-amber-500/15 text-amber-300 border border-amber-500/35 tabular-nums">
+                  <Sparkle className="w-3 h-3" weight="fill" />
+                  <span>
+                    {selectedEvent.xp_reward === 0
+                      ? '0 XP'
+                      : `${selectedEvent.xp_reward.toLocaleString()} XP`}
+                  </span>
+                </span>
+              )}
+
+              {selectedEvent.recurrence_group_id && (
+                <span className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full text-[11px] font-semibold bg-stone-800 text-stone-300 border border-stone-700">
+                  <Repeat className="w-3 h-3 text-amber-400" />
+                  <span>Recurring</span>
+                </span>
+              )}
+
+              {selectedEvent.has_aar ? (
+                <span className="px-2.5 py-0.5 rounded-full text-[11px] font-semibold uppercase tracking-wider bg-amber-500/20 text-amber-300 border border-amber-500/40">
+                  AAR Filed
+                </span>
+              ) : selectedEvent.is_concluded ? (
+                <span className="px-2.5 py-0.5 rounded-full text-[11px] font-semibold uppercase tracking-wider bg-stone-800 text-stone-400 border border-stone-700">
+                  Concluded
+                </span>
+              ) : selectedEvent.is_signup_open ? (
+                <span className="px-2.5 py-0.5 rounded-full text-[11px] font-semibold uppercase tracking-wider bg-emerald-500/20 text-emerald-300 border border-emerald-500/40">
+                  Sign-up Open
+                </span>
+              ) : (
+                <span className="px-2.5 py-0.5 rounded-full text-[11px] font-semibold uppercase tracking-wider bg-red-500/20 text-red-300 border border-red-500/40">
+                  Sign-up Cut-off Passed
+                </span>
+              )}
+
+              {selectedEvent.is_attending && (
+                <span className="px-2.5 py-0.5 rounded-full text-[11px] font-bold uppercase tracking-wider bg-emerald-500 text-stone-950">
+                  ✓ You Are Attending
+                </span>
+              )}
+            </>
+          }
+          headerActions={
+            <>
+              <ShareLinkButton
+                target={{ type: 'calendar', eventUid: selectedEvent.uid }}
+                label="Share"
+                size="sm"
+              />
+              {selectedEvent.type === 'event' && selectedEvent.can_edit && (
                 <button
-                  onClick={handleCloseEventModal}
-                  className="p-2 rounded-xl bg-stone-900 hover:bg-stone-800 text-stone-400 hover:text-stone-100 border border-stone-800 transition-colors shrink-0"
-                  title={calendarReturnContext ? 'Return to previous view' : 'Close'}
+                  type="button"
+                  onClick={() =>
+                    openCalendarEventWindow({ mode: 'edit', editingEvent: selectedEvent })
+                  }
+                  className="p-1.5 rounded-xl bg-stone-900 hover:bg-stone-800 border border-stone-800 text-stone-300 hover:text-amber-300 transition-colors cursor-pointer"
+                  title="Edit Event"
                 >
-                  <X className="w-5 h-5" />
+                  <PencilSimple className="w-4 h-4" />
                 </button>
-              </div>
-            </div>
+              )}
+              {selectedEvent.type === 'training' && selectedEvent.can_edit && (
+                <button
+                  type="button"
+                  onClick={() =>
+                    openTrainingMissionWindow({ mode: 'edit', editingSortie: selectedEvent })
+                  }
+                  className="p-1.5 rounded-xl bg-stone-900 hover:bg-stone-800 border border-stone-800 text-stone-300 hover:text-amber-300 transition-colors cursor-pointer"
+                  title="Edit Training Mission"
+                >
+                  <PencilSimple className="w-4 h-4" />
+                </button>
+              )}
+              {selectedEvent.type === 'event' && selectedEvent.can_delete && (
+                <button
+                  type="button"
+                  onClick={() => setConfirmDeleteEvent((prev) => !prev)}
+                  className="p-1.5 rounded-xl bg-stone-900 hover:bg-red-500/15 border border-stone-800 hover:border-red-500/40 text-stone-300 hover:text-red-300 transition-colors cursor-pointer"
+                  title="Delete Event"
+                >
+                  <Trash className="w-4 h-4" />
+                </button>
+              )}
+              {selectedEvent.type === 'campaign' && selectedEvent.mission_id && (
+                <button
+                  type="button"
+                  onClick={() => {
+                    const missionId = selectedEvent.mission_id!;
+                    const campaignId = selectedEvent.campaign_id ?? null;
+                    setSelectedEventUid(null);
+                    openCampaignMissionModal(campaignId, missionId);
+                  }}
+                  className="px-2.5 py-1.5 rounded-xl bg-amber-500/15 hover:bg-amber-500/25 border border-amber-500/40 text-amber-300 text-xs font-semibold flex items-center gap-1.5 transition-colors cursor-pointer"
+                  title="Jump to full Campaign Mission Briefing, Objectives & AAR"
+                >
+                  <Target weight="duotone" className="w-4 h-4" />
+                  <span className="hidden sm:inline">Mission Briefing</span>
+                </button>
+              )}
+            </>
+          }
+        >
 
             {/* Scrollable Modal Body */}
             <div className="p-5 sm:p-6 overflow-y-auto space-y-6 flex-1">
@@ -3640,10 +3624,8 @@ export const EventCalendarView: React.FC = () => {
                 </button>
               </div>
             </div>
-          </div>
-        </div>,
-          document.body
-        )}
+        </FloatingModalWindow>
+      )}
 
       {/* RIGHT-CLICK CONTEXT MENU */}
       {contextMenu &&

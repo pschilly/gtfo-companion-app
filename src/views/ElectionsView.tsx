@@ -1560,55 +1560,59 @@ export const ElectionsView: React.FC = () => {
             </div>
           )}
 
-          {/* Qualified Nominees */}
-          <div className="space-y-3">
-            <h3 className="text-xs font-bold uppercase tracking-wider text-emerald-400">
-              Qualified Nominees ({qualifiedNominations.length})
-            </h3>
-            {qualifiedNominations.length === 0 ? (
-              <div className="rounded-2xl border border-stone-800 bg-stone-900/60 p-6 text-xs text-stone-400">
-                No nominees have been qualified by the Council yet.
-              </div>
-            ) : (
-              <div className="grid grid-cols-1 lg:grid-cols-2 gap-4">
-                {qualifiedNominations.map(renderNominationCard)}
-              </div>
-            )}
-          </div>
-
-          {/* Pending Nominations */}
-          {pendingNominations.length > 0 && (
-            <div className="space-y-3">
-              <h3 className="text-xs font-bold uppercase tracking-wider text-amber-400">
-                Pending Nominations — Gathering Vouches ({pendingNominations.length})
-              </h3>
-              <div className="grid grid-cols-1 lg:grid-cols-2 gap-4">
-                {pendingNominations.map(renderNominationCard)}
-              </div>
-            </div>
-          )}
-
-          {/* Inactive Nominations */}
-          {inactiveNominations.length > 0 && (
-            <div className="rounded-2xl border border-stone-800 bg-stone-900/50 p-4 space-y-3">
-              <button
-                type="button"
-                onClick={() => setShowInactiveNoms((prev) => !prev)}
-                className="flex items-center justify-between w-full text-xs font-bold uppercase tracking-wider text-stone-400 hover:text-stone-200"
-              >
-                <span>Stepped Down / Disqualified ({inactiveNominations.length})</span>
-                {showInactiveNoms ? (
-                  <CaretUp className="w-4 h-4" />
+          {/* Qualified Nominees (Active Election Only — Concluded elections show Official Results only) */}
+          {activeElection.status !== 'concluded' && (
+            <>
+              <div className="space-y-3">
+                <h3 className="text-xs font-bold uppercase tracking-wider text-emerald-400">
+                  Qualified Nominees ({qualifiedNominations.length})
+                </h3>
+                {qualifiedNominations.length === 0 ? (
+                  <div className="rounded-2xl border border-stone-800 bg-stone-900/60 p-6 text-xs text-stone-400">
+                    No nominees have been qualified by the Council yet.
+                  </div>
                 ) : (
-                  <CaretDown className="w-4 h-4" />
+                  <div className="grid grid-cols-1 lg:grid-cols-2 gap-4">
+                    {qualifiedNominations.map(renderNominationCard)}
+                  </div>
                 )}
-              </button>
-              {showInactiveNoms && (
-                <div className="grid grid-cols-1 lg:grid-cols-2 gap-4 pt-2">
-                  {inactiveNominations.map(renderNominationCard)}
+              </div>
+
+              {/* Pending Nominations */}
+              {pendingNominations.length > 0 && (
+                <div className="space-y-3">
+                  <h3 className="text-xs font-bold uppercase tracking-wider text-amber-400">
+                    Pending Nominations — Gathering Vouches ({pendingNominations.length})
+                  </h3>
+                  <div className="grid grid-cols-1 lg:grid-cols-2 gap-4">
+                    {pendingNominations.map(renderNominationCard)}
+                  </div>
                 </div>
               )}
-            </div>
+
+              {/* Inactive Nominations */}
+              {inactiveNominations.length > 0 && (
+                <div className="rounded-2xl border border-stone-800 bg-stone-900/50 p-4 space-y-3">
+                  <button
+                    type="button"
+                    onClick={() => setShowInactiveNoms((prev) => !prev)}
+                    className="flex items-center justify-between w-full text-xs font-bold uppercase tracking-wider text-stone-400 hover:text-stone-200"
+                  >
+                    <span>Stepped Down / Disqualified ({inactiveNominations.length})</span>
+                    {showInactiveNoms ? (
+                      <CaretUp className="w-4 h-4" />
+                    ) : (
+                      <CaretDown className="w-4 h-4" />
+                    )}
+                  </button>
+                  {showInactiveNoms && (
+                    <div className="grid grid-cols-1 lg:grid-cols-2 gap-4 pt-2">
+                      {inactiveNominations.map(renderNominationCard)}
+                    </div>
+                  )}
+                </div>
+              )}
+            </>
           )}
         </>
       )}

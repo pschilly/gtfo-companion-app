@@ -61,6 +61,7 @@ export const KudosReviewQueueTab: React.FC<KudosReviewQueueTabProps> = ({ onOpen
   const [approveTitle, setApproveTitle] = useState('');
   const [approveBody, setApproveBody] = useState('');
   const [approvePinned, setApprovePinned] = useState(false);
+  const [approveXpBonus, setApproveXpBonus] = useState('1000');
 
   const [rejectTarget, setRejectTarget] = useState<MemberNoteItem | null>(null);
   const [rejectReason, setRejectReason] = useState('');
@@ -97,7 +98,7 @@ export const KudosReviewQueueTab: React.FC<KudosReviewQueueTabProps> = ({ onOpen
     setBusyId(note.id);
     setErrorMessage(null);
     try {
-      await approveMemberNote(baseUrl, note.id, {}, userSession?.accessToken);
+      await approveMemberNote(baseUrl, note.id, { xp_bonus: 1000 }, userSession?.accessToken);
       setFeedbackMessage(
         `Approved Bravo Zulu for ${note.subject?.callsign || 'member'} and sent one-time notification.`
       );
@@ -123,6 +124,7 @@ export const KudosReviewQueueTab: React.FC<KudosReviewQueueTabProps> = ({ onOpen
           title: approveTitle.trim() || null,
           body: approveBody.trim(),
           is_pinned: approvePinned,
+          xp_bonus: Math.max(0, Math.floor(Number(approveXpBonus) || 0)),
         },
         userSession?.accessToken
       );
@@ -414,6 +416,7 @@ export const KudosReviewQueueTab: React.FC<KudosReviewQueueTabProps> = ({ onOpen
                               setApproveTitle(note.title || '');
                               setApproveBody(note.body || '');
                               setApprovePinned(Boolean(note.is_pinned));
+                              setApproveXpBonus('1000');
                             }}
                             className="px-2.5 py-1.5 rounded-lg bg-stone-900 hover:bg-stone-800 border border-stone-700 text-stone-200 text-xs font-semibold flex items-center gap-1 cursor-pointer disabled:opacity-50"
                           >
@@ -524,6 +527,24 @@ export const KudosReviewQueueTab: React.FC<KudosReviewQueueTabProps> = ({ onOpen
               required
               compactPreview
             />
+          </div>
+          <div className="space-y-1.5">
+            <label className="block text-xs font-semibold uppercase tracking-wider text-amber-300">
+              XP Bonus (optional)
+            </label>
+            <input
+              type="number"
+              min={0}
+              max={50000}
+              step={100}
+              value={approveXpBonus}
+              onChange={(e) => setApproveXpBonus(e.target.value)}
+              placeholder="1000"
+              className="w-full px-3 py-2 rounded-xl bg-stone-950 border border-stone-800 focus:border-amber-500/60 focus:outline-none text-sm font-mono text-stone-100"
+            />
+            <p className="text-[11px] text-stone-500">
+              Defaults to 1,000 XP. Set to 0 to approve without an XP bonus.
+            </p>
           </div>
           <label className="flex items-center gap-2.5 p-3 rounded-xl bg-stone-950/70 border border-stone-800 cursor-pointer select-none">
             <input

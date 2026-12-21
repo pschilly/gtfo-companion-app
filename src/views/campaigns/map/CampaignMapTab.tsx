@@ -155,6 +155,7 @@ interface CampaignMapTabProps {
   onConsumedInitialTarget?: () => void;
   pendingAorDraw?: MainMapAorDrawRequest | null;
   onCompleteAorDraw?: (reopenMissionId?: number | null, returnSection?: 'overview' | 'objectives') => void;
+  refreshSignal?: number;
 }
 
 type WindowKey = MapToolKey | 'legend' | 'weather' | 'warehouse';
@@ -190,6 +191,7 @@ export const CampaignMapTab: React.FC<CampaignMapTabProps> = ({
   onConsumedInitialTarget,
   pendingAorDraw = null,
   onCompleteAorDraw,
+  refreshSignal = 0,
 }) => {
   const {
     settings,
@@ -742,6 +744,13 @@ export const CampaignMapTab: React.FC<CampaignMapTabProps> = ({
     campaign.id,
     loadMapData,
   ]);
+
+  const lastExternalRefreshRef = useRef<number>(refreshSignal);
+  useEffect(() => {
+    if (refreshSignal === lastExternalRefreshRef.current) return;
+    lastExternalRefreshRef.current = refreshSignal;
+    void loadMapData(true, false);
+  }, [refreshSignal, loadMapData]);
 
   // 10-second Auto-Refresh ring timer
   useEffect(() => {
@@ -4345,6 +4354,9 @@ export const CampaignMapTab: React.FC<CampaignMapTabProps> = ({
                 bringToFront('warehouse');
               }}
               warehouseCatalog={mapData.warehouseItems}
+              canManageWarehouse={Boolean(
+                mapData.permissions?.isCouncil || mapData.permissions?.isSuperAdmin
+              )}
               discordId={discordId}
               token={authToken}
             />

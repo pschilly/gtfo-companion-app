@@ -6614,7 +6614,8 @@ fn format_dcs_connect_payload(
     ))
 }
 
-fn set_dcs_options_launcher_disabled(content: &str) -> Option<String> {
+fn set_dcs_options_launcher_value(content: &str, value: bool) -> Option<String> {
+    let target_token = if value { "true" } else { "false" };
     let line_ending = if content.contains("\r\n") { "\r\n" } else { "\n" };
     let has_trailing_newline = content.ends_with('\n');
     let mut lines: Vec<String> = content.lines().map(|l| l.to_string()).collect();
@@ -6625,16 +6626,16 @@ fn set_dcs_options_launcher_disabled(content: &str) -> Option<String> {
             if let Some(eq_idx) = line.find('=') {
                 let after_eq = line[eq_idx + 1..].trim();
                 let val_token = after_eq.trim_end_matches(',').trim();
-                if val_token == "false" {
+                if val_token == target_token {
                     return None;
                 }
-                if val_token == "true" {
+                if val_token == "true" || val_token == "false" {
                     let prefix = &line[..eq_idx + 1];
                     let has_comma = after_eq.ends_with(',');
                     *line = if has_comma {
-                        format!("{} false,", prefix)
+                        format!("{} {},", prefix, target_token)
                     } else {
-                        format!("{} false", prefix)
+                        format!("{} {}", prefix, target_token)
                     };
                     let mut out = lines.join(line_ending);
                     if has_trailing_newline {
@@ -6666,7 +6667,40 @@ fn set_dcs_options_launcher_disabled(content: &str) -> Option<String> {
     }
 
     let insert_after = brace_line_idx?;
-    lines.insert(insert_after + 1, "\t\t[\"launcher\"] = false,".to_string());
+    lines.insert(
+        insert_after + 1,
+        format!("\t\t[\"launcher\"] = {},", target_token),
+    );
+    let mut out = lines.join(line_ending);
+    if has_trailing_newline {
+        out.push_str(line_ending);
+    }
+    Some(out)
+}
+
+fn set_dcs_options_launcher_disabled(content: &str) -> Option<String> {
+    set_dcs_options_launcher_value(content, false)
+}
+
+fn remove_dcs_options_launcher_line(content: &str) -> Option<String> {
+    let line_ending = if content.contains("\r\n") { "\r\n" } else { "\n" };
+    let has_trailing_newline = content.ends_with('\n');
+    let mut lines: Vec<String> = content.lines().map(|l| l.to_string()).collect();
+    let before = lines.len();
+    lines.retain(|line| {
+        let trimmed = line.trim_start();
+        if !trimmed.starts_with("[\"launcher\"]") {
+            return true;
+        }
+        if let Some(eq_idx) = line.find('=') {
+            let val_token = line[eq_idx + 1..].trim().trim_end_matches(',').trim();
+            return val_token != "false";
+        }
+        true
+    });
+    if lines.len() == before {
+        return None;
+    }
     let mut out = lines.join(line_ending);
     if has_trailing_newline {
         out.push_str(line_ending);
@@ -6678,18 +6712,29 @@ struct OptionsLauncherGuard {
     path: PathBuf,
     original: String,
     modified: String,
+    had_launcher_true: bool,
 }
 
 impl OptionsLauncherGuard {
     fn apply(saved_games_dir: &Path) -> Option<Self> {
         let options_path = saved_games_dir.join("Config").join("options.lua");
         let original = fs::read_to_string(&options_path).ok()?;
+        let had_launcher_true = original.lines().any(|line| {
+            let trimmed = line.trim_start();
+            if !trimmed.starts_with("[\"launcher\"]") {
+                return false;
+            }
+            line.find('=')
+                .map(|eq_idx| line[eq_idx + 1..].trim().trim_end_matches(',').trim() == "true")
+                .unwrap_or(false)
+        });
         let modified = set_dcs_options_launcher_disabled(&original)?;
         fs::write(&options_path, modified.as_bytes()).ok()?;
         Some(Self {
             path: options_path,
             original,
             modified,
+            had_launcher_true,
         })
     }
 
@@ -6697,6 +6742,16 @@ impl OptionsLauncherGuard {
         if let Ok(current) = fs::read_to_string(&self.path) {
             if current == self.modified {
                 let _ = fs::write(&self.path, self.original.as_bytes());
+                return;
+            }
+            // Even if DCS rewrote other lines in options.lua, revert the launcher flag we bypassed.
+            let reverted = if self.had_launcher_true {
+                set_dcs_options_launcher_value(&current, true)
+            } else {
+                remove_dcs_options_launcher_line(&current)
+            };
+            if let Some(updated) = reverted {
+                let _ = fs::write(&self.path, updated.as_bytes());
             }
         }
     }

@@ -8,6 +8,7 @@ import {
   CaretUp,
   Certificate,
   CheckCircle,
+  ClipboardText,
   Clock,
   Funnel,
   GraduationCap,
@@ -23,13 +24,16 @@ import {
   X,
 } from '@phosphor-icons/react';
 import { STATIC_CONFIG } from '../config/constants';
+import { DefaultEvaluationTemplateModal } from '../components/DefaultEvaluationTemplateModal';
 import { MarkdownViewer } from '../components/MarkdownViewer';
 import { PageHeader } from '../components/PageHeader';
+import { QuickIssueQualificationModal } from '../components/QuickIssueQualificationModal';
 import { ShareLinkButton } from '../components/ShareLinkButton';
 import { useApp } from '../context/AppContext';
 import { useFloatingWindows } from '../context/FloatingWindowsContext';
 import {
   deleteQualification,
+  EvaluationTemplateMetric,
   fetchQualificationsFull,
   toggleQualificationTraining,
 } from '../services/qualificationService';
@@ -84,6 +88,9 @@ export const QualificationsZoneView: React.FC = () => {
   const [instructorTopics, setInstructorTopics] = useState<InstructorTopicGroup[]>([]);
   const [airframeOptions, setAirframeOptions] = useState<QualificationAirframeOption[]>([]);
   const [serverQualPerms, setServerQualPerms] = useState(permissions.crud.qualifications);
+  const [defaultEvalTemplate, setDefaultEvalTemplate] = useState<EvaluationTemplateMetric[]>([]);
+  const [defaultTemplateOpen, setDefaultTemplateOpen] = useState(false);
+  const [issueCourseTarget, setIssueCourseTarget] = useState<QualificationCourse | null>(null);
   const [deletingCourseId, setDeletingCourseId] = useState<number | null>(null);
   const [togglingCourseId, setTogglingCourseId] = useState<number | null>(null);
   const [isRefreshing, setIsRefreshing] = useState(false);
@@ -105,6 +112,9 @@ export const QualificationsZoneView: React.FC = () => {
       }
       if (Array.isArray(res.airframe_options)) {
         setAirframeOptions(res.airframe_options);
+      }
+      if (Array.isArray(res.default_evaluation_template)) {
+        setDefaultEvalTemplate(res.default_evaluation_template);
       }
       if (res.permissions) {
         setServerQualPerms(res.permissions);
@@ -414,19 +424,30 @@ export const QualificationsZoneView: React.FC = () => {
         actions={
           <>
             {canManageQualifications && (
-              <button
-                type="button"
-                onClick={() => {
-                  openQualificationWindow({
-                    editingCourse: null,
-                    airframeOptions,
-                  });
-                }}
-                className="h-10 px-3.5 rounded-xl bg-amber-500 hover:bg-amber-400 text-stone-950 text-xs font-bold flex items-center gap-1.5 transition-colors shadow-sm cursor-pointer"
-              >
-                <Plus className="w-3.5 h-3.5" weight="bold" />
-                <span>New Qualification</span>
-              </button>
+              <>
+                <button
+                  type="button"
+                  onClick={() => setDefaultTemplateOpen(true)}
+                  className="h-10 px-3.5 rounded-xl bg-sky-500/15 hover:bg-sky-500/25 border border-sky-500/40 text-sky-300 text-xs font-bold flex items-center gap-1.5 transition-colors cursor-pointer"
+                  title="Edit the default evaluation template used by all qualifications without custom metrics"
+                >
+                  <ClipboardText className="w-3.5 h-3.5" weight="duotone" />
+                  <span>Default Eval Template</span>
+                </button>
+                <button
+                  type="button"
+                  onClick={() => {
+                    openQualificationWindow({
+                      editingCourse: null,
+                      airframeOptions,
+                    });
+                  }}
+                  className="h-10 px-3.5 rounded-xl bg-amber-500 hover:bg-amber-400 text-stone-950 text-xs font-bold flex items-center gap-1.5 transition-colors shadow-sm cursor-pointer"
+                >
+                  <Plus className="w-3.5 h-3.5" weight="bold" />
+                  <span>New Qualification</span>
+                </button>
+              </>
             )}
 
             <ShareLinkButton target={{ type: 'qualifications' }} label="Share" className="h-10" />
@@ -757,6 +778,17 @@ export const QualificationsZoneView: React.FC = () => {
 
                   {/* Right: LMS Action & Tracking Controls */}
                   <div className="flex flex-wrap items-center gap-2 self-start lg:self-center shrink-0">
+                    {(canManageQualifications || Boolean(permissions?.crud?.member_notes?.can_create_instructor_note)) && (
+                      <button
+                        type="button"
+                        onClick={() => setIssueCourseTarget(course)}
+                        className="px-2.5 py-2 rounded-xl bg-sky-500/15 hover:bg-sky-500/25 border border-sky-500/40 text-sky-300 text-xs font-semibold flex items-center gap-1.5 transition-colors cursor-pointer"
+                        title="Issue this qualification to a member"
+                      >
+                        <Certificate className="w-3.5 h-3.5" weight="duotone" />
+                        <span>Issue</span>
+                      </button>
+                    )}
                     {canManageQualifications && (
                       <>
                         <button
@@ -1037,6 +1069,22 @@ export const QualificationsZoneView: React.FC = () => {
           )}
         </div>
       )}
+
+      <DefaultEvaluationTemplateModal
+        isOpen={defaultTemplateOpen}
+        initialMetrics={defaultEvalTemplate}
+        apiBaseUrl={settings.memberPortalApiUrl || STATIC_CONFIG.portalBaseUrl}
+        token={userSession?.accessToken}
+        onClose={() => setDefaultTemplateOpen(false)}
+        onSaved={(saved) => setDefaultEvalTemplate(saved)}
+      />
+
+      <QuickIssueQualificationModal
+        isOpen={Boolean(issueCourseTarget)}
+        preselectedQualification={issueCourseTarget}
+        onClose={() => setIssueCourseTarget(null)}
+        onIssued={() => void loadFullQualifications()}
+      />
     </div>
   );
 };

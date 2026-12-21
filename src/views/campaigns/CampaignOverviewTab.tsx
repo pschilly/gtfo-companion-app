@@ -22,6 +22,7 @@ import {
   CampaignSubTab,
 } from '../../types';
 import { MissionModalSection } from './CampaignMissionModal';
+import { CampaignSupplyOrdersSection } from './CampaignSupplyOrdersSection';
 import {
   formatDateTimeShort,
   formatLocalDateTimeCompact,
@@ -548,187 +549,12 @@ export const CampaignOverviewTab: React.FC<CampaignOverviewTabProps> = ({
           </div>
         </div>
 
-        {/* RIGHT 5 COLS: Pending Supply Shipments & Recent Resource Ledger */}
+        {/* RIGHT 5 COLS: Supply Shipments & Recent Resource Ledger */}
         <div className="lg:col-span-5 space-y-6">
-          <div className="rounded-3xl border border-stone-800 bg-stone-900/90 p-5 shadow-xl space-y-4">
-            <div className="flex items-center justify-between border-b border-stone-800/80 pb-3 flex-wrap gap-2">
-              <div className="flex items-center gap-2">
-                <Package weight="duotone" className="w-5 h-5 text-amber-400" />
-                <h3 className="text-sm font-bold text-stone-100 uppercase tracking-wider">
-                  Pending Supply Shipments
-                </h3>
-                {campaign.pendingSupplyOrders.length > 0 && (
-                  <span className="px-2 py-0.5 text-[11px] font-bold tabular-nums rounded-full bg-amber-500/20 text-amber-300 border border-amber-500/30">
-                    {campaign.pendingSupplyOrders.length}
-                  </span>
-                )}
-              </div>
-
-
-            </div>
-
-            <div className="space-y-3.5">
-              {campaign.pendingSupplyOrders.length > 0 ? (
-                campaign.pendingSupplyOrders.map((order) => {
-                  const payloadPct = Math.min(100, Math.max(0, order.payloadPercentage));
-                  const barColor =
-                    payloadPct >= 100
-                      ? 'bg-rose-500'
-                      : payloadPct >= 80
-                      ? 'bg-amber-500'
-                      : 'bg-sky-500';
-                  const dotColor =
-                    order.statusColor === 'warning'
-                      ? 'bg-amber-400 animate-pulse'
-                      : order.statusColor === 'info'
-                      ? 'bg-sky-400'
-                      : order.statusColor === 'primary'
-                      ? 'bg-indigo-400 animate-pulse'
-                      : 'bg-emerald-400';
-
-                  return (
-                    <div
-                      key={order.id}
-                      className="p-4 rounded-2xl border border-stone-800/90 bg-stone-950/70 space-y-3"
-                    >
-                      <div className="flex items-center justify-between gap-2 flex-wrap">
-                        <div className="flex items-center gap-2 min-w-0">
-                          <span className="font-mono font-bold text-xs text-sky-400 tracking-wider">
-                            #{order.identifier}
-                          </span>
-                          <span className="text-xs text-stone-400 truncate">
-                            {order.flightCallsign} &bull; {order.airframeShortName}
-                          </span>
-                        </div>
-
-                        <span
-                          className={`px-2 py-0.5 rounded text-[11px] font-semibold uppercase tracking-wider border flex items-center gap-1 shrink-0 ${getStatusBadgeClasses(
-                            order.statusColor
-                          )}`}
-                        >
-                          <span className={`w-1.5 h-1.5 rounded-full ${dotColor}`} />
-                          {order.statusLabel}
-                        </span>
-                      </div>
-
-                      <div className="flex items-center justify-between gap-2 text-xs flex-wrap">
-                        <div className="flex items-center gap-1.5 text-stone-300 min-w-0">
-                          <AirplaneTakeoff
-                            weight="duotone"
-                            className="w-3.5 h-3.5 text-stone-400 shrink-0"
-                          />
-                          <span className="text-stone-400 truncate max-w-[130px]" title={order.originName}>
-                            {order.originIcao || order.originName}
-                          </span>
-                          <ArrowRight className="w-2.5 h-2.5 text-stone-600 shrink-0" />
-                          <span className="text-stone-100 font-semibold truncate">
-                            {order.destinationName}
-                          </span>
-                          {order.distanceNm > 0 && (
-                            <span className="text-[11px] font-mono text-stone-500 shrink-0">
-                              ({order.distanceNm.toLocaleString()} NM)
-                            </span>
-                          )}
-                        </div>
-
-                        <div className="font-mono text-xs font-bold text-amber-400 shrink-0 bg-amber-500/10 px-2 py-0.5 rounded border border-amber-500/20">
-                          {order.costLogisticsPoints} LP
-                        </div>
-                      </div>
-
-                      <div className="space-y-1.5 bg-stone-900/80 p-2.5 rounded-xl border border-stone-800/80">
-                        <div className="flex items-center justify-between text-xs">
-                          <span className="text-stone-400">
-                            Payload:{' '}
-                            <strong className="font-mono text-stone-200">
-                              {order.totalWeightLbs.toLocaleString()}
-                            </strong>{' '}
-                            <span className="font-mono">/ {order.maxPayloadLbs.toLocaleString()} lbs</span>
-                          </span>
-                          <span
-                            className={`font-mono font-bold ${
-                              payloadPct >= 100
-                                ? 'text-rose-400'
-                                : payloadPct >= 80
-                                ? 'text-amber-400'
-                                : 'text-sky-400'
-                            }`}
-                          >
-                            {order.payloadPercentage}% capacity
-                          </span>
-                        </div>
-
-                        <div className="w-full bg-stone-950 rounded-full h-1.5 overflow-hidden border border-stone-800">
-                          <div
-                            className={`${barColor} h-1.5 rounded-full transition-all duration-300`}
-                            style={{ width: `${payloadPct}%` }}
-                          />
-                        </div>
-
-                        <div className="flex items-center justify-between text-[11px] text-stone-500 tabular-nums">
-                          <span>{order.totalItemsCount} munitions units</span>
-                          <span className="font-mono">{order.remainingPayloadLbs.toLocaleString()} lbs free</span>
-                        </div>
-                      </div>
-
-                      <div className="space-y-1.5">
-                        <div className="text-[11px] font-semibold text-stone-400 uppercase tracking-wider flex items-center justify-between">
-                          <span>Cargo Manifest</span>
-                          <span className="tabular-nums text-stone-500 font-normal normal-case">
-                            {order.items.length} item type(s)
-                          </span>
-                        </div>
-
-                        {order.items.length > 0 ? (
-                          <div className="divide-y divide-stone-800/60 rounded-xl border border-stone-800/60 bg-stone-900/50 max-h-36 overflow-y-auto">
-                            {order.items.map((item) => (
-                              <div
-                                key={item.id}
-                                className="p-2 flex items-center justify-between gap-2 text-xs"
-                              >
-                                <div className="min-w-0 flex-1">
-                                  <div className="flex items-center gap-1.5 flex-wrap">
-                                    <span className="font-semibold text-stone-200 truncate">
-                                      {item.name}
-                                    </span>
-                                    <span className="px-1.5 py-0.2 rounded text-[11px] font-mono font-bold bg-sky-500/15 text-sky-300 border border-sky-500/25">
-                                      &times;{item.quantity}
-                                    </span>
-                                  </div>
-                                  <div className="text-[11px] text-stone-400 flex items-center gap-2 flex-wrap">
-                                    <span className="font-mono">{item.totalWeightLbs.toLocaleString()} lbs</span>
-                                    {item.requestedBy && (
-                                      <span className="text-stone-500">by {item.requestedBy}</span>
-                                    )}
-                                    {item.notes && (
-                                      <span className="text-stone-500 italic truncate">
-                                        &bull; &ldquo;{item.notes}&rdquo;
-                                      </span>
-                                    )}
-                                  </div>
-                                </div>
-                              </div>
-                            ))}
-                          </div>
-                        ) : (
-                          <div className="p-2.5 text-center text-xs text-stone-500 border border-dashed border-stone-800 rounded-xl bg-stone-950/40">
-                            Hold empty.
-                          </div>
-                        )}
-                      </div>
-                    </div>
-                  );
-                })
-              ) : (
-                <div className="p-8 text-center text-xs text-stone-500 border border-dashed border-stone-800 rounded-2xl space-y-2 bg-stone-950/40">
-                  <Package className="w-8 h-8 text-stone-600 mx-auto opacity-60" />
-                  <p className="text-stone-300 font-medium">
-                    No pending supply shipments currently scheduled.
-                  </p>
-                </div>
-              )}
-            </div>
-          </div>
+          <CampaignSupplyOrdersSection
+            campaignId={campaign.id}
+            getStatusBadgeClasses={getStatusBadgeClasses}
+          />
         </div>
       </div>
     </div>

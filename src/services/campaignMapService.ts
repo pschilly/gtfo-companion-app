@@ -98,6 +98,33 @@ export async function fetchAirbaseWarehouse(
   );
 }
 
+export async function updateAirbaseWarehouseItem(
+  baseUrl: string,
+  campaignIdOrSlug: string | number,
+  payload: { airbase: string; dcs_entity: string; quantity: number },
+  options: CampaignMapAuthOptions = {}
+): Promise<CampaignMapWarehouseInventory> {
+  const cleanBase = normalizeCompanionBaseUrl(baseUrl);
+  const endpoint = appendQuery(
+    `${cleanBase}/campaigns/${encodeURIComponent(String(campaignIdOrSlug))}/airbases/warehouse`,
+    { discord_id: options.discordId || undefined }
+  );
+
+  const res = await sendPortalApiRequest<{ warehouse?: CampaignMapWarehouseInventory }>(
+    endpoint,
+    'PUT',
+    payload,
+    options.token || undefined
+  );
+
+  return (
+    res?.warehouse || {
+      is_unlimited: false,
+      weapons: [],
+    }
+  );
+}
+
 /**
  * GET /api/v1/companion/campaigns/{campaign}/airbases/weather?airbase=...
  */

@@ -1,5 +1,5 @@
 import React, { useEffect, useRef, useState } from 'react';
-import { CircleNotch, GraduationCap, Plus, Trash } from '@phosphor-icons/react';
+import { ArrowDown, ArrowUp, CircleNotch, GraduationCap, Plus, Trash } from '@phosphor-icons/react';
 import { FloatingModalWindow } from './FloatingModalWindow';
 import { MarkdownEditor } from './MarkdownEditor';
 import { htmlToSimpleMarkdown } from '../utils/markdown';
@@ -40,6 +40,9 @@ export const QualificationCrudModal: React.FC<QualificationCrudModalProps> = ({
   const [requirements, setRequirements] = useState<Array<{ skill: string; benchmarks: string }>>([
     { skill: '', benchmarks: '' },
   ]);
+  const [evaluationTemplate, setEvaluationTemplate] = useState<
+    Array<{ id: string; category: string; metric: string; required: boolean }>
+  >([]);
   const initializedKeyRef = useRef<string | null>(null);
 
   useEffect(() => {
@@ -87,6 +90,14 @@ export const QualificationCrudModal: React.FC<QualificationCrudModalProps> = ({
             }))
           : [{ skill: '', benchmarks: '' }]
       );
+      setEvaluationTemplate(
+        (editingCourse.evaluationTemplate || []).map((m, idx) => ({
+          id: m.id || `metric_${idx + 1}`,
+          category: m.category || '',
+          metric: m.metric || '',
+          required: m.required !== false,
+        }))
+      );
     } else {
       setCode('');
       setName('');
@@ -100,6 +111,7 @@ export const QualificationCrudModal: React.FC<QualificationCrudModalProps> = ({
       setAwardedRole('pilot');
       setDescription('');
       setRequirements([{ skill: '', benchmarks: '' }]);
+      setEvaluationTemplate([]);
     }
   }, [isOpen, editingCourse]);
 
@@ -149,6 +161,14 @@ export const QualificationCrudModal: React.FC<QualificationCrudModalProps> = ({
       awards_campaign_airframe: trackKind === 'airframe' && awardsCampaignAirframe,
       awarded_role: trackKind === 'airframe' && awardsCampaignAirframe ? awardedRole : null,
       requirements: cleanedReqs,
+      evaluation_template: evaluationTemplate
+        .map((m, idx) => ({
+          id: m.id || `metric_${idx + 1}`,
+          category: m.category.trim() || null,
+          metric: m.metric.trim(),
+          required: m.required,
+        }))
+        .filter((m) => m.metric.length > 0),
     });
   };
 
@@ -419,6 +439,132 @@ export const QualificationCrudModal: React.FC<QualificationCrudModalProps> = ({
                 />
               </div>
             ))}
+          </div>
+
+          {/* Evaluation Template Metrics (Per Qualification) */}
+          <div className="space-y-2.5 pt-2 border-t border-stone-800/80">
+            <div className="flex items-center justify-between gap-2">
+              <div>
+                <h3 className="text-xs font-bold uppercase tracking-wider text-sky-300">
+                  Evaluation Template Metrics
+                </h3>
+                <p className="text-[11px] text-stone-400">
+                  Each metric renders with [N/A, 1, 2, 3, 4] ratings and a remarks line when filing
+                  an Instructor Evaluation.
+                </p>
+              </div>
+              <button
+                type="button"
+                onClick={() =>
+                  setEvaluationTemplate((prev) => [
+                    ...prev,
+                    {
+                      id: `metric_${Date.now()}_${prev.length + 1}`,
+                      category: '',
+                      metric: '',
+                      required: true,
+                    },
+                  ])
+                }
+                className="h-8 px-2.5 rounded-lg bg-sky-500/15 hover:bg-sky-500/25 border border-sky-500/40 text-sky-300 text-xs font-semibold inline-flex items-center gap-1 cursor-pointer shrink-0"
+              >
+                <Plus className="w-3.5 h-3.5" />
+                <span>Add Metric</span>
+              </button>
+            </div>
+
+            {evaluationTemplate.length === 0 ? (
+              <div className="p-3 rounded-xl border border-dashed border-stone-800 bg-stone-950/40 text-[11px] text-stone-500">
+                No custom evaluation metrics yet. When empty, evaluations fall back to this
+                qualification&apos;s syllabus hops.
+              </div>
+            ) : (
+              <div className="space-y-2">
+                <datalist id="qual-eval-template-categories">
+                  {Array.from(
+                    new Set(evaluationTemplate.map((m) => m.category.trim()).filter(Boolean))
+                  ).map((cat) => (
+                    <option key={cat} value={cat} />
+                  ))}
+                </datalist>
+                {evaluationTemplate.map((item, idx) => (
+                  <div
+                    key={item.id || idx}
+                    className="p-2.5 rounded-xl bg-stone-950/70 border border-stone-800 flex flex-col sm:flex-row items-stretch sm:items-center gap-2"
+                  >
+                    <input
+                      type="text"
+                      list="qual-eval-template-categories"
+                      value={item.category}
+                      onChange={(e) =>
+                        setEvaluationTemplate((prev) =>
+                          prev.map((m, i) => (i === idx ? { ...m, category: e.target.value } : m))
+                        )
+                      }
+                      placeholder="Category (e.g. Pre-Flight)"
+                      className="sm:w-44 h-8 px-2.5 rounded-lg bg-stone-900 border border-stone-800 text-xs text-stone-200 focus:outline-none focus:border-sky-500/50"
+                    />
+                    <input
+                      type="text"
+                      value={item.metric}
+                      onChange={(e) =>
+                        setEvaluationTemplate((prev) =>
+                          prev.map((m, i) => (i === idx ? { ...m, metric: e.target.value } : m))
+                        )
+                      }
+                      placeholder={`Metric #${idx + 1} description`}
+                      className="flex-1 h-8 px-2.5 rounded-lg bg-stone-900 border border-stone-800 text-xs text-stone-100 focus:outline-none focus:border-sky-500/50"
+                    />
+                    <div className="flex items-center gap-1 shrink-0 self-end sm:self-center">
+                      <button
+                        type="button"
+                        disabled={idx === 0}
+                        onClick={() =>
+                          setEvaluationTemplate((prev) => {
+                            if (idx <= 0) return prev;
+                            const next = [...prev];
+                            const [moved] = next.splice(idx, 1);
+                            next.splice(idx - 1, 0, moved);
+                            return next;
+                          })
+                        }
+                        className="p-1.5 rounded-lg bg-stone-900 hover:bg-stone-800 text-stone-400 hover:text-stone-100 cursor-pointer disabled:opacity-30 disabled:cursor-not-allowed"
+                        title="Move up"
+                      >
+                        <ArrowUp className="w-3.5 h-3.5" />
+                      </button>
+                      <button
+                        type="button"
+                        disabled={idx === evaluationTemplate.length - 1}
+                        onClick={() =>
+                          setEvaluationTemplate((prev) => {
+                            if (idx >= prev.length - 1) return prev;
+                            const next = [...prev];
+                            const [moved] = next.splice(idx, 1);
+                            next.splice(idx + 1, 0, moved);
+                            return next;
+                          })
+                        }
+                        className="p-1.5 rounded-lg bg-stone-900 hover:bg-stone-800 text-stone-400 hover:text-stone-100 cursor-pointer disabled:opacity-30 disabled:cursor-not-allowed"
+                        title="Move down"
+                      >
+                        <ArrowDown className="w-3.5 h-3.5" />
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() =>
+                          setEvaluationTemplate((prev) => prev.filter((_, i) => i !== idx))
+                        }
+                        className="p-1.5 rounded-lg bg-stone-900 hover:bg-red-500/20 text-stone-400 hover:text-red-300 cursor-pointer"
+                        title="Remove metric"
+                      >
+                        <Trash className="w-3.5 h-3.5" />
+                      </button>
+                    </div>
+                  </div>
+                ))}
+              </div>
+            )}
           </div>
 
           <div className="pt-3 border-t border-stone-800 flex items-center justify-end gap-2">

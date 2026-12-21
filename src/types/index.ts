@@ -464,6 +464,19 @@ export interface MemberNoteItem {
   can_veto: boolean;
   can_restore: boolean;
   can_delete: boolean;
+  can_comment?: boolean;
+  comments?: MemberNoteComment[];
+}
+
+export interface MemberNoteComment {
+  id: number;
+  member_note_id: number;
+  author_id: number;
+  body: string;
+  mentioned_user_ids: number[];
+  author: MemberNoteUserRef | null;
+  created_at: string | null;
+  can_delete: boolean;
 }
 
 export interface MemberNotesPermissions {
@@ -1586,6 +1599,12 @@ export interface QualificationCourse {
   awardedRole?: string | null;
   xpValue: number;
   requirements: CertificateRequirement[];
+  evaluationTemplate?: Array<{
+    id?: string;
+    category?: string | null;
+    metric: string;
+    required?: boolean;
+  }>;
   totalHops?: number;
   sortOrder?: number;
   publishedAt?: string | null;

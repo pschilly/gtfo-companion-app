@@ -20,16 +20,25 @@ import {
   XCircle,
 } from '@phosphor-icons/react';
 import { AvatarImage } from '../../components/AvatarImage';
+import { EvaluationFormBuilder, parseEvaluationMarkdown } from '../../components/EvaluationFormBuilder';
 import { FloatingModalWindow } from '../../components/FloatingModalWindow';
 import { MarkdownEditor } from '../../components/MarkdownEditor';
 import { MarkdownViewer } from '../../components/MarkdownViewer';
+import { MemberNoteCommentsSection } from '../../components/MemberNoteCommentsSection';
 import { STATIC_CONFIG } from '../../config/constants';
 import { useApp } from '../../context/AppContext';
+import {
+  EvaluationTemplateMetric,
+  fetchQualificationsFull,
+} from '../../services/qualificationService';
 import {
   approveMemberNote,
   createMemberNote,
   deleteMemberNote,
   fetchMemberNotes,
+  fetchMentionableStaff,
+  MentionableStaffItem,
+  purgeMemberNote,
   rejectMemberNote,
   restoreMemberNote,
   toggleMemberNotePin,
@@ -159,6 +168,23 @@ export const MemberNotesPanel: React.FC<MemberNotesPanelProps> = ({
   const [formTitle, setFormTitle] = useState('');
   const [formBody, setFormBody] = useState('');
   const [formPinned, setFormPinned] = useState(false);
+  const [useEvalTemplate, setUseEvalTemplate] = useState(true);
+  const [evalQualifications, setEvalQualifications] = useState<
+    import('../../types').QualificationCourse[]
+  >([]);
+  const [defaultEvalTemplate, setDefaultEvalTemplate] = useState<EvaluationTemplateMetric[]>([]);
+
+  useEffect(() => {
+    if (!composerOpen || formCategory !== 'instructor' || evalQualifications.length > 0) {
+      return;
+    }
+    fetchQualificationsFull(baseUrl, userSession?.accessToken)
+      .then((res) => {
+        setEvalQualifications(res.qualifications || []);
+        setDefaultEvalTemplate(res.default_evaluation_template || []);
+      })
+      .catch(() => {});
+  }, [composerOpen, formCategory, evalQualifications.length, baseUrl, userSession?.accessToken]);
   const [isSavingForm, setIsSavingForm] = useState(false);
   const [formError, setFormError] = useState<string | null>(null);
 
@@ -167,6 +193,14 @@ export const MemberNotesPanel: React.FC<MemberNotesPanelProps> = ({
   const [approveTitle, setApproveTitle] = useState('');
   const [approveBody, setApproveBody] = useState('');
   const [approvePinned, setApprovePinned] = useState(false);
+  const [approveXpBonus, setApproveXpBonus] = useState('1000');
+  const [mentionableStaff, setMentionableStaff] = useState<MentionableStaffItem[]>([]);
+
+  useEffect(() => {
+    fetchMentionableStaff(baseUrl, userSession?.accessToken)
+      .then(setMentionableStaff)
+      .catch(() => {});
+  }, [baseUrl, userSession?.accessToken]);
 
   // Reject / Veto / Delete modals
   const [rejectTarget, setRejectTarget] = useState<MemberNoteItem | null>(null);
@@ -174,6 +208,7 @@ export const MemberNotesPanel: React.FC<MemberNotesPanelProps> = ({
   const [vetoTarget, setVetoTarget] = useState<MemberNoteItem | null>(null);
   const [vetoReason, setVetoReason] = useState('');
   const [deleteTarget, setDeleteTarget] = useState<MemberNoteItem | null>(null);
+  const [purgeTarget, setPurgeTarget] = useState<MemberNoteItem | null>(null);
   const [busyNoteId, setBusyNoteId] = useState<number | null>(null);
 
   const loadNotes = useCallback(async () => {
@@ -187,7 +222,7 @@ export const MemberNotesPanel: React.FC<MemberNotesPanelProps> = ({
           category: categoryFilter,
           status: statusFilter,
           pinned_only: pinnedOnly,
-          include_deleted: statusFilter === 'deleted' || statusFilter === 'audit',
+          include_deleted: permissions.is_super_admin && (statusFilter === 'deleted' || statusFilter === 'audit'),
           search: searchQuery,
         },
         userSession?.accessToken
@@ -362,6 +397,9 @@ export const MemberNotesPanel: React.FC<MemberNotesPanelProps> = ({
     setFormTitle(note.title || '');
     setFormBody(note.body || '');
     setFormPinned(Boolean(note.is_pinned));
+    setUseEvalTemplate(
+      note.category === 'instructor' && Boolean(parseEvaluationMarkdown(note.body || ''))
+    );
     setFormError(null);
     setComposerOpen(true);
   };
@@ -446,6 +484,7 @@ export const MemberNotesPanel: React.FC<MemberNotesPanelProps> = ({
           title: approveTitle.trim() || null,
           body: approveBody.trim(),
           is_pinned: approvePinned,
+          xp_bonus: Math.max(0, Math.floor(Number(approveXpBonus) || 0)),
         },
         userSession?.accessToken
       );
@@ -512,6 +551,24 @@ export const MemberNotesPanel: React.FC<MemberNotesPanelProps> = ({
       await refreshPendingKudosCount();
     } catch (err) {
       setErrorMessage(err instanceof Error ? err.message : 'Failed to restore note.');
+    } finally {
+      setBusyNoteId(null);
+    }
+  };
+
+  const handleConfirmPurge = async () => {
+    if (!purgeTarget) return;
+    setBusyNoteId(purgeTarget.id);
+    setErrorMessage(null);
+    try {
+      await purgeMemberNote(baseUrl, purgeTarget.id, userSession?.accessToken);
+      setFeedbackMessage('Note permanently purged.');
+      setPurgeTarget(null);
+      await loadNotes();
+      await onChanged?.();
+      await refreshPendingKudosCount();
+    } catch (err) {
+      setErrorMessage(err instanceof Error ? err.message : 'Failed to purge note.');
     } finally {
       setBusyNoteId(null);
     }
@@ -634,7 +691,9 @@ export const MemberNotesPanel: React.FC<MemberNotesPanelProps> = ({
                 </option>
                 <option value="hidden">Vetoed / Hidden ({counts.hidden})</option>
                 <option value="rejected">Rejected ({counts.rejected})</option>
-                <option value="deleted">Soft-Deleted ({counts.deleted})</option>
+                {permissions.is_super_admin && (
+                  <option value="deleted">Soft-Deleted ({counts.deleted})</option>
+                )}
                 <option value="audit">All Audit History</option>
               </select>
             )}
@@ -802,6 +861,7 @@ export const MemberNotesPanel: React.FC<MemberNotesPanelProps> = ({
                             setApproveTitle(note.title || '');
                             setApproveBody(note.body || '');
                             setApprovePinned(Boolean(note.is_pinned));
+                            setApproveXpBonus('1000');
                           }}
                           className="px-2 py-1 rounded-lg bg-emerald-500/15 hover:bg-emerald-500/25 border border-emerald-500/40 text-emerald-300 text-[11px] font-semibold flex items-center gap-1 cursor-pointer disabled:opacity-50"
                         >
@@ -852,6 +912,19 @@ export const MemberNotesPanel: React.FC<MemberNotesPanelProps> = ({
                         </button>
                       )}
 
+                      {note.is_deleted && permissions.is_super_admin && (
+                        <button
+                          type="button"
+                          disabled={isBusy}
+                          onClick={() => setPurgeTarget(note)}
+                          className="px-2 py-1 rounded-lg bg-rose-950/70 hover:bg-rose-900/80 border border-rose-500/50 text-rose-200 text-[11px] font-semibold flex items-center gap-1 cursor-pointer disabled:opacity-50"
+                          title="Permanently delete this note (Super Admin only)"
+                        >
+                          <Trash className="w-3 h-3" />
+                          <span>Purge</span>
+                        </button>
+                      )}
+
                       {note.can_delete && (
                         <button
                           type="button"
@@ -873,6 +946,18 @@ export const MemberNotesPanel: React.FC<MemberNotesPanelProps> = ({
                   )}
 
                   <MarkdownViewer content={note.body} compact />
+
+                  {note.category !== 'kudos' && (
+                    <MemberNoteCommentsSection
+                      noteId={note.id}
+                      comments={note.comments || []}
+                      canComment={Boolean(note.can_comment)}
+                      mentionableStaff={mentionableStaff}
+                      baseUrl={baseUrl}
+                      token={userSession?.accessToken}
+                      onChanged={loadNotes}
+                    />
+                  )}
 
                   {note.veto_reason && (
                     <div className="rounded-lg border border-rose-500/30 bg-rose-950/35 px-3 py-2 text-xs text-rose-200">
@@ -989,28 +1074,53 @@ export const MemberNotesPanel: React.FC<MemberNotesPanelProps> = ({
           </div>
 
           <div className="space-y-1.5">
-            <div className="flex items-center justify-between">
+            <div className="flex items-center justify-between gap-2">
               <label className="block text-xs font-semibold uppercase tracking-wider text-stone-300">
                 Note Content <span className="text-rose-400">*</span>
               </label>
-              <span className="text-[11px] font-mono text-stone-500">{formBody.length}/4000</span>
+              <div className="flex items-center gap-3">
+                {formCategory === 'instructor' && (
+                  <button
+                    type="button"
+                    onClick={() => setUseEvalTemplate((v) => !v)}
+                    className="text-[11px] font-semibold text-sky-400 hover:text-sky-200 underline cursor-pointer"
+                  >
+                    {useEvalTemplate ? 'Switch to Freeform Markdown' : 'Use Evaluation Template'}
+                  </button>
+                )}
+                <span className="text-[11px] font-mono text-stone-500">{formBody.length}/16000</span>
+              </div>
             </div>
-            <MarkdownEditor
-              value={formBody}
-              onChange={setFormBody}
-              placeholder="Enter evaluation, leadership note, or commendation..."
-              minHeightClass="min-h-[220px]"
-              maxLength={4000}
-              disabled={isSavingForm}
-              required
-              compactPreview
-            />
+            {formCategory === 'instructor' && useEvalTemplate ? (
+              <EvaluationFormBuilder
+                key={editingNote ? `edit-${editingNote.id}` : 'new-eval'}
+                qualifications={evalQualifications}
+                defaultTemplate={defaultEvalTemplate}
+                initialMarkdown={editingNote ? editingNote.body : undefined}
+                studentCallsign={memberCallsign}
+                onChangeMarkdown={setFormBody}
+                onChangeSuggestedTitle={(suggested) => {
+                  if (!formTitle.trim()) setFormTitle(suggested);
+                }}
+              />
+            ) : (
+              <MarkdownEditor
+                value={formBody}
+                onChange={setFormBody}
+                placeholder="Enter evaluation, leadership note, or commendation..."
+                minHeightClass="min-h-[220px]"
+                maxLength={16000}
+                disabled={isSavingForm}
+                required
+                compactPreview
+              />
+            )}
           </div>
 
-          <label className="flex items-center gap-2.5 p-3 rounded-xl bg-stone-950/70 border border-stone-800 cursor-pointer select-none">
-            <input
-              type="checkbox"
-              checked={formPinned}
+            <label className="flex items-center gap-2.5 p-3 rounded-xl bg-stone-950/70 border border-stone-800 cursor-pointer select-none">
+              <input
+                type="checkbox"
+                checked={formPinned}
               onChange={(e) => setFormPinned(e.target.checked)}
               className="rounded border-stone-700 bg-stone-900 text-amber-500 focus:ring-amber-500"
             />
@@ -1086,6 +1196,24 @@ export const MemberNotesPanel: React.FC<MemberNotesPanelProps> = ({
               required
               compactPreview
             />
+          </div>
+          <div className="space-y-1.5">
+            <label className="block text-xs font-semibold uppercase tracking-wider text-amber-300">
+              XP Bonus (optional)
+            </label>
+            <input
+              type="number"
+              min={0}
+              max={50000}
+              step={100}
+              value={approveXpBonus}
+              onChange={(e) => setApproveXpBonus(e.target.value)}
+              placeholder="1000"
+              className="w-full px-3 py-2 rounded-xl bg-stone-950 border border-stone-800 focus:border-amber-500/60 focus:outline-none text-sm font-mono text-stone-100"
+            />
+            <p className="text-[11px] text-stone-500">
+              Defaults to 1,000 XP. Set to 0 to approve without an XP bonus.
+            </p>
           </div>
           <label className="flex items-center gap-2.5 p-3 rounded-xl bg-stone-950/70 border border-stone-800 cursor-pointer select-none">
             <input
@@ -1243,6 +1371,55 @@ export const MemberNotesPanel: React.FC<MemberNotesPanelProps> = ({
             className="px-4 py-2 rounded-xl bg-rose-600 hover:bg-rose-500 text-white text-xs font-display font-bold cursor-pointer disabled:opacity-50"
           >
             Delete Note
+          </button>
+        </div>
+      </FloatingModalWindow>
+
+      {/* Permanent Purge Confirm Modal (Super Admin Only) */}
+      <FloatingModalWindow
+        isOpen={Boolean(purgeTarget)}
+        onClose={() => {
+          if (busyNoteId === null) setPurgeTarget(null);
+        }}
+        title="Permanently Purge Note"
+        subtitle="This cannot be undone"
+        icon={<Trash weight="duotone" className="w-5 h-5 text-rose-400" />}
+        defaultWidth={440}
+        defaultHeight={230}
+        minWidth={360}
+        minHeight={200}
+      >
+        <div className="flex-1 p-5 space-y-3">
+          <p className="text-xs text-stone-300 leading-relaxed">
+            Permanently purge this{' '}
+            <span className="font-semibold text-stone-100">
+              {purgeTarget?.category_label || 'note'}
+            </span>{' '}
+            from the database? This action <strong className="text-rose-300">cannot</strong> be
+            undone.
+          </p>
+        </div>
+        <div className="shrink-0 px-5 py-3.5 border-t border-stone-800 bg-stone-950/90 flex items-center justify-end gap-2">
+          <button
+            type="button"
+            disabled={busyNoteId !== null}
+            onClick={() => setPurgeTarget(null)}
+            className="px-3.5 py-2 rounded-xl bg-stone-900 hover:bg-stone-800 border border-stone-700 text-stone-300 text-xs font-medium cursor-pointer"
+          >
+            Cancel
+          </button>
+          <button
+            type="button"
+            disabled={busyNoteId !== null}
+            onClick={() => void handleConfirmPurge()}
+            className="px-4 py-2 rounded-xl bg-rose-600 hover:bg-rose-500 text-white text-xs font-bold inline-flex items-center gap-1.5 cursor-pointer disabled:opacity-50"
+          >
+            {busyNoteId !== null ? (
+              <CircleNotch className="w-3.5 h-3.5 animate-spin" />
+            ) : (
+              <Trash className="w-3.5 h-3.5" />
+            )}
+            <span>Purge Permanently</span>
           </button>
         </div>
       </FloatingModalWindow>

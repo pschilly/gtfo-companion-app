@@ -503,7 +503,8 @@ export const CampaignMissionModal: React.FC<CampaignMissionModalProps> = ({
   const [sortieSearchQuery, setSortieSearchQuery] = useState('');
   const [sortieSortOrder, setSortieSortOrder] = useState<'newest' | 'oldest'>('newest');
   const [sortieFilter, setSortieFilter] = useState<'all' | 'concluded' | 'aar' | 'open'>('all');
-  const [isSortiesCollapsed, setIsSortiesCollapsed] = useState(false);
+  const [collapsedSortieIds, setCollapsedSortieIds] = useState<Record<number, boolean>>({});
+  const [confirmCompleteOpen, setConfirmCompleteOpen] = useState(false);
 
   // Objective completion toggle / mission status / sortie completion / flight plan state
   const [togglingObjectiveIdx, setTogglingObjectiveIdx] = useState<number | null>(null);
@@ -798,7 +799,15 @@ export const CampaignMissionModal: React.FC<CampaignMissionModalProps> = ({
 
   const handleToggleMissionComplete = async () => {
     const isCompleted = mission.status === 'completed';
-    if (!isCompleted && !window.confirm('Mark this mission as Completed?')) return;
+    if (!isCompleted) {
+      setConfirmCompleteOpen(true);
+      return;
+    }
+    await executeMissionStatusUpdate('active');
+  };
+
+  const executeMissionStatusUpdate = async (targetStatus: 'active' | 'completed') => {
+    setConfirmCompleteOpen(false);
     setIsUpdatingMissionStatus(true);
     const baseUrl = settings.memberPortalApiUrl || STATIC_CONFIG.portalBaseUrl;
     try {
@@ -806,7 +815,7 @@ export const CampaignMissionModal: React.FC<CampaignMissionModalProps> = ({
         baseUrl,
         campaign.id,
         mission.id,
-        { status: isCompleted ? 'active' : 'completed' },
+        { status: targetStatus },
         userSession?.accessToken
       );
       await refreshCampaigns();
@@ -2291,19 +2300,36 @@ export const CampaignMissionModal: React.FC<CampaignMissionModalProps> = ({
                           Showing {visibleSorties.length} of {sorties.length}
                         </span>
                       )}
-                      <button
-                        type="button"
-                        onClick={() => setIsSortiesCollapsed((v) => !v)}
-                        className="h-8 px-2.5 rounded-lg bg-stone-950 hover:bg-stone-900 border border-stone-800 hover:border-amber-500/40 text-stone-300 hover:text-amber-300 text-[11px] font-semibold inline-flex items-center gap-1.5 cursor-pointer transition-colors"
-                        title={isSortiesCollapsed ? 'Expand sortie list' : 'Collapse sortie list'}
-                      >
-                        {isSortiesCollapsed ? (
-                          <CaretDown className="w-3.5 h-3.5" />
-                        ) : (
-                          <CaretUp className="w-3.5 h-3.5" />
-                        )}
-                        <span>{isSortiesCollapsed ? 'Expand' : 'Collapse'}</span>
-                      </button>
+                      {(() => {
+                        const allCollapsed =
+                          visibleSorties.length > 0 &&
+                          visibleSorties.every((s) => Boolean(collapsedSortieIds[s.id]));
+                        return (
+                          <button
+                            type="button"
+                            onClick={() => {
+                              if (allCollapsed) {
+                                setCollapsedSortieIds({});
+                              } else {
+                                const next: Record<number, boolean> = {};
+                                visibleSorties.forEach((s) => {
+                                  next[s.id] = true;
+                                });
+                                setCollapsedSortieIds(next);
+                              }
+                            }}
+                            className="h-8 px-2.5 rounded-lg bg-stone-950 hover:bg-stone-900 border border-stone-800 hover:border-amber-500/40 text-stone-300 hover:text-amber-300 text-[11px] font-semibold inline-flex items-center gap-1.5 cursor-pointer transition-colors"
+                            title={allCollapsed ? 'Expand all sorties' : 'Collapse all sorties'}
+                          >
+                            {allCollapsed ? (
+                              <CaretDown className="w-3.5 h-3.5" />
+                            ) : (
+                              <CaretUp className="w-3.5 h-3.5" />
+                            )}
+                            <span>{allCollapsed ? 'Expand All' : 'Collapse All'}</span>
+                          </button>
+                        );
+                      })()}
                     </div>
                   </div>
                 )}
@@ -2326,9 +2352,10 @@ export const CampaignMissionModal: React.FC<CampaignMissionModalProps> = ({
                       Try adjusting the search query or filter chips above to find the sortie you need.
                     </p>
                   </div>
-                ) : isSortiesCollapsed ? null : (
+                ) : (
                   <div className="space-y-4">
                     {visibleSorties.map((sortie) => {
+                      const isSortieCollapsed = Boolean(collapsedSortieIds[sortie.id]);
                       const grouped = groupAttendeeRoster(
                         sortie.attendees || [],
                         callsignOverrides
@@ -2360,13 +2387,32 @@ export const CampaignMissionModal: React.FC<CampaignMissionModalProps> = ({
                           className="rounded-2xl border border-stone-800 bg-stone-950/75 p-4 sm:p-5 space-y-4"
                         >
                           {/* Sortie Header */}
-                          <div className="flex flex-col lg:flex-row lg:items-start justify-between gap-3 pb-3 border-b border-stone-800/80">
+                          <div
+                            className={`flex flex-col lg:flex-row lg:items-start justify-between gap-3 ${
+                              isSortieCollapsed ? '' : 'pb-3 border-b border-stone-800/80'
+                            }`}
+                          >
                             <div className="space-y-1.5 min-w-0">
                               <div className="flex flex-wrap items-center gap-2">
-                                <span className="text-sm font-bold font-display text-amber-300 flex items-center gap-1.5">
+                                <button
+                                  type="button"
+                                  onClick={() =>
+                                    setCollapsedSortieIds((prev) => ({
+                                      ...prev,
+                                      [sortie.id]: !prev[sortie.id],
+                                    }))
+                                  }
+                                  className="text-sm font-bold font-display text-amber-300 hover:text-amber-200 flex items-center gap-1.5 cursor-pointer transition-colors"
+                                  title={isSortieCollapsed ? 'Expand sortie details' : 'Collapse sortie details'}
+                                >
+                                  {isSortieCollapsed ? (
+                                    <CaretDown className="w-3.5 h-3.5 text-stone-400" />
+                                  ) : (
+                                    <CaretUp className="w-3.5 h-3.5 text-stone-400" />
+                                  )}
                                   <AirplaneTakeoff weight="duotone" className="w-4 h-4" />
                                   {sortie.name}
-                                </span>
+                                </button>
 
                                 {canInlineEditMission && (
                                   <div className="inline-flex items-center gap-1">
@@ -2537,19 +2583,21 @@ export const CampaignMissionModal: React.FC<CampaignMissionModalProps> = ({
                             </div>
                           </div>
 
-                          {/* Inline Sortie Completion Workbench (AAR & Attendance) */}
-                          {sortieCompletionOpenId === sortie.id && matchingCalEvent && (
-                            <SortieAarWorkbench
-                              event={matchingCalEvent}
-                              collapsible
-                              onCompleted={async () => {
-                                setSortieCompletionOpenId(null);
-                                await refreshCampaigns();
-                              }}
-                            />
-                          )}
+                          {!isSortieCollapsed && (
+                            <>
+                              {/* Inline Sortie Completion Workbench (AAR & Attendance) */}
+                              {sortieCompletionOpenId === sortie.id && matchingCalEvent && (
+                                <SortieAarWorkbench
+                                  event={matchingCalEvent}
+                                  collapsible
+                                  onCompleted={async () => {
+                                    setSortieCompletionOpenId(null);
+                                    await refreshCampaigns();
+                                  }}
+                                />
+                              )}
 
-                          {/* Support Slots Allocation Strip */}
+                              {/* Support Slots Allocation Strip */}
                           {(sortie.gameMasterSlots > 0 ||
                             sortie.jtacSlots > 0 ||
                             sortie.atcSlots > 0 ||
@@ -2753,6 +2801,8 @@ export const CampaignMissionModal: React.FC<CampaignMissionModalProps> = ({
                               </div>
                             )}
                           </div>
+                            </>
+                          )}
                         </div>
                       );
                     })}
@@ -3580,6 +3630,59 @@ export const CampaignMissionModal: React.FC<CampaignMissionModalProps> = ({
               </button>
             </div>
       </FloatingModalWindow>
+
+      {/* ==================== MISSION COMPLETE CONFIRMATION MODAL ==================== */}
+      {confirmCompleteOpen && (
+        <div
+          className="fixed inset-0 !m-0 z-[1500] bg-stone-950/75 backdrop-blur-sm flex items-center justify-center p-4"
+          onClick={() => setConfirmCompleteOpen(false)}
+        >
+          <div
+            className="w-full max-w-md rounded-2xl border border-emerald-500/40 bg-stone-900 shadow-2xl overflow-hidden"
+            onClick={(e) => e.stopPropagation()}
+          >
+            <div className="p-5 sm:p-6 space-y-4">
+              <div className="flex items-start gap-3.5">
+                <div className="w-11 h-11 rounded-xl bg-emerald-500/15 border border-emerald-500/35 text-emerald-400 flex items-center justify-center shrink-0">
+                  <CheckCircle className="w-6 h-6" weight="duotone" />
+                </div>
+                <div className="space-y-1 min-w-0">
+                  <h3 className="font-display font-bold text-base text-stone-100">
+                    Mark Mission as Completed?
+                  </h3>
+                  <p className="text-xs text-stone-400 leading-relaxed">
+                    Are you sure you want to mark{' '}
+                    <span className="font-semibold text-stone-200">{mission.name}</span> as
+                    completed? You can reopen it later if needed.
+                  </p>
+                </div>
+              </div>
+              <div className="flex items-center justify-end gap-2 pt-2 border-t border-stone-800">
+                <button
+                  type="button"
+                  onClick={() => setConfirmCompleteOpen(false)}
+                  className="h-9 px-4 rounded-xl bg-stone-800 hover:bg-stone-700 border border-stone-700 text-stone-200 text-xs font-semibold cursor-pointer transition-colors"
+                >
+                  Cancel
+                </button>
+                <button
+                  type="button"
+                  disabled={isUpdatingMissionStatus}
+                  onClick={() => void executeMissionStatusUpdate('completed')}
+                  className="h-9 px-4 rounded-xl bg-emerald-500 hover:bg-emerald-400 text-stone-950 text-xs font-bold inline-flex items-center gap-1.5 cursor-pointer transition-colors disabled:opacity-60"
+                >
+                  {isUpdatingMissionStatus ? (
+                    <CircleNotch className="w-3.5 h-3.5 animate-spin" />
+                  ) : (
+                    <CheckCircle className="w-3.5 h-3.5" weight="bold" />
+                  )}
+                  <span>Mark Completed</span>
+                </button>
+              </div>
+            </div>
+          </div>
+        </div>
+      )}
 
       {/* ==================== MEDIA LIGHTBOX OVERLAY ==================== */}
       {lightboxImage && (

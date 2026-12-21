@@ -501,7 +501,93 @@ export const MarkdownViewer: React.FC<MarkdownViewerProps> = ({
     // Flush any ongoing list before non-list elements
     flushList();
 
+    // GFM Tables (| col | col | followed by | --- | --- |)
+    if (
+      trimmed.startsWith('|') &&
+      trimmed.endsWith('|') &&
+      i + 1 < lines.length &&
+      /^\|[\s:|-]+\|$/.test(lines[i + 1].trim())
+    ) {
+      const splitTableRow = (row: string): string[] => {
+        const inner = row.trim().replace(/^\|/, '').replace(/\|$/, '');
+        return inner.split(/(?<!\\)\|/).map((cell) => cell.replace(/\\\|/g, '|').trim());
+      };
+
+      const headers = splitTableRow(trimmed);
+      const rows: string[][] = [];
+      i += 2;
+      while (i < lines.length) {
+        const candidate = lines[i].trim();
+        if (!candidate.startsWith('|') || !candidate.endsWith('|')) {
+          i -= 1;
+          break;
+        }
+        rows.push(splitTableRow(candidate));
+        i += 1;
+      }
+
+      blocks.push(
+        <div
+          key={`table-${blockKey++}`}
+          className="overflow-x-auto rounded-lg border border-stone-800 bg-stone-950/60 my-2"
+        >
+          <table className="w-full text-left border-collapse">
+            <thead>
+              <tr className="bg-stone-900/90 border-b border-stone-800">
+                {headers.map((header, hIdx) => (
+                  <th
+                    key={hIdx}
+                    className={
+                      compact
+                        ? 'px-2.5 py-1.5 text-[10px] font-bold uppercase tracking-wider text-stone-300'
+                        : 'px-3 py-2 text-[11px] font-bold uppercase tracking-wider text-stone-300'
+                    }
+                  >
+                    {renderInlineMarkdown(header, compact)}
+                  </th>
+                ))}
+              </tr>
+            </thead>
+            <tbody className="divide-y divide-stone-800/70">
+              {rows.map((cells, rIdx) => (
+                <tr key={rIdx} className="hover:bg-stone-900/40">
+                  {headers.map((_, cIdx) => (
+                    <td
+                      key={cIdx}
+                      className={
+                        compact
+                          ? 'px-2.5 py-1.5 text-xs text-stone-200 align-top'
+                          : 'px-3 py-2 text-xs text-stone-200 align-top'
+                      }
+                    >
+                      {renderInlineMarkdown(cells[cIdx] ?? '', compact)}
+                    </td>
+                  ))}
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </div>
+      );
+      continue;
+    }
+
     // Headings
+    if (trimmed.startsWith('#### ')) {
+      blocks.push(
+        <h4
+          key={`h4-${blockKey++}`}
+          className={
+            compact
+              ? 'text-[11px] font-display font-bold text-sky-300 uppercase tracking-wider mt-2.5 first:mt-0 mb-1'
+              : 'text-sm font-display font-bold text-sky-300 uppercase tracking-wider mt-3.5 mb-1'
+          }
+        >
+          {renderInlineMarkdown(trimmed.slice(5), compact)}
+        </h4>
+      );
+      continue;
+    }
     if (trimmed.startsWith('### ')) {
       blocks.push(
         <h3

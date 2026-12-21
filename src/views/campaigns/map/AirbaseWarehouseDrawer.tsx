@@ -10,19 +10,25 @@ import {
   Lock,
   MagnifyingGlass,
   Package,
+  Plus,
   RocketLaunch,
   Target,
+  Trash,
   Warehouse,
   WarningCircle,
   X,
 } from '@phosphor-icons/react';
-import { fetchAirbaseWarehouse } from '../../../services/campaignMapService';
+import {
+  fetchAirbaseWarehouse,
+  updateAirbaseWarehouseItem,
+} from '../../../services/campaignMapService';
 import {
   CampaignMapAirbase,
   CampaignMapWarehouseInventory,
   CampaignMapWarehouseItem,
 } from '../../../types';
 import { FloatingToolWindow } from './FloatingToolWindow';
+import { SearchableSelect } from '../../../components/SearchableSelect';
 
 interface AirbaseWarehouseDrawerProps {
   isOpen: boolean;
@@ -35,6 +41,7 @@ interface AirbaseWarehouseDrawerProps {
   airbases: CampaignMapAirbase[];
   onSelectAirbase: (airbase: CampaignMapAirbase) => void;
   warehouseCatalog?: Array<{ id: number; name: string; dcs_entity?: string | null }>;
+  canManageWarehouse?: boolean;
   discordId?: string | null;
   token?: string | null;
 }
@@ -122,6 +129,7 @@ export const AirbaseWarehouseDrawer: React.FC<AirbaseWarehouseDrawerProps> = ({
   airbases,
   onSelectAirbase,
   warehouseCatalog,
+  canManageWarehouse = false,
   discordId,
   token,
 }) => {
@@ -132,6 +140,13 @@ export const AirbaseWarehouseDrawer: React.FC<AirbaseWarehouseDrawerProps> = ({
   const [searchQuery, setSearchQuery] = useState('');
   const [sortMode, setSortMode] = useState<SortMode>('name_asc');
   const [copiedSummary, setCopiedSummary] = useState(false);
+  const [editingEntity, setEditingEntity] = useState<string | null>(null);
+  const [editQty, setEditQty] = useState('');
+  const [isSavingItem, setIsSavingItem] = useState(false);
+  const [showAddForm, setShowAddForm] = useState(false);
+  const [addEntity, setAddEntity] = useState('');
+  const [addQty, setAddQty] = useState('10');
+  const [manageNotice, setManageNotice] = useState<string | null>(null);
   const copyTimerRef = useRef<number | null>(null);
 
   useEffect(() => {
@@ -175,6 +190,39 @@ export const AirbaseWarehouseDrawer: React.FC<AirbaseWarehouseDrawerProps> = ({
     },
     [apiBaseUrl, campaignIdOrSlug, airbase?.name, discordId, token]
   );
+
+  const handleSaveItemQuantity = async (dcsEntity: string, quantity: number) => {
+    if (!airbase?.name || !dcsEntity.trim()) return;
+    const safeQty = Math.max(0, Math.floor(quantity));
+    setIsSavingItem(true);
+    setErrorMsg(null);
+    setManageNotice(null);
+    try {
+      const updated = await updateAirbaseWarehouseItem(
+        apiBaseUrl,
+        campaignIdOrSlug,
+        {
+          airbase: airbase.name,
+          dcs_entity: dcsEntity.trim(),
+          quantity: safeQty,
+        },
+        { discordId, token }
+      );
+      setReport(updated);
+      setEditingEntity(null);
+      setShowAddForm(false);
+      setAddEntity('');
+      setManageNotice(
+        safeQty === 0
+          ? `Removed ${dcsEntity.trim()} (set to 0).`
+          : `Updated ${dcsEntity.trim()} to ${safeQty.toLocaleString()}.`
+      );
+    } catch (err: unknown) {
+      setErrorMsg(err instanceof Error ? err.message : 'Unable to update warehouse quantity.');
+    } finally {
+      setIsSavingItem(false);
+    }
+  };
 
   useEffect(() => {
     if (!isOpen || !airbase?.name) return;
@@ -544,6 +592,66 @@ export const AirbaseWarehouseDrawer: React.FC<AirbaseWarehouseDrawerProps> = ({
               </div>
             )}
 
+            {canManageWarehouse && (
+              <div className="rounded-xl bg-stone-900/80 border border-amber-500/30 p-3 space-y-2.5">
+                <div className="flex items-center justify-between gap-2">
+                  <span className="text-[11px] font-bold uppercase tracking-wider text-amber-300">
+                    Council Warehouse Controls
+                  </span>
+                  <button
+                    type="button"
+                    onClick={() => setShowAddForm((v) => !v)}
+                    className="px-2.5 py-1 rounded-lg bg-amber-500/20 hover:bg-amber-500/30 border border-amber-500/40 text-amber-200 text-[11px] font-semibold inline-flex items-center gap-1 cursor-pointer"
+                  >
+                    <Plus className="w-3 h-3" weight="bold" />
+                    <span>{showAddForm ? 'Cancel' : 'Add Munition'}</span>
+                  </button>
+                </div>
+
+                {manageNotice && (
+                  <div className="text-[11px] text-emerald-300 bg-emerald-500/10 border border-emerald-500/30 rounded-lg px-2.5 py-1.5">
+                    {manageNotice}
+                  </div>
+                )}
+
+                {showAddForm && (
+                  <div className="flex flex-col sm:flex-row items-stretch sm:items-center gap-2">
+                    <SearchableSelect
+                      className="flex-1 min-w-0"
+                      value={addEntity}
+                      onChange={setAddEntity}
+                      placeholder="Select munition from catalog..."
+                      searchPlaceholder="Search munition name or DCS entity..."
+                      options={(warehouseCatalog || [])
+                        .filter((c) => Boolean(c.dcs_entity))
+                        .map((c) => ({
+                          value: c.dcs_entity || '',
+                          label: c.name,
+                          sublabel: c.dcs_entity || undefined,
+                        }))}
+                    />
+                    <input
+                      type="number"
+                      min={0}
+                      max={1000000}
+                      value={addQty}
+                      onChange={(e) => setAddQty(e.target.value)}
+                      placeholder="Qty"
+                      className="w-24 h-8 px-2 rounded-lg bg-stone-950 border border-stone-700 text-xs font-mono text-stone-100 focus:outline-none focus:border-amber-500/60"
+                    />
+                    <button
+                      type="button"
+                      disabled={isSavingItem || !addEntity}
+                      onClick={() => void handleSaveItemQuantity(addEntity, Number(addQty) || 0)}
+                      className="h-8 px-3 rounded-lg bg-amber-500 hover:bg-amber-400 text-stone-950 text-xs font-bold cursor-pointer disabled:opacity-50"
+                    >
+                      {isSavingItem ? 'Saving...' : 'Set'}
+                    </button>
+                  </div>
+                )}
+              </div>
+            )}
+
             {filteredItems.length === 0 ? (
               <div className="p-8 rounded-xl bg-stone-900/60 border border-stone-800 text-center space-y-1.5">
                 <Package className="w-7 h-7 text-stone-500 mx-auto" />
@@ -588,15 +696,73 @@ export const AirbaseWarehouseDrawer: React.FC<AirbaseWarehouseDrawerProps> = ({
                         </div>
                       </div>
 
-                      <span
-                        className={`px-2.5 py-1 rounded-lg border font-mono font-bold text-xs tabular-nums shrink-0 ${
-                          isLowStock
-                            ? 'bg-amber-500/15 border-amber-500/40 text-amber-300'
-                            : 'bg-emerald-500/15 border-emerald-500/35 text-emerald-300'
-                        }`}
-                      >
-                        {item.quantity.toLocaleString()}
-                      </span>
+                      {canManageWarehouse && editingEntity === item.dcs_entity ? (
+                        <div className="flex items-center gap-1.5 shrink-0">
+                          <input
+                            type="number"
+                            min={0}
+                            max={1000000}
+                            value={editQty}
+                            onChange={(e) => setEditQty(e.target.value)}
+                            onKeyDown={(e) => {
+                              if (e.key === 'Enter') {
+                                void handleSaveItemQuantity(item.dcs_entity, Number(editQty) || 0);
+                              } else if (e.key === 'Escape') {
+                                setEditingEntity(null);
+                              }
+                            }}
+                            className="w-20 h-7 px-2 rounded-lg bg-stone-950 border border-amber-500/60 font-mono text-xs text-stone-100 focus:outline-none"
+                            autoFocus
+                          />
+                          <button
+                            type="button"
+                            disabled={isSavingItem}
+                            onClick={() => void handleSaveItemQuantity(item.dcs_entity, Number(editQty) || 0)}
+                            className="h-7 px-2 rounded-lg bg-amber-500 hover:bg-amber-400 text-stone-950 text-[11px] font-bold cursor-pointer disabled:opacity-50"
+                          >
+                            Save
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => setEditingEntity(null)}
+                            className="p-1 rounded-lg bg-stone-800 hover:bg-stone-700 text-stone-300 cursor-pointer"
+                            title="Cancel"
+                          >
+                            <X className="w-3.5 h-3.5" />
+                          </button>
+                        </div>
+                      ) : (
+                        <div className="flex items-center gap-1.5 shrink-0">
+                          <button
+                            type="button"
+                            disabled={!canManageWarehouse}
+                            onClick={() => {
+                              if (!canManageWarehouse) return;
+                              setEditingEntity(item.dcs_entity);
+                              setEditQty(String(item.quantity));
+                            }}
+                            title={canManageWarehouse ? 'Click to edit quantity' : undefined}
+                            className={`px-2.5 py-1 rounded-lg border font-mono font-bold text-xs tabular-nums shrink-0 ${
+                              isLowStock
+                                ? 'bg-amber-500/15 border-amber-500/40 text-amber-300'
+                                : 'bg-emerald-500/15 border-emerald-500/35 text-emerald-300'
+                            } ${canManageWarehouse ? 'cursor-pointer hover:border-amber-400' : 'cursor-default'}`}
+                          >
+                            {item.quantity.toLocaleString()}
+                          </button>
+                          {canManageWarehouse && (
+                            <button
+                              type="button"
+                              disabled={isSavingItem}
+                              onClick={() => void handleSaveItemQuantity(item.dcs_entity, 0)}
+                              title="Set quantity to 0 (remove)"
+                              className="p-1.5 rounded-lg bg-stone-950 hover:bg-rose-500/20 border border-stone-800 hover:border-rose-500/40 text-stone-500 hover:text-rose-300 cursor-pointer disabled:opacity-50"
+                            >
+                              <Trash className="w-3.5 h-3.5" />
+                            </button>
+                          )}
+                        </div>
+                      )}
                     </div>
                   );
                 })}

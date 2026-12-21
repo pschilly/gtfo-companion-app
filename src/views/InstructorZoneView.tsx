@@ -35,6 +35,10 @@ import {
   InstructorStudentNotesModal,
   InstructorStudentNotesTarget,
 } from '../components/InstructorStudentNotesModal';
+import {
+  QuickIssueMemberTarget,
+  QuickIssueQualificationModal,
+} from '../components/QuickIssueQualificationModal';
 import { PageHeader } from '../components/PageHeader';
 import { ShareLinkButton } from '../components/ShareLinkButton';
 import { STATIC_CONFIG } from '../config/constants';
@@ -175,6 +179,7 @@ export const InstructorZoneView: React.FC = () => {
   const [editingWipNote, setEditingWipNote] = useState('');
   const [savingWipStudentId, setSavingWipStudentId] = useState<number | null>(null);
   const [notesTarget, setNotesTarget] = useState<InstructorStudentNotesTarget | null>(null);
+  const [issueQualTarget, setIssueQualTarget] = useState<QuickIssueMemberTarget | null>(null);
   const [actionError, setActionError] = useState<string | null>(null);
   const [isLoading, setIsLoading] = useState(true);
   const [isRefreshing, setIsRefreshing] = useState(false);
@@ -627,7 +632,9 @@ export const InstructorZoneView: React.FC = () => {
   const summary = report?.summary;
 
   const renderStudentActions = (student: InstructorZoneTraineeBase) => {
-    if (viewerUserId !== null && student.id === viewerUserId) {
+    const isSelf = viewerUserId !== null && student.id === viewerUserId;
+    const isCouncilOrAdmin = Boolean(permissions?.crud?.member_notes?.can_view_admin_notes);
+    if (isSelf && !isCouncilOrAdmin) {
       return null;
     }
 
@@ -637,6 +644,21 @@ export const InstructorZoneView: React.FC = () => {
 
     return (
       <div className="inline-flex items-center gap-1.5 shrink-0">
+        <button
+          type="button"
+          onClick={() =>
+            setIssueQualTarget({
+              id: student.id,
+              callsign: student.callsign,
+            })
+          }
+          title="Issue a qualification & attach evaluation"
+          className="px-2.5 py-1 rounded-lg bg-sky-500/15 hover:bg-sky-500/25 border border-sky-500/40 text-sky-300 text-[11px] font-semibold inline-flex items-center gap-1 transition-colors cursor-pointer"
+        >
+          <GraduationCap className="w-3.5 h-3.5" weight="duotone" />
+          <span>Issue</span>
+        </button>
+
         <button
           type="button"
           onClick={() =>
@@ -1763,6 +1785,13 @@ export const InstructorZoneView: React.FC = () => {
         onClose={() => setNotesTarget(null)}
         onOpenProfile={openRosterMember}
         onNotesCountChanged={handleNotesCountChanged}
+      />
+
+      <QuickIssueQualificationModal
+        isOpen={Boolean(issueQualTarget)}
+        preselectedMember={issueQualTarget}
+        onClose={() => setIssueQualTarget(null)}
+        onIssued={() => void loadReport()}
       />
     </div>
   );

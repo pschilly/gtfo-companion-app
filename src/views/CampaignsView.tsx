@@ -70,6 +70,7 @@ export const CampaignsView: React.FC = () => {
   }, [activeCampaigns, selectedCampaignId]);
 
   const [isCampaignMenuOpen, setIsCampaignMenuOpen] = useState(false);
+  const [mapRefreshSignal, setMapRefreshSignal] = useState(0);
   const campaignMenuRef = useRef<HTMLDivElement | null>(null);
   const canViewCampaignMap = canViewSection('campaign_map');
 
@@ -490,8 +491,18 @@ export const CampaignsView: React.FC = () => {
 
             <button
               type="button"
-              onClick={() => refreshCampaigns()}
+              onClick={() => {
+                void refreshCampaigns();
+                if (activeCampaignSubTab === 'map') {
+                  setMapRefreshSignal((n) => n + 1);
+                }
+              }}
               disabled={isLoadingCampaigns}
+              title={
+                activeCampaignSubTab === 'map'
+                  ? 'Refresh campaigns and force-refresh cached map assets'
+                  : 'Refresh campaigns'
+              }
               className="h-10 px-3 rounded-xl bg-stone-950 hover:bg-stone-800 border border-stone-800 hover:border-amber-500/40 text-stone-300 hover:text-amber-300 text-xs font-medium flex items-center gap-1.5 transition-all disabled:opacity-60 cursor-pointer"
             >
               <ArrowsClockwise
@@ -712,6 +723,7 @@ export const CampaignsView: React.FC = () => {
                     setSelectedCampaignMissionSection(returnSection || 'overview');
                   }
                 }}
+                refreshSignal={mapRefreshSignal}
               />
             )}
             {activeCampaignSubTab === 'lore' && (

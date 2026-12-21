@@ -25,6 +25,7 @@ export interface ApproveMemberNotePayload {
   title?: string | null;
   body?: string;
   is_pinned?: boolean;
+  xp_bonus?: number;
 }
 
 export interface MemberNoteMutationResponse {
@@ -184,6 +185,71 @@ export async function deleteMemberNote(
   const cleanBase = normalizeCompanionBaseUrl(baseUrl);
   return await sendPortalApiRequest<{ success: boolean }>(
     `${cleanBase}/member-notes/${noteId}`,
+    'DELETE',
+    undefined,
+    token
+  );
+}
+
+export async function purgeMemberNote(
+  baseUrl: string,
+  noteId: number,
+  token?: string
+): Promise<{ success: boolean; purged_id: number }> {
+  const cleanBase = normalizeCompanionBaseUrl(baseUrl);
+  return await sendPortalApiRequest<{ success: boolean; purged_id: number }>(
+    `${cleanBase}/member-notes/${noteId}/purge`,
+    'DELETE',
+    undefined,
+    token
+  );
+}
+
+export interface MentionableStaffItem {
+  id: number;
+  name: string;
+  callsign: string;
+  rank?: string | null;
+  role_label: string;
+}
+
+export async function fetchMentionableStaff(
+  baseUrl: string,
+  token?: string
+): Promise<MentionableStaffItem[]> {
+  const cleanBase = normalizeCompanionBaseUrl(baseUrl);
+  const res = await sendPortalApiRequest<{ success: boolean; staff: MentionableStaffItem[] }>(
+    `${cleanBase}/member-notes/mentionable-staff`,
+    'GET',
+    undefined,
+    token
+  );
+  return res.staff || [];
+}
+
+export async function createMemberNoteComment(
+  baseUrl: string,
+  noteId: number,
+  payload: { body: string; mentioned_user_ids: number[] },
+  token?: string
+): Promise<{ success: boolean; comment: import('../types').MemberNoteComment }> {
+  const cleanBase = normalizeCompanionBaseUrl(baseUrl);
+  return await sendPortalApiRequest(
+    `${cleanBase}/member-notes/${noteId}/comments`,
+    'POST',
+    payload,
+    token
+  );
+}
+
+export async function deleteMemberNoteComment(
+  baseUrl: string,
+  commentId: number,
+  token?: string
+): Promise<{ success: boolean; deleted_id: number }> {
+  const cleanBase = normalizeCompanionBaseUrl(baseUrl);
+  return await sendPortalApiRequest(
+    `${cleanBase}/member-note-comments/${commentId}`,
     'DELETE',
     undefined,
     token

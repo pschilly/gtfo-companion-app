@@ -710,17 +710,6 @@ export const CampaignMapLayerControls: React.FC<CampaignMapLayerControlsProps> =
           </div>
         )}
       </div>
-
-      {/* Manual Refresh */}
-      <button
-        type="button"
-        onClick={onManualRefresh}
-        disabled={isLoading}
-        title="Refresh Map Data"
-        className="p-2 rounded-lg bg-stone-900/90 hover:bg-stone-800 border border-stone-700/80 text-stone-300 hover:text-amber-300 shadow-xl backdrop-blur-md cursor-pointer"
-      >
-        <ArrowsClockwise className={`w-3.5 h-3.5 ${isLoading ? 'animate-spin' : ''}`} />
-      </button>
     </div>
   );
 };

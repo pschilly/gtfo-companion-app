@@ -19,9 +19,15 @@ import {
   WarningCircle,
   X,
 } from '@phosphor-icons/react';
+import { EvaluationFormBuilder } from '../../components/EvaluationFormBuilder';
 import { FloatingModalWindow } from '../../components/FloatingModalWindow';
 import { STATIC_CONFIG } from '../../config/constants';
 import { useApp } from '../../context/AppContext';
+import { createMemberNote } from '../../services/memberNotesService';
+import {
+  EvaluationTemplateMetric,
+  fetchQualificationsFull,
+} from '../../services/qualificationService';
 import {
   addMemberServiceRecord,
   adjustMemberXp,
@@ -45,6 +51,7 @@ import {
   AdminMemberOptions,
   AdminMemberRecord,
   AdminMemberUpdatePayload,
+  QualificationCourse,
   QualifiedAirframe,
   RosterManagementOptions,
   RosterMemberDetail,
@@ -167,6 +174,10 @@ export const MemberManagementControls: React.FC<MemberManagementControlsProps> =
   const [certCompletedAt, setCertCompletedAt] = useState(todayIsoDate);
   const [certIssuedAt, setCertIssuedAt] = useState(todayIsoDate);
   const [certFilterText, setCertFilterText] = useState('');
+  const [certEvalTitle, setCertEvalTitle] = useState('');
+  const [certEvalMarkdown, setCertEvalMarkdown] = useState('');
+  const [evalQualifications, setEvalQualifications] = useState<QualificationCourse[]>([]);
+  const [defaultEvalTemplate, setDefaultEvalTemplate] = useState<EvaluationTemplateMetric[]>([]);
 
   // Add Service Record state
   const [srType, setSrType] = useState('note');
@@ -184,6 +195,16 @@ export const MemberManagementControls: React.FC<MemberManagementControlsProps> =
   const [confirmRemoveAirframeId, setConfirmRemoveAirframeId] = useState<number | null>(null);
 
   const effectiveModal = externalModal ?? activeModal;
+
+  useEffect(() => {
+    if (effectiveModal !== 'certificate' || evalQualifications.length > 0) return;
+    fetchQualificationsFull(baseUrl, userSession?.accessToken)
+      .then((res) => {
+        setEvalQualifications(res.qualifications || []);
+        setDefaultEvalTemplate(res.default_evaluation_template || []);
+      })
+      .catch(() => {});
+  }, [effectiveModal, evalQualifications.length, baseUrl, userSession?.accessToken]);
 
   const hasAnyAction = Boolean(
     permissions.can_update_group ||
@@ -973,6 +994,27 @@ export const MemberManagementControls: React.FC<MemberManagementControlsProps> =
                         </button>
                       </div>
                     </div>
+
+                    {selectedCertificateId && (
+                      <div className="pt-2 border-t border-stone-800 space-y-2.5">
+                        <div className="text-xs text-sky-300 font-semibold flex items-center gap-1.5">
+                          <span>Qualification Evaluation</span>
+                          <span className="text-rose-400">*</span>
+                          <span className="text-[11px] font-normal text-stone-400">
+                            (Required — attached to member&apos;s Staff Notes)
+                          </span>
+                        </div>
+                        <EvaluationFormBuilder
+                          qualifications={evalQualifications}
+                          defaultTemplate={defaultEvalTemplate}
+                          lockedQualificationId={selectedCertificateId}
+                          lockedOutcome="Pass"
+                          studentCallsign={member.callsign}
+                          onChangeMarkdown={setCertEvalMarkdown}
+                          onChangeSuggestedTitle={setCertEvalTitle}
+                        />
+                      </div>
+                    )}
                   </div>
                 )}
 
@@ -1145,6 +1187,27 @@ export const MemberManagementControls: React.FC<MemberManagementControlsProps> =
                         </button>
                       </div>
                     </div>
+
+                    {selectedCertificateId && (
+                      <div className="pt-2 border-t border-stone-800 space-y-2.5">
+                        <div className="text-xs text-sky-300 font-semibold flex items-center gap-1.5">
+                          <span>Qualification Evaluation</span>
+                          <span className="text-rose-400">*</span>
+                          <span className="text-[11px] font-normal text-stone-400">
+                            (Required — attached to member&apos;s Staff Notes)
+                          </span>
+                        </div>
+                        <EvaluationFormBuilder
+                          qualifications={evalQualifications}
+                          defaultTemplate={defaultEvalTemplate}
+                          lockedQualificationId={selectedCertificateId}
+                          lockedOutcome="Pass"
+                          studentCallsign={member.callsign}
+                          onChangeMarkdown={setCertEvalMarkdown}
+                          onChangeSuggestedTitle={setCertEvalTitle}
+                        />
+                      </div>
+                    )}
                   </div>
                 )}
 
@@ -1824,6 +1887,27 @@ export const MemberManagementControls: React.FC<MemberManagementControlsProps> =
                         />
                       </div>
                     </div>
+
+                    {selectedCertificateId && (
+                      <div className="pt-2 border-t border-stone-800 space-y-2.5">
+                        <div className="text-xs text-sky-300 font-semibold flex items-center gap-1.5">
+                          <span>Qualification Evaluation</span>
+                          <span className="text-rose-400">*</span>
+                          <span className="text-[11px] font-normal text-stone-400">
+                            (Required — attached to member&apos;s Staff Notes)
+                          </span>
+                        </div>
+                        <EvaluationFormBuilder
+                          qualifications={evalQualifications}
+                          defaultTemplate={defaultEvalTemplate}
+                          lockedQualificationId={selectedCertificateId}
+                          lockedOutcome="Pass"
+                          studentCallsign={member.callsign}
+                          onChangeMarkdown={setCertEvalMarkdown}
+                          onChangeSuggestedTitle={setCertEvalTitle}
+                        />
+                      </div>
+                    )}
                   </div>
                 )}
 
@@ -2038,11 +2122,11 @@ export const MemberManagementControls: React.FC<MemberManagementControlsProps> =
                 {effectiveModal === 'certificate' && (
                   <button
                     type="button"
-                    disabled={isSubmitting || !selectedCertificateId}
+                    disabled={isSubmitting || !selectedCertificateId || certEvalMarkdown.trim().length < 3}
                     onClick={() =>
                       void runAction(
-                        () =>
-                          issueMemberCertificate(
+                        async () => {
+                          const res = await issueMemberCertificate(
                             baseUrl,
                             member.id,
                             {
@@ -2052,7 +2136,22 @@ export const MemberManagementControls: React.FC<MemberManagementControlsProps> =
                               issued_at: certIssuedAt || undefined,
                             },
                             userSession?.accessToken
-                          ),
+                          );
+
+                          await createMemberNote(
+                            baseUrl,
+                            member.id,
+                            {
+                              category: 'instructor',
+                              title: certEvalTitle.trim() || 'Qualification Evaluation',
+                              body: certEvalMarkdown.trim(),
+                              is_pinned: false,
+                            },
+                            userSession?.accessToken
+                          );
+
+                          return res;
+                        },
                         true
                       )
                     }
