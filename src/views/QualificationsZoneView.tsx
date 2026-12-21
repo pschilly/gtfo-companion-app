@@ -662,7 +662,7 @@ export const QualificationsZoneView: React.FC = () => {
           </h3>
           <p className="text-xs text-stone-500 max-w-md mx-auto">
             {activeTab === 'tracked'
-              ? 'Click "Pin to In Training" on any qualification from the course catalog to track courses you are preparing for (without marking them qualified).'
+              ? 'Click "Sign up for training" on any qualification from the course catalog to track courses you are preparing for (without marking them qualified).'
               : 'Try clearing your search query or adjusting your filters.'}
           </p>
           {activeTab === 'tracked' && (
@@ -773,6 +773,12 @@ export const QualificationsZoneView: React.FC = () => {
                         <span className="text-stone-500 tabular-nums">
                           {course.requirements.length} Syllabus Modules
                         </span>
+                        {canManageQualifications &&
+                          (course.inTrainingDiscordRole || course.in_training_discord_role) && (
+                            <span className="px-2 py-0.5 rounded bg-sky-500/10 border border-sky-500/30 font-mono text-[11px] text-sky-300">
+                              Training Role: {course.inTrainingDiscordRole || course.in_training_discord_role}
+                            </span>
+                          )}
                       </div>
                     </div>
                   </div>
@@ -842,7 +848,7 @@ export const QualificationsZoneView: React.FC = () => {
                             <span>
                               {togglingCourseId === course.id
                                 ? 'Updating...'
-                                : 'Pin to In Training'}
+                                : 'Sign up for training'}
                             </span>
                           </>
                         )}

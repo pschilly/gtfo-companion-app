@@ -574,7 +574,7 @@ export const QualificationsView: React.FC = () => {
                 No Qualifications Pinned or In Training
               </h3>
               <p className="text-xs text-stone-400 max-w-md mx-auto">
-                Pin a qualification in the Qualifications Zone to track syllabus hops you are practicing before your checkride.
+                Sign up for training on a qualification in the Qualifications Zone to track syllabus hops you are practicing before your checkride.
               </p>
             </div>
             <div>

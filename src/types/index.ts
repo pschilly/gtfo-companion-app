@@ -1601,6 +1601,8 @@ export interface QualificationCourse {
   airframes?: string[];
   awardsCampaignAirframe?: boolean;
   awardedRole?: string | null;
+  inTrainingDiscordRole?: string | null;
+  in_training_discord_role?: string | null;
   xpValue: number;
   requirements: CertificateRequirement[];
   evaluationTemplate?: Array<{

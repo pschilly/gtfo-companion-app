@@ -36,6 +36,8 @@ export const QualificationCrudModal: React.FC<QualificationCrudModalProps> = ({
   const [airframeIds, setAirframeIds] = useState<number[]>([]);
   const [awardsCampaignAirframe, setAwardsCampaignAirframe] = useState(false);
   const [awardedRole, setAwardedRole] = useState<'pilot' | 'crew' | 'both'>('pilot');
+  const [inTrainingDiscordRole, setInTrainingDiscordRole] = useState('');
+  const [localValidationError, setLocalValidationError] = useState<string | null>(null);
   const [description, setDescription] = useState('');
   const [requirements, setRequirements] = useState<Array<{ skill: string; benchmarks: string }>>([
     { skill: '', benchmarks: '' },
@@ -81,6 +83,10 @@ export const QualificationCrudModal: React.FC<QualificationCrudModalProps> = ({
           ? editingCourse.awardedRole
           : 'pilot'
       );
+      setInTrainingDiscordRole(
+        editingCourse.inTrainingDiscordRole || editingCourse.in_training_discord_role || ''
+      );
+      setLocalValidationError(null);
       setDescription(htmlToSimpleMarkdown(editingCourse.description));
       setRequirements(
         editingCourse.requirements && editingCourse.requirements.length > 0
@@ -109,6 +115,8 @@ export const QualificationCrudModal: React.FC<QualificationCrudModalProps> = ({
       setAirframeIds(firstId ? [firstId] : []);
       setAwardsCampaignAirframe(false);
       setAwardedRole('pilot');
+      setInTrainingDiscordRole('');
+      setLocalValidationError(null);
       setDescription('');
       setRequirements([{ skill: '', benchmarks: '' }]);
       setEvaluationTemplate([]);
@@ -143,6 +151,13 @@ export const QualificationCrudModal: React.FC<QualificationCrudModalProps> = ({
     const parsedPrimary = trackKind === 'airframe' ? Number(airframeId) : null;
     if (trackKind === 'airframe' && !parsedPrimary) return;
 
+    const trimmedRole = inTrainingDiscordRole.trim();
+    if (trimmedRole && !/^\d+$/.test(trimmedRole)) {
+      setLocalValidationError('In Training Discord Role ID must be a numeric Discord snowflake ID.');
+      return;
+    }
+    setLocalValidationError(null);
+
     await onSubmit({
       code: code.trim(),
       name: name.trim(),
@@ -160,6 +175,7 @@ export const QualificationCrudModal: React.FC<QualificationCrudModalProps> = ({
           : [],
       awards_campaign_airframe: trackKind === 'airframe' && awardsCampaignAirframe,
       awarded_role: trackKind === 'airframe' && awardsCampaignAirframe ? awardedRole : null,
+      in_training_discord_role: trimmedRole || null,
       requirements: cleanedReqs,
       evaluation_template: evaluationTemplate
         .map((m, idx) => ({
@@ -192,9 +208,9 @@ export const QualificationCrudModal: React.FC<QualificationCrudModalProps> = ({
       }
     >
       <div className="flex-1 overflow-y-auto p-5 space-y-4">
-          {errorMsg && (
+          {(localValidationError || errorMsg) && (
             <div className="p-3 rounded-xl bg-red-500/10 border border-red-500/30 text-xs text-red-200">
-              {errorMsg}
+              {localValidationError || errorMsg}
             </div>
           )}
 
@@ -311,6 +327,31 @@ export const QualificationCrudModal: React.FC<QualificationCrudModalProps> = ({
                 className="w-full h-9 px-3 rounded-xl bg-stone-950 border border-stone-800 text-xs text-stone-100 focus:outline-none focus:border-amber-500/50"
               />
             </div>
+          </div>
+
+          <div className="space-y-1">
+            <label className="block text-[11px] font-semibold uppercase tracking-wider text-stone-400">
+              In Training Discord Role ID (Optional)
+            </label>
+            <input
+              type="text"
+              inputMode="numeric"
+              value={inTrainingDiscordRole}
+              onChange={(e) => {
+                setInTrainingDiscordRole(e.target.value);
+                if (localValidationError) setLocalValidationError(null);
+              }}
+              placeholder="e.g. 1336434289134276708"
+              className="w-full h-9 px-3 rounded-xl bg-stone-950 border border-stone-800 text-xs text-stone-100 font-mono focus:outline-none focus:border-sky-500/50"
+            />
+            <p className="text-[11px] text-stone-400">
+              Added on Discord when a user signs up for training, and removed once they leave training or earn this qualification.
+              {/^\d+$/.test(inTrainingDiscordRole.trim()) && (
+                <span className="ml-2 font-mono text-sky-300">
+                  Mention token: &lt;@&amp;{inTrainingDiscordRole.trim()}&gt;
+                </span>
+              )}
+            </p>
           </div>
 
           {trackKind === 'airframe' && airframeOptions.length > 0 && (

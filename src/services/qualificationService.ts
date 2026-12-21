@@ -38,6 +38,7 @@ export interface QualificationMutationPayload {
   airframe_ids?: number[];
   awards_campaign_airframe: boolean;
   awarded_role?: 'pilot' | 'crew' | 'both' | null;
+  in_training_discord_role?: string | null;
   sort_order?: number;
   requirements: Array<{ skill: string; benchmarks: string }>;
   evaluation_template?: EvaluationTemplateMetric[] | null;

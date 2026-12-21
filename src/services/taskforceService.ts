@@ -356,6 +356,10 @@ export async function fetchQualificationsCatalog(
         airframeAbbreviation: q.airframeAbbreviation ? String(q.airframeAbbreviation) : null,
         airframes: Array.isArray(q.airframes) ? q.airframes.map(String) : [],
         awardedRole: q.awardedRole ? String(q.awardedRole) : null,
+        inTrainingDiscordRole:
+          q.inTrainingDiscordRole || q.in_training_discord_role
+            ? String(q.inTrainingDiscordRole || q.in_training_discord_role)
+            : null,
         xpValue: Number(q.xpValue || q.xp_value || 0),
         requirements: Array.isArray(q.requirements)
           ? q.requirements.map((r: Record<string, unknown>) => ({
