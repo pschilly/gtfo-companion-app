@@ -1,4 +1,5 @@
 import React from 'react';
+import { sanitizeCssColor, sanitizeRichHtml } from '../../../utils/sanitizeHtml';
 import {
   AirplaneLanding,
   AirplaneTakeoff,
@@ -63,16 +64,17 @@ export const MapLegendModal: React.FC<MapLegendModalProps> = ({
             </p>
             <div className="space-y-1.5">
               {mapData.taskings.map((task) => {
-                const hex = task.color_hex || '#ef4444';
+                const hex = sanitizeCssColor(task.color_hex, '#ef4444');
                 return (
                   <div key={task.id} className="flex items-center gap-2">
                     <div
                       className="shrink-0 bg-stone-700/50 rounded-full w-7 h-7 flex items-center justify-center border-2 shadow"
                       style={{ borderColor: hex }}
                       dangerouslySetInnerHTML={{
-                        __html:
+                        __html: sanitizeRichHtml(
                           task.icon_html ||
-                          `<span style="color:${hex};font-weight:bold;font-size:11px;">★</span>`,
+                            `<span style="color:${hex};font-weight:bold;font-size:11px;">★</span>`
+                        ),
                       }}
                     />
                     <div className="flex-1 min-w-0">
@@ -176,9 +178,10 @@ export const MapLegendModal: React.FC<MapLegendModalProps> = ({
                         <div
                           className="shrink-0 w-6 h-6 flex items-center justify-center"
                           dangerouslySetInnerHTML={{
-                            __html:
+                            __html: sanitizeRichHtml(
                               t.icon ||
-                              '<span class="w-4 h-4 rounded-full bg-red-500 inline-block"></span>',
+                                '<span class="w-4 h-4 rounded-full bg-red-500 inline-block"></span>'
+                            ),
                           }}
                         />
                         <span className="font-semibold text-xs text-stone-100">{t.label}</span>
@@ -211,9 +214,10 @@ export const MapLegendModal: React.FC<MapLegendModalProps> = ({
                   <div
                     className="shrink-0 w-6 h-6 flex items-center justify-center"
                     dangerouslySetInnerHTML={{
-                      __html:
+                      __html: sanitizeRichHtml(
                         asset.icon ||
-                        '<span class="w-4 h-4 rounded-full bg-sky-500 inline-block"></span>',
+                          '<span class="w-4 h-4 rounded-full bg-sky-500 inline-block"></span>'
+                      ),
                     }}
                   />
                   <span className="font-semibold text-xs text-stone-100">{asset.label}</span>

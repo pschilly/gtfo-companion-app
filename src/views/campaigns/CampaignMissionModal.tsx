@@ -1,4 +1,5 @@
 import React, { useEffect, useMemo, useState } from 'react';
+import { sanitizeRichHtml } from '../../utils/sanitizeHtml';
 import { createPortal } from 'react-dom';
 import {
   AirplaneTakeoff,
@@ -1509,7 +1510,7 @@ export const CampaignMissionModal: React.FC<CampaignMissionModalProps> = ({
                     ) : mission.descriptionHtml ? (
                       <div
                         className={`${TACTICAL_PROSE_CLASSES} sm:text-sm [&_p]:mb-2 [&_strong]:text-amber-300`}
-                        dangerouslySetInnerHTML={{ __html: normalizeTacticalHtml(mission.descriptionHtml) }}
+                        dangerouslySetInnerHTML={{ __html: sanitizeRichHtml(normalizeTacticalHtml(mission.descriptionHtml)) }}
                       />
                     ) : (
                       <p className="text-xs text-stone-500 italic">
@@ -1610,7 +1611,7 @@ export const CampaignMissionModal: React.FC<CampaignMissionModalProps> = ({
                             ) : html ? (
                               <div
                                 className={`${TACTICAL_PROSE_CLASSES} sm:text-sm [&_p]:mb-2`}
-                                dangerouslySetInnerHTML={{ __html: normalizeTacticalHtml(html) }}
+                                dangerouslySetInnerHTML={{ __html: sanitizeRichHtml(normalizeTacticalHtml(html)) }}
                               />
                             ) : (
                               <p className="text-xs text-stone-500 italic">
@@ -2634,7 +2635,7 @@ export const CampaignMissionModal: React.FC<CampaignMissionModalProps> = ({
                             <div className="bg-stone-900/70 px-4 py-3 rounded-xl border border-stone-800/80 overflow-hidden">
                               <div
                                 className={TACTICAL_PROSE_CLASSES}
-                                dangerouslySetInnerHTML={{ __html: normalizeTacticalHtml(sortie.notesHtml) }}
+                                dangerouslySetInnerHTML={{ __html: sanitizeRichHtml(normalizeTacticalHtml(sortie.notesHtml)) }}
                               />
                             </div>
                           ) : sortie.notes ? (
@@ -2911,7 +2912,7 @@ export const CampaignMissionModal: React.FC<CampaignMissionModalProps> = ({
                                   {sortie.ourLossesHtml ? (
                                     <div
                                       className={`${TACTICAL_PROSE_CLASSES} text-rose-200`}
-                                      dangerouslySetInnerHTML={{ __html: sortie.ourLossesHtml }}
+                                      dangerouslySetInnerHTML={{ __html: sanitizeRichHtml(sortie.ourLossesHtml) }}
                                     />
                                   ) : (
                                     <p className="text-xs text-rose-200 whitespace-pre-line leading-relaxed">
@@ -2929,7 +2930,7 @@ export const CampaignMissionModal: React.FC<CampaignMissionModalProps> = ({
                                   {sortie.enemyLossesHtml ? (
                                     <div
                                       className={`${TACTICAL_PROSE_CLASSES} text-emerald-200`}
-                                      dangerouslySetInnerHTML={{ __html: sortie.enemyLossesHtml }}
+                                      dangerouslySetInnerHTML={{ __html: sanitizeRichHtml(sortie.enemyLossesHtml) }}
                                     />
                                   ) : (
                                     <p className="text-xs text-emerald-200 whitespace-pre-line leading-relaxed">
@@ -2950,7 +2951,7 @@ export const CampaignMissionModal: React.FC<CampaignMissionModalProps> = ({
                               {sortie.aarNotesHtml ? (
                                 <div
                                   className={`${TACTICAL_PROSE_CLASSES} sm:text-sm`}
-                                  dangerouslySetInnerHTML={{ __html: sortie.aarNotesHtml }}
+                                  dangerouslySetInnerHTML={{ __html: sanitizeRichHtml(sortie.aarNotesHtml) }}
                                 />
                               ) : (
                                 <p className="text-xs sm:text-sm text-stone-300 whitespace-pre-line leading-relaxed">

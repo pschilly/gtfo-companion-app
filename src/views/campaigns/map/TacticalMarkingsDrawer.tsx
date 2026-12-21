@@ -1,4 +1,5 @@
 import React, { useEffect, useMemo, useState } from 'react';
+import { sanitizeSvgMarkup } from '../../../utils/sanitizeHtml';
 import {
   ArrowsOutCardinal,
   Check,
@@ -920,7 +921,7 @@ export const TacticalMarkingsDrawer: React.FC<TacticalMarkingsDrawerProps> = ({
                     <div
                       className="w-7 h-7 flex items-center justify-center group-hover:scale-110 transition-transform [&>svg]:w-full [&>svg]:h-full [&>svg]:max-w-full [&>svg]:max-h-full"
                       style={{ color: activeColor || ic.defaultColor || '#f59e0b' }}
-                      dangerouslySetInnerHTML={{ __html: ic.svg }}
+                      dangerouslySetInnerHTML={{ __html: sanitizeSvgMarkup(ic.svg) }}
                     />
                     <span className="text-[11px] font-semibold text-stone-300 text-center leading-tight truncate max-w-full px-0.5">
                       {ic.label}
@@ -1101,7 +1102,7 @@ export const TacticalMarkingsDrawer: React.FC<TacticalMarkingsDrawerProps> = ({
                     >
                       <div
                         className="w-5 h-5 flex items-center justify-center text-amber-400 [&>svg]:w-full [&>svg]:h-full"
-                        dangerouslySetInnerHTML={{ __html: ic.svg }}
+                        dangerouslySetInnerHTML={{ __html: sanitizeSvgMarkup(ic.svg) }}
                       />
                       <span className="text-[11px] truncate w-full text-center text-stone-400 mt-0.5">
                         {ic.label}

@@ -1,6 +1,7 @@
 import * as pdfjsLib from 'pdfjs-dist';
 import pdfjsWorker from 'pdfjs-dist/build/pdf.worker.min.mjs?url';
 import { invoke } from '@tauri-apps/api/core';
+import { isTrustedPortalAuthUrl } from '../utils/sanitizeHtml';
 import { FlightPlanDetail, FlightPlanSummary } from '../types';
 import {
   appendPdfThemeParam,
@@ -223,7 +224,7 @@ export async function fetchPdfBytes(pdfUrl: string, token?: string): Promise<Uin
     Accept: 'application/pdf, application/octet-stream, */*',
   };
   const effectiveToken = resolveBrowserAuthToken(token);
-  if (effectiveToken) {
+  if (effectiveToken && isTrustedPortalAuthUrl(pdfUrl)) {
     headers['Authorization'] = `Bearer ${effectiveToken}`;
   }
 

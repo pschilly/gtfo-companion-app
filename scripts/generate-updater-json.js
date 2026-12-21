@@ -1,10 +1,11 @@
 import fs from 'node:fs';
 import path from 'node:path';
-import { execSync } from 'node:child_process';
+import { execFileSync } from 'node:child_process';
 
 const projectRoot = process.cwd();
 const nsisDir = path.join(projectRoot, 'src-tauri', 'target', 'release', 'bundle', 'nsis');
 const pkgPath = path.join(projectRoot, 'package.json');
+const tauriConfPath = path.join(projectRoot, 'src-tauri', 'tauri.conf.json');
 const outputPath = path.join(projectRoot, 'src-tauri', 'target', 'release', 'latest.json');
 
 function compareSemver(a, b) {
@@ -29,32 +30,47 @@ function compareSemver(a, b) {
 
 try {
   if (!fs.existsSync(nsisDir)) {
-    console.log('[updater-json] No nsis bundle directory found, skipping.');
-    process.exit(0);
+    console.error('[updater-json] ERROR: No nsis bundle directory found.');
+    process.exit(1);
   }
 
-  const files = fs.readdirSync(nsisDir);
-  const sigFile = files.find((f) => f.endsWith('.sig'));
-
-  if (!sigFile) {
-    console.log('[updater-json] No .sig signature file found in bundle/nsis, skipping.');
-    process.exit(0);
-  }
-
-  const sigContent = fs.readFileSync(path.join(nsisDir, sigFile), 'utf8').trim();
-  const rawInstallerFile = sigFile.replace(/\.sig$/, '');
-  // GitHub Releases action sanitizes spaces to dots in asset filenames
-  const gitHubReleaseFile = rawInstallerFile.replace(/\s+/g, '.');
-
-  let version = '0.0.6';
+  let version = '';
   let pkgUpdatePolicy = {};
+  if (fs.existsSync(tauriConfPath)) {
+    const tauriConf = JSON.parse(fs.readFileSync(tauriConfPath, 'utf8'));
+    version = String(tauriConf.version || '').trim();
+  }
   if (fs.existsSync(pkgPath)) {
     const pkg = JSON.parse(fs.readFileSync(pkgPath, 'utf8'));
-    version = pkg.version || version;
+    if (!version) {
+      version = String(pkg.version || '').trim();
+    }
     if (pkg.updatePolicy && typeof pkg.updatePolicy === 'object') {
       pkgUpdatePolicy = pkg.updatePolicy;
     }
   }
+  if (!version) {
+    console.error('[updater-json] ERROR: Could not determine release version from tauri.conf.json or package.json.');
+    process.exit(1);
+  }
+
+  const files = fs.readdirSync(nsisDir);
+  const expectedSigSuffix = `_${version}_x64-setup.exe.sig`;
+  const sigFile = files.find((f) => f.endsWith(expectedSigSuffix));
+
+  if (!sigFile) {
+    console.error(`[updater-json] ERROR: No signature file matching *${expectedSigSuffix} found in bundle/nsis.`);
+    process.exit(1);
+  }
+
+  const sigContent = fs.readFileSync(path.join(nsisDir, sigFile), 'utf8').trim();
+  if (!sigContent) {
+    console.error(`[updater-json] ERROR: Signature file ${sigFile} is empty.`);
+    process.exit(1);
+  }
+
+  const rawInstallerFile = sigFile.replace(/\.sig$/, '');
+  const gitHubReleaseFile = rawInstallerFile.replace(/\s+/g, '.');
 
   const envRequiredFlag = String(process.env.REQUIRED_UPDATE || '').trim().toLowerCase() === 'true';
   const rawMinRequired = envRequiredFlag
@@ -62,7 +78,7 @@ try {
     : String(process.env.MIN_REQUIRED_VERSION || pkgUpdatePolicy.minRequiredVersion || '').trim();
   const minRequiredVersion = rawMinRequired ? rawMinRequired.replace(/^v/i, '') : null;
   const isRequired = Boolean(
-    envRequiredFlag || (minRequiredVersion && compareSemver(version, minRequiredVersion) === 0)
+    envRequiredFlag || (minRequiredVersion && compareSemver(version, minRequiredVersion) <= 0)
   );
   const rawReason = String(process.env.REQUIRED_UPDATE_REASON || pkgUpdatePolicy.reason || '').trim();
   const requiredReason = rawReason || null;
@@ -70,7 +86,6 @@ try {
   const tag = process.env.GITHUB_REF_NAME || `v${version}`;
   const releaseTag = process.env.RELEASE_TAG || tag;
 
-  // Automatically determine release notes directly from CHANGELOG.md
   let notes = process.env.RELEASE_NOTES || '';
   if (!notes) {
     const changelogFile = path.join(projectRoot, 'CHANGELOG.md');
@@ -88,18 +103,22 @@ try {
 
   if (!notes) {
     try {
-      const allTags = execSync('git tag --sort=-creatordate', { encoding: 'utf8' })
+      const allTags = execFileSync('git', ['tag', '--sort=-creatordate'], { encoding: 'utf8' })
         .split('\n')
         .map((t) => t.trim())
         .filter(Boolean);
       const prevTag = allTags.find((t) => t !== tag);
       if (prevTag) {
-        const log = execSync(`git log ${prevTag}..HEAD --no-merges --pretty=format:"• %s"`, { encoding: 'utf8' }).trim();
+        const log = execFileSync('git', ['log', `${prevTag}..${tag}`, '--no-merges', '--pretty=format:- %s (%h)'], {
+          encoding: 'utf8',
+        }).trim();
         if (log) {
           notes = log;
         }
       } else {
-        const log = execSync('git log -n 5 --no-merges --pretty=format:"• %s"', { encoding: 'utf8' }).trim();
+        const log = execFileSync('git', ['log', '-n', '5', '--no-merges', '--pretty=format:- %s (%h)'], {
+          encoding: 'utf8',
+        }).trim();
         if (log) {
           notes = log;
         }
@@ -132,5 +151,6 @@ try {
   fs.writeFileSync(outputPath, JSON.stringify(manifest, null, 2), 'utf8');
   console.log(`[updater-json] Successfully generated ${outputPath} for version ${version} (${gitHubReleaseFile})`);
 } catch (err) {
-  console.warn('[updater-json] Notice:', err.message);
+  console.error('[updater-json] ERROR:', err.message);
+  process.exit(1);
 }

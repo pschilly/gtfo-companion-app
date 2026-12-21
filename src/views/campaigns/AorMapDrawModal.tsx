@@ -1,4 +1,5 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { escapeHtml } from '../../utils/sanitizeHtml';
 import { createPortal } from 'react-dom';
 import L from 'leaflet';
 import {
@@ -402,7 +403,7 @@ export const AorMapDrawModal: React.FC<AorMapDrawModalProps> = ({
           weight: 1.5,
           interactive: false,
         })
-          .bindTooltip(ab.name, { direction: 'top', opacity: 0.85 })
+          .bindTooltip(escapeHtml(ab.name), { direction: 'top', opacity: 0.85 })
           .addTo(ctxGroup);
       });
     }

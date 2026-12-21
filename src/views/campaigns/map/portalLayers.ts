@@ -1,4 +1,5 @@
 import L from 'leaflet';
+import { sanitizeCssColor, sanitizeSvgMarkup } from '../../../utils/sanitizeHtml';
 import { STATIC_CONFIG } from '../../../config/constants';
 import {
   CampaignMapAirbase,
@@ -2230,7 +2231,7 @@ export function renderLogisticsLayer(
       dashArray: r.status === 'in_progress' ? '12, 6' : '6, 8',
     }).addTo(group);
     line.bindTooltip(
-      `Logistics ${r.identifier}: ${r.origin.name} → ${r.destination.name} (${r.progress_percent}%)`,
+      `Logistics ${escapeHtml(r.identifier)}: ${escapeHtml(r.origin.name)} → ${escapeHtml(r.destination.name)} (${escapeHtml(r.progress_percent)}%)`,
       { sticky: true }
     );
     line.bindPopup(popupHtml, { maxWidth: 330 });
@@ -2437,9 +2438,9 @@ export function renderIsrCapturesLayer(
                       i === 0
                         ? 'bg-cyan-950 text-cyan-300 border-cyan-700'
                         : 'bg-stone-900 text-stone-400 border-stone-800'
-                    } cursor-pointer">${Number(r.km_size).toFixed(1)}k ${String(
-                      r.sensor
-                    ).toUpperCase()}</button>`
+                    } cursor-pointer">${Number(r.km_size).toFixed(1)}k ${escapeHtml(
+                      String(r.sensor).toUpperCase()
+                    )}</button>`
                 )
                 .join('')}</div>`
             : ''
@@ -2635,7 +2636,7 @@ export function renderTacticalMarkingsLayer(
   markings.forEach((m) => {
     if (selectedSortieId && m.visibility === 'sortie' && m.sortie_id && m.sortie_id !== selectedSortieId)
       return;
-    const color = m.properties?.color || '#f59e0b';
+    const color = sanitizeCssColor(m.properties?.color, '#f59e0b');
     const lbl = m.properties?.label || m.marking_type;
     const g = m.geometry;
     if (!g || !g.coordinates) return;
@@ -2662,7 +2663,7 @@ export function renderTacticalMarkingsLayer(
         }).addTo(group);
       } else {
         const pinHtml = m.properties?.icon_svg
-          ? `<div style="width:24px;height:24px;color:${color}">${m.properties.icon_svg}</div>`
+          ? `<div style="width:24px;height:24px;color:${color}">${sanitizeSvgMarkup(m.properties.icon_svg)}</div>`
           : `<div style="width:14px;height:14px;border-radius:9999px;background:${color};border:2px solid #0c0a09"></div>`;
         L.marker([lat, lng], {
           icon: L.divIcon({ className: 'bg-transparent border-0', iconSize: [22, 22], iconAnchor: [11, 11], html: pinHtml }),

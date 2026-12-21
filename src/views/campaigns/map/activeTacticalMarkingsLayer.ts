@@ -4,6 +4,7 @@ import {
   CampaignMapTacticalMarking,
 } from '../../../types';
 import { computeDestinationPoint } from './geodesy';
+import { sanitizeCssColor, sanitizeSvgMarkup } from '../../../utils/sanitizeHtml';
 
 export type TacticalShapeType = 'line' | 'polygon' | 'rectangle' | 'circle' | 'text' | 'icon';
 
@@ -762,13 +763,14 @@ export class TacticalMarkingsMapController {
     opts: { color?: string; label?: string; svgOverride?: string }
   ): L.DivIcon {
     const def = this.iconsById[iconId];
-    const color = opts.color || def?.defaultColor || '#f59e0b';
+    const color = sanitizeCssColor(opts.color || def?.defaultColor, '#f59e0b');
     const label = opts.label || '';
     const size = 28;
-    const svgHtml =
+    const svgHtml = sanitizeSvgMarkup(
       opts.svgOverride ||
-      def?.svg ||
-      `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="9"/></svg>`;
+        def?.svg ||
+        `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="9"/></svg>`
+    );
 
     const html = `
       <div class="tactical-svg-marker-container relative flex flex-col items-center justify-start pointer-events-auto select-none" style="width:${size}px;height:${size}px;">

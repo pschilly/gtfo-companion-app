@@ -1,4 +1,5 @@
 import React, { useEffect, useMemo, useState } from 'react';
+import { sanitizeRichHtml } from '../../utils/sanitizeHtml';
 import { createPortal } from 'react-dom';
 import {
   ArrowCounterClockwise,
@@ -706,7 +707,7 @@ export const CampaignIntelTab: React.FC<CampaignIntelTabProps> = ({
                           {sortie.ourLossesHtml ? (
                             <div
                               className={TACTICAL_PROSE_CLASSES}
-                              dangerouslySetInnerHTML={{ __html: sortie.ourLossesHtml }}
+                              dangerouslySetInnerHTML={{ __html: sanitizeRichHtml(sortie.ourLossesHtml) }}
                             />
                           ) : (
                             <p className="text-xs text-stone-300 whitespace-pre-line">
@@ -722,7 +723,7 @@ export const CampaignIntelTab: React.FC<CampaignIntelTabProps> = ({
                           {sortie.enemyLossesHtml ? (
                             <div
                               className={TACTICAL_PROSE_CLASSES}
-                              dangerouslySetInnerHTML={{ __html: sortie.enemyLossesHtml }}
+                              dangerouslySetInnerHTML={{ __html: sanitizeRichHtml(sortie.enemyLossesHtml) }}
                             />
                           ) : (
                             <p className="text-xs text-stone-300 whitespace-pre-line">
@@ -742,7 +743,7 @@ export const CampaignIntelTab: React.FC<CampaignIntelTabProps> = ({
                         {sortie.aarNotesHtml ? (
                           <div
                             className={TACTICAL_PROSE_CLASSES}
-                            dangerouslySetInnerHTML={{ __html: sortie.aarNotesHtml }}
+                            dangerouslySetInnerHTML={{ __html: sanitizeRichHtml(sortie.aarNotesHtml) }}
                           />
                         ) : (
                           <p className="text-xs text-stone-300 leading-relaxed whitespace-pre-line">

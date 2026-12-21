@@ -32,6 +32,7 @@ import {
 } from '@phosphor-icons/react';
 import { AttendeeCallsignControl } from '../components/AttendeeCallsignControl';
 import { MarkdownViewer } from '../components/MarkdownViewer';
+import { sanitizeRichHtml } from '../utils/sanitizeHtml';
 import { PageHeader } from '../components/PageHeader';
 import { ShareLinkButton } from '../components/ShareLinkButton';
 import { AugmenteeBadge, SortieAarWorkbench } from '../components/SortieAarWorkbench';
@@ -1402,7 +1403,7 @@ export const TrainingMissionsView: React.FC = () => {
                     ) : selectedSortie.notes_html ? (
                       <div
                         className="prose prose-invert prose-xs max-w-none text-stone-300 leading-relaxed"
-                        dangerouslySetInnerHTML={{ __html: selectedSortie.notes_html }}
+                        dangerouslySetInnerHTML={{ __html: sanitizeRichHtml(selectedSortie.notes_html) }}
                       />
                     ) : null}
                   </div>

@@ -1,4 +1,5 @@
 import L from 'leaflet';
+import { sanitizeCssColor } from '../../../utils/sanitizeHtml';
 import {
   CampaignMapAirframeCatalogItem,
   CampaignMapPayload,
@@ -250,13 +251,14 @@ export class ActiveFlightPlanMapController {
         : '';
 
     const displayNum = openPopupIndex !== undefined ? openPopupIndex + 1 : idx + 1;
+    const safeMarkerColor = sanitizeCssColor(markerColor, '#3b82f6');
     const markerHtml = target
       ? `<div style="pointer-events:auto;background-color:#991b1b;border:2px solid #ef4444;box-shadow:0 0 10px rgba(239,68,68,0.7);" class="w-[26px] h-[26px] flex items-center justify-center rounded-full text-white shadow-xl hover:scale-110 hover:brightness-125 transition-all z-20 relative"><svg xmlns="http://www.w3.org/2000/svg" class="size-4 text-red-100" viewBox="0 0 256 256" fill="currentColor"><path d="M224,128a96,96,0,1,1-96-96A96.11,96.11,0,0,1,224,128Zm-96,80a80,80,0,1,0-80-80A80.09,80.09,0,0,0,128,208Zm0-136a56,56,0,1,0,56,56A56.06,56.06,0,0,0,128,72Zm0,96a40,40,0,1,1,40-40A40,40,0,0,1,128,168Zm0-56a16,16,0,1,0,16,16A16,16,0,0,0,128,112Z"/></svg></div>`
       : additional
-        ? `<div style="pointer-events:auto;background-color:${markerColor};border:1.5px solid #d8b4fe" class="w-[22px] h-[22px] flex items-center justify-center rotate-45 text-white font-bold text-[10px] leading-none shadow-lg hover:brightness-125 transition-all z-10 relative"><span class="-rotate-45 font-mono text-[9px] font-bold">⌖</span></div>`
+        ? `<div style="pointer-events:auto;background-color:${safeMarkerColor};border:1.5px solid #d8b4fe" class="w-[22px] h-[22px] flex items-center justify-center rotate-45 text-white font-bold text-[10px] leading-none shadow-lg hover:brightness-125 transition-all z-10 relative"><span class="-rotate-45 font-mono text-[9px] font-bold">⌖</span></div>`
         : fix
-          ? `<div style="pointer-events:auto;background-color:${markerColor};border:1.5px solid #ffffff;box-shadow:0 0 6px rgba(0,0,0,0.6);" class="w-[20px] h-[20px] flex items-center justify-center rotate-45 rounded-[2px] text-white font-bold text-[10px] leading-none shadow hover:brightness-110 transition-colors z-10 relative" title="Nav Fix: ${escapeHtml(pt.name || '')}"><span class="-rotate-45 font-mono text-[9px] font-bold block leading-none">${displayNum}</span></div>`
-          : `<div style="pointer-events:auto;background-color:${markerColor}" class="w-[21px] h-[21px] flex items-center justify-center rounded-full border border-white text-white font-bold text-[11px] leading-none shadow hover:brightness-110 transition-colors z-10 relative">${displayNum}</div>`;
+          ? `<div style="pointer-events:auto;background-color:${safeMarkerColor};border:1.5px solid #ffffff;box-shadow:0 0 6px rgba(0,0,0,0.6);" class="w-[20px] h-[20px] flex items-center justify-center rotate-45 rounded-[2px] text-white font-bold text-[10px] leading-none shadow hover:brightness-110 transition-colors z-10 relative" title="Nav Fix: ${escapeHtml(pt.name || '')}"><span class="-rotate-45 font-mono text-[9px] font-bold block leading-none">${displayNum}</span></div>`
+          : `<div style="pointer-events:auto;background-color:${safeMarkerColor}" class="w-[21px] h-[21px] flex items-center justify-center rounded-full border border-white text-white font-bold text-[11px] leading-none shadow hover:brightness-110 transition-colors z-10 relative">${displayNum}</div>`;
 
     const iconDim = target ? 26 : 22;
     return L.divIcon({

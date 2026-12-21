@@ -1197,9 +1197,21 @@ export function normalizeCompanionPermissions(
   };
 }
 
+function escapeLuaString(value: unknown): string {
+  return String(value ?? '')
+    .replace(/\\/g, '\\\\')
+    .replace(/"/g, '\\"')
+    .replace(/'/g, "\\'")
+    .replace(/\r/g, '\\r')
+    .replace(/\n/g, '\\n')
+    .replace(/\t/g, '\\t')
+    .replace(/\0/g, '');
+}
+
 export function formatRoutePresetToLuaSnippet(
   preset: AtcFlightPlanPackage['routePreset']
 ): string {
+  const safePresetName = escapeLuaString(preset.presetName);
   const wpBlocks = preset.waypoints
     .map((wp, idx) => {
       const luaIdx = idx + 1;
@@ -1212,7 +1224,7 @@ export function formatRoutePresetToLuaSnippet(
         `        {`,
         `            ["alt"] = ${altMeters},`,
         `            ["alt_type"] = "BARO",`,
-        `            ["name"] = "${wp.name}",`,
+        `            ["name"] = "${escapeLuaString(wp.name)}",`,
         `            ["speed"] = ${speedMps},`,
         `            ["type"] = "Turning Point",`,
         `            ["action"] = "Turning Point",`,
@@ -1224,10 +1236,10 @@ export function formatRoutePresetToLuaSnippet(
     .join('\n');
 
   return [
-    `["${preset.presetName}"] = `,
+    `["${safePresetName}"] = `,
     `{`,
     `${wpBlocks}`,
-    `}, -- end of ["${preset.presetName}"]`,
+    `}, -- end of ["${safePresetName}"]`,
   ].join('\n');
 }
 

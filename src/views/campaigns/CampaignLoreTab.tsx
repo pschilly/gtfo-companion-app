@@ -1,4 +1,5 @@
 import React, { useEffect, useState } from 'react';
+import { sanitizeRichHtml, sanitizeVideoEmbedUrl } from '../../utils/sanitizeHtml';
 import {
   ArrowSquareOut,
   BookOpen,
@@ -235,11 +236,11 @@ export const CampaignLoreTab: React.FC<CampaignLoreTabProps> = ({
                       </button>
                     )}
                   </div>
-                  {currentPage.videoEmbedUrl ? (
+                  {sanitizeVideoEmbedUrl(currentPage.videoEmbedUrl) ? (
                     <div className="relative w-full aspect-video rounded-xl overflow-hidden border border-stone-800 bg-black">
                       <iframe
                         title={currentPage.videoTitle || 'Lore Video'}
-                        src={currentPage.videoEmbedUrl}
+                        src={sanitizeVideoEmbedUrl(currentPage.videoEmbedUrl) ?? undefined}
                         className="w-full h-full"
                         allow="accelerometer; autoplay; clipboard-write; encrypted-media; gyroscope; picture-in-picture"
                         allowFullScreen
@@ -258,7 +259,7 @@ export const CampaignLoreTab: React.FC<CampaignLoreTabProps> = ({
               {currentPage.contentHtml ? (
                 <div
                   className="prose prose-invert prose-stone max-w-none text-sm text-stone-200 leading-relaxed [&_p]:mb-3 [&_ul]:list-disc [&_ul]:pl-5 [&_ol]:list-decimal [&_ol]:pl-5 [&_strong]:text-amber-300 [&_blockquote]:border-l-2 [&_blockquote]:border-amber-500/50 [&_blockquote]:pl-3 [&_blockquote]:italic"
-                  dangerouslySetInnerHTML={{ __html: currentPage.contentHtml }}
+                  dangerouslySetInnerHTML={{ __html: sanitizeRichHtml(currentPage.contentHtml) }}
                 />
               ) : (
                 <p className="text-xs text-stone-500 italic">This page has no written text.</p>

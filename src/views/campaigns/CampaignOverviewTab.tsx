@@ -1,4 +1,5 @@
 import React from 'react';
+import { sanitizeRichHtml } from '../../utils/sanitizeHtml';
 import {
   AirplaneTakeoff,
   AirplaneTilt,
@@ -151,7 +152,7 @@ export const CampaignOverviewTab: React.FC<CampaignOverviewTabProps> = ({
             {campaign.descriptionHtml ? (
               <div
                 className="prose prose-invert prose-stone w-full max-w-none text-xs sm:text-sm text-stone-300 leading-relaxed [&_p]:mb-2 [&_p:last-child]:mb-0 [&_ul]:list-disc [&_ul]:pl-5 [&_strong]:text-amber-300"
-                dangerouslySetInnerHTML={{ __html: campaign.descriptionHtml }}
+                dangerouslySetInnerHTML={{ __html: sanitizeRichHtml(campaign.descriptionHtml) }}
               />
             ) : campaign.descriptionSummary ? (
               <p className="w-full max-w-none text-xs sm:text-sm text-stone-300 leading-relaxed">

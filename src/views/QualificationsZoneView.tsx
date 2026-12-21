@@ -38,6 +38,7 @@ import {
   toggleQualificationTraining,
 } from '../services/qualificationService';
 import { isHtmlContent } from '../utils/markdown';
+import { sanitizeRichHtml } from '../utils/sanitizeHtml';
 import { partitionMemberCertificates } from '../utils/qualifications';
 import {
   InstructorTopicGroup,
@@ -53,7 +54,7 @@ const HtmlRenderer: React.FC<{ html: string; className?: string }> = ({ html, cl
   return (
     <div
       className={`prose prose-invert prose-xs max-w-none text-stone-300 leading-relaxed [&_p]:mb-1.5 [&_ul]:list-disc [&_ul]:pl-5 [&_ul]:space-y-0.5 [&_strong]:text-amber-300 [&_em]:text-stone-200 ${className}`}
-      dangerouslySetInnerHTML={{ __html: html }}
+      dangerouslySetInnerHTML={{ __html: sanitizeRichHtml(html) }}
     />
   );
 };

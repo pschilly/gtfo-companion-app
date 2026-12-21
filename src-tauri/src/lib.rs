@@ -287,6 +287,282 @@ fn resolve_effective_bearer_token(explicit_token: Option<String>) -> Option<Stri
     resolve_effective_bearer_token_with_store(get_stored_portal_token(), explicit_token)
 }
 
+fn is_trusted_portal_auth_url(raw_url: &str) -> bool {
+    let Ok(parsed) = reqwest::Url::parse(raw_url.trim()) else {
+        return false;
+    };
+    let scheme = parsed.scheme();
+    let Some(host) = parsed.host_str().map(|h| h.to_ascii_lowercase()) else {
+        return false;
+    };
+
+    if scheme == "https"
+        && (host == "globaltaskforceoverlord.org" || host.ends_with(".globaltaskforceoverlord.org"))
+    {
+        return true;
+    }
+
+    #[cfg(debug_assertions)]
+    if (scheme == "https" || scheme == "http")
+        && (host == "localhost" || host == "127.0.0.1" || host.ends_with(".test"))
+    {
+        return true;
+    }
+
+    false
+}
+
+fn resolve_bearer_token_for_url(url: &str, explicit_token: Option<String>) -> Option<String> {
+    if !is_trusted_portal_auth_url(url) {
+        return None;
+    }
+    resolve_effective_bearer_token(explicit_token)
+}
+
+fn validate_safe_single_segment(name: &str, field: &str) -> Result<String, String> {
+    let trimmed = name.trim();
+    if trimmed.is_empty() || trimmed == "." || trimmed == ".." {
+        return Err(format!("Invalid {}: must be a non-empty file or folder name.", field));
+    }
+    if trimmed.contains('/')
+        || trimmed.contains('\\')
+        || trimmed.contains(':')
+        || trimmed.chars().any(|c| c.is_control())
+    {
+        return Err(format!(
+            "Invalid {}: path separators, drive letters, and control characters are forbidden.",
+            field
+        ));
+    }
+    let stem = trimmed
+        .split('.')
+        .next()
+        .unwrap_or(trimmed)
+        .to_ascii_uppercase();
+    if matches!(
+        stem.as_str(),
+        "CON"
+            | "PRN"
+            | "AUX"
+            | "NUL"
+            | "COM1"
+            | "COM2"
+            | "COM3"
+            | "COM4"
+            | "COM5"
+            | "COM6"
+            | "COM7"
+            | "COM8"
+            | "COM9"
+            | "LPT1"
+            | "LPT2"
+            | "LPT3"
+            | "LPT4"
+            | "LPT5"
+            | "LPT6"
+            | "LPT7"
+            | "LPT8"
+            | "LPT9"
+    ) {
+        return Err(format!("Invalid {}: reserved Windows device name.", field));
+    }
+    Ok(trimmed.to_string())
+}
+
+fn validate_safe_relative_subpath(rel: &str, field: &str) -> Result<PathBuf, String> {
+    let trimmed = rel.trim().trim_matches(|c| c == '/' || c == '\\');
+    let mut out = PathBuf::new();
+    for segment in trimmed.split(|c| c == '/' || c == '\\') {
+        if segment.is_empty() {
+            continue;
+        }
+        let safe = validate_safe_single_segment(segment, field)?;
+        out.push(safe);
+    }
+    if out.as_os_str().is_empty() {
+        return Err(format!("Invalid {}: relative path cannot be empty.", field));
+    }
+    Ok(out)
+}
+
+fn validate_github_repo(repo: &str) -> Result<String, String> {
+    let trimmed = repo.trim();
+    let mut parts = trimmed.split('/');
+    let owner = parts.next().unwrap_or("");
+    let name = parts.next().unwrap_or("");
+    if parts.next().is_some() || owner.is_empty() || name.is_empty() {
+        return Err(format!("Invalid GitHub repo identifier: {}", repo));
+    }
+    let is_valid = |s: &str| {
+        s != "."
+            && s != ".."
+            && s.chars()
+                .all(|c| c.is_ascii_alphanumeric() || matches!(c, '_' | '-' | '.'))
+    };
+    if !is_valid(owner) || !is_valid(name) {
+        return Err(format!("Invalid GitHub repo identifier: {}", repo));
+    }
+    Ok(trimmed.to_string())
+}
+
+fn validate_github_branch(branch: &str) -> Result<String, String> {
+    let trimmed = branch.trim();
+    if trimmed.is_empty()
+        || trimmed.contains("..")
+        || trimmed.contains('?')
+        || trimmed.contains('#')
+        || trimmed.contains('\\')
+        || trimmed.chars().any(|c| c.is_whitespace() || c.is_control())
+    {
+        return Err(format!("Invalid GitHub branch name: {}", branch));
+    }
+    Ok(trimmed.to_string())
+}
+
+fn is_unc_path(raw: &str) -> bool {
+    let trimmed = raw.trim();
+    trimmed.starts_with("\\\\") || trimmed.starts_with("//")
+}
+
+fn validate_custom_viewer_executable(exe_path: &str) -> Result<String, String> {
+    let trimmed = exe_path.trim();
+    if trimmed.is_empty() {
+        return Err("Viewer executable path is empty.".to_string());
+    }
+    if is_unc_path(trimmed) {
+        return Err("UNC network paths are not permitted for external viewers.".to_string());
+    }
+    let exe = Path::new(trimmed);
+    if exe
+        .components()
+        .any(|c| matches!(c, std::path::Component::ParentDir))
+    {
+        return Err("Parent directory traversal is not permitted in viewer path.".to_string());
+    }
+    let ext = exe
+        .extension()
+        .and_then(|e| e.to_str())
+        .map(|s| s.to_ascii_lowercase())
+        .unwrap_or_default();
+    if ext != "exe" {
+        return Err("Configured external viewer must be a .exe executable.".to_string());
+    }
+    let file_name = exe
+        .file_name()
+        .and_then(|n| n.to_str())
+        .map(|s| s.to_ascii_lowercase())
+        .unwrap_or_default();
+    if matches!(
+        file_name.as_str(),
+        "cmd.exe"
+            | "powershell.exe"
+            | "pwsh.exe"
+            | "wscript.exe"
+            | "cscript.exe"
+            | "mshta.exe"
+            | "rundll32.exe"
+            | "regsvr32.exe"
+            | "msiexec.exe"
+            | "wsl.exe"
+            | "bash.exe"
+            | "explorer.exe"
+            | "certutil.exe"
+            | "bitsadmin.exe"
+    ) {
+        return Err(format!(
+            "Executable '{}' is not permitted as a document viewer.",
+            file_name
+        ));
+    }
+    if !exe.is_file() {
+        return Err(format!("Configured viewer executable not found: {}", trimmed));
+    }
+    Ok(trimmed.to_string())
+}
+
+fn validate_save_binary_target(target_path: &str, bytes: &[u8]) -> Result<PathBuf, String> {
+    let trimmed = target_path.trim();
+    if trimmed.is_empty() || is_unc_path(trimmed) {
+        return Err("Invalid destination path: UNC and empty paths are forbidden.".to_string());
+    }
+    let path = PathBuf::from(trimmed);
+    if !path.is_absolute()
+        || path
+            .components()
+            .any(|c| matches!(c, std::path::Component::ParentDir))
+    {
+        return Err("Destination path must be absolute without '..' traversal.".to_string());
+    }
+    let lower = trimmed.replace('/', "\\").to_ascii_lowercase();
+    for blocked in [
+        "\\windows\\",
+        "\\program files\\",
+        "\\program files (x86)\\",
+        "\\start menu\\programs\\startup\\",
+    ] {
+        if lower.contains(blocked) {
+            return Err("Saving files into protected system or startup directories is forbidden.".to_string());
+        }
+    }
+    let ext = path
+        .extension()
+        .and_then(|e| e.to_str())
+        .map(|s| s.to_ascii_lowercase())
+        .unwrap_or_default();
+    if !matches!(
+        ext.as_str(),
+        "pdf" | "png" | "jpg" | "jpeg" | "webp" | "json" | "dtc" | "txt" | "csv" | "acmi" | "zip"
+    ) {
+        return Err(format!("Saving files with extension '.{}' is not permitted.", ext));
+    }
+    if ext == "pdf" && !bytes.starts_with(b"%PDF-") {
+        return Err("Refused to save invalid PDF content (missing %PDF- header).".to_string());
+    }
+    Ok(path)
+}
+
+fn validate_open_local_path_target(raw_path: &str) -> Result<PathBuf, String> {
+    let trimmed = raw_path.trim();
+    if trimmed.is_empty() || is_unc_path(trimmed) {
+        return Err("Invalid local path: empty or UNC paths are forbidden.".to_string());
+    }
+    let lower = trimmed.to_ascii_lowercase();
+    if lower.starts_with("http://")
+        || lower.starts_with("https://")
+        || lower.starts_with("file://")
+    {
+        return Err("URLs must be opened via open_external_url, not open_local_path.".to_string());
+    }
+    let path = PathBuf::from(trimmed);
+    if path
+        .components()
+        .any(|c| matches!(c, std::path::Component::ParentDir))
+    {
+        return Err("Path traversal ('..') is forbidden in open_local_path.".to_string());
+    }
+    if !path.exists() {
+        return Err(format!("Path does not exist: {}", trimmed));
+    }
+    if path.is_dir() {
+        return Ok(path);
+    }
+    let ext = path
+        .extension()
+        .and_then(|e| e.to_str())
+        .map(|s| s.to_ascii_lowercase())
+        .unwrap_or_default();
+    if !matches!(
+        ext.as_str(),
+        "pdf" | "png" | "jpg" | "jpeg" | "webp" | "txt" | "log" | "json" | "dtc" | "acmi"
+    ) {
+        return Err(format!(
+            "Opening local files with extension '.{}' is not permitted.",
+            ext
+        ));
+    }
+    Ok(path)
+}
+
 fn normalize_companion_base_url(raw_url: &str) -> String {
     let mut trimmed = raw_url.trim().trim_end_matches('/').to_string();
     if trimmed.to_lowercase().ends_with("/manifest") {
@@ -781,9 +1057,26 @@ fn is_local_dev_portal_url(endpoint_url: &str) -> bool {
 }
 
 fn build_portal_http_client(endpoint_url: &str, timeout_secs: u64) -> Result<reqwest::Client, String> {
+    let initial_host = reqwest::Url::parse(endpoint_url.trim())
+        .ok()
+        .and_then(|u| u.host_str().map(|h| h.to_ascii_lowercase()));
+
+    let redirect_policy = reqwest::redirect::Policy::custom(move |attempt| {
+        if attempt.previous().len() >= 5 {
+            return attempt.error("Too many redirects");
+        }
+        let next_host = attempt.url().host_str().map(|h| h.to_ascii_lowercase());
+        if initial_host.is_some() && next_host != initial_host {
+            return attempt.stop();
+        }
+        attempt.follow()
+    });
+
     let builder = reqwest::Client::builder()
         .user_agent("GTFO-Companion-App")
-        .timeout(std::time::Duration::from_secs(timeout_secs));
+        .connect_timeout(std::time::Duration::from_secs(10))
+        .timeout(std::time::Duration::from_secs(timeout_secs))
+        .redirect(redirect_policy);
 
     #[cfg(debug_assertions)]
     let builder = if is_local_dev_portal_url(endpoint_url) {
@@ -809,7 +1102,7 @@ async fn fetch_remote_manifest(
         .get(&manifest_url)
         .header("Accept", "application/json");
 
-    if let Some(token) = resolve_effective_bearer_token(access_token) {
+    if let Some(token) = resolve_bearer_token_for_url(&manifest_url, access_token) {
         req = req.bearer_auth(token);
     }
 
@@ -846,7 +1139,7 @@ async fn fetch_remote_member_profile(
         .get(&endpoint_url)
         .header("Accept", "application/json");
 
-    if let Some(token) = resolve_effective_bearer_token(access_token) {
+    if let Some(token) = resolve_bearer_token_for_url(&endpoint_url, access_token) {
         req = req.bearer_auth(token);
     }
 
@@ -1082,14 +1375,13 @@ async fn install_asset(
     verify_hash: bool,
 ) -> Result<InstalledAssetRecord, String> {
     let base_dcs = PathBuf::from(&dcs_saved_games_path);
-    let target_rel = asset
-        .target_folder
-        .trim_matches(|c| c == '/' || c == '\\')
-        .replace('/', "\\");
-    let destination_dir = if asset.install_folder_name.is_empty() {
+    let target_rel = validate_safe_relative_subpath(&asset.target_folder, "target_folder")?;
+    let destination_dir = if asset.install_folder_name.trim().is_empty() {
         base_dcs.join(&target_rel)
     } else {
-        base_dcs.join(&target_rel).join(&asset.install_folder_name)
+        let safe_install_name =
+            validate_safe_single_segment(&asset.install_folder_name, "install_folder_name")?;
+        base_dcs.join(&target_rel).join(safe_install_name)
     };
 
     fs::create_dir_all(&destination_dir)
@@ -1097,8 +1389,11 @@ async fn install_asset(
 
     let mut extracted_files: Vec<String> = Vec::new();
 
-    if let Some(repo) = &asset.github_repo {
-        let branch = asset.github_branch.clone().unwrap_or_else(|| "main".to_string());
+    if let Some(repo_raw) = &asset.github_repo {
+        let repo = validate_github_repo(repo_raw)?;
+        let branch = validate_github_branch(
+            asset.github_branch.as_deref().unwrap_or("main"),
+        )?;
         let prefixes = asset.github_path_prefixes.clone().unwrap_or_default();
 
         let _ = app.emit(
@@ -1120,7 +1415,8 @@ async fn install_asset(
 
         let tree_url = format!(
             "https://api.github.com/repos/{}/git/trees/{}?recursive=1",
-            repo, branch
+            validate_github_repo(&repo)?,
+            validate_github_branch(&branch)?
         );
         let tree_resp = client
             .get(&tree_url)
@@ -1167,8 +1463,8 @@ async fn install_asset(
         let mut downloaded_count = 0usize;
 
         for (idx, blob) in matching_blobs.iter().enumerate() {
-            let rel_windows = blob.path.replace('/', "\\");
-            let local_file_path = base_dcs.join(&rel_windows);
+            let safe_blob_rel = validate_safe_relative_subpath(&blob.path, "github blob path")?;
+            let local_file_path = base_dcs.join(&safe_blob_rel);
             let file_size = blob.size.unwrap_or(0);
 
             let pct = (((idx + 1) as f64 / total_files as f64) * 95.0).min(95.0) as u8;
@@ -2145,7 +2441,8 @@ async fn manual_download_asset(
 
         let tree_url = format!(
             "https://api.github.com/repos/{}/git/trees/{}?recursive=1",
-            repo, branch
+            validate_github_repo(&repo)?,
+            validate_github_branch(&branch)?
         );
         let tree_resp = client
             .get(&tree_url)
@@ -2190,8 +2487,8 @@ async fn manual_download_asset(
 
         if extract_archive {
             for (idx, blob) in matching_blobs.iter().enumerate() {
-                let rel_windows = blob.path.replace('/', "\\");
-                let local_file_path = dest_root.join(&rel_windows);
+                let safe_blob_rel = validate_safe_relative_subpath(&blob.path, "github blob path")?;
+                let local_file_path = dest_root.join(&safe_blob_rel);
                 let file_size = blob.size.unwrap_or(0);
                 let pct = (((idx + 1) as f64 / total_files as f64) * 95.0).min(95.0) as u8;
                 let short_name = blob.path.split('/').last().unwrap_or(&blob.path);
@@ -2559,37 +2856,56 @@ async fn manual_download_asset(
 fn uninstall_asset(
     asset_id: String,
     installed_path: String,
-    _dcs_saved_games_path: String,
+    dcs_saved_games_path: String,
 ) -> Result<(), String> {
+    let base_dcs_raw = if dcs_saved_games_path.trim().is_empty() {
+        detect_dcs_paths(None, None)?.active_saved_games_path
+    } else {
+        dcs_saved_games_path
+    };
+    let canonical_base = fs::canonicalize(&base_dcs_raw)
+        .map_err(|e| format!("Invalid DCS Saved Games path: {}", e))?;
+
     let mut existing = load_installed_records();
-    if let Some(rec) = existing.iter().find(|r| r.asset_id == asset_id) {
-        for f in &rec.extracted_files {
-            let p = Path::new(f);
-            if p.exists() && p.is_file() {
-                let _ = fs::remove_file(p);
+    let Some(rec) = existing.iter().find(|r| r.asset_id == asset_id).cloned() else {
+        return Err(format!("Asset '{}' is not registered as installed.", asset_id));
+    };
+
+    for f in &rec.extracted_files {
+        if let Ok(canon) = fs::canonicalize(f) {
+            if canon.starts_with(&canonical_base) && canon != canonical_base && canon.is_file() {
+                let _ = fs::remove_file(&canon);
             }
         }
     }
 
-    let target_dir = PathBuf::from(&installed_path);
-    if target_dir.is_file() {
-        let _ = fs::remove_file(&target_dir);
-    } else if target_dir.is_dir()
-        && target_dir
-            .file_name()
-            .and_then(|n| n.to_str())
-            .map(|s| {
-                !s.eq_ignore_ascii_case("Liveries")
-                    && !s.eq_ignore_ascii_case("tech")
-                    && !s.eq_ignore_ascii_case("aircraft")
-                    && !s.eq_ignore_ascii_case("Mods")
-                    && !s.eq_ignore_ascii_case("DCS")
-                    && !s.eq_ignore_ascii_case("Scripts")
-                    && !s.eq_ignore_ascii_case("Hooks")
-            })
-            .unwrap_or(false)
-    {
-        let _ = fs::remove_dir_all(&target_dir);
+    let target_candidate = if !rec.installed_path.trim().is_empty() {
+        PathBuf::from(&rec.installed_path)
+    } else {
+        PathBuf::from(&installed_path)
+    };
+    if let Ok(canon_target) = fs::canonicalize(&target_candidate) {
+        if canon_target.starts_with(&canonical_base) && canon_target != canonical_base {
+            if canon_target.is_file() {
+                let _ = fs::remove_file(&canon_target);
+            } else if canon_target.is_dir()
+                && canon_target
+                    .file_name()
+                    .and_then(|n| n.to_str())
+                    .map(|s| {
+                        !s.eq_ignore_ascii_case("Liveries")
+                            && !s.eq_ignore_ascii_case("tech")
+                            && !s.eq_ignore_ascii_case("aircraft")
+                            && !s.eq_ignore_ascii_case("Mods")
+                            && !s.eq_ignore_ascii_case("DCS")
+                            && !s.eq_ignore_ascii_case("Scripts")
+                            && !s.eq_ignore_ascii_case("Hooks")
+                    })
+                    .unwrap_or(false)
+            {
+                let _ = fs::remove_dir_all(&canon_target);
+            }
+        }
     }
 
     existing.retain(|r| r.asset_id != asset_id);
@@ -4008,13 +4324,14 @@ fn install_dtc_file(
     content: String,
 ) -> Result<String, String> {
     let base_dcs = PathBuf::from(&dcs_saved_games_path);
-    let clean_sub = target_sub_folder.replace('/', "\\");
+    let clean_sub = validate_safe_relative_subpath(&target_sub_folder, "target_sub_folder")?;
+    let safe_file_name = validate_safe_single_segment(&file_name, "file_name")?;
     let target_dir = base_dcs.join(clean_sub);
 
     fs::create_dir_all(&target_dir)
         .map_err(|e| format!("Failed to create DTC directory {:?}: {}", target_dir, e))?;
 
-    let target_file = target_dir.join(&file_name);
+    let target_file = target_dir.join(&safe_file_name);
     fs::write(&target_file, content.as_bytes())
         .map_err(|e| format!("Failed to write DTC file {:?}: {}", target_file, e))?;
 
@@ -4130,13 +4447,14 @@ fn install_atc_kneeboard(
     svg_content: String,
 ) -> Result<String, String> {
     let base_dcs = PathBuf::from(&dcs_saved_games_path);
-    let clean_sub = target_folder.replace('/', "\\");
+    let clean_sub = validate_safe_relative_subpath(&target_folder, "target_folder")?;
+    let safe_file_name = validate_safe_single_segment(&file_name, "file_name")?;
     let target_dir = base_dcs.join(clean_sub);
 
     fs::create_dir_all(&target_dir)
         .map_err(|e| format!("Failed to create Kneeboard directory {:?}: {}", target_dir, e))?;
 
-    let target_file = target_dir.join(&file_name);
+    let target_file = target_dir.join(&safe_file_name);
     fs::write(&target_file, svg_content.as_bytes())
         .map_err(|e| format!("Failed to write Kneeboard file {:?}: {}", target_file, e))?;
 
@@ -4305,10 +4623,8 @@ fn run_shell_execute_ex_w(
 
 #[cfg(target_os = "windows")]
 fn spawn_explorer_open(target: &str) -> Result<(), String> {
-    use std::os::windows::process::CommandExt;
-    let sanitized = target.replace('"', "");
     std::process::Command::new("explorer.exe")
-        .raw_arg(format!("\"{}\"", sanitized))
+        .arg(target)
         .spawn()
         .map(|_| ())
         .map_err(|e| e.to_string())
@@ -4446,8 +4762,17 @@ pub fn normalize_dcs_theatre_file_name(theatre: &str) -> String {
         "iraq" => "Iraq.lua".to_string(),
         "normandy" => "Normandy.lua".to_string(),
         _ => {
-            // Remove any spaces to adhere to DCS Route Tool naming convention
-            format!("{}.lua", without_ext.replace(' ', ""))
+            let safe_stem: String = without_ext
+                .replace(' ', "")
+                .chars()
+                .filter(|c| c.is_ascii_alphanumeric() || matches!(c, '_' | '-' | '.'))
+                .collect();
+            let safe_stem = safe_stem.replace("..", "");
+            if safe_stem.is_empty() {
+                "Default.lua".to_string()
+            } else {
+                format!("{}.lua", safe_stem)
+            }
         }
     }
 }
@@ -4547,12 +4872,16 @@ fn install_dtc_cartridge(
             PathBuf::from(env.active_saved_games_path)
         }
     };
-    let clean_sub = subfolder.unwrap_or_else(|| "DTC".to_string()).replace('/', "\\");
+    let clean_sub = validate_safe_relative_subpath(
+        subfolder.as_deref().unwrap_or("DTC"),
+        "subfolder",
+    )?;
+    let safe_file_name = validate_safe_single_segment(&file_name, "file_name")?;
     let target_dir = base_dcs.join(clean_sub);
     fs::create_dir_all(&target_dir)
         .map_err(|e| format!("Failed to create DTC directory {:?}: {}", target_dir, e))?;
 
-    let target_file = target_dir.join(&file_name);
+    let target_file = target_dir.join(&safe_file_name);
     fs::write(&target_file, content.as_bytes())
         .map_err(|e| format!("Failed to write DTC file {:?}: {}", target_file, e))?;
 
@@ -4670,10 +4999,8 @@ fn detect_installed_pdf_viewers() -> Vec<DetectedPdfViewer> {
 }
 
 fn open_with_specific_app(executable_path: &str, target_file: &str) -> Result<(), String> {
-    let exe = Path::new(executable_path);
-    if !exe.is_file() {
-        return Err(format!("Configured PDF viewer executable not found: {}", executable_path));
-    }
+    let validated_exe = validate_custom_viewer_executable(executable_path)?;
+    let exe = Path::new(&validated_exe);
 
     let mut cmd = std::process::Command::new(exe);
     cmd.arg(target_file);
@@ -4684,7 +5011,7 @@ fn open_with_specific_app(executable_path: &str, target_file: &str) -> Result<()
     }
     cmd.spawn()
         .map(|_| ())
-        .map_err(|e| format!("Failed to launch '{}': {}", executable_path, e))
+        .map_err(|e| format!("Failed to launch '{}': {}", validated_exe, e))
 }
 
 fn open_pdf_file_with_preference(
@@ -4769,14 +5096,10 @@ async fn open_pdf_kneeboard(
     viewer_path: Option<String>,
 ) -> Result<String, String> {
     let target_path = if pdf_url.starts_with("http://") || pdf_url.starts_with("https://") {
-        let client = reqwest::Client::builder()
-            .user_agent("GTFO-Companion-App")
-            .timeout(std::time::Duration::from_secs(30))
-            .build()
-            .map_err(|e| e.to_string())?;
+        let client = build_portal_http_client(&pdf_url, 30)?;
 
         let mut req = client.get(&pdf_url);
-        if let Some(token) = resolve_effective_bearer_token(access_token) {
+        if let Some(token) = resolve_bearer_token_for_url(&pdf_url, access_token) {
             req = req.bearer_auth(token);
         }
 
@@ -4788,8 +5111,16 @@ async fn open_pdf_kneeboard(
         let bytes = resp.bytes().await.map_err(|e| format!("Failed to read PDF bytes: {}", e))?;
         write_temp_pdf_file(&bytes, file_name)?
     } else {
+        if is_unc_path(&pdf_url) {
+            return Err("UNC network paths are not permitted for PDF files.".to_string());
+        }
         let local_path = PathBuf::from(&pdf_url);
-        if local_path.exists() {
+        let is_pdf = local_path
+            .extension()
+            .and_then(|e| e.to_str())
+            .map(|e| e.eq_ignore_ascii_case("pdf"))
+            .unwrap_or(false);
+        if local_path.is_file() && is_pdf {
             let path_str = local_path.to_string_lossy().to_string();
             open_pdf_file_with_preference(&path_str, viewer_path.as_deref())
                 .map_err(|e| format!("Failed to open PDF viewer: {}", e))?;
@@ -5013,7 +5344,7 @@ async fn stream_replay_to_dir(
 
     let client = build_portal_http_client(download_url, 180)?;
     let mut req = client.get(download_url);
-    if let Some(token) = resolve_effective_bearer_token(access_token) {
+    if let Some(token) = resolve_bearer_token_for_url(download_url, access_token) {
         req = req.bearer_auth(token);
     }
 
@@ -5251,7 +5582,7 @@ fn save_binary_file(
     let bytes = base64::engine::general_purpose::STANDARD
         .decode(&base64_content)
         .map_err(|e| format!("Base64 decode failed: {}", e))?;
-    let path = PathBuf::from(&target_path);
+    let path = validate_save_binary_target(&target_path, &bytes)?;
     if let Some(parent) = path.parent() {
         fs::create_dir_all(parent).map_err(|e| format!("Failed to create parent dir: {}", e))?;
     }
@@ -5275,7 +5606,8 @@ fn resolve_aircraft_kneeboard_dir(
     let target_dir = if aircraft_folder.trim().is_empty() || aircraft_folder.trim() == "ALL" {
         base_dcs.join("Kneeboard")
     } else {
-        base_dcs.join("Kneeboard").join(aircraft_folder.trim())
+        let safe_aircraft = validate_safe_single_segment(&aircraft_folder, "aircraft_folder")?;
+        base_dcs.join("Kneeboard").join(safe_aircraft)
     };
 
     Ok(target_dir.to_string_lossy().to_string())
@@ -5302,7 +5634,8 @@ fn install_aircraft_kneeboard_page(
         format!("Failed to create aircraft kneeboard directory {:?}: {}", target_dir, e)
     })?;
 
-    let target_file = target_dir.join(&file_name);
+    let safe_file_name = validate_safe_single_segment(&file_name, "file_name")?;
+    let target_file = target_dir.join(&safe_file_name);
     if is_binary {
         use base64::Engine;
         let bytes = base64::engine::general_purpose::STANDARD
@@ -5868,7 +6201,7 @@ fn install_jf17_custom_airspace(
     let clean_file_name = if file_name.trim().is_empty() {
         "Custom_AirSpace_Syria.lua".to_string()
     } else {
-        file_name
+        validate_safe_single_segment(&file_name, "file_name")?
     };
 
     let target_file = target_dir.join(&clean_file_name);
@@ -5909,7 +6242,7 @@ async fn fetch_portal_api(
         .get(&endpoint_url)
         .header("Accept", "application/json");
 
-    if let Some(token) = resolve_effective_bearer_token(access_token) {
+    if let Some(token) = resolve_bearer_token_for_url(&endpoint_url, access_token) {
         req = req.bearer_auth(token);
     }
 
@@ -5947,7 +6280,7 @@ async fn send_portal_api_request(
         .request(http_method, &endpoint_url)
         .header("Accept", "application/json");
 
-    if let Some(token) = resolve_effective_bearer_token(access_token) {
+    if let Some(token) = resolve_bearer_token_for_url(&endpoint_url, access_token) {
         req = req.bearer_auth(token);
     }
 
@@ -6008,7 +6341,7 @@ async fn fetch_portal_text(
 
     let mut req = client.get(&endpoint_url);
 
-    if let Some(token) = resolve_effective_bearer_token(access_token) {
+    if let Some(token) = resolve_bearer_token_for_url(&endpoint_url, access_token) {
         req = req.bearer_auth(token);
     }
 
@@ -6039,7 +6372,7 @@ async fn fetch_portal_download(
 
     let mut req = client.get(&endpoint_url);
 
-    if let Some(token) = resolve_effective_bearer_token(access_token) {
+    if let Some(token) = resolve_bearer_token_for_url(&endpoint_url, access_token) {
         req = req.bearer_auth(token);
     }
 
@@ -6086,7 +6419,7 @@ async fn fetch_portal_binary(
 
     let mut req = client.get(&endpoint_url);
 
-    if let Some(token) = resolve_effective_bearer_token(access_token) {
+    if let Some(token) = resolve_bearer_token_for_url(&endpoint_url, access_token) {
         req = req.bearer_auth(token);
     }
 
@@ -6110,7 +6443,9 @@ async fn fetch_portal_binary(
 
 #[tauri::command]
 fn open_local_path(path: String) -> Result<(), String> {
-    open_in_default_app(&path).map_err(|e| format!("Failed to open path: {}", e))
+    let safe_path = validate_open_local_path_target(&path)?;
+    open_in_default_app(&safe_path.to_string_lossy())
+        .map_err(|e| format!("Failed to open path: {}", e))
 }
 
 #[derive(Debug, Serialize, Deserialize, Clone, Default)]
@@ -8345,5 +8680,45 @@ nicknames =
         assert!(personal_chart.exists());
 
         let _ = fs::remove_dir_all(&root);
+    }
+}
+
+#[cfg(test)]
+mod phase1_security_tests {
+    use super::*;
+
+    #[test]
+    fn trusted_portal_auth_url_allows_only_gtfo_https_in_release_and_local_in_debug() {
+        assert!(is_trusted_portal_auth_url("https://members.globaltaskforceoverlord.org/api/v1/companion/manifest"));
+        assert!(is_trusted_portal_auth_url("https://globaltaskforceoverlord.org/api/test"));
+        assert!(!is_trusted_portal_auth_url("https://evil.example.com/api/steal"));
+        assert!(!is_trusted_portal_auth_url("http://members.globaltaskforceoverlord.org/api/v1/companion"));
+        assert!(!is_trusted_portal_auth_url("https://globaltaskforceoverlord.org.evil.com/x"));
+        assert!(resolve_bearer_token_for_url("https://evil.example.com/x.pdf", Some("tok".into())).is_none());
+    }
+
+    #[test]
+    fn path_segment_and_theatre_name_block_traversal() {
+        assert!(validate_safe_single_segment("Syria.lua", "file_name").is_ok());
+        assert!(validate_safe_single_segment("../../Scripts/Hooks/evil.lua", "file_name").is_err());
+        assert!(validate_safe_single_segment("CON.lua", "file_name").is_err());
+        assert_eq!(normalize_dcs_theatre_file_name("../../Scripts/Hooks/exploit.lua"), "ScriptsHooksexploit.lua");
+        assert_eq!(normalize_dcs_theatre_file_name("Persian Gulf"), "PersianGulf.lua");
+        assert!(validate_safe_relative_subpath("Mods/aircraft/JF-17", "target").is_ok());
+        assert!(validate_safe_relative_subpath("../outside/evil", "target").is_err());
+        assert!(validate_github_repo("pschilly/gtfo-companion-app").is_ok());
+        assert!(validate_github_repo("pschilly/repo?evil=1").is_err());
+    }
+
+    #[test]
+    fn save_binary_file_and_viewer_validation() {
+        let valid_pdf = b"%PDF-1.7 test";
+        assert!(validate_save_binary_target(r"C:\Users\Pilot\Saved Games\DCS\Kneeboard\test.pdf", valid_pdf).is_ok());
+        assert!(validate_save_binary_target(r"C:\Users\Pilot\Saved Games\DCS\Kneeboard\fake.pdf", b"not-a-pdf").is_err());
+        assert!(validate_save_binary_target(r"C:\Users\Pilot\evil.exe", b"MZ").is_err());
+        assert!(validate_save_binary_target(r"\\attacker\share\file.pdf", valid_pdf).is_err());
+        assert!(validate_save_binary_target(r"C:\Users\Pilot\AppData\Roaming\Microsoft\Windows\Start Menu\Programs\Startup\evil.pdf", valid_pdf).is_err());
+        assert!(validate_custom_viewer_executable(r"C:\Windows\System32\WindowsPowerShell\v1.0\powershell.exe").is_err());
+        assert!(validate_custom_viewer_executable(r"\\attacker\share\viewer.exe").is_err());
     }
 }
