@@ -38,6 +38,7 @@ import {
   X,
 } from '@phosphor-icons/react';
 import { useApp } from '../context/AppContext';
+import { STATIC_CONFIG } from '../config/constants';
 import { useFloatingWindows } from '../context/FloatingWindowsContext';
 import { AttendeeCallsignControl } from '../components/AttendeeCallsignControl';
 import { CalendarEventAttendancePanel } from '../components/CalendarEventAttendancePanel';
@@ -2634,7 +2635,7 @@ export const EventCalendarView: React.FC = () => {
               {selectedEvent.type === 'event' && selectedEvent.can_manage_attendance && (
                 <CalendarEventAttendancePanel
                   event={selectedEvent}
-                  portalBaseUrl={settings.memberPortalApiUrl}
+                  portalBaseUrl={settings.memberPortalApiUrl || STATIC_CONFIG.portalBaseUrl}
                   accessToken={userSession?.accessToken}
                   onUpdated={async (updatedEvent) => {
                     setEvents((prev) =>

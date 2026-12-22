@@ -250,7 +250,8 @@ export async function fetchTaskForceRoster(
   }
 
   const queryString = query.toString();
-  const url = `${portalBaseUrl.replace(/\/+$/, '')}/roster${queryString ? `?${queryString}` : ''}`;
+  const cleanBase = normalizeCompanionBaseUrl(portalBaseUrl);
+  const url = `${cleanBase}/roster${queryString ? `?${queryString}` : ''}`;
 
   try {
     const data = await sendPortalApiRequest<Record<string, unknown>>(url, 'GET', undefined, token);

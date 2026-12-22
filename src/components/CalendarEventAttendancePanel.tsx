@@ -9,6 +9,7 @@ import {
   Users,
   WarningCircle,
 } from '@phosphor-icons/react';
+import { useApp } from '../context/AppContext';
 import { submitCalendarEventAttendance } from '../services/calendarService';
 import { fetchTaskForceRoster } from '../services/taskforceService';
 import { CalendarEventItem, TaskForceMember } from '../types';
@@ -26,15 +27,19 @@ export const CalendarEventAttendancePanel: React.FC<CalendarEventAttendancePanel
   accessToken,
   onUpdated,
 }) => {
+  const { taskForceRoster } = useApp();
   const [attendanceMap, setAttendanceMap] = useState<Record<number, boolean>>({});
   const [walkInMembers, setWalkInMembers] = useState<TaskForceMember[]>([]);
-  const [rosterMembers, setRosterMembers] = useState<TaskForceMember[]>([]);
+  const [fetchedRoster, setFetchedRoster] = useState<TaskForceMember[]>([]);
   const [walkInSearch, setWalkInSearch] = useState('');
   const [isLoadingRoster, setIsLoadingRoster] = useState(false);
+  const [rosterError, setRosterError] = useState<string | null>(null);
   const [isSaving, setIsSaving] = useState(false);
   const [feedback, setFeedback] = useState<{ type: 'success' | 'error'; message: string } | null>(
     null
   );
+
+  const rosterMembers = taskForceRoster.length > 0 ? taskForceRoster : fetchedRoster;
 
   useEffect(() => {
     const initial: Record<number, boolean> = {};
@@ -47,18 +52,28 @@ export const CalendarEventAttendancePanel: React.FC<CalendarEventAttendancePanel
   }, [event.id, event.attendees]);
 
   useEffect(() => {
-    if (rosterMembers.length > 0 || isLoadingRoster) return;
+    if (taskForceRoster.length > 0) {
+      setIsLoadingRoster(false);
+      setRosterError(null);
+      return;
+    }
+
     let cancelled = false;
     setIsLoadingRoster(true);
+    setRosterError(null);
 
     fetchTaskForceRoster(portalBaseUrl, { tier: 'all' }, accessToken)
       .then((res) => {
         if (!cancelled && Array.isArray(res.members)) {
-          setRosterMembers(res.members);
+          setFetchedRoster(res.members);
         }
       })
-      .catch(() => {
-        // Non-blocking
+      .catch((err) => {
+        if (!cancelled) {
+          setRosterError(
+            err instanceof Error ? err.message : 'Unable to load taskforce roster.'
+          );
+        }
       })
       .finally(() => {
         if (!cancelled) {
@@ -69,12 +84,22 @@ export const CalendarEventAttendancePanel: React.FC<CalendarEventAttendancePanel
     return () => {
       cancelled = true;
     };
-  }, [portalBaseUrl, accessToken, rosterMembers.length, isLoadingRoster]);
+  }, [portalBaseUrl, accessToken, taskForceRoster.length]);
 
   const existingUserIds = useMemo(() => {
     const ids = new Set<number>();
-    (event.attendees || []).forEach((a) => ids.add(a.user_id));
-    walkInMembers.forEach((m) => ids.add(m.id));
+    (event.attendees || []).forEach((a) => {
+      const uid = Number(a.user_id);
+      if (Number.isFinite(uid) && uid > 0) {
+        ids.add(uid);
+      }
+    });
+    walkInMembers.forEach((m) => {
+      const mid = Number(m.id);
+      if (Number.isFinite(mid) && mid > 0) {
+        ids.add(mid);
+      }
+    });
     return ids;
   }, [event.attendees, walkInMembers]);
 
@@ -82,13 +107,18 @@ export const CalendarEventAttendancePanel: React.FC<CalendarEventAttendancePanel
     const q = walkInSearch.trim().toLowerCase();
     if (!q) return [];
     return rosterMembers
-      .filter(
-        (m) =>
-          !existingUserIds.has(m.id) &&
-          (m.name.toLowerCase().includes(q) ||
-            m.callsign.toLowerCase().includes(q) ||
-            (m.squadronAbbreviation || '').toLowerCase().includes(q))
-      )
+      .filter((m) => {
+        const mid = Number(m.id);
+        if (!Number.isFinite(mid) || existingUserIds.has(mid)) return false;
+        return (
+          (m.name || '').toLowerCase().includes(q) ||
+          (m.callsign || '').toLowerCase().includes(q) ||
+          (m.squadronAbbreviation || '').toLowerCase().includes(q) ||
+          (m.squadron || '').toLowerCase().includes(q)
+        );
+      })
+      .slice()
+      .sort((a, b) => (a.callsign || a.name).localeCompare(b.callsign || b.name))
       .slice(0, 8);
   }, [rosterMembers, existingUserIds, walkInSearch]);
 
@@ -267,7 +297,7 @@ export const CalendarEventAttendancePanel: React.FC<CalendarEventAttendancePanel
           />
         </div>
 
-        {walkInCandidates.length > 0 && (
+        {walkInCandidates.length > 0 ? (
           <div className="flex flex-wrap gap-1.5">
             {walkInCandidates.map((m) => (
               <button
@@ -287,6 +317,18 @@ export const CalendarEventAttendancePanel: React.FC<CalendarEventAttendancePanel
               </button>
             ))}
           </div>
+        ) : (
+          walkInSearch.trim().length > 0 && (
+            <p
+              className={`text-[11px] px-1 ${
+                rosterError ? 'text-red-300' : 'text-stone-400'
+              }`}
+            >
+              {isLoadingRoster
+                ? 'Loading taskforce roster...'
+                : rosterError || 'No matching members found.'}
+            </p>
+          )
         )}
 
         {walkInMembers.length > 0 && (
