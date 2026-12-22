@@ -67,7 +67,7 @@ jobs:
         env:
           TAURI_SIGNING_PRIVATE_KEY: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY }}
           TAURI_SIGNING_PRIVATE_KEY_PASSWORD: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY_PASSWORD }}
-          RELEASE_TAG: ${{ startsWith(github.ref, 'refs/tags/beta-v') && 'beta' || github.ref_name }}
+          RELEASE_TAG: ${{ (startsWith(github.ref, 'refs/tags/beta-v') || (startsWith(github.ref, 'refs/tags/v') && contains(github.ref_name, '-'))) && 'beta' || github.ref_name }}
           VITE_DISCORD_CLIENT_ID: ${{ secrets.VITE_DISCORD_CLIENT_ID }}
           VITE_DISCORD_GUILD_ID: ${{ secrets.VITE_DISCORD_GUILD_ID }}
           VITE_DISCORD_COMMUNITY_ROLE_ID: ${{ secrets.VITE_DISCORD_COMMUNITY_ROLE_ID }}
@@ -75,8 +75,8 @@ jobs:
           VITE_CARTO_KEY: ${{ secrets.CARTO_KEY }}
 
       - name: Publish BETA channel release (rolling 'beta' pre-release)
-        if: startsWith(github.ref, 'refs/tags/beta-v')
-        uses: softprops/action-gh-release@v2
+        if: startsWith(github.ref, 'refs/tags/beta-v') || (startsWith(github.ref, 'refs/tags/v') && contains(github.ref_name, '-'))
+        uses: softprops/action-gh-release@v3
         with:
           tag_name: beta
           name: Beta Channel (latest build)
@@ -91,8 +91,8 @@ jobs:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
 
       - name: Create GitHub Release on Tag
-        if: startsWith(github.ref, 'refs/tags/v')
-        uses: softprops/action-gh-release@v2
+        if: startsWith(github.ref, 'refs/tags/v') && !contains(github.ref_name, '-')
+        uses: softprops/action-gh-release@v3
         with:
           files: |
             src-tauri/target/release/bundle/nsis/*.exe
@@ -104,9 +104,10 @@ jobs:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
 
       - name: Notify Discord Testers Channel
-        if: startsWith(github.ref, 'refs/tags/v')
+        if: startsWith(github.ref, 'refs/tags/v') || startsWith(github.ref, 'refs/tags/beta-v')
         continue-on-error: true
         run: node scripts/notify-discord-release.js
         env:
           DISCORD_TESTERS_WEBHOOK_URL: ${{ secrets.DISCORD_TESTERS_WEBHOOK_URL }}
           CDN_LOGO_URL: ${{ secrets.VITE_CDN_LOGO_URL }}
+          RELEASE_TAG: ${{ (startsWith(github.ref, 'refs/tags/beta-v') || (startsWith(github.ref, 'refs/tags/v') && contains(github.ref_name, '-'))) && 'beta' || github.ref_name }}

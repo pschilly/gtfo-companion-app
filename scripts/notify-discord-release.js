@@ -107,10 +107,12 @@ async function main() {
 
   const repo = (process.env.GITHUB_REPOSITORY || 'pschilly/gtfo-companion-app').trim();
   const tag = (process.env.GITHUB_REF_NAME || `v${version}`).trim();
+  const releaseTag = (process.env.RELEASE_TAG || tag).trim();
+  const isBeta = releaseTag === 'beta' || /-/.test(version) || tag.startsWith('beta-v');
   const logoUrl = (
     process.env.CDN_LOGO_URL || 'https://cdn.globaltaskforceoverlord.org/GTFO-Logo.png'
   ).trim();
-  const releaseUrl = `https://github.com/${repo}/releases/tag/${tag}`;
+  const releaseUrl = `https://github.com/${repo}/releases/tag/${releaseTag}`;
 
   const fields = [];
   if (isRequired) {
@@ -125,8 +127,9 @@ async function main() {
 
   fields.push({
     name: 'How to Update',
-    value:
-      'Already installed? Open the GTFO Companion App to update automatically, or click **Settings → Check for Updates**.',
+    value: isBeta
+      ? 'Switch to **BETA** under **Settings → Updates → Release Channel** (requires Beta Tester role) and click **Check for Updates**, or open the app if you are already on the Beta channel.'
+      : 'Already installed? Open the GTFO Companion App to update automatically, or click **Settings → Check for Updates**.',
     inline: false,
   });
 
@@ -140,7 +143,9 @@ async function main() {
 
   fields.push({
     name: 'GitHub Release',
-    value: `[View Release ${tag}](${releaseUrl})`,
+    value: isBeta
+      ? `[View Beta Release (${tag})](${releaseUrl})`
+      : `[View Release ${releaseTag}](${releaseUrl})`,
     inline: true,
   });
 
@@ -148,7 +153,9 @@ async function main() {
     username: 'GTFO Companion Release',
     avatar_url: logoUrl,
     content: isRequired
-      ? `**REQUIRED UPDATE:** **GTFO Companion App v${version}** is live and required to continue using the app!`
+      ? `**REQUIRED${isBeta ? ' BETA' : ''} UPDATE:** **GTFO Companion App v${version}** is live and required to continue using the app!`
+      : isBeta
+      ? `New **BETA** build **GTFO Companion App v${version}** is live on the Beta channel and ready for testing!`
       : `New **GTFO Companion App v${version}** build is live and ready for testing!`,
     allowed_mentions: { parse: [] },
     embeds: [
@@ -159,16 +166,20 @@ async function main() {
         },
         title: isRequired
           ? `REQUIRED UPDATE: GTFO Companion App v${version}`
+          : isBeta
+          ? `BETA Build: GTFO Companion App v${version}`
           : `GTFO Companion App v${version} Ready for Install`,
         url: releaseUrl,
-        color: isRequired ? 0xef4444 : 0xf59e0b,
+        color: isRequired ? 0xef4444 : isBeta ? 0xd946ef : 0xf59e0b,
         thumbnail: {
           url: logoUrl,
         },
         description: truncateDescription(notes, releaseUrl),
         fields,
         footer: {
-          text: 'GTFO Companion App • Automated Release Pipeline',
+          text: isBeta
+            ? 'GTFO Companion App • Beta Release Pipeline'
+            : 'GTFO Companion App • Automated Release Pipeline',
           icon_url: logoUrl,
         },
         timestamp: pubDate,
