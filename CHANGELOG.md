@@ -5,8 +5,6 @@ All notable changes to the GTFO Companion App are documented in this file.
 ## [0.1.1-beta.2] - 2026-12-22
 - **Member Certifications Removal**:
   - Added Council-only ability to remove qualified and in-training certifications from a member's Roster Dossier (`RosterMemberDetailView` / `MemberManagementControls`), with confirmation warnings and automatic removal of any campaign airframes granted solely by that qualification.
-- **Client Adoption Tracking**:
-  - Added the Super Admin **Client Adoption** analytics view (`ClientAdoptionView`) and client presence/version reporting.
 - **Airframe Image Fixes**:
   - Unified airframe image resolution (`airframeImages.ts`) across Airframes, Squadrons, Roster Member Dossier, Qualified Airframes widget, and Super Admin management views.
 - **Beta Release Workflow Fixes**:
