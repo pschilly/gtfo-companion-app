@@ -9,6 +9,7 @@ import {
   Code,
   CodeBlock,
   Eye,
+  GraduationCap,
   LinkSimple,
   ListBullets,
   ListNumbers,
@@ -81,6 +82,7 @@ const MENTION_FILTER_TABS: ReadonlyArray<{ id: MentionFilterTab; label: string }
   { id: 'group', label: 'Groups' },
   { id: 'squadron', label: 'Squadrons' },
   { id: 'airframe', label: 'Airframes' },
+  { id: 'qualification', label: 'Qualifications' },
   { id: 'user', label: 'Users' },
 ];
 
@@ -88,6 +90,7 @@ const MENTION_SECTION_LABELS: Record<MentionCategory, string> = {
   group: 'Groups',
   squadron: 'Squadrons',
   airframe: 'Airframes',
+  qualification: 'Qualifications',
   user: 'Users',
 };
 
@@ -95,6 +98,7 @@ const MENTION_BADGE_STYLES: Record<MentionCategory, string> = {
   group: 'bg-emerald-500/15 border-emerald-500/35 text-emerald-300',
   squadron: 'bg-amber-500/15 border-amber-500/35 text-amber-300',
   airframe: 'bg-cyan-500/15 border-cyan-500/35 text-cyan-300',
+  qualification: 'bg-violet-500/15 border-violet-500/35 text-violet-300',
   user: 'bg-sky-500/15 border-sky-500/35 text-sky-300',
 };
 
@@ -102,6 +106,7 @@ const MENTION_BADGE_LABELS: Record<MentionCategory, string> = {
   group: 'Group',
   squadron: 'Squadron',
   airframe: 'Airframe',
+  qualification: 'Qualification',
   user: 'User',
 };
 
@@ -113,6 +118,8 @@ function renderMentionCategoryIcon(category: MentionCategory): React.ReactNode {
       return <Shield className="w-3.5 h-3.5 text-amber-300" weight="bold" />;
     case 'airframe':
       return <AirplaneTilt className="w-3.5 h-3.5 text-cyan-300" weight="bold" />;
+    case 'qualification':
+      return <GraduationCap className="w-3.5 h-3.5 text-violet-300" weight="bold" />;
     case 'user':
     default:
       return <User className="w-3.5 h-3.5 text-sky-300" weight="bold" />;
@@ -247,7 +254,7 @@ export const MarkdownEditor: React.FC<MarkdownEditorProps> = ({
 
   const computePopupAnchor = useCallback(
     (anchorTop: number, anchorBottom: number, anchorLeft: number) => {
-      const menuWidth = 320;
+      const menuWidth = 368;
       const estimatedHeight = 350;
       const spaceBelow = window.innerHeight - anchorBottom;
       const openUpwards = spaceBelow < estimatedHeight && anchorTop > estimatedHeight;
@@ -413,6 +420,10 @@ export const MarkdownEditor: React.FC<MarkdownEditorProps> = ({
   );
 
   const groupedMentionSections = useMemo(() => {
+    if (filteredMentions.length === 0) {
+      return [];
+    }
+
     if (mentionCategory !== 'all') {
       return [
         {
@@ -423,7 +434,7 @@ export const MarkdownEditor: React.FC<MarkdownEditorProps> = ({
       ];
     }
 
-    const order: MentionCategory[] = ['group', 'squadron', 'airframe', 'user'];
+    const order: MentionCategory[] = ['group', 'squadron', 'airframe', 'qualification', 'user'];
     const map = new Map<
       MentionCategory,
       Array<{ item: MentionOption; flatIndex: number }>
@@ -930,7 +941,7 @@ export const MarkdownEditor: React.FC<MarkdownEditorProps> = ({
                 type="button"
                 disabled={disabled}
                 onClick={openToolbarMentionMenu}
-                title="Insert Discord Mention (@Users, Squadrons, Airframes, Groups) — or type @ in editor"
+                title="Insert Discord Mention (@Users, Squadrons, Airframes, Qualifications, Groups) — or type @ in editor"
                 aria-expanded={mentionMenu?.mode === 'toolbar'}
                 aria-haspopup="listbox"
                 className={`px-2 py-1 rounded-lg text-[11px] font-semibold text-sky-300 border inline-flex items-center gap-1 cursor-pointer transition-colors disabled:opacity-40 disabled:pointer-events-none ${
@@ -1097,43 +1108,60 @@ export const MarkdownEditor: React.FC<MarkdownEditorProps> = ({
               left: mentionMenu.left,
               transform: mentionMenu.openUpwards ? 'translateY(-100%)' : undefined,
             }}
-            className="fixed z-[1650] w-[320px] rounded-xl bg-stone-900 border border-stone-700 shadow-2xl overflow-hidden text-stone-200 flex flex-col"
+            className="fixed z-[1650] w-[368px] rounded-xl bg-stone-900 border border-stone-700 shadow-2xl overflow-hidden text-stone-200 flex flex-col"
           >
             {/* Header / Search */}
             <div className="p-2 border-b border-stone-800 bg-stone-950/75 space-y-2">
               {mentionMenu.mode === 'toolbar' ? (
-                <div className="relative">
-                  <MagnifyingGlass className="w-3.5 h-3.5 text-stone-500 absolute left-2.5 top-1/2 -translate-y-1/2 pointer-events-none" />
-                  <input
-                    ref={mentionSearchInputRef}
-                    type="text"
-                    value={mentionSearch}
-                    onChange={(e) => {
-                      setMentionSearch(e.target.value);
-                      setMentionActiveIndex(0);
-                    }}
-                    onKeyDown={(e) => {
-                      if (e.key === 'ArrowDown' && filteredMentions.length > 0) {
-                        e.preventDefault();
-                        setMentionActiveIndex((prev) => (prev + 1) % filteredMentions.length);
-                      } else if (e.key === 'ArrowUp' && filteredMentions.length > 0) {
-                        e.preventDefault();
-                        setMentionActiveIndex(
-                          (prev) =>
-                            (prev - 1 + filteredMentions.length) % filteredMentions.length
-                        );
-                      } else if (e.key === 'Enter' && filteredMentions.length > 0) {
-                        const chosen =
-                          filteredMentions[mentionActiveIndex] ?? filteredMentions[0];
-                        if (chosen) {
+                <div className="flex items-center gap-1.5">
+                  <div className="relative flex-1 min-w-0">
+                    <MagnifyingGlass className="w-3.5 h-3.5 text-stone-500 absolute left-2.5 top-1/2 -translate-y-1/2 pointer-events-none" />
+                    <input
+                      ref={mentionSearchInputRef}
+                      type="text"
+                      value={mentionSearch}
+                      onChange={(e) => {
+                        setMentionSearch(e.target.value);
+                        setMentionActiveIndex(0);
+                      }}
+                      onKeyDown={(e) => {
+                        if (e.key === 'ArrowDown' && filteredMentions.length > 0) {
                           e.preventDefault();
-                          insertMention(chosen);
+                          setMentionActiveIndex((prev) => (prev + 1) % filteredMentions.length);
+                        } else if (e.key === 'ArrowUp' && filteredMentions.length > 0) {
+                          e.preventDefault();
+                          setMentionActiveIndex(
+                            (prev) =>
+                              (prev - 1 + filteredMentions.length) % filteredMentions.length
+                          );
+                        } else if (e.key === 'Enter' && filteredMentions.length > 0) {
+                          const chosen =
+                            filteredMentions[mentionActiveIndex] ?? filteredMentions[0];
+                          if (chosen) {
+                            e.preventDefault();
+                            insertMention(chosen);
+                          }
                         }
-                      }
+                      }}
+                      placeholder="Search users, squadrons, airframes, qualifications, groups..."
+                      className="w-full pl-8 pr-2.5 py-1.5 rounded-lg bg-stone-900 border border-stone-800 text-xs text-stone-100 placeholder:text-stone-500 focus:outline-none focus:border-sky-500/60"
+                    />
+                  </div>
+                  <button
+                    type="button"
+                    onMouseDown={(e) => e.preventDefault()}
+                    onClick={() => {
+                      void ensureMentionCatalogLoaded(portalBaseUrl, portalToken, true);
                     }}
-                    placeholder="Search users, squadrons, airframes, groups..."
-                    className="w-full pl-8 pr-2.5 py-1.5 rounded-lg bg-stone-900 border border-stone-800 text-xs text-stone-100 placeholder:text-stone-500 focus:outline-none focus:border-sky-500/60"
-                  />
+                    disabled={mentionLoading}
+                    title="Refresh mention catalog"
+                    aria-label="Refresh mention catalog"
+                    className="h-7 w-7 rounded-lg bg-stone-900 hover:bg-stone-800 border border-stone-800 text-stone-400 hover:text-stone-200 flex items-center justify-center shrink-0 transition-colors cursor-pointer disabled:opacity-50"
+                  >
+                    <ArrowsClockwise
+                      className={`w-3.5 h-3.5 ${mentionLoading ? 'animate-spin' : ''}`}
+                    />
+                  </button>
                 </div>
               ) : (
                 <div className="flex items-center justify-between gap-2 px-1">
@@ -1150,7 +1178,7 @@ export const MarkdownEditor: React.FC<MarkdownEditorProps> = ({
               )}
 
               {/* Category Filter Tabs */}
-              <div className="flex items-center gap-1 overflow-x-auto">
+              <div className="flex flex-wrap items-center gap-1">
                 {MENTION_FILTER_TABS.map((filterTab) => {
                   const isActive = mentionCategory === filterTab.id;
                   return (
@@ -1201,7 +1229,9 @@ export const MarkdownEditor: React.FC<MarkdownEditorProps> = ({
                 </div>
               ) : groupedMentionSections.length === 0 ? (
                 <div className="px-3 py-6 text-center text-xs text-stone-500">
-                  No matching users, squadrons, airframes, or groups.
+                  {mentionCategory === 'qualification' && !activeMentionQuery.trim()
+                    ? 'No qualification training roles configured yet. Assign an In Training Discord Role ID or run sync:qualification-roles.'
+                    : 'No matching users, squadrons, airframes, qualifications, or groups.'}
                 </div>
               ) : (
                 groupedMentionSections.map((section) => (

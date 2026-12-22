@@ -44,7 +44,9 @@ import {
   submitCalendarEventRsvp,
 } from '../services/calendarService';
 import { deleteTrainingSortie } from '../services/trainingService';
+import { ensureMentionCatalogLoaded, useMentionCatalog } from '../services/mentionService';
 import { openExternalUrl } from '../services/tauriBridge';
+import { formatDiscordMentionsInText } from '../utils/discordMentions';
 import {
   CalendarAuthorizedCallsignOption,
   CalendarEventItem,
@@ -184,6 +186,18 @@ export const TrainingMissionsView: React.FC = () => {
   const baseUrl = settings.memberPortalApiUrl || STATIC_CONFIG.portalBaseUrl;
   const authToken = userSession?.accessToken;
   const discordId = userSession?.id || memberProfile.discordId;
+  const {
+    catalog: mentionCatalog,
+    loaded: mentionsLoaded,
+    loading: mentionsLoading,
+    error: mentionsError,
+  } = useMentionCatalog();
+
+  useEffect(() => {
+    if (!mentionsLoaded && !mentionsLoading && !mentionsError && authToken) {
+      void ensureMentionCatalogLoaded(baseUrl, authToken);
+    }
+  }, [mentionsLoaded, mentionsLoading, mentionsError, authToken, baseUrl]);
 
   const [statusFilter, setStatusFilter] = useState<StatusFilter>('upcoming');
   const [selectedMapFilterId, setSelectedMapFilterId] = useState<string>('all');
@@ -1009,7 +1023,7 @@ export const TrainingMissionsView: React.FC = () => {
                     {/* Notes Preview */}
                     {sortie.notes && (
                       <p className="text-xs text-stone-400 line-clamp-2 leading-relaxed">
-                        {sortie.notes}
+                        {formatDiscordMentionsInText(sortie.notes, mentionCatalog.lookup)}
                       </p>
                     )}
 

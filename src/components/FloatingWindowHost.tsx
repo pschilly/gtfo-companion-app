@@ -20,6 +20,7 @@ import {
   QualificationMutationPayload,
   updateQualification,
 } from '../services/qualificationService';
+import { invalidateMentionCatalog } from '../services/mentionService';
 import { QualificationAirframeOption } from '../types';
 import { CampaignIntelSubmitModal } from '../views/campaigns/CampaignIntelSubmitModal';
 import { CampaignMissionCrudModal } from '../views/campaigns/CampaignMissionCrudModal';
@@ -233,6 +234,7 @@ export const FloatingWindowHost: React.FC = () => {
         await createQualification(baseUrl, payload, authToken);
       }
       closeQualificationWindow();
+      invalidateMentionCatalog();
       void refreshTaskforceData();
       const title = isEditing ? 'Qualification Updated' : 'Qualification Created';
       const msg = `${payload.code} — ${payload.name}`;

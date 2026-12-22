@@ -1,5 +1,5 @@
 import React, { useEffect } from 'react';
-import { AirplaneTilt, Shield, User, UsersThree } from '@phosphor-icons/react';
+import { AirplaneTilt, GraduationCap, Shield, User, UsersThree } from '@phosphor-icons/react';
 import { STATIC_CONFIG } from '../config/constants';
 import { useApp } from '../context/AppContext';
 import { ensureMentionCatalogLoaded, useMentionCatalog } from '../services/mentionService';
@@ -16,6 +16,7 @@ const CATEGORY_STYLES: Record<MentionLookupRoleCategory, string> = {
   group: 'bg-emerald-500/15 border-emerald-500/35 text-emerald-200',
   squadron: 'bg-amber-500/15 border-amber-500/35 text-amber-200',
   airframe: 'bg-cyan-500/15 border-cyan-500/35 text-cyan-200',
+  qualification: 'bg-violet-500/15 border-violet-500/35 text-violet-200',
   role: 'bg-indigo-500/15 border-indigo-500/35 text-indigo-200',
 };
 
@@ -24,6 +25,7 @@ const CATEGORY_TOOLTIP: Record<MentionLookupRoleCategory, string> = {
   group: 'Task Force Group Role',
   squadron: 'Squadron Role',
   airframe: 'Airframe Role',
+  qualification: 'Qualification In-Training Role',
   role: 'Discord Role',
 };
 
@@ -36,6 +38,8 @@ function renderCategoryIcon(category: MentionLookupRoleCategory): React.ReactNod
       return <Shield className={iconClass} weight="bold" />;
     case 'airframe':
       return <AirplaneTilt className={iconClass} weight="bold" />;
+    case 'qualification':
+      return <GraduationCap className={iconClass} weight="bold" />;
     case 'user':
     case 'role':
     default:

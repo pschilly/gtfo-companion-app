@@ -65,6 +65,7 @@ function normalizeMentionOption(
     categoryRaw === 'group' ||
     categoryRaw === 'squadron' ||
     categoryRaw === 'airframe' ||
+    categoryRaw === 'qualification' ||
     categoryRaw === 'user'
       ? categoryRaw
       : fallbackCategory;
@@ -127,6 +128,7 @@ function normalizeLookup(
   groups: MentionOption[],
   squadrons: MentionOption[],
   airframes: MentionOption[],
+  qualifications: MentionOption[],
   users: MentionOption[]
 ): MentionLookup {
   const usersMap: Record<string, string> = {};
@@ -154,6 +156,7 @@ function normalizeLookup(
             catRaw === 'group' ||
             catRaw === 'squadron' ||
             catRaw === 'airframe' ||
+            catRaw === 'qualification' ||
             catRaw === 'user' ||
             catRaw === 'role'
               ? catRaw
@@ -172,7 +175,7 @@ function normalizeLookup(
     }
   });
 
-  [...groups, ...squadrons, ...airframes].forEach((r) => {
+  [...groups, ...squadrons, ...airframes, ...qualifications].forEach((r) => {
     rolesMap[r.id] = { label: r.label, category: r.category };
   });
 
@@ -199,15 +202,17 @@ export async function fetchMentionCatalog(
   const groups = normalizeMentionList(res?.groups, 'group');
   const squadrons = normalizeMentionList(res?.squadrons, 'squadron');
   const airframes = normalizeMentionList(res?.airframes, 'airframe');
+  const qualifications = normalizeMentionList(res?.qualifications, 'qualification');
   const users = normalizeMentionList(res?.users, 'user');
 
   return {
     groups,
     squadrons,
     airframes,
+    qualifications,
     users,
-    allItems: [...groups, ...squadrons, ...airframes, ...users],
-    lookup: normalizeLookup(res?.lookup, groups, squadrons, airframes, users),
+    allItems: [...groups, ...squadrons, ...airframes, ...qualifications, ...users],
+    lookup: normalizeLookup(res?.lookup, groups, squadrons, airframes, qualifications, users),
   };
 }
 

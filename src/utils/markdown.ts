@@ -44,7 +44,7 @@ export function htmlToSimpleMarkdown(html?: string | null): string {
       '<@$1>'
     )
     .replace(
-      /<span(?=[^>]*data-type=["']mention["'])(?=[^>]*data-char=["'][#!%]["'])(?=[^>]*data-id=["'](\d+)["'])[^>]*>(?:[\s\S]*?)<\/span>/gi,
+      /<span(?=[^>]*data-type=["']mention["'])(?=[^>]*data-char=["'][#!%$]["'])(?=[^>]*data-id=["'](\d+)["'])[^>]*>(?:[\s\S]*?)<\/span>/gi,
       '<@&$1>'
     );
 

@@ -773,12 +773,6 @@ export const QualificationsZoneView: React.FC = () => {
                         <span className="text-stone-500 tabular-nums">
                           {course.requirements.length} Syllabus Modules
                         </span>
-                        {canManageQualifications &&
-                          (course.inTrainingDiscordRole || course.in_training_discord_role) && (
-                            <span className="px-2 py-0.5 rounded bg-sky-500/10 border border-sky-500/30 font-mono text-[11px] text-sky-300">
-                              Training Role: {course.inTrainingDiscordRole || course.in_training_discord_role}
-                            </span>
-                          )}
                       </div>
                     </div>
                   </div>

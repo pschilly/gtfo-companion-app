@@ -1,4 +1,4 @@
-export type MentionCategory = 'group' | 'squadron' | 'airframe' | 'user';
+export type MentionCategory = 'group' | 'squadron' | 'airframe' | 'qualification' | 'user';
 export type MentionLookupRoleCategory = MentionCategory | 'role';
 
 export interface MentionOption {
@@ -22,6 +22,7 @@ export interface MentionCatalog {
   groups: MentionOption[];
   squadrons: MentionOption[];
   airframes: MentionOption[];
+  qualifications: MentionOption[];
   users: MentionOption[];
   allItems: MentionOption[];
   lookup: MentionLookup;
@@ -43,6 +44,7 @@ export const EMPTY_MENTION_CATALOG: MentionCatalog = {
   groups: [],
   squadrons: [],
   airframes: [],
+  qualifications: [],
   users: [],
   allItems: [],
   lookup: {
@@ -122,7 +124,8 @@ const CATEGORY_ORDER: Record<MentionCategory, number> = {
   group: 0,
   squadron: 1,
   airframe: 2,
-  user: 3,
+  qualification: 3,
+  user: 4,
 };
 
 function scoreMentionMatch(item: MentionOption, needle: string): number | null {
@@ -159,6 +162,8 @@ export function filterMentionOptions(
       ? catalog.squadrons
       : category === 'airframe'
       ? catalog.airframes
+      : category === 'qualification'
+      ? catalog.qualifications
       : catalog.users;
 
   const needle = query.trim().toLowerCase();
