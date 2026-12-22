@@ -13,6 +13,7 @@ import {
 } from '@phosphor-icons/react';
 import { AvatarImage } from '../components/AvatarImage';
 import { PageHeader } from '../components/PageHeader';
+import { PaginationBar } from '../components/PaginationBar';
 import { STATIC_CONFIG } from '../config/constants';
 import { useApp } from '../context/AppContext';
 import {
@@ -34,6 +35,7 @@ type SortOption =
   | 'name';
 
 const WINDOW_OPTIONS: WindowDays[] = [7, 14, 30, 90];
+const PAGE_SIZE_OPTIONS = [25, 50, 100];
 
 function formatRelativeTime(iso: string | null | undefined): string {
   if (!iso) return 'Never';
@@ -160,6 +162,8 @@ export const ClientAdoptionView: React.FC = () => {
   const [squadronFilter, setSquadronFilter] = useState<string>('all');
   const [groupFilter, setGroupFilter] = useState<GroupFilter>('all');
   const [sortBy, setSortBy] = useState<SortOption>('last_seen');
+  const [currentPage, setCurrentPage] = useState(1);
+  const [pageSize, setPageSize] = useState(25);
 
   const loadAdoption = useCallback(
     async (silent = false) => {
@@ -193,6 +197,10 @@ export const ClientAdoptionView: React.FC = () => {
   useEffect(() => {
     loadAdoption(false);
   }, [loadAdoption]);
+
+  useEffect(() => {
+    setCurrentPage(1);
+  }, [searchQuery, segmentFilter, activeOnly, squadronFilter, groupFilter, sortBy, pageSize, days]);
 
   const squadronOptions = useMemo(() => {
     if (!data) return [];
@@ -264,6 +272,13 @@ export const ClientAdoptionView: React.FC = () => {
 
     return list;
   }, [activeOnly, data, groupFilter, searchQuery, segmentFilter, sortBy, squadronFilter]);
+
+  const totalPages = Math.max(1, Math.ceil(filteredMembers.length / pageSize));
+  const safePage = Math.min(Math.max(1, currentPage), totalPages);
+  const paginatedMembers = useMemo(
+    () => filteredMembers.slice((safePage - 1) * pageSize, safePage * pageSize),
+    [filteredMembers, pageSize, safePage]
+  );
 
   const handleExportCsv = () => {
     const headers = [
@@ -802,6 +817,19 @@ export const ClientAdoptionView: React.FC = () => {
                   <option value="total_logins">Sort: Total Logins</option>
                   <option value="name">Sort: Name</option>
                 </select>
+
+                <select
+                  value={pageSize}
+                  onChange={(e) => setPageSize(Number(e.target.value))}
+                  aria-label="Members per page"
+                  className="h-9 px-3 rounded-xl bg-stone-950 border border-stone-800 text-xs text-stone-300 focus:outline-none focus:border-amber-500/50"
+                >
+                  {PAGE_SIZE_OPTIONS.map((size) => (
+                    <option key={size} value={size}>
+                      {size} / page
+                    </option>
+                  ))}
+                </select>
               </div>
             </div>
 
@@ -817,14 +845,14 @@ export const ClientAdoptionView: React.FC = () => {
                   </tr>
                 </thead>
                 <tbody className="divide-y divide-stone-800/70">
-                  {filteredMembers.length === 0 ? (
+                  {paginatedMembers.length === 0 ? (
                     <tr>
                       <td colSpan={5} className="py-10 text-center text-stone-500">
                         No members match the current filters.
                       </td>
                     </tr>
                   ) : (
-                    filteredMembers.map((member) => {
+                    paginatedMembers.map((member) => {
                       const seg = SEGMENT_META[member.usage_segment];
                       const desktopVer = member.desktop?.app_version;
                       const outdated =
@@ -963,6 +991,18 @@ export const ClientAdoptionView: React.FC = () => {
                 </tbody>
               </table>
             </div>
+
+            {filteredMembers.length > pageSize && (
+              <div className="px-4 sm:px-5 pb-4">
+                <PaginationBar
+                  currentPage={safePage}
+                  totalItems={filteredMembers.length}
+                  pageSize={pageSize}
+                  onPageChange={setCurrentPage}
+                  itemLabel="members"
+                />
+              </div>
+            )}
           </div>
         </>
       ) : null}
