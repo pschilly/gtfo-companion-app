@@ -1164,8 +1164,33 @@ fn build_portal_http_client(endpoint_url: &str, timeout_secs: u64) -> Result<req
         attempt.follow()
     });
 
+    let mut default_headers = reqwest::header::HeaderMap::new();
+    default_headers.insert(
+        reqwest::header::HeaderName::from_static("x-companion-client"),
+        reqwest::header::HeaderValue::from_static("desktop"),
+    );
+    if let Ok(version_val) = reqwest::header::HeaderValue::from_str(env!("CARGO_PKG_VERSION")) {
+        default_headers.insert(
+            reqwest::header::HeaderName::from_static("x-companion-version"),
+            version_val,
+        );
+    }
+    if let Ok(platform_val) = reqwest::header::HeaderValue::from_str(std::env::consts::OS) {
+        default_headers.insert(
+            reqwest::header::HeaderName::from_static("x-companion-platform"),
+            platform_val,
+        );
+    }
+
+    let user_agent = format!(
+        "GTFO-Companion-App/{} ({})",
+        env!("CARGO_PKG_VERSION"),
+        std::env::consts::OS
+    );
+
     let builder = reqwest::Client::builder()
-        .user_agent("GTFO-Companion-App")
+        .user_agent(user_agent)
+        .default_headers(default_headers)
         .connect_timeout(std::time::Duration::from_secs(10))
         .timeout(std::time::Duration::from_secs(timeout_secs))
         .redirect(redirect_policy);

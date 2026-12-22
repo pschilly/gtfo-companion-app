@@ -971,6 +971,7 @@ export function buildDefaultCompanionPermissions(
       admin_ranks: false,
       admin_dcs_servers: false,
       admin_squadrons: false,
+      admin_adoption: false,
     },
     crud: {
       announcements: {
@@ -1081,6 +1082,7 @@ export function buildDefaultCompanionPermissions(
         can_manage_ranks: false,
         can_manage_dcs_servers: false,
         can_manage_squadrons: false,
+        can_view_adoption: false,
       },
       squadrons: {
         can_view_management: isCouncil || isSquadronLeader,

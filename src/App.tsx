@@ -20,6 +20,7 @@ import { CompanionSectionKey, NavigationTab } from './types';
 import { AirframesView } from './views/AirframesView';
 import { AssetManagerView } from './views/AssetManagerView';
 import { AwardsManageView } from './views/AwardsManageView';
+import { ClientAdoptionView } from './views/ClientAdoptionView';
 import { SuperAdminManageView } from './views/SuperAdminManageView';
 import { AwardsView } from './views/AwardsView';
 import { ChecklistView } from './views/ChecklistView';
@@ -70,6 +71,7 @@ const TAB_SECTION_MAP: Partial<Record<NavigationTab, CompanionSectionKey>> = {
   admin_airframes: 'admin_airframes',
   admin_ranks: 'admin_ranks',
   admin_dcs_servers: 'admin_dcs_servers',
+  admin_adoption: 'admin_adoption',
 };
 
 const MainShell: React.FC = () => {
@@ -283,6 +285,7 @@ const MainShell: React.FC = () => {
               {activeTab === 'admin_dcs_servers' && (
                 <SuperAdminManageView section="dcs_servers" />
               )}
+              {activeTab === 'admin_adoption' && <ClientAdoptionView />}
               {activeTab === 'settings' && <SettingsView />}
             </>
           )}

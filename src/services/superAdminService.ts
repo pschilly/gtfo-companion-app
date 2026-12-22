@@ -156,3 +156,108 @@ export async function deleteAdminRecord(
   const base = normalizeCompanionBaseUrl(portalBaseUrl);
   return await sendPortalApiRequest(`${base}/admin/${resource}/${id}`, 'DELETE', undefined, token);
 }
+
+export interface AdoptionClientMetrics {
+  first_seen_at: string | null;
+  last_seen_at: string | null;
+  last_login_at: string | null;
+  login_count: number;
+  session_windows_count: number;
+  app_version: string | null;
+  platform: string | null;
+  device_name: string | null;
+}
+
+export interface AdoptionMemberRecord {
+  id: number;
+  name: string;
+  discord_id: string | null;
+  avatar_url: string | null;
+  status: string | null;
+  group: string | null;
+  rank_name: string | null;
+  rank_abbr: string | null;
+  squadrons: string[];
+  usage_segment: 'desktop_only' | 'both' | 'web_only' | 'never';
+  primary_client: 'desktop' | 'web' | null;
+  desktop: AdoptionClientMetrics | null;
+  web: AdoptionClientMetrics | null;
+  last_seen_at: string | null;
+  last_login_at: string | null;
+  total_logins: number;
+}
+
+export interface AdoptionDailyTrendPoint {
+  date: string;
+  desktop: number;
+  web: number;
+  both: number;
+  total: number;
+}
+
+export interface AdoptionVersionStat {
+  version: string;
+  users_count: number;
+  active_30d_count: number;
+  last_seen_at: string | null;
+}
+
+export interface AdoptionSquadronStat {
+  squadron_id: number;
+  squadron_name: string;
+  total_members: number;
+  desktop_ever: number;
+  desktop_30d: number;
+  web_only: number;
+  never_seen: number;
+  desktop_adoption_rate: number;
+}
+
+export interface AdoptionWindowCounts {
+  desktop: number;
+  web: number;
+  total: number;
+}
+
+export interface CompanionAdoptionResponse {
+  success: boolean;
+  generated_at: string;
+  days: number;
+  summary: {
+    total_members: number;
+    active_roster_members: number;
+    core_members_count: number;
+    desktop_ever_users: number;
+    web_ever_users: number;
+    both_ever_users: number;
+    desktop_only_ever_users: number;
+    web_only_ever_users: number;
+    never_seen_users: number;
+    desktop_adoption_rate: number;
+    desktop_active_30d_rate: number;
+    active_24h: AdoptionWindowCounts;
+    active_7d: AdoptionWindowCounts;
+    active_30d: AdoptionWindowCounts;
+    latest_desktop_version: string | null;
+    min_required_version: string | null;
+    outdated_desktop_users: number;
+  };
+  daily_trend: AdoptionDailyTrendPoint[];
+  version_breakdown: AdoptionVersionStat[];
+  squadron_breakdown: AdoptionSquadronStat[];
+  members: AdoptionMemberRecord[];
+}
+
+export async function fetchCompanionAdoption(
+  portalBaseUrl: string,
+  days = 30,
+  token?: string
+): Promise<CompanionAdoptionResponse> {
+  const base = normalizeCompanionBaseUrl(portalBaseUrl);
+  return await sendPortalApiRequest<CompanionAdoptionResponse>(
+    `${base}/admin/adoption?days=${encodeURIComponent(String(days))}`,
+    'GET',
+    undefined,
+    token
+  );
+}

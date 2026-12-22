@@ -61,6 +61,16 @@ export function isWebRuntime(): boolean {
   return !isTauriRuntime();
 }
 
+export function buildWebPortalHeaders(extra?: Record<string, string>): Record<string, string> {
+  return {
+    Accept: 'application/json',
+    'X-Companion-Client': 'web',
+    'X-Companion-Version': STATIC_CONFIG.appVersion,
+    'X-Companion-Platform': 'browser',
+    ...extra,
+  };
+}
+
 const BROWSER_PORTAL_TOKEN_KEY = 'gtfo_portal_token_v1';
 const PENDING_WEB_PATH_KEY = 'gtfo_pending_web_path_v1';
 
@@ -226,10 +236,9 @@ export async function exchangeDiscordTokenForPortalToken(
   const base = normalizePortalAuthBaseUrl(portalBaseUrl);
   const resp = await fetch(`${base}/auth/discord`, {
     method: 'POST',
-    headers: {
-      Accept: 'application/json',
+    headers: buildWebPortalHeaders({
       'Content-Type': 'application/json',
-    },
+    }),
     body: JSON.stringify({
       discord_access_token: discordAccessToken,
       device_name: import.meta.env.DEV ? 'GTFO Companion Web Dev' : 'GTFO Companion Web',
@@ -298,10 +307,9 @@ export async function refreshPortalTokenCommand(
   }
 
   const base = normalizePortalAuthBaseUrl(portalBaseUrl);
-  const headers: Record<string, string> = {
-    Accept: 'application/json',
+  const headers = buildWebPortalHeaders({
     Authorization: `Bearer ${currentToken}`,
-  };
+  });
   if (timezone) {
     headers['Content-Type'] = 'application/json';
   }
@@ -349,10 +357,9 @@ export async function logoutPortalSessionCommand(portalBaseUrl: string): Promise
       const base = normalizePortalAuthBaseUrl(portalBaseUrl);
       await fetch(`${base}/auth/logout`, {
         method: 'POST',
-        headers: {
-          Accept: 'application/json',
+        headers: buildWebPortalHeaders({
           Authorization: `Bearer ${currentToken}`,
-        },
+        }),
       });
     } catch {
       // best-effort logout
@@ -649,9 +656,7 @@ export async function fetchStaticManifest(
   }
 
   try {
-    const headers: Record<string, string> = {
-      Accept: 'application/json',
-    };
+    const headers = buildWebPortalHeaders();
     const effectiveToken = resolveBrowserAuthToken(accessToken);
     if (effectiveToken) {
       headers['Authorization'] = `Bearer ${effectiveToken}`;
@@ -716,9 +721,7 @@ export async function fetchMemberPortalProfile(
   }
 
   try {
-    const headers: Record<string, string> = {
-      Accept: 'application/json',
-    };
+    const headers = buildWebPortalHeaders();
     const effectiveToken = resolveBrowserAuthToken(session?.accessToken);
     if (effectiveToken) {
       headers['Authorization'] = `Bearer ${effectiveToken}`;
@@ -1414,9 +1417,7 @@ export async function sendPortalApiRequest<T = any>(
     }
   }
 
-  const headers: Record<string, string> = {
-    Accept: 'application/json',
-  };
+  const headers = buildWebPortalHeaders();
   const effectiveToken = resolveBrowserAuthToken(accessToken);
   if (effectiveToken) {
     headers['Authorization'] = `Bearer ${effectiveToken}`;

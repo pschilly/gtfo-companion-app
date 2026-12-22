@@ -47,7 +47,8 @@ export type NavigationTab =
   | 'admin_campaign_assets'
   | 'admin_airframes'
   | 'admin_ranks'
-  | 'admin_dcs_servers';
+  | 'admin_dcs_servers'
+  | 'admin_adoption';
 
 export type StatisticsSubTab = 'overview' | 'lso_board' | 'rso_board';
 
@@ -281,7 +282,8 @@ export type CompanionSectionKey =
   | 'admin_airframes'
   | 'admin_ranks'
   | 'admin_dcs_servers'
-  | 'admin_squadrons';
+  | 'admin_squadrons'
+  | 'admin_adoption';
 
 export type CompanionViewPermissions = Record<CompanionSectionKey, boolean>;
 
@@ -634,6 +636,7 @@ export interface CompanionPermissions {
       can_manage_ranks: boolean;
       can_manage_dcs_servers?: boolean;
       can_manage_squadrons?: boolean;
+      can_view_adoption?: boolean;
     };
     squadrons?: SquadronManagementPermissions;
     transfer_requests: TransferRequestsPermissions;

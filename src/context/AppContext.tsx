@@ -1408,6 +1408,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       next.views.admin_ranks = false;
       next.views.admin_dcs_servers = false;
       next.views.admin_squadrons = false;
+      next.views.admin_adoption = false;
       next.crud.awards = {
         can_view: false,
         can_create: false,
@@ -1479,6 +1480,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         can_manage_ranks: false,
         can_manage_dcs_servers: false,
         can_manage_squadrons: false,
+        can_view_adoption: false,
       };
       next.crud.transfer_requests = {
         can_submit:
@@ -1596,12 +1598,14 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         next.views.admin_ranks = true;
         next.views.admin_dcs_servers = true;
         next.views.admin_squadrons = true;
+        next.views.admin_adoption = true;
         next.crud.super_admin = {
           can_manage_campaign_assets: true,
           can_manage_airframes: true,
           can_manage_ranks: true,
           can_manage_dcs_servers: true,
           can_manage_squadrons: true,
+          can_view_adoption: true,
         };
       } else if (mp.isSuperAdmin === false) {
         next.views.admin_campaign_assets = false;
@@ -1609,12 +1613,14 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         next.views.admin_ranks = false;
         next.views.admin_dcs_servers = false;
         next.views.admin_squadrons = false;
+        next.views.admin_adoption = false;
         next.crud.super_admin = {
           can_manage_campaign_assets: false,
           can_manage_airframes: false,
           can_manage_ranks: false,
           can_manage_dcs_servers: false,
           can_manage_squadrons: false,
+          can_view_adoption: false,
         };
       }
     }
