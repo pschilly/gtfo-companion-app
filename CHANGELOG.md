@@ -2,6 +2,17 @@
 
 All notable changes to the GTFO Companion App are documented in this file.
 
+## [0.1.1-beta.1] - 2026-12-22
+- **Asset Download & Install Progress Indicator**:
+  - Added the live **InstallProgressDock** download/install status indicator and integrated it with asset installation and the New Member Checklist.
+- **Member Evaluation Reports & Grading Styles**:
+  - Made qualification evaluation reports visible to members in their Dossier (`EvaluationReportsView` / `EvaluationReportsSection`).
+  - Refined grading-level visual styling in the evaluation form builder and Markdown viewer.
+- **Qualification In-Training Roles & Role Pings**:
+  - Added support for qualification in-training Discord roles and Discord qualification role `@mention` pings in the Markdown editor and Training Missions.
+- **Event Attendance Walk-In Fix**:
+  - Fixed walk-in attendee search in `CalendarEventAttendancePanel` so the Task Force roster loads reliably when typing a member name.
+
 ## [0.1.0] - 2026-12-21
 - **Campaign Logistics & Warehouse Management**:
   - Added inline quantity editing, removal (`0`), and searchable **Add Munition** controls in **Airbase Warehouse** for Council/Super Admin.
