@@ -1,3 +1,4 @@
+import { normalizePortalCdnUrl } from '../data/portalData';
 import { normalizeCompanionBaseUrl } from './flightPlanService';
 import { sendPortalApiRequest } from './tauriBridge';
 
@@ -40,7 +41,7 @@ export async function fetchAirframesCatalog(
     name: String(item.name || 'Airframe'),
     abbreviation: String(item.abbreviation || ''),
     dcsEntity: (item.dcsEntity ?? item.dcs_entity) ? String(item.dcsEntity ?? item.dcs_entity) : null,
-    imageUrl: (item.imageUrl ?? item.image_url) ? String(item.imageUrl ?? item.image_url) : null,
+    imageUrl: normalizePortalCdnUrl(item.imageUrl ?? item.image_url, '') || null,
     squadron: item.squadron ? String(item.squadron) : null,
   }));
 }

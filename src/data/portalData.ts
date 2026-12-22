@@ -748,7 +748,7 @@ export function normalizeMemberPortalProfile(
             name: String(item.name || item.airframe || 'Airframe'),
             abbreviation: String(item.abbreviation || item.airframe_abbreviation || ''),
             dcsEntity: String(item.dcsEntity || item.dcs_entity || ''),
-            imageUrl: item.imageUrl || item.image_url || null,
+            imageUrl: normalizePortalCdnUrl(item.imageUrl || item.image_url, '') || null,
             isPrimary: Boolean(item.isPrimary ?? item.is_primary ?? false),
             isPilot: isInTraining
               ? Boolean(item.isPilot ?? item.is_pilot ?? false)

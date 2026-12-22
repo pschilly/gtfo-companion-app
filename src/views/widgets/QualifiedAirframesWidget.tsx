@@ -1,10 +1,11 @@
 import React from 'react';
 import { AirplaneTilt, ArrowRight } from '@phosphor-icons/react';
 import { useApp } from '../../context/AppContext';
+import { resolveAirframeImageUrl } from '../../utils/airframeImages';
 import { getWidgetListLayout, HomeWidgetProps } from './types';
 
 export const QualifiedAirframesWidget: React.FC<HomeWidgetProps> = ({ colSpan }) => {
-  const { memberProfile, setActiveTab } = useApp();
+  const { memberProfile, manifest, setActiveTab } = useApp();
   const { maxListCount, listContainerClass } = getWidgetListLayout(colSpan);
   const allAirframes = memberProfile.qualifiedAirframes || [];
   const qualifiedCount = allAirframes.filter(
@@ -44,16 +45,18 @@ export const QualifiedAirframesWidget: React.FC<HomeWidgetProps> = ({ colSpan })
 
         {airframesSlice.length > 0 ? (
           <div className={listContainerClass}>
-            {airframesSlice.map((af) => (
+            {airframesSlice.map((af) => {
+              const afImageUrl = resolveAirframeImageUrl(af, manifest.assets);
+              return (
               <div
                 key={af.id || af.name}
                 onClick={() => setActiveTab('airframes')}
                 className="p-3 rounded-2xl bg-stone-950/60 border border-stone-800/80 hover:border-sky-500/40 transition-all cursor-pointer group flex items-center justify-between gap-3"
               >
                 <div className="flex items-center gap-3 min-w-0">
-                  {af.imageUrl ? (
+                  {afImageUrl ? (
                     <img
-                      src={af.imageUrl}
+                      src={afImageUrl}
                       alt={af.name}
                       className="w-10 h-10 rounded-xl object-cover bg-stone-900 border border-stone-800 shrink-0"
                     />
@@ -98,7 +101,8 @@ export const QualifiedAirframesWidget: React.FC<HomeWidgetProps> = ({ colSpan })
                   )}
                 </div>
               </div>
-            ))}
+              );
+            })}
           </div>
         ) : (
           <div className="mt-4 py-8 text-center text-xs text-stone-500">

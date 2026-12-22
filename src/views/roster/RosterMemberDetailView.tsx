@@ -70,6 +70,7 @@ import {
   TaskForceMember,
 } from '../../types';
 import { formatShortDate, stripHtml } from '../../utils/formatters';
+import { resolveAirframeImageUrl } from '../../utils/airframeImages';
 import { partitionMemberCertificates } from '../../utils/qualifications';
 import {
   MemberManagementControls,
@@ -234,6 +235,7 @@ export const RosterMemberDetailView: React.FC<RosterMemberDetailViewProps> = ({
   const {
     settings,
     userSession,
+    manifest,
     setActiveTab,
     devPermissionOverrides,
     refreshTaskforceData,
@@ -1646,7 +1648,9 @@ export const RosterMemberDetailView: React.FC<RosterMemberDetailViewProps> = ({
             ) : (
               <>
                 <div className="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-3 gap-4">
-                  {paginatedAirframes.map((af) => (
+                  {paginatedAirframes.map((af) => {
+                    const afImageUrl = resolveAirframeImageUrl(af, manifest.assets);
+                    return (
                     <div
                       key={af.id}
                       className={`rounded-xl border p-4 bg-stone-950/80 space-y-3 ${
@@ -1654,9 +1658,9 @@ export const RosterMemberDetailView: React.FC<RosterMemberDetailViewProps> = ({
                       }`}
                     >
                       <div className="flex items-center gap-3">
-                        {af.imageUrl ? (
+                        {afImageUrl ? (
                           <img
-                            src={af.imageUrl}
+                            src={afImageUrl}
                             alt={af.name}
                             className="w-16 h-12 rounded-lg object-cover border border-stone-800 shrink-0"
                           />
@@ -1686,7 +1690,8 @@ export const RosterMemberDetailView: React.FC<RosterMemberDetailViewProps> = ({
                       </div>
                       {renderAirframeRoleControls(af)}
                     </div>
-                  ))}
+                    );
+                  })}
                 </div>
 
                 <PaginationBar
@@ -1709,15 +1714,17 @@ export const RosterMemberDetailView: React.FC<RosterMemberDetailViewProps> = ({
                 </h3>
               </div>
               <div className="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-3 gap-4">
-                {trainingAirframes.map((af) => (
+                {trainingAirframes.map((af) => {
+                  const afImageUrl = resolveAirframeImageUrl(af, manifest.assets);
+                  return (
                   <div
                     key={`train-${af.id}`}
                     className="rounded-xl border border-amber-500/30 p-4 bg-stone-950/80 space-y-3"
                   >
                     <div className="flex items-center gap-3">
-                      {af.imageUrl ? (
+                      {afImageUrl ? (
                         <img
-                          src={af.imageUrl}
+                          src={afImageUrl}
                           alt={af.name}
                           className="w-16 h-12 rounded-lg object-cover border border-stone-800 shrink-0"
                         />
@@ -1747,7 +1754,8 @@ export const RosterMemberDetailView: React.FC<RosterMemberDetailViewProps> = ({
                     </div>
                     {canEditAirframes && renderAirframeRoleControls(af)}
                   </div>
-                ))}
+                  );
+                })}
               </div>
             </section>
           )}

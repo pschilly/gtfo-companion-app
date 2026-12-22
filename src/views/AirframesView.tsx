@@ -26,98 +26,16 @@ import {
   removeMemberTrainingAirframe,
 } from '../services/airframeService';
 import { AssetItem, QualifiedAirframe } from '../types';
+import { findMatchingLivery, resolveAirframeImageUrl } from '../utils/airframeImages';
 
 const normalize = (str?: string | null): string => {
   if (!str) return '';
   return str.toLowerCase().replace(/[^a-z0-9]/g, '');
 };
 
-const AIRCRAFT_FAMILIES: Record<string, string[]> = {
-  fa18: ['fa18', 'fa18c', 'hornet', 'f18'],
-  f16: ['f16', 'f16c', 'viper', 'fightingfalcon'],
-  f14: ['f14', 'f14a', 'f14b', 'tomcat'],
-  f15: ['f15', 'f15e', 'f15c', 'strikeeagle', 'eagle'],
-  a10: ['a10', 'a10c', 'a10cii', 'warthog', 'thunderbolt'],
-  ah64: ['ah64', 'ah64d', 'apache'],
-  ch47: ['ch47', 'ch47f', 'chinook'],
-  uh60: ['uh60', 'uh60l', 'blackhawk'],
-};
-
-const findMatchingLivery = (
-  airframe: QualifiedAirframe,
-  assets: AssetItem[]
-): AssetItem | undefined => {
-  const normName = normalize(airframe.name);
-  const normAbbr = normalize(airframe.abbreviation);
-  const normEntity = normalize(airframe.dcsEntity);
-
-  const liveries = assets.filter((a) => a.category === 'livery' && a.imagePreviewUrl);
-
-  // 1. Direct match on aircraftOrModule
-  let match = liveries.find((l) => {
-    const normMod = normalize(l.aircraftOrModule);
-    if (!normMod) return false;
-    return (
-      normMod === normName ||
-      normMod === normEntity ||
-      normMod === normAbbr ||
-      normName.includes(normMod) ||
-      normMod.includes(normName)
-    );
-  });
-
-  // 2. Target folder match (e.g. "Liveries/FA-18C_hornet/...")
-  if (!match) {
-    match = liveries.find((l) => {
-      const normTarget = normalize(l.targetFolder);
-      return (
-        (normEntity && normTarget.includes(normEntity)) ||
-        (normAbbr && normAbbr.length >= 3 && normTarget.includes(normAbbr))
-      );
-    });
-  }
-
-  // 3. Aircraft family synonyms
-  if (!match) {
-    for (const keywords of Object.values(AIRCRAFT_FAMILIES)) {
-      const matchesAirframe = keywords.some(
-        (kw) => normName.includes(kw) || normAbbr.includes(kw) || normEntity.includes(kw)
-      );
-      if (matchesAirframe) {
-        match = liveries.find((l) => {
-          const normMod = normalize(l.aircraftOrModule);
-          const normTitle = normalize(l.name);
-          const normTarget = normalize(l.targetFolder);
-          return keywords.some(
-            (kw) =>
-              normMod.includes(kw) || normTitle.includes(kw) || normTarget.includes(kw)
-          );
-        });
-        if (match) break;
-      }
-    }
-  }
-
-  // 4. Fallback across all assets (mods etc.)
-  if (!match) {
-    match = assets.find((a) => {
-      if (!a.imagePreviewUrl) return false;
-      const normMod = normalize(a.aircraftOrModule);
-      return (
-        normMod &&
-        (normMod === normName ||
-          normMod === normEntity ||
-          normName.includes(normMod) ||
-          normMod.includes(normName))
-      );
-    });
-  }
-
-  return match;
-};
-
 interface AirframeCardProps {
   airframe: QualifiedAirframe;
+  assets: AssetItem[];
   matchingLivery?: AssetItem;
   isRemoving: boolean;
   onOpenLiveries: () => void;
@@ -126,6 +44,7 @@ interface AirframeCardProps {
 
 const AirframeCard: React.FC<AirframeCardProps> = ({
   airframe,
+  assets,
   matchingLivery,
   isRemoving,
   onOpenLiveries,
@@ -133,7 +52,7 @@ const AirframeCard: React.FC<AirframeCardProps> = ({
 }) => {
   const isInTraining = (airframe.status || 'qualified').toLowerCase() === 'in_training';
   const canRemoveTraining = isInTraining && !airframe.isPilot && !airframe.isCrew;
-  const bgImageUrl = airframe.imageUrl || matchingLivery?.imagePreviewUrl || null;
+  const bgImageUrl = resolveAirframeImageUrl(airframe, assets);
 
   return (
     <div
@@ -564,6 +483,7 @@ export const AirframesView: React.FC = () => {
               <AirframeCard
                 key={`qual-${airframe.id}`}
                 airframe={airframe}
+                assets={manifest.assets}
                 matchingLivery={findMatchingLivery(airframe, manifest.assets)}
                 isRemoving={removingId === airframe.id}
                 onOpenLiveries={() => setActiveTab('liveries')}
@@ -625,6 +545,7 @@ export const AirframesView: React.FC = () => {
               <AirframeCard
                 key={`train-${airframe.id}`}
                 airframe={airframe}
+                assets={manifest.assets}
                 matchingLivery={findMatchingLivery(airframe, manifest.assets)}
                 isRemoving={removingId === airframe.id}
                 onOpenLiveries={() => setActiveTab('liveries')}
@@ -698,6 +619,7 @@ export const AirframesView: React.FC = () => {
                   <div className="space-y-2 max-h-80 overflow-y-auto pr-1">
                     {availableCatalogAirframes.map((item) => {
                       const isSelected = selectedCatalogId === item.id;
+                      const thumbUrl = resolveAirframeImageUrl(item, manifest.assets);
                       return (
                         <button
                           key={item.id}
@@ -710,9 +632,9 @@ export const AirframesView: React.FC = () => {
                           }`}
                         >
                           <div className="flex items-center gap-3 min-w-0">
-                            {item.imageUrl ? (
+                            {thumbUrl ? (
                               <img
-                                src={item.imageUrl}
+                                src={thumbUrl}
                                 alt={item.name}
                                 className="w-10 h-10 rounded-lg object-cover bg-stone-900 border border-stone-800 shrink-0"
                               />

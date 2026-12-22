@@ -23,6 +23,7 @@ import { useApp } from '../context/AppContext';
 import { SquadronDetail } from '../types';
 import { KNOWN_AIRFRAME_NAMES } from '../services/taskforceService';
 import { htmlToSimpleMarkdown } from '../utils/markdown';
+import { resolveAirframeImageUrl } from '../utils/airframeImages';
 import { SquadronAdminView } from './SquadronAdminView';
 import { SquadronManagementView } from './SquadronManagementView';
 
@@ -30,6 +31,7 @@ export const SquadronsView: React.FC = () => {
   const {
     squadronsList,
     taskForceRoster,
+    manifest,
     isLoadingTaskforce,
     refreshTaskforceData,
     memberProfile,
@@ -586,19 +588,35 @@ export const SquadronsView: React.FC = () => {
                 </h4>
                 <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
                   {inspectedSquadron.airframes && inspectedSquadron.airframes.length > 0 ? (
-                    inspectedSquadron.airframes.map((af) => (
-                      <div
-                        key={af.id}
-                        className="p-3 rounded-xl bg-stone-950 border border-stone-800 flex items-center justify-between"
-                      >
-                        <span className="font-semibold text-stone-200">{af.name}</span>
-                        {af.abbreviation && (
-                          <span className="text-[11px] font-mono px-2 py-0.5 rounded bg-stone-900 border border-stone-800 text-stone-400">
-                            {af.abbreviation}
-                          </span>
-                        )}
-                      </div>
-                    ))
+                    inspectedSquadron.airframes.map((af) => {
+                      const afImageUrl = resolveAirframeImageUrl(af, manifest.assets);
+                      return (
+                        <div
+                          key={af.id}
+                          className="p-3 rounded-xl bg-stone-950 border border-stone-800 flex items-center justify-between gap-3"
+                        >
+                          <div className="flex items-center gap-3 min-w-0">
+                            {afImageUrl ? (
+                              <img
+                                src={afImageUrl}
+                                alt={af.name}
+                                className="w-14 h-9 rounded-lg object-cover border border-stone-800 shrink-0"
+                              />
+                            ) : (
+                              <div className="w-14 h-9 rounded-lg bg-stone-900 border border-stone-800 flex items-center justify-center shrink-0">
+                                <AirplaneTilt className="w-4 h-4 text-amber-400/70" />
+                              </div>
+                            )}
+                            <span className="font-semibold text-stone-200 truncate">{af.name}</span>
+                          </div>
+                          {af.abbreviation && (
+                            <span className="text-[11px] font-mono px-2 py-0.5 rounded bg-stone-900 border border-stone-800 text-stone-400 shrink-0">
+                              {af.abbreviation}
+                            </span>
+                          )}
+                        </div>
+                      );
+                    })
                   ) : (
                     <div className="p-3 rounded-xl bg-stone-950 border border-stone-800 text-stone-400">
                       {inspectedSquadron.primaryAirframe || 'Multi-Role Airframes'}

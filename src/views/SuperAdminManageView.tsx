@@ -23,6 +23,7 @@ import { FloatingModalWindow } from '../components/FloatingModalWindow';
 import { PageHeader } from '../components/PageHeader';
 import { MarkdownEditor } from '../components/MarkdownEditor';
 import { htmlToSimpleMarkdown } from '../utils/markdown';
+import { normalizePortalCdnUrl } from '../data/portalData';
 import { STATIC_CONFIG } from '../config/constants';
 import { useApp } from '../context/AppContext';
 import {
@@ -70,7 +71,7 @@ const SAM_TYPE_FALLBACK = [
 const SAM_EFFECTIVENESS_FALLBACK = ['Effective', 'Moderate', 'Resistant', 'No Effect'];
 
 export const SuperAdminManageView: React.FC<SuperAdminManageViewProps> = ({ section }) => {
-  const { settings, userSession, permissions } = useApp();
+  const { settings, userSession, permissions, syncMemberPortal, refreshTaskforceData } = useApp();
   const baseUrl = settings.memberPortalApiUrl || STATIC_CONFIG.portalBaseUrl;
 
   const [assetTab, setAssetTab] = useState<CampaignAssetSubTab>('sam-systems');
@@ -105,6 +106,9 @@ export const SuperAdminManageView: React.FC<SuperAdminManageViewProps> = ({ sect
   const [rankImagePreview, setRankImagePreview] = useState<string | null>(null);
   const [rankImageDataUrl, setRankImageDataUrl] = useState<string | null>(null);
   const [removeRankImage, setRemoveRankImage] = useState(false);
+  const [airframeImagePreview, setAirframeImagePreview] = useState<string | null>(null);
+  const [airframeImageDataUrl, setAirframeImageDataUrl] = useState<string | null>(null);
+  const [removeAirframeImage, setRemoveAirframeImage] = useState(false);
   const [isSaving, setIsSaving] = useState(false);
   const [formError, setFormError] = useState<string | null>(null);
 
@@ -203,6 +207,9 @@ export const SuperAdminManageView: React.FC<SuperAdminManageViewProps> = ({ sect
     setRankImagePreview(null);
     setRankImageDataUrl(null);
     setRemoveRankImage(false);
+    setAirframeImagePreview(null);
+    setAirframeImageDataUrl(null);
+    setRemoveAirframeImage(false);
     if (activeResource === 'sam-systems') {
       setFormState({
         name: '',
@@ -316,11 +323,26 @@ export const SuperAdminManageView: React.FC<SuperAdminManageViewProps> = ({ sect
       setRankImagePreview(rank.image_url || null);
       setRankImageDataUrl(null);
       setRemoveRankImage(false);
+      setAirframeImagePreview(null);
+      setAirframeImageDataUrl(null);
+      setRemoveAirframeImage(false);
+    } else if (activeResource === 'airframes') {
+      const af = raw as unknown as AdminAirframe;
+      setPerksList([]);
+      setRankImagePreview(null);
+      setRankImageDataUrl(null);
+      setRemoveRankImage(false);
+      setAirframeImagePreview(normalizePortalCdnUrl(af.image_url, '') || null);
+      setAirframeImageDataUrl(null);
+      setRemoveAirframeImage(false);
     } else {
       setPerksList([]);
       setRankImagePreview(null);
       setRankImageDataUrl(null);
       setRemoveRankImage(false);
+      setAirframeImagePreview(null);
+      setAirframeImageDataUrl(null);
+      setRemoveAirframeImage(false);
     }
     setShowDcsPassword(false);
     setIsModalOpen(true);
@@ -401,6 +423,8 @@ export const SuperAdminManageView: React.FC<SuperAdminManageViewProps> = ({ sect
         credit_cost: numOrNull(formState.credit_cost),
         sort_order: Number(formState.sort_order || 0),
         description: formState.description?.trim() || null,
+        ...(airframeImageDataUrl ? { image_data_url: airframeImageDataUrl } : {}),
+        ...(removeAirframeImage ? { remove_image: true } : {}),
       };
     }
 
@@ -452,19 +476,120 @@ export const SuperAdminManageView: React.FC<SuperAdminManageViewProps> = ({ sect
     e.target.value = '';
   };
 
+  const optimizeAirframeHeroFile = async (file: File): Promise<string> => {
+    const rawDataUrl = await new Promise<string>((resolve, reject) => {
+      const reader = new FileReader();
+      reader.onload = () => resolve(String(reader.result || ''));
+      reader.onerror = () => reject(new Error('Unable to read selected image file.'));
+      reader.readAsDataURL(file);
+    });
+
+    const mime = (file.type || '').toLowerCase();
+    const isSvgOrGif =
+      mime === 'image/svg+xml' ||
+      mime === 'image/gif' ||
+      rawDataUrl.startsWith('data:image/svg+xml') ||
+      rawDataUrl.startsWith('data:image/gif');
+    if (isSvgOrGif) {
+      return rawDataUrl;
+    }
+
+    const img = await new Promise<HTMLImageElement>((resolve, reject) => {
+      const el = new Image();
+      el.onload = () => resolve(el);
+      el.onerror = () => reject(new Error('Unable to decode selected image.'));
+      el.src = rawDataUrl;
+    });
+
+    const maxW = 1920;
+    const maxH = 1080;
+    const needsResize = img.naturalWidth > maxW || img.naturalHeight > maxH;
+    const needsCompress = file.size > 1.5 * 1024 * 1024;
+    if (!needsResize && !needsCompress) {
+      return rawDataUrl;
+    }
+
+    const scale = Math.min(1, maxW / Math.max(1, img.naturalWidth), maxH / Math.max(1, img.naturalHeight));
+    const targetW = Math.max(1, Math.round(img.naturalWidth * scale));
+    const targetH = Math.max(1, Math.round(img.naturalHeight * scale));
+
+    const canvas = document.createElement('canvas');
+    canvas.width = targetW;
+    canvas.height = targetH;
+    const ctx = canvas.getContext('2d');
+    if (!ctx) {
+      return rawDataUrl;
+    }
+
+    ctx.imageSmoothingEnabled = true;
+    ctx.imageSmoothingQuality = 'high';
+    ctx.drawImage(img, 0, 0, targetW, targetH);
+
+    let optimized = canvas.toDataURL('image/webp', 0.9);
+    if (!optimized.startsWith('data:image/webp;base64,')) {
+      optimized = canvas.toDataURL('image/jpeg', 0.9);
+    }
+
+    if (optimized.startsWith('data:image/') && optimized.length < rawDataUrl.length) {
+      return optimized;
+    }
+    return rawDataUrl;
+  };
+
+  const handleAirframeImageSelected = async (e: React.ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0];
+    e.target.value = '';
+    if (!file) return;
+    if (file.size > 12 * 1024 * 1024) {
+      setFormError('Airframe hero image must be 12 MB or smaller.');
+      return;
+    }
+    try {
+      const dataUrl = await optimizeAirframeHeroFile(file);
+      setAirframeImageDataUrl(dataUrl);
+      setAirframeImagePreview(dataUrl);
+      setRemoveAirframeImage(false);
+      setFormError(null);
+    } catch (err) {
+      setFormError(err instanceof Error ? err.message : 'Unable to process selected image.');
+    }
+  };
+
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
     setIsSaving(true);
     setFormError(null);
     try {
       const payload = buildPayload();
-      if (editingId !== null) {
-        await updateAdminRecord(baseUrl, activeResource, editingId, payload, userSession?.accessToken);
-      } else {
-        await createAdminRecord(baseUrl, activeResource, payload, userSession?.accessToken);
+      const saved =
+        editingId !== null
+          ? await updateAdminRecord<Record<string, unknown>>(
+              baseUrl,
+              activeResource,
+              editingId,
+              payload,
+              userSession?.accessToken
+            )
+          : await createAdminRecord<Record<string, unknown>>(
+              baseUrl,
+              activeResource,
+              payload,
+              userSession?.accessToken
+            );
+      if (
+        activeResource === 'airframes' &&
+        airframeImageDataUrl &&
+        !saved?.item?.image_url
+      ) {
+        throw new Error(
+          'Airframe details saved, but the server did not return a saved hero image URL. Verify the latest portal API is deployed.'
+        );
       }
       setIsModalOpen(false);
       await loadRecords(true);
+      if (activeResource === 'airframes') {
+        void Promise.all([syncMemberPortal(), refreshTaskforceData()]);
+      }
     } catch (err) {
       setFormError(err instanceof Error ? err.message : 'Failed to save record.');
     } finally {
@@ -760,26 +885,39 @@ export const SuperAdminManageView: React.FC<SuperAdminManageViewProps> = ({ sect
 
                   {activeResource === 'airframes' && (() => {
                     const af = raw as unknown as AdminAirframe;
+                    const heroUrl = normalizePortalCdnUrl(af.image_url, '') || null;
                     return (
-                      <>
-                        <div className="flex flex-wrap items-center gap-2">
-                          <AirplaneTilt className="w-4 h-4 text-amber-400" />
-                          <span className="text-sm font-bold text-stone-100">{af.name}</span>
-                          {af.abbreviation && (
-                            <span className="px-2 py-0.5 rounded bg-stone-800 text-amber-300 text-[11px] font-mono">
-                              {af.abbreviation}
-                            </span>
-                          )}
-                          {af.squadron_name && (
-                            <span className="px-2 py-0.5 rounded bg-sky-500/15 border border-sky-500/30 text-sky-300 text-[11px]">
-                              {af.squadron_name}
-                            </span>
+                      <div className="flex items-center gap-3">
+                        <div className="w-20 h-12 rounded-xl bg-stone-950 border border-stone-800 flex items-center justify-center overflow-hidden shrink-0">
+                          {heroUrl ? (
+                            <img
+                              src={heroUrl}
+                              alt={af.name}
+                              className="w-full h-full object-cover"
+                            />
+                          ) : (
+                            <AirplaneTilt className="w-5 h-5 text-amber-400/70" />
                           )}
                         </div>
-                        <p className="text-xs text-stone-400">
-                          {af.dcs_entity || 'No DCS entity'} &bull; {af.pilots_count ?? 0} pilots &bull; {af.instructors_count ?? 0} instructors
-                        </p>
-                      </>
+                        <div className="min-w-0 space-y-1">
+                          <div className="flex flex-wrap items-center gap-2">
+                            <span className="text-sm font-bold text-stone-100">{af.name}</span>
+                            {af.abbreviation && (
+                              <span className="px-2 py-0.5 rounded bg-stone-800 text-amber-300 text-[11px] font-mono">
+                                {af.abbreviation}
+                              </span>
+                            )}
+                            {af.squadron_name && (
+                              <span className="px-2 py-0.5 rounded bg-sky-500/15 border border-sky-500/30 text-sky-300 text-[11px]">
+                                {af.squadron_name}
+                              </span>
+                            )}
+                          </div>
+                          <p className="text-xs text-stone-400">
+                            {af.dcs_entity || 'No DCS entity'} &bull; {af.pilots_count ?? 0} pilots &bull; {af.instructors_count ?? 0} instructors
+                          </p>
+                        </div>
+                      </div>
                     );
                   })()}
 
@@ -1131,38 +1269,38 @@ export const SuperAdminManageView: React.FC<SuperAdminManageViewProps> = ({ sect
                     </div>
                     <div className="p-3.5 rounded-xl bg-stone-950/80 border border-stone-800 space-y-2.5">
                       <label className="block text-[11px] font-semibold uppercase text-stone-400">
-                        Grade / Rank Insignia Image
+                        Airframe Hero Image
                       </label>
                       <div className="flex flex-wrap items-center gap-4">
-                        <div className="w-16 h-16 rounded-xl bg-stone-900 border border-stone-700 flex items-center justify-center overflow-hidden shrink-0">
-                          {rankImagePreview ? (
+                        <div className="w-36 h-20 rounded-xl bg-stone-900 border border-stone-700 flex items-center justify-center overflow-hidden shrink-0">
+                          {airframeImagePreview ? (
                             <img
-                              src={rankImagePreview}
-                              alt="Rank insignia preview"
-                              className="w-14 h-14 object-contain"
+                              src={airframeImagePreview}
+                              alt="Airframe hero preview"
+                              className="w-full h-full object-cover"
                             />
                           ) : (
-                            <Medal className="w-7 h-7 text-stone-600" />
+                            <AirplaneTilt className="w-7 h-7 text-stone-600" />
                           )}
                         </div>
                         <div className="flex flex-wrap items-center gap-2">
                           <label className="h-8 px-3 rounded-lg bg-stone-900 hover:bg-stone-800 border border-stone-700 hover:border-amber-500/40 text-stone-200 hover:text-amber-300 text-xs font-medium inline-flex items-center gap-1.5 cursor-pointer transition-colors">
                             <UploadSimple className="w-3.5 h-3.5 text-amber-400" />
-                            <span>{rankImagePreview ? 'Replace Image' : 'Upload Image'}</span>
+                            <span>{airframeImagePreview ? 'Replace Image' : 'Upload Hero Image'}</span>
                             <input
                               type="file"
                               accept="image/png,image/jpeg,image/webp,image/gif,image/svg+xml"
-                              onChange={handleRankImageSelected}
+                              onChange={handleAirframeImageSelected}
                               className="hidden"
                             />
                           </label>
-                          {rankImagePreview && (
+                          {airframeImagePreview && (
                             <button
                               type="button"
                               onClick={() => {
-                                setRankImagePreview(null);
-                                setRankImageDataUrl(null);
-                                setRemoveRankImage(true);
+                                setAirframeImagePreview(null);
+                                setAirframeImageDataUrl(null);
+                                setRemoveAirframeImage(true);
                               }}
                               className="h-8 px-3 rounded-lg bg-red-500/15 hover:bg-red-500/25 border border-red-500/35 text-red-300 text-xs font-medium inline-flex items-center gap-1.5 cursor-pointer transition-colors"
                             >
@@ -1173,7 +1311,7 @@ export const SuperAdminManageView: React.FC<SuperAdminManageViewProps> = ({ sect
                         </div>
                       </div>
                       <p className="text-[11px] text-stone-500">
-                        PNG, WebP, SVG, JPG, or GIF (max 8 MB). Stored under <span className="font-mono">rank-insignia/</span>.
+                        PNG, WebP, JPG, GIF, or SVG (max 12 MB). Stored under <span className="font-mono">airframes/</span> and used first across Dossier &amp; Fleet views before falling back to a matching livery preview.
                       </p>
                     </div>
                     <div><label className="block text-[11px] font-semibold uppercase text-stone-400 mb-1">Description</label><MarkdownEditor value={formState.description || ''} onChange={(val) => setField('description', val)} placeholder="Description..." minHeightClass="min-h-[95px]" compactPreview /></div>
