@@ -1112,11 +1112,32 @@ export interface Jf17AirspaceInstallResult {
 
 export interface DownloadProgressEvent {
   assetId: string;
-  stage: 'connecting' | 'downloading' | 'verifying' | 'extracting' | 'completed' | 'error';
+  stage: 'queued' | 'connecting' | 'downloading' | 'verifying' | 'extracting' | 'completed' | 'error';
   bytesDownloaded: number;
   totalBytes: number;
   percent: number;
   message: string;
+}
+
+export type InstallQueueItemStatus = 'queued' | 'active' | 'completed' | 'error';
+
+export interface InstallQueueItem {
+  assetId: string;
+  name: string;
+  category: AssetCategory;
+  aircraftOrModule: string;
+  version: string;
+  fileSizeBytes: number;
+  status: InstallQueueItemStatus;
+  errorMessage?: string;
+}
+
+export interface InstallBatchState {
+  id: string;
+  label: string;
+  items: InstallQueueItem[];
+  startedAt: number;
+  completedAt: number | null;
 }
 
 export interface ManualDownloadResult {

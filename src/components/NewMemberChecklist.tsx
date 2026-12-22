@@ -44,6 +44,8 @@ export const NewMemberChecklist: React.FC<NewMemberChecklistProps> = ({
     isNicknameMatching,
     installRequiredMods,
     installRequiredLiveries,
+    activeDownloads,
+    installBatch,
     isRequiredForCurrentUser,
     canAccessAsset,
     setActiveTab,
@@ -86,6 +88,24 @@ export const NewMemberChecklist: React.FC<NewMemberChecklistProps> = ({
       a.category === 'livery' ||
       manifest.assets.find((m) => m.id === a.assetId)?.category === 'livery'
   ).length;
+
+  const activeModQueueItems = (installBatch?.items ?? []).filter(
+    (item) => item.category === 'mod' && (item.status === 'active' || item.status === 'queued')
+  );
+  const activeModItem = activeModQueueItems.find((item) => item.status === 'active') ?? null;
+  const activeModPercent = activeModItem
+    ? activeDownloads[activeModItem.assetId]?.percent ?? 0
+    : null;
+  const modsDeploying = isInstallingMods || activeModQueueItems.length > 0;
+
+  const activeLiveryQueueItems = (installBatch?.items ?? []).filter(
+    (item) => item.category === 'livery' && (item.status === 'active' || item.status === 'queued')
+  );
+  const activeLiveryItem = activeLiveryQueueItems.find((item) => item.status === 'active') ?? null;
+  const activeLiveryPercent = activeLiveryItem
+    ? activeDownloads[activeLiveryItem.assetId]?.percent ?? 0
+    : null;
+  const liveriesDeploying = isInstallingLiveries || activeLiveryQueueItems.length > 0;
 
   const isCollapsed = alwaysOpen
     ? false
@@ -328,16 +348,22 @@ export const NewMemberChecklist: React.FC<NewMemberChecklistProps> = ({
               </div>
 
               <div className="pt-4 mt-2 border-t border-stone-800/80 space-y-2">
-                {missingRequiredMods.length > 0 && (
+                {(missingRequiredMods.length > 0 || modsDeploying) && (
                   <button
                     onClick={handleInstallMods}
-                    disabled={isInstallingMods}
-                    className="w-full py-2 px-3 rounded-lg bg-amber-500 hover:bg-amber-400 disabled:bg-stone-800 text-stone-950 font-bold text-xs flex items-center justify-center gap-2 transition-all shadow-md shadow-amber-500/10"
+                    disabled={modsDeploying}
+                    className="w-full py-2 px-3 rounded-lg bg-amber-500 hover:bg-amber-400 disabled:bg-stone-800 disabled:text-amber-300 text-stone-950 font-bold text-xs flex items-center justify-center gap-2 transition-all shadow-md shadow-amber-500/10"
                   >
-                    {isInstallingMods ? (
+                    {modsDeploying ? (
                       <>
                         <ArrowsClockwise className="w-3.5 h-3.5 animate-spin" />
-                        <span>Installing Mods...</span>
+                        <span className="tabular-nums">
+                          {activeModItem
+                            ? `Installing Mods (${activeModPercent ?? 0}%)...`
+                            : activeModQueueItems.length > 0
+                            ? 'Queued Mods...'
+                            : 'Installing Mods...'}
+                        </span>
                       </>
                     ) : (
                       <>
@@ -412,16 +438,22 @@ export const NewMemberChecklist: React.FC<NewMemberChecklistProps> = ({
               </div>
 
               <div className="pt-4 mt-2 border-t border-stone-800/80 space-y-2">
-                {missingRequiredLiveries.length > 0 && (
+                {(missingRequiredLiveries.length > 0 || liveriesDeploying) && (
                   <button
                     onClick={handleInstallLiveries}
-                    disabled={isInstallingLiveries}
-                    className="w-full py-2 px-3 rounded-lg bg-amber-500 hover:bg-amber-400 disabled:bg-stone-800 text-stone-950 font-bold text-xs flex items-center justify-center gap-2 transition-all shadow-md shadow-amber-500/10"
+                    disabled={liveriesDeploying}
+                    className="w-full py-2 px-3 rounded-lg bg-amber-500 hover:bg-amber-400 disabled:bg-stone-800 disabled:text-amber-300 text-stone-950 font-bold text-xs flex items-center justify-center gap-2 transition-all shadow-md shadow-amber-500/10"
                   >
-                    {isInstallingLiveries ? (
+                    {liveriesDeploying ? (
                       <>
                         <ArrowsClockwise className="w-3.5 h-3.5 animate-spin" />
-                        <span>Deploying Liveries...</span>
+                        <span className="tabular-nums">
+                          {activeLiveryItem
+                            ? `Deploying Liveries (${activeLiveryPercent ?? 0}%)...`
+                            : activeLiveryQueueItems.length > 0
+                            ? 'Queued Liveries...'
+                            : 'Deploying Liveries...'}
+                        </span>
                       </>
                     ) : (
                       <>

@@ -6,6 +6,7 @@ import { AssetDetailsModal } from './components/AssetDetailsModal';
 import { BugReportModal } from './components/BugReportModal';
 import { CampaignMissionBriefingHost } from './components/CampaignMissionBriefingHost';
 import { FloatingWindowHost } from './components/FloatingWindowHost';
+import { InstallProgressDock } from './components/InstallProgressDock';
 import { LoginModal } from './components/LoginModal';
 import { ManualDownloadModal } from './components/ManualDownloadModal';
 import { PathOnboardingModal } from './components/PathOnboardingModal';
@@ -208,7 +209,7 @@ const MainShell: React.FC = () => {
     <div className="h-[100dvh] w-screen flex overflow-hidden bg-stone-950 text-stone-200">
       <Sidebar mobileOpen={mobileNavOpen} onCloseMobile={() => setMobileNavOpen(false)} />
 
-      <div className="flex-1 flex flex-col min-w-0 overflow-hidden bg-topo">
+      <div className="relative flex-1 flex flex-col min-w-0 overflow-hidden bg-topo">
         <TopBar
           searchQuery={searchQuery}
           onSearchChange={handleSearchChange}
@@ -286,6 +287,8 @@ const MainShell: React.FC = () => {
             </>
           )}
         </main>
+
+        {isDesktop && <InstallProgressDock />}
       </div>
 
       {isDesktop && <AssetDetailsModal />}

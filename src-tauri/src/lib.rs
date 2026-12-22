@@ -1561,7 +1561,11 @@ async fn install_asset(
             let local_file_path = base_dcs.join(&safe_blob_rel);
             let file_size = blob.size.unwrap_or(0);
 
-            let pct = (((idx + 1) as f64 / total_files as f64) * 95.0).min(95.0) as u8;
+            let initial_pct = if total_bytes > 1 {
+                (((bytes_processed as f64 / total_bytes as f64) * 95.0).min(95.0) as u8).max(5)
+            } else {
+                ((((idx + 1) as f64 / total_files as f64) * 95.0).min(95.0) as u8).max(5)
+            };
             let short_name = blob.path.split('/').last().unwrap_or(&blob.path);
 
             let is_up_to_date = if verify_hash && local_file_path.exists() {
@@ -1575,6 +1579,11 @@ async fn install_asset(
             if is_up_to_date {
                 skipped_count += 1;
                 bytes_processed += file_size;
+                let skipped_pct = if total_bytes > 1 {
+                    (((bytes_processed as f64 / total_bytes as f64) * 95.0).min(95.0) as u8).max(5)
+                } else {
+                    ((((idx + 1) as f64 / total_files as f64) * 95.0).min(95.0) as u8).max(5)
+                };
                 extracted_files.push(local_file_path.to_string_lossy().to_string());
                 let _ = app.emit(
                     "asset-download-progress",
@@ -1583,7 +1592,7 @@ async fn install_asset(
                         stage: "verifying".into(),
                         bytes_downloaded: bytes_processed,
                         total_bytes,
-                        percent: pct.max(5),
+                        percent: skipped_pct,
                         message: format!(
                             "[{}/{}] Up-to-date (SHA-1 verified): {}",
                             idx + 1,
@@ -1602,7 +1611,7 @@ async fn install_asset(
                     stage: "downloading".into(),
                     bytes_downloaded: bytes_processed,
                     total_bytes,
-                    percent: pct.max(5),
+                    percent: initial_pct,
                     message: format!(
                         "[{}/{}] Downloading {} ({:.1} MB)...",
                         idx + 1,
@@ -1648,6 +1657,7 @@ async fn install_asset(
                 .map_err(|e| format!("Failed to create {:?}: {}", part_file_path, e))?;
 
             let mut file_bytes: u64 = 0;
+            let mut last_emit = Instant::now();
             let mut stream = file_resp.bytes_stream();
             while let Some(chunk_res) = stream.next().await {
                 let chunk = match chunk_res {
@@ -1665,6 +1675,44 @@ async fn install_asset(
                 }
                 file_bytes += chunk.len() as u64;
                 bytes_processed += chunk.len() as u64;
+
+                if last_emit.elapsed() >= Duration::from_millis(120) {
+                    let chunk_pct = if total_bytes > 1 {
+                        (((bytes_processed as f64 / total_bytes as f64) * 95.0).min(95.0) as u8).max(5)
+                    } else {
+                        initial_pct
+                    };
+                    let msg = if file_size > 0 {
+                        format!(
+                            "[{}/{}] Downloading {} ({:.1} / {:.1} MB)...",
+                            idx + 1,
+                            total_files,
+                            short_name,
+                            file_bytes as f64 / 1_048_576.0,
+                            file_size as f64 / 1_048_576.0
+                        )
+                    } else {
+                        format!(
+                            "[{}/{}] Downloading {} ({:.1} MB)...",
+                            idx + 1,
+                            total_files,
+                            short_name,
+                            file_bytes as f64 / 1_048_576.0
+                        )
+                    };
+                    let _ = app.emit(
+                        "asset-download-progress",
+                        DownloadProgressEvent {
+                            asset_id: asset.id.clone(),
+                            stage: "downloading".into(),
+                            bytes_downloaded: bytes_processed,
+                            total_bytes,
+                            percent: chunk_pct,
+                            message: msg,
+                        },
+                    );
+                    last_emit = Instant::now();
+                }
             }
             out_file.flush().map_err(|e| e.to_string())?;
             drop(out_file);
@@ -1719,6 +1767,18 @@ async fn install_asset(
             .redirect(reqwest::redirect::Policy::limited(10))
             .build()
             .unwrap_or_else(|_| reqwest::Client::new());
+        let _ = app.emit(
+            "asset-download-progress",
+            DownloadProgressEvent {
+                asset_id: asset.id.clone(),
+                stage: "connecting".into(),
+                bytes_downloaded: 0,
+                total_bytes: asset.file_size_bytes,
+                percent: 2,
+                message: format!("Connecting to download server for {}...", asset.name),
+            },
+        );
+
         let resp = client
             .get(&asset.download_url)
             .send()
@@ -1738,6 +1798,8 @@ async fn install_asset(
         let mut downloaded: u64 = 0;
         let mut hasher = Sha256::new();
         let mut sha1_hasher = Sha1::new();
+        let mut last_emit = Instant::now();
+        let mut last_pct: u8 = 0;
         let mut stream = resp.bytes_stream();
 
         while let Some(chunk_res) = stream.next().await {
@@ -1748,21 +1810,34 @@ async fn install_asset(
             sha1_hasher.update(&chunk);
             downloaded += chunk.len() as u64;
 
-            let pct = ((downloaded as f64 / total_size as f64) * 90.0).min(90.0) as u8;
-            let _ = app.emit(
-                "asset-download-progress",
-                DownloadProgressEvent {
-                    asset_id: asset.id.clone(),
-                    stage: "downloading".into(),
-                    bytes_downloaded: downloaded,
-                    total_bytes: total_size,
-                    percent: pct.max(5),
-                    message: format!(
+            let pct = (((downloaded as f64 / total_size as f64) * 90.0).min(90.0) as u8).max(5);
+            if pct != last_pct || last_emit.elapsed() >= Duration::from_millis(120) {
+                let msg = if total_size > 1 {
+                    format!(
+                        "Downloading archive ({:.1} / {:.1} MB)...",
+                        downloaded as f64 / 1_048_576.0,
+                        total_size as f64 / 1_048_576.0
+                    )
+                } else {
+                    format!(
                         "Downloading archive ({:.1} MB)...",
                         downloaded as f64 / 1_048_576.0
-                    ),
-                },
-            );
+                    )
+                };
+                let _ = app.emit(
+                    "asset-download-progress",
+                    DownloadProgressEvent {
+                        asset_id: asset.id.clone(),
+                        stage: "downloading".into(),
+                        bytes_downloaded: downloaded,
+                        total_bytes: total_size,
+                        percent: pct,
+                        message: msg,
+                    },
+                );
+                last_pct = pct;
+                last_emit = Instant::now();
+            }
         }
         file.flush().map_err(|e| e.to_string())?;
         drop(file);
@@ -1770,6 +1845,17 @@ async fn install_asset(
         let computed_hash = hex::encode(hasher.finalize());
         let computed_sha1 = hex::encode(sha1_hasher.finalize());
         if verify_hash {
+            let _ = app.emit(
+                "asset-download-progress",
+                DownloadProgressEvent {
+                    asset_id: asset.id.clone(),
+                    stage: "verifying".into(),
+                    bytes_downloaded: downloaded,
+                    total_bytes: total_size,
+                    percent: 91,
+                    message: "Verifying archive checksum...".into(),
+                },
+            );
             if let Err(msg) = verify_archive_checksum(&asset.sha256, &computed_hash, &computed_sha1) {
                 let _ = fs::remove_file(&temp_zip_path);
                 return Err(msg);
@@ -1850,8 +1936,22 @@ async fn install_asset(
         }
 
         // 2. Extract archive entries
+        let total_entries = archive.len();
+        let _ = app.emit(
+            "asset-download-progress",
+            DownloadProgressEvent {
+                asset_id: asset.id.clone(),
+                stage: "extracting".into(),
+                bytes_downloaded: downloaded,
+                total_bytes: total_size,
+                percent: 92,
+                message: format!("Extracting {} archive entries...", total_entries),
+            },
+        );
+
         let mut total_extracted_bytes: u64 = 0;
-        for i in 0..archive.len() {
+        let mut last_extract_emit = Instant::now();
+        for i in 0..total_entries {
             let mut entry = archive.by_index(i).map_err(|e| e.to_string())?;
             let Some(enclosed_path) = entry.enclosed_name().map(|p| p.to_owned()) else {
                 continue;
@@ -1912,9 +2012,42 @@ async fn install_asset(
                 )?;
                 extracted_files.push(outpath.to_string_lossy().to_string());
             }
+
+            if last_extract_emit.elapsed() >= Duration::from_millis(120) || i + 1 == total_entries {
+                let extract_pct =
+                    92 + (((i + 1) as f64 / total_entries.max(1) as f64) * 7.0).min(7.0) as u8;
+                let _ = app.emit(
+                    "asset-download-progress",
+                    DownloadProgressEvent {
+                        asset_id: asset.id.clone(),
+                        stage: "extracting".into(),
+                        bytes_downloaded: downloaded,
+                        total_bytes: total_size,
+                        percent: extract_pct,
+                        message: format!("Extracting files ({}/{})...", i + 1, total_entries),
+                    },
+                );
+                last_extract_emit = Instant::now();
+            }
         }
 
         let _ = fs::remove_file(&temp_zip_path);
+
+        let _ = app.emit(
+            "asset-download-progress",
+            DownloadProgressEvent {
+                asset_id: asset.id.clone(),
+                stage: "completed".into(),
+                bytes_downloaded: total_size,
+                total_bytes: total_size,
+                percent: 100,
+                message: format!(
+                    "Installed {} ({} files)",
+                    asset.name,
+                    extracted_files.len()
+                ),
+            },
+        );
     }
 
     let actual_installed_path = if !asset.install_folder_name.is_empty() {

@@ -80,6 +80,8 @@ import {
   GradingBoardType,
   HomeLayoutPreferences,
   HomeWidgetItem,
+  InstallBatchState,
+  InstallQueueItem,
   InstalledAssetRecord,
   InstalledAtcState,
   IntegrityCheckResult,
@@ -201,6 +203,9 @@ interface AppContextValue {
   installedAssets: Record<string, InstalledAssetRecord>;
   rescanLocalAssets: () => Promise<void>;
   activeDownloads: Record<string, DownloadProgressEvent>;
+  installBatch: InstallBatchState | null;
+  dismissInstallBatch: () => void;
+  retryFailedInstalls: () => Promise<void>;
   dcsEnv: DcsEnvironmentInfo | null;
   refreshDcsEnv: (overridePath?: string, overrideWorldPath?: string) => Promise<void>;
   userSession: DiscordUserSession | null;
@@ -672,6 +677,11 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
   const [installedAssets, setInstalledAssets] = useState<Record<string, InstalledAssetRecord>>({});
   const [hasCompletedAssetScan, setHasCompletedAssetScan] = useState(false);
   const [activeDownloads, setActiveDownloads] = useState<Record<string, DownloadProgressEvent>>({});
+  const [installBatch, setInstallBatch] = useState<InstallBatchState | null>(null);
+  const installQueueRef = useRef<Array<{ asset: AssetItem; resolve: () => void }>>([]);
+  const isProcessingInstallQueueRef = useRef(false);
+  const activeOrQueuedAssetIdsRef = useRef<Set<string>>(new Set());
+  const installRunnerRef = useRef<(asset: AssetItem) => Promise<void>>(async () => {});
   const [dcsEnv, setDcsEnv] = useState<DcsEnvironmentInfo | null>(null);
   const [loginModalOpen, setLoginModalOpen] = useState(false);
   const [selectedAsset, setSelectedAsset] = useState<AssetItem | null>(null);
@@ -3732,20 +3742,8 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     );
   }, [manifest.assets, isRequiredForCurrentUser, canAccessAsset, installedAssets, isUpdateAvailable]);
 
-  const installAsset = useCallback(
+  const runSingleAssetInstall = useCallback(
     async (asset: AssetItem) => {
-      if (!canAccessAsset(asset)) {
-        addLog(
-          'warn',
-          'AUTH',
-          `Access denied for "${asset.name}": Requires ${
-            asset.requiredTier === 'core' ? 'CORE Member' : 'Community Member'
-          } Discord role.`
-        );
-        setLoginModalOpen(true);
-        return;
-      }
-
       const targetBase =
         settings.dcsSavedGamesPath ||
         dcsEnv?.activeSavedGamesPath ||
@@ -3759,6 +3757,18 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
           '\\'
         )}`
       );
+
+      setInstallBatch((prev) => {
+        if (!prev) return prev;
+        return {
+          ...prev,
+          items: prev.items.map((item) =>
+            item.assetId === asset.id
+              ? { ...item, status: 'active', errorMessage: undefined }
+              : item
+          ),
+        };
+      });
 
       setActiveDownloads((prev) => ({
         ...prev,
@@ -3803,32 +3813,234 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
 
         setRepairPrompt((prev) => (prev && prev.record.assetId === asset.id ? null : prev));
 
+        setActiveDownloads((prev) => ({
+          ...prev,
+          [asset.id]: {
+            assetId: asset.id,
+            stage: 'completed',
+            bytesDownloaded: asset.fileSizeBytes,
+            totalBytes: asset.fileSizeBytes,
+            percent: 100,
+            message: `Installed ${asset.name}`,
+          },
+        }));
+
+        setInstallBatch((prev) => {
+          if (!prev) return prev;
+          return {
+            ...prev,
+            items: prev.items.map((item) =>
+              item.assetId === asset.id
+                ? { ...item, status: 'completed', errorMessage: undefined }
+                : item
+            ),
+          };
+        });
+
         addLog(
           'success',
           'INSTALLER',
           `Successfully deployed "${asset.name}" (${asset.version}) to ${record.installedPath}`
         );
       } catch (err) {
-        addLog('error', 'INSTALLER', `Deployment failed for "${asset.name}": ${String(err)}`);
+        const errMsg = err instanceof Error ? err.message : String(err);
+        addLog('error', 'INSTALLER', `Deployment failed for "${asset.name}": ${errMsg}`);
+
+        setActiveDownloads((prev) => ({
+          ...prev,
+          [asset.id]: {
+            assetId: asset.id,
+            stage: 'error',
+            bytesDownloaded: 0,
+            totalBytes: asset.fileSizeBytes,
+            percent: 0,
+            message: errMsg,
+          },
+        }));
+
+        setInstallBatch((prev) => {
+          if (!prev) return prev;
+          return {
+            ...prev,
+            items: prev.items.map((item) =>
+              item.assetId === asset.id
+                ? { ...item, status: 'error', errorMessage: errMsg }
+                : item
+            ),
+          };
+        });
       } finally {
+        activeOrQueuedAssetIdsRef.current.delete(asset.id);
         setTimeout(() => {
+          if (activeOrQueuedAssetIdsRef.current.has(asset.id)) {
+            return;
+          }
           setActiveDownloads((prev) => {
+            if (!prev[asset.id]) return prev;
             const copy = { ...prev };
             delete copy[asset.id];
             return copy;
           });
-        }, 1200);
+        }, 1000);
       }
     },
     [
       addLog,
-      canAccessAsset,
       dcsEnv?.activeSavedGamesPath,
       persistInstalledMap,
       settings.dcsSavedGamesPath,
       settings.verifyFileHash,
     ]
   );
+
+  useEffect(() => {
+    installRunnerRef.current = runSingleAssetInstall;
+  }, [runSingleAssetInstall]);
+
+  const processInstallQueue = useCallback(async () => {
+    if (isProcessingInstallQueueRef.current) {
+      return;
+    }
+    isProcessingInstallQueueRef.current = true;
+    try {
+      while (installQueueRef.current.length > 0) {
+        const task = installQueueRef.current.shift();
+        if (!task) continue;
+        await installRunnerRef.current(task.asset);
+        task.resolve();
+      }
+    } finally {
+      isProcessingInstallQueueRef.current = false;
+      if (installQueueRef.current.length === 0) {
+        setInstallBatch((prev) => {
+          if (!prev) return prev;
+          const stillBusy = prev.items.some(
+            (item) => item.status === 'queued' || item.status === 'active'
+          );
+          if (stillBusy) return prev;
+          return {
+            ...prev,
+            completedAt: Date.now(),
+          };
+        });
+      }
+    }
+  }, []);
+
+  const enqueueAssetsForInstall = useCallback(
+    async (assets: AssetItem[], label: string): Promise<void> => {
+      if (assets.length === 1 && !canAccessAsset(assets[0])) {
+        const asset = assets[0];
+        addLog(
+          'warn',
+          'AUTH',
+          `Access denied for "${asset.name}": Requires ${
+            asset.requiredTier === 'core' ? 'CORE Member' : 'Community Member'
+          } Discord role.`
+        );
+        setLoginModalOpen(true);
+        return;
+      }
+
+      const eligible = assets.filter(
+        (asset) => canAccessAsset(asset) && !activeOrQueuedAssetIdsRef.current.has(asset.id)
+      );
+      if (eligible.length === 0) {
+        return;
+      }
+
+      const newItems: InstallQueueItem[] = eligible.map((asset) => {
+        activeOrQueuedAssetIdsRef.current.add(asset.id);
+        return {
+          assetId: asset.id,
+          name: asset.name,
+          category: asset.category,
+          aircraftOrModule: asset.aircraftOrModule,
+          version: asset.version,
+          fileSizeBytes: asset.fileSizeBytes,
+          status: 'queued',
+        };
+      });
+
+      setActiveDownloads((prev) => {
+        const next = { ...prev };
+        for (const asset of eligible) {
+          next[asset.id] = {
+            assetId: asset.id,
+            stage: 'queued',
+            bytesDownloaded: 0,
+            totalBytes: asset.fileSizeBytes,
+            percent: 0,
+            message: 'Queued for deployment...',
+          };
+        }
+        return next;
+      });
+
+      setInstallBatch((prev) => {
+        if (prev && prev.completedAt === null) {
+          const incomingIds = new Set(newItems.map((i) => i.assetId));
+          const mergedItems = [
+            ...prev.items.filter((item) => !incomingIds.has(item.assetId)),
+            ...newItems,
+          ];
+          const hasMods = mergedItems.some((item) => item.category !== 'livery');
+          const hasLiveries = mergedItems.some((item) => item.category === 'livery');
+          const nextLabel =
+            hasMods && hasLiveries ? 'Installing Mods & Liveries' : prev.label || label;
+          return {
+            ...prev,
+            label: nextLabel,
+            items: mergedItems,
+          };
+        }
+        return {
+          id: `${Date.now()}-${Math.random().toString(36).slice(2, 7)}`,
+          label,
+          items: newItems,
+          startedAt: Date.now(),
+          completedAt: null,
+        };
+      });
+
+      const taskPromises = eligible.map(
+        (asset) =>
+          new Promise<void>((resolve) => {
+            installQueueRef.current.push({ asset, resolve });
+          })
+      );
+
+      void processInstallQueue();
+      await Promise.all(taskPromises);
+    },
+    [addLog, canAccessAsset, processInstallQueue]
+  );
+
+  const installAsset = useCallback(
+    async (asset: AssetItem) => {
+      const label = asset.category === 'livery' ? 'Installing Livery' : 'Installing Mod';
+      await enqueueAssetsForInstall([asset], label);
+    },
+    [enqueueAssetsForInstall]
+  );
+
+  const dismissInstallBatch = useCallback(() => {
+    setInstallBatch((prev) => {
+      if (!prev || prev.completedAt === null) return prev;
+      return null;
+    });
+  }, []);
+
+  const retryFailedInstalls = useCallback(async () => {
+    if (!installBatch) return;
+    const failedIds = new Set(
+      installBatch.items.filter((item) => item.status === 'error').map((item) => item.assetId)
+    );
+    if (failedIds.size === 0) return;
+    const failedAssets = manifest.assets.filter((asset) => failedIds.has(asset.id));
+    if (failedAssets.length === 0) return;
+    await enqueueAssetsForInstall(failedAssets, 'Retrying Failed Installs');
+  }, [enqueueAssetsForInstall, installBatch, manifest.assets]);
 
   const uninstallAsset = useCallback(
     async (assetId: string) => {
@@ -3912,32 +4124,23 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
   );
 
   const updateAllOutdated = useCallback(async () => {
-    for (const asset of outdatedAssets) {
-      if (canAccessAsset(asset)) {
-        await installAsset(asset);
-      }
-    }
-  }, [canAccessAsset, installAsset, outdatedAssets]);
+    const accessible = outdatedAssets.filter((asset) => canAccessAsset(asset));
+    await enqueueAssetsForInstall(accessible, 'Updating Outdated Assets');
+  }, [canAccessAsset, enqueueAssetsForInstall, outdatedAssets]);
 
   const installAllRequiredForUser = useCallback(async () => {
-    for (const asset of missingRequiredAssets) {
-      await installAsset(asset);
-    }
-  }, [installAsset, missingRequiredAssets]);
+    await enqueueAssetsForInstall(missingRequiredAssets, 'Installing Required Assets');
+  }, [enqueueAssetsForInstall, missingRequiredAssets]);
 
   const installRequiredMods = useCallback(async () => {
     const requiredMods = missingRequiredAssets.filter((a) => a.category === 'mod');
-    for (const asset of requiredMods) {
-      await installAsset(asset);
-    }
-  }, [installAsset, missingRequiredAssets]);
+    await enqueueAssetsForInstall(requiredMods, 'Installing Required Mods');
+  }, [enqueueAssetsForInstall, missingRequiredAssets]);
 
   const installRequiredLiveries = useCallback(async () => {
     const requiredLiveries = missingRequiredAssets.filter((a) => a.category === 'livery');
-    for (const asset of requiredLiveries) {
-      await installAsset(asset);
-    }
-  }, [installAsset, missingRequiredAssets]);
+    await enqueueAssetsForInstall(requiredLiveries, 'Installing Required Liveries');
+  }, [enqueueAssetsForInstall, missingRequiredAssets]);
 
   const checklistSummary: ChecklistSummary = useMemo(() => {
     const isDcsBotLinked = Boolean(
@@ -5236,6 +5439,9 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         installedAssets,
         rescanLocalAssets,
         activeDownloads,
+        installBatch,
+        dismissInstallBatch,
+        retryFailedInstalls,
         dcsEnv,
         refreshDcsEnv,
         userSession,

@@ -38,7 +38,7 @@ export const ChecklistView: React.FC = () => {
   };
 
   return (
-    <div className="space-y-6 pb-8 w-full max-w-[2400px] mx-auto">
+    <div className="space-y-6 pb-24 w-full max-w-[2400px] mx-auto">
       {/* Hero Header Card */}
       <PageHeader
         ariaLabel="Member Readiness breadcrumb"
