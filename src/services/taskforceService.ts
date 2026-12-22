@@ -392,6 +392,7 @@ const DEFAULT_ROSTER_PERMISSIONS: RosterMemberPermissions = {
   can_add_service_record: false,
   can_delete_service_record: false,
   can_issue_certificate: false,
+  can_remove_certificate: false,
   can_manage_airframes: false,
   is_council: false,
   is_super_admin: false,
@@ -964,6 +965,28 @@ export async function issueMemberCertificate(
     payload,
     token
   );
+}
+
+export async function removeMemberCertificate(
+  baseUrl: string,
+  memberId: number,
+  certificateId: number,
+  token?: string
+): Promise<
+  MemberActionApiResponse & {
+    removed_airframes?: string[];
+    certificates?: unknown[];
+    airframes?: unknown[];
+  }
+> {
+  const cleanBase = normalizeCompanionBaseUrl(baseUrl);
+  return await sendPortalApiRequest<
+    MemberActionApiResponse & {
+      removed_airframes?: string[];
+      certificates?: unknown[];
+      airframes?: unknown[];
+    }
+  >(`${cleanBase}/roster/${memberId}/certificates/${certificateId}`, 'DELETE', undefined, token);
 }
 
 export async function addMemberServiceRecord(

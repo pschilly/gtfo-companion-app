@@ -62,6 +62,7 @@ import {
   updateMemberAirframe,
 } from '../../services/taskforceService';
 import {
+  MemberCertificate,
   MemberGradeLevel,
   QualifiedAirframe,
   RosterMemberDetail,
@@ -112,6 +113,7 @@ const DEFAULT_VIEWER_PERMISSIONS: RosterMemberPermissions = {
   can_add_service_record: false,
   can_delete_service_record: false,
   can_issue_certificate: false,
+  can_remove_certificate: false,
   can_manage_airframes: false,
   is_council: false,
   is_super_admin: false,
@@ -239,12 +241,16 @@ export const RosterMemberDetailView: React.FC<RosterMemberDetailViewProps> = ({
     setActiveTab,
     devPermissionOverrides,
     refreshTaskforceData,
+    syncMemberPortal,
     permissions,
     refreshPendingKudosCount,
   } = useApp();
 
   const [externalMgmtModal, setExternalMgmtModal] = useState<MemberManagementModalType>(null);
   const [pendingDeleteEntry, setPendingDeleteEntry] = useState<ServiceRecordEntry | null>(null);
+  const [pendingRemoveCertificate, setPendingRemoveCertificate] = useState<MemberCertificate | null>(
+    null
+  );
   const [kudosModalOpen, setKudosModalOpen] = useState(false);
   const [kudosBanner, setKudosBanner] = useState<string | null>(null);
 
@@ -360,6 +366,7 @@ export const RosterMemberDetailView: React.FC<RosterMemberDetailViewProps> = ({
         can_add_service_record: true,
         can_delete_service_record: Boolean(mp.isSuperAdmin),
         can_issue_certificate: true,
+        can_remove_certificate: Boolean(mp.isCouncil || mp.isSuperAdmin),
         can_manage_airframes: true,
         is_council: Boolean(mp.isCouncil || mp.isSuperAdmin),
         is_super_admin: Boolean(mp.isSuperAdmin),
@@ -367,6 +374,7 @@ export const RosterMemberDetailView: React.FC<RosterMemberDetailViewProps> = ({
     } else if (mp.isCouncil === false && mp.isSuperAdmin === false) {
       resolved = {
         ...DEFAULT_VIEWER_PERMISSIONS,
+        can_remove_certificate: false,
         can_manage_airframes: Boolean(devPermissionOverrides.isSquadronLeader),
       };
     }
@@ -816,14 +824,19 @@ export const RosterMemberDetailView: React.FC<RosterMemberDetailViewProps> = ({
           portalUrl={portalUrl}
           externalModal={externalMgmtModal}
           pendingDeleteEntry={pendingDeleteEntry}
+          pendingRemoveCertificate={pendingRemoveCertificate}
           onCloseExternalModal={() => {
             setExternalMgmtModal(null);
             setPendingDeleteEntry(null);
+            setPendingRemoveCertificate(null);
           }}
           onActionSuccess={async (_msg, refreshRoster) => {
             await loadMemberDetail(true);
             if (refreshRoster) {
               await refreshTaskforceData();
+            }
+            if (isOwnDossier) {
+              await syncMemberPortal();
             }
           }}
         />
@@ -1850,14 +1863,31 @@ export const RosterMemberDetailView: React.FC<RosterMemberDetailViewProps> = ({
                           ? `Issued ${formatShortDate(cert.issuedAt)}${cert.issuedBy ? ` by ${cert.issuedBy}` : ''}`
                           : 'Issued'}
                       </span>
-                      <button
-                        type="button"
-                        onClick={() => setActiveTab('qualifications_zone')}
-                        className="text-amber-400 hover:text-amber-300 font-semibold inline-flex items-center gap-1 shrink-0 transition-colors cursor-pointer"
-                      >
-                        <span>Syllabus</span>
-                        <ArrowRight className="w-3 h-3" />
-                      </button>
+                      <div className="flex items-center gap-2 shrink-0">
+                        {effectivePermissions.can_remove_certificate && (
+                          <button
+                            type="button"
+                            onClick={() => {
+                              setPendingRemoveCertificate(cert);
+                              setExternalMgmtModal('remove_certificate');
+                            }}
+                            title="Remove Certification (Council Only)"
+                            aria-label={`Remove ${cert.name}`}
+                            className="px-2 py-0.5 rounded-lg bg-red-500/10 hover:bg-red-500/20 border border-red-500/30 hover:border-red-500/50 text-red-300 text-[11px] font-semibold inline-flex items-center gap-1 transition-colors cursor-pointer shrink-0"
+                          >
+                            <Trash className="w-3 h-3" />
+                            <span>Remove</span>
+                          </button>
+                        )}
+                        <button
+                          type="button"
+                          onClick={() => setActiveTab('qualifications_zone')}
+                          className="text-amber-400 hover:text-amber-300 font-semibold inline-flex items-center gap-1 shrink-0 transition-colors cursor-pointer"
+                        >
+                          <span>Syllabus</span>
+                          <ArrowRight className="w-3 h-3" />
+                        </button>
+                      </div>
                     </div>
                   </div>
                 ))}
@@ -1931,14 +1961,31 @@ export const RosterMemberDetailView: React.FC<RosterMemberDetailViewProps> = ({
                             ? `Started ${formatShortDate(cert.startedAt)} • Not yet qualified`
                             : 'Pinned goal • Not yet qualified'}
                         </span>
-                        <button
-                          type="button"
-                          onClick={() => setActiveTab('qualifications_zone')}
-                          className="text-sky-400 hover:text-sky-300 font-semibold inline-flex items-center gap-1 shrink-0 transition-colors cursor-pointer"
-                        >
-                          <span>Syllabus</span>
-                          <ArrowRight className="w-3 h-3" />
-                        </button>
+                        <div className="flex items-center gap-2 shrink-0">
+                          {effectivePermissions.can_remove_certificate && (
+                            <button
+                              type="button"
+                              onClick={() => {
+                                setPendingRemoveCertificate(cert);
+                                setExternalMgmtModal('remove_certificate');
+                              }}
+                              title="Remove Certification (Council Only)"
+                              aria-label={`Remove ${cert.name}`}
+                              className="px-2 py-0.5 rounded-lg bg-red-500/10 hover:bg-red-500/20 border border-red-500/30 hover:border-red-500/50 text-red-300 text-[11px] font-semibold inline-flex items-center gap-1 transition-colors cursor-pointer shrink-0"
+                            >
+                              <Trash className="w-3 h-3" />
+                              <span>Remove</span>
+                            </button>
+                          )}
+                          <button
+                            type="button"
+                            onClick={() => setActiveTab('qualifications_zone')}
+                            className="text-sky-400 hover:text-sky-300 font-semibold inline-flex items-center gap-1 shrink-0 transition-colors cursor-pointer"
+                          >
+                            <span>Syllabus</span>
+                            <ArrowRight className="w-3 h-3" />
+                          </button>
+                        </div>
                       </div>
                     </div>
                   ))}

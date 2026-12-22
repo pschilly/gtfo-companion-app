@@ -84,6 +84,9 @@ export function normalizeMemberCertificate(
       | undefined,
     airframes,
     awardedRole: (cert.awardedRole || cert.awarded_role) as string | undefined,
+    awardsCampaignAirframe: Boolean(
+      cert.awardsCampaignAirframe ?? cert.awards_campaign_airframe ?? false
+    ),
     status: rawStatus,
     isIssued,
     progress: (cert.progress as number | null | undefined) ?? null,

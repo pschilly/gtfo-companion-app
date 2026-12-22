@@ -43,6 +43,7 @@ import {
   issueMemberAward,
   issueMemberCertificate,
   removeMemberAirframe,
+  removeMemberCertificate,
   updateMemberAirframe,
   updateMemberRosterGroup,
   updateMemberRosterPositions,
@@ -51,6 +52,7 @@ import {
   AdminMemberOptions,
   AdminMemberRecord,
   AdminMemberUpdatePayload,
+  MemberCertificate,
   QualificationCourse,
   QualifiedAirframe,
   RosterManagementOptions,
@@ -71,6 +73,7 @@ export type MemberManagementModalType =
   | 'certificate'
   | 'service_record'
   | 'delete_service_record'
+  | 'remove_certificate'
   | 'admin_override';
 
 interface MemberManagementControlsProps {
@@ -79,6 +82,7 @@ interface MemberManagementControlsProps {
   portalUrl: string | null;
   externalModal: MemberManagementModalType;
   pendingDeleteEntry: ServiceRecordEntry | null;
+  pendingRemoveCertificate?: MemberCertificate | null;
   onCloseExternalModal: () => void;
   onActionSuccess: (message: string, refreshRoster?: boolean) => Promise<void>;
 }
@@ -108,6 +112,7 @@ export const MemberManagementControls: React.FC<MemberManagementControlsProps> =
   portalUrl,
   externalModal,
   pendingDeleteEntry,
+  pendingRemoveCertificate = null,
   onCloseExternalModal,
   onActionSuccess,
 }) => {
@@ -793,7 +798,9 @@ export const MemberManagementControls: React.FC<MemberManagementControlsProps> =
                           ? `Add Service Record Entry — ${member.callsign}`
                           : effectiveModal === 'delete_service_record'
                             ? 'Remove Service Record Entry'
-                            : 'Manage Member'
+                            : effectiveModal === 'remove_certificate'
+                              ? `Remove Certification — ${member.callsign}`
+                              : 'Manage Member'
         }
       >
         {effectiveModal && (
@@ -1964,6 +1971,100 @@ export const MemberManagementControls: React.FC<MemberManagementControlsProps> =
                     </div>
                   </div>
                 )}
+
+                {/* 9. Council: Remove Certification */}
+                {effectiveModal === 'remove_certificate' &&
+                  pendingRemoveCertificate &&
+                  (() => {
+                    const grantedAirframes =
+                      pendingRemoveCertificate.airframes &&
+                      pendingRemoveCertificate.airframes.length > 0
+                        ? pendingRemoveCertificate.airframes
+                        : pendingRemoveCertificate.airframe
+                          ? [pendingRemoveCertificate.airframe]
+                          : [];
+
+                    return (
+                      <div className="space-y-3 text-xs">
+                        <p className="text-stone-300">
+                          Are you sure you want to remove this certification from{' '}
+                          <strong className="text-stone-100">{member.callsign}</strong>?
+                        </p>
+
+                        <div className="p-3.5 rounded-xl bg-stone-950 border border-red-500/30 space-y-2">
+                          <div className="flex items-center justify-between gap-2 flex-wrap">
+                            <div className="flex items-center gap-2 min-w-0">
+                              <span
+                                className={`px-2 py-0.5 rounded font-mono text-[11px] font-bold border ${
+                                  pendingRemoveCertificate.isIssued
+                                    ? 'bg-emerald-500/15 border-emerald-500/40 text-emerald-300'
+                                    : 'bg-sky-500/15 border-sky-500/35 text-sky-300'
+                                }`}
+                              >
+                                {pendingRemoveCertificate.code}
+                              </span>
+                              <span className="font-semibold text-stone-100 truncate">
+                                {pendingRemoveCertificate.name}
+                              </span>
+                            </div>
+                            <span
+                              className={`px-2 py-0.5 rounded-full text-[10px] font-bold uppercase border shrink-0 ${
+                                pendingRemoveCertificate.isIssued
+                                  ? 'bg-emerald-500/15 border-emerald-500/35 text-emerald-300'
+                                  : 'bg-sky-500/15 border-sky-500/35 text-sky-300'
+                              }`}
+                            >
+                              {pendingRemoveCertificate.isIssued ? 'QUALIFIED' : 'IN TRAINING'}
+                            </span>
+                          </div>
+                          {pendingRemoveCertificate.isIssued &&
+                            pendingRemoveCertificate.issuedAt && (
+                              <div className="text-[11px] text-stone-400">
+                                Issued {new Date(pendingRemoveCertificate.issuedAt).toLocaleDateString()}
+                                {pendingRemoveCertificate.issuedBy
+                                  ? ` by ${pendingRemoveCertificate.issuedBy}`
+                                  : ''}
+                              </div>
+                            )}
+                        </div>
+
+                        {pendingRemoveCertificate.isIssued ? (
+                          <div className="space-y-2">
+                            {pendingRemoveCertificate.awardsCampaignAirframe &&
+                              grantedAirframes.length > 0 && (
+                                <div className="p-3 rounded-xl bg-amber-950/35 border border-amber-500/40 text-amber-200 flex items-start gap-2">
+                                  <WarningCircle
+                                    className="w-4 h-4 text-amber-400 shrink-0 mt-0.5"
+                                    weight="fill"
+                                  />
+                                  <p className="leading-relaxed">
+                                    Removing this qualification will also remove{' '}
+                                    <strong className="text-amber-100">
+                                      {grantedAirframes.join(', ')}
+                                    </strong>{' '}
+                                    from {member.callsign}&apos;s airframe list (unless another
+                                    issued qualification also grants it).
+                                  </p>
+                                </div>
+                              )}
+                            {pendingRemoveCertificate.xpValue > 0 && (
+                              <p className="text-[11px] text-stone-400 px-1">
+                                <strong className="text-rose-300 font-mono">
+                                  -{pendingRemoveCertificate.xpValue.toLocaleString()} XP
+                                </strong>{' '}
+                                will be deducted from {member.callsign}&apos;s record.
+                              </p>
+                            )}
+                          </div>
+                        ) : (
+                          <div className="p-3 rounded-xl bg-sky-950/25 border border-sky-500/35 text-sky-200">
+                            This will remove {member.callsign}&apos;s in-training goal and detach
+                            any unqualified in-training airframe or Discord role tied solely to it.
+                          </div>
+                        )}
+                      </div>
+                    );
+                  })()}
               </div>
 
               {/* Modal Footer */}
@@ -2250,6 +2351,29 @@ export const MemberManagementControls: React.FC<MemberManagementControlsProps> =
                   >
                     {isSubmitting && <CircleNotch className="w-3.5 h-3.5 animate-spin" />}
                     <span>Remove Entry</span>
+                  </button>
+                )}
+
+                {effectiveModal === 'remove_certificate' && pendingRemoveCertificate && (
+                  <button
+                    type="button"
+                    disabled={isSubmitting}
+                    onClick={() =>
+                      void runAction(
+                        () =>
+                          removeMemberCertificate(
+                            baseUrl,
+                            member.id,
+                            pendingRemoveCertificate.id,
+                            userSession?.accessToken
+                          ),
+                        true
+                      )
+                    }
+                    className="px-4 py-2 rounded-xl bg-red-600 hover:bg-red-500 text-white text-xs font-bold inline-flex items-center gap-1.5 cursor-pointer disabled:opacity-50"
+                  >
+                    {isSubmitting && <CircleNotch className="w-3.5 h-3.5 animate-spin" />}
+                    <span>Remove Certification</span>
                   </button>
                 )}
               </div>

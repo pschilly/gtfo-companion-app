@@ -113,6 +113,7 @@ export interface MemberCertificate {
   airframeAbbreviation?: string;
   airframes?: string[];
   awardedRole?: string;
+  awardsCampaignAirframe?: boolean;
   status: string;
   isIssued: boolean;
   progress?: number | null;
@@ -1436,6 +1437,7 @@ export interface RosterMemberPermissions {
   can_add_service_record?: boolean;
   can_delete_service_record?: boolean;
   can_issue_certificate?: boolean;
+  can_remove_certificate?: boolean;
   can_manage_airframes?: boolean;
   is_council: boolean;
   is_super_admin: boolean;
