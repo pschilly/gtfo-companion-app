@@ -594,9 +594,13 @@ function buildAirbasePopupHtml(airbase: CampaignMapAirbase, activePlan: FlightPl
     </div>`;
   }
 
-  html += `<div class="mt-2.5 pt-2 border-t border-stone-800 grid grid-cols-2 gap-1.5">
-    <button type="button" data-ab-weather="1" class="px-2 py-1 rounded bg-cyan-950/70 hover:bg-cyan-900 text-cyan-200 border border-cyan-700/60 text-xs font-bold cursor-pointer">Weather (ATIS)</button>
-    <button type="button" data-ab-warehouse="1" class="px-2 py-1 rounded bg-amber-950/70 hover:bg-amber-900 text-amber-200 border border-amber-700/60 text-xs font-bold cursor-pointer">Warehouse</button>
+  const chartCount = Array.isArray(airbase.charts) ? airbase.charts.length : 0;
+  html += `<div class="mt-2.5 pt-2 border-t border-stone-800 grid grid-cols-3 gap-1.5">
+    <button type="button" data-ab-weather="1" class="px-1.5 py-1 rounded bg-cyan-950/70 hover:bg-cyan-900 text-cyan-200 border border-cyan-700/60 text-xs font-bold cursor-pointer truncate">Weather</button>
+    <button type="button" data-ab-warehouse="1" class="px-1.5 py-1 rounded bg-amber-950/70 hover:bg-amber-900 text-amber-200 border border-amber-700/60 text-xs font-bold cursor-pointer truncate">Warehouse</button>
+    <button type="button" data-ab-charts="1" class="px-1.5 py-1 rounded bg-emerald-950/70 hover:bg-emerald-900 text-emerald-200 border border-emerald-700/60 text-xs font-bold cursor-pointer truncate">${
+      chartCount > 0 ? `Charts (${chartCount})` : 'Charts'
+    }</button>
   </div>`;
 
   if (activePlan && activePlan.can_edit) {
@@ -632,6 +636,7 @@ export function renderAirbasesLayer(
     ) => void;
     onOpenWeather?: (airbase: CampaignMapAirbase) => void;
     onOpenWarehouse?: (airbase: CampaignMapAirbase) => void;
+    onOpenCharts?: (airbase: CampaignMapAirbase) => void;
   }
 ): void {
   groups.blue.clearLayers();
@@ -681,6 +686,13 @@ export function renderAirbasesLayer(
       if (warehouseBtn && callbacks.onOpenWarehouse) {
         warehouseBtn.onclick = () => {
           callbacks.onOpenWarehouse?.(ab);
+          marker.closePopup();
+        };
+      }
+      const chartsBtn = root.querySelector<HTMLButtonElement>('[data-ab-charts]');
+      if (chartsBtn && callbacks.onOpenCharts) {
+        chartsBtn.onclick = () => {
+          callbacks.onOpenCharts?.(ab);
           marker.closePopup();
         };
       }

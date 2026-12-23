@@ -13,7 +13,6 @@ import { CampaignMapFlightPlanBrief, CampaignMapPermissions } from '../../../typ
 
 export type MapToolKey =
   | 'flight'
-  | 'procedures'
   | 'threats'
   | 'support'
   | 'markings'
@@ -178,23 +177,6 @@ export const CampaignMapToolbar: React.FC<CampaignMapToolbarProps> = ({
           </div>
         )}
       </div>
-
-      {/* Procedures (Council Only) */}
-      {permissions.canManageProcedures && (
-        <button
-          type="button"
-          onClick={() => onToggleWindow('procedures')}
-          title="Airbase Procedure Planner (SIDs / STARs / IAPs / Overhead)"
-          className={`h-9 px-3 rounded-lg border text-xs font-semibold flex items-center gap-1.5 backdrop-blur-md shadow-lg transition cursor-pointer ${
-            openWindows.procedures
-              ? 'bg-cyan-600/25 border-cyan-500/80 text-cyan-200'
-              : 'bg-stone-900/90 border-stone-700 text-stone-200 hover:bg-stone-800'
-          }`}
-        >
-          <Path className="w-4 h-4 text-cyan-400" weight="duotone" />
-          <span>Procedures</span>
-        </button>
-      )}
 
       {/* Threats */}
       {permissions.canManageThreats && (

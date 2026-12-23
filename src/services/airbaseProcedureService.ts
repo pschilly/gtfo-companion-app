@@ -256,3 +256,24 @@ export async function fetchFlightPlanAirfieldCharts(
     charts: Array.isArray(res?.charts) ? res.charts : [],
   };
 }
+
+/**
+ * GET /api/v1/companion/airbases/{airbaseId}/charts
+ * Member-accessible read-only listing of active charts for a specific airbase.
+ */
+export async function fetchAirbaseActiveCharts(
+  baseUrl: string,
+  airbaseId: number,
+  token?: string | null
+): Promise<AirbaseChartItem[]> {
+  const cleanBase = normalizeCompanionBaseUrl(baseUrl);
+  const endpoint = `${cleanBase}/airbases/${encodeURIComponent(String(airbaseId))}/charts`;
+  const res = await sendPortalApiRequest<{ success?: boolean; charts?: AirbaseChartItem[] }>(
+    endpoint,
+    'GET',
+    undefined,
+    token || undefined
+  );
+
+  return Array.isArray(res?.charts) ? res.charts : [];
+}
