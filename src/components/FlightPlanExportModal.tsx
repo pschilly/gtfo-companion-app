@@ -1,6 +1,8 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import {
+  AirplaneLanding,
+  AirplaneTakeoff,
   ArrowsClockwise,
   BookOpen,
   Check,
@@ -9,14 +11,18 @@ import {
   FilePdf,
   FolderOpen,
   FolderSimple,
+  Images,
   Moon,
+  RoadHorizon,
   Sun,
   Trash,
   WarningCircle,
   X,
 } from '@phosphor-icons/react';
 import { useApp } from '../context/AppContext';
+import { fetchFlightPlanAirfieldCharts } from '../services/airbaseProcedureService';
 import {
+  appendPdfChartParams,
   appendPdfThemeParam,
   getFlightPlanPdfUrl,
   openPdfBytesExternalViewer,
@@ -46,7 +52,12 @@ import {
   trackKneeboardExportFileCommand,
 } from '../services/tauriBridge';
 import { subsetPdfPages } from '../utils/pdfPageSubset';
-import { FlightPlanDetail, KneeboardExportStats } from '../types';
+import {
+  AirbaseChartType,
+  FlightPlanAirfieldChartsResponse,
+  FlightPlanDetail,
+  KneeboardExportStats,
+} from '../types';
 
 export interface FlightPlanExportModalProps {
   isOpen: boolean;
@@ -104,11 +115,17 @@ export const FlightPlanExportModal: React.FC<FlightPlanExportModalProps> = ({
   const [confirmClearFolderExports, setConfirmClearFolderExports] = useState(false);
   const [cleanupNotice, setCleanupNotice] = useState<string | null>(null);
 
-  // Cache downloaded PDF bytes by theme while modal is open for the current plan
+  // Airfield charts selection state
+  const [chartsInfo, setChartsInfo] = useState<FlightPlanAirfieldChartsResponse | null>(null);
+  const [isLoadingCharts, setIsLoadingCharts] = useState(false);
+  const [chartsLoaded, setChartsLoaded] = useState(false);
+  const [selectedChartIds, setSelectedChartIds] = useState<Set<number>>(() => new Set());
+
+  // Cache downloaded PDF bytes by theme + selected chart key while modal is open for the current plan
   const pdfCacheRef = useRef<{
     planKey: string;
-    bytesByTheme: Partial<Record<PdfExportTheme, Uint8Array>>;
-  }>({ planKey: '', bytesByTheme: {} });
+    bytesByKey: Record<string, Uint8Array>;
+  }>({ planKey: '', bytesByKey: {} });
 
   const aircraftFolder = plan?.airframe?.dcs_entity || 'ALL';
   const planKey = plan ? `${plan.id || plan.identifier}:${plan.updated_at || ''}` : '';
@@ -126,7 +143,111 @@ export const FlightPlanExportModal: React.FC<FlightPlanExportModalProps> = ({
     setHasCustomTargetDir(false);
     setConfirmClearFolderExports(false);
     setCleanupNotice(null);
-  }, [initialTheme, isOpen, planKey]);
+    setChartsLoaded(false);
+    setIsLoadingCharts(true);
+    setChartsInfo(plan?.airfield_charts ?? null);
+    setSelectedChartIds(
+      new Set((plan?.airfield_charts?.charts || []).map((c) => c.id))
+    );
+  }, [initialTheme, isOpen, planKey, plan]);
+
+  useEffect(() => {
+    if (!isOpen || !plan) return;
+    let cancelled = false;
+    setIsLoadingCharts(true);
+
+    fetchFlightPlanAirfieldCharts(baseUrl, plan.id || plan.identifier, token)
+      .then((res) => {
+        if (cancelled) return;
+        setChartsInfo(res);
+        setSelectedChartIds(new Set(res.charts.map((c) => c.id)));
+      })
+      .catch(() => {
+        if (cancelled) return;
+        const fallback = plan.airfield_charts || {
+          departure_airbase: null,
+          destination_airbase: null,
+          charts: [],
+        };
+        setChartsInfo(fallback);
+        setSelectedChartIds(new Set(fallback.charts.map((c) => c.id)));
+      })
+      .finally(() => {
+        if (cancelled) return;
+        setIsLoadingCharts(false);
+        setChartsLoaded(true);
+      });
+
+    return () => {
+      cancelled = true;
+    };
+  }, [baseUrl, isOpen, plan, planKey, token]);
+
+  const availableCharts = useMemo(() => chartsInfo?.charts ?? [], [chartsInfo]);
+  const selectedChartIdsList = useMemo(
+    () =>
+      availableCharts
+        .filter((c) => selectedChartIds.has(c.id))
+        .map((c) => c.id)
+        .sort((a, b) => a - b),
+    [availableCharts, selectedChartIds]
+  );
+  const includeChartsParam =
+    availableCharts.length > 0 ? selectedChartIdsList.length > 0 : undefined;
+  const chartCacheKey = useMemo(() => {
+    if (availableCharts.length === 0) return 'none';
+    if (selectedChartIdsList.length === 0) return 'off';
+    return selectedChartIdsList.join(',');
+  }, [availableCharts.length, selectedChartIdsList]);
+
+  const handleToggleChartId = (chartId: number) => {
+    setSelectedChartIds((prev) => {
+      const next = new Set(prev);
+      if (next.has(chartId)) {
+        next.delete(chartId);
+      } else {
+        next.add(chartId);
+      }
+      return next;
+    });
+    setPageMode('all');
+    setPageRangeInput('');
+    setExportResult(null);
+    setSavedPdfPath(null);
+    setSavedPdfPageCount(null);
+  };
+
+  const handleToggleChartType = (chartType: AirbaseChartType) => {
+    const matchingIds = availableCharts
+      .filter((c) => c.type === chartType)
+      .map((c) => c.id);
+    if (matchingIds.length === 0) return;
+    setSelectedChartIds((prev) => {
+      const next = new Set(prev);
+      const allSelected = matchingIds.every((id) => next.has(id));
+      matchingIds.forEach((id) => {
+        if (allSelected) next.delete(id);
+        else next.add(id);
+      });
+      return next;
+    });
+    setPageMode('all');
+    setPageRangeInput('');
+    setExportResult(null);
+    setSavedPdfPath(null);
+    setSavedPdfPageCount(null);
+  };
+
+  const handleSelectAllCharts = (selectAll: boolean) => {
+    setSelectedChartIds(
+      selectAll ? new Set(availableCharts.map((c) => c.id)) : new Set()
+    );
+    setPageMode('all');
+    setPageRangeInput('');
+    setExportResult(null);
+    setSavedPdfPath(null);
+    setSavedPdfPageCount(null);
+  };
 
   const refreshFolderExportStats = useCallback(async () => {
     if (!isOpen || !isTauriRuntime()) return;
@@ -182,20 +303,24 @@ export const FlightPlanExportModal: React.FC<FlightPlanExportModalProps> = ({
       if (!plan) return;
 
       if (pdfCacheRef.current.planKey !== planKey) {
-        pdfCacheRef.current = { planKey, bytesByTheme: {} };
+        pdfCacheRef.current = { planKey, bytesByKey: {} };
       }
 
+      const cacheKey = `${activeTheme}:${chartCacheKey}`;
       setIsLoadingPreview(true);
       setPreviewError(null);
 
       try {
-        let bytes = !forceReload ? pdfCacheRef.current.bytesByTheme[activeTheme] : undefined;
+        let bytes = !forceReload ? pdfCacheRef.current.bytesByKey[cacheKey] : undefined;
         if (!bytes) {
           const rawUrl =
             plan.download_urls?.pdf || getFlightPlanPdfUrl(baseUrl, plan.id, activeTheme);
-          const themedUrl = appendPdfThemeParam(rawUrl, activeTheme);
-          bytes = await fetchPdfBytes(themedUrl, token);
-          pdfCacheRef.current.bytesByTheme[activeTheme] = bytes;
+          const finalUrl = appendPdfChartParams(appendPdfThemeParam(rawUrl, activeTheme), {
+            includeCharts: includeChartsParam,
+            chartIds: availableCharts.length > 0 ? selectedChartIdsList : undefined,
+          });
+          bytes = await fetchPdfBytes(finalUrl, token);
+          pdfCacheRef.current.bytesByKey[cacheKey] = bytes;
         }
 
         const preview = await loadPdfPreviewPages(bytes, activeTheme, 0.42);
@@ -216,13 +341,22 @@ export const FlightPlanExportModal: React.FC<FlightPlanExportModalProps> = ({
         setIsLoadingPreview(false);
       }
     },
-    [baseUrl, plan, planKey, token]
+    [
+      availableCharts.length,
+      baseUrl,
+      chartCacheKey,
+      includeChartsParam,
+      plan,
+      planKey,
+      selectedChartIdsList,
+      token,
+    ]
   );
 
   useEffect(() => {
-    if (!isOpen || !plan) return;
+    if (!isOpen || !plan || !chartsLoaded) return;
     void loadThemePreview(theme);
-  }, [isOpen, loadThemePreview, plan, theme]);
+  }, [chartsLoaded, isOpen, loadThemePreview, plan, theme]);
 
   useEffect(() => {
     if (!isOpen) return;
@@ -307,15 +441,19 @@ export const FlightPlanExportModal: React.FC<FlightPlanExportModalProps> = ({
     }
 
     if (pdfCacheRef.current.planKey !== planKey) {
-      pdfCacheRef.current = { planKey, bytesByTheme: {} };
+      pdfCacheRef.current = { planKey, bytesByKey: {} };
     }
 
-    let fullBytes = pdfCacheRef.current.bytesByTheme[theme];
+    const cacheKey = `${theme}:${chartCacheKey}`;
+    let fullBytes = pdfCacheRef.current.bytesByKey[cacheKey];
     if (!fullBytes) {
       const rawUrl = plan.download_urls?.pdf || getFlightPlanPdfUrl(baseUrl, plan.id, theme);
-      const pdfUrl = appendPdfThemeParam(rawUrl, theme);
+      const pdfUrl = appendPdfChartParams(appendPdfThemeParam(rawUrl, theme), {
+        includeCharts: includeChartsParam,
+        chartIds: availableCharts.length > 0 ? selectedChartIdsList : undefined,
+      });
       fullBytes = await fetchPdfBytes(pdfUrl, token);
-      pdfCacheRef.current.bytesByTheme[theme] = fullBytes;
+      pdfCacheRef.current.bytesByKey[cacheKey] = fullBytes;
     }
 
     const selectedPages =
@@ -442,8 +580,10 @@ export const FlightPlanExportModal: React.FC<FlightPlanExportModalProps> = ({
         customDcsPath,
         customTargetDir: targetDir.trim() || undefined,
         theme,
+        includeCharts: includeChartsParam,
+        chartIds: availableCharts.length > 0 ? selectedChartIdsList : undefined,
         selectedPages,
-        preloadedPdfBytes: pdfCacheRef.current.bytesByTheme[theme] || null,
+        preloadedPdfBytes: pdfCacheRef.current.bytesByKey[`${theme}:${chartCacheKey}`] || null,
         clearExistingFolderExports: clearOtherExportsBeforeExport,
         token,
         onProgress: (status) => setExportStatus(status),
@@ -767,12 +907,173 @@ export const FlightPlanExportModal: React.FC<FlightPlanExportModalProps> = ({
             )}
           </div>
 
-          {/* 3. Page Selection */}
+          {/* 3. Linked Airfield Charts */}
+          <div className="rounded-2xl border border-stone-800 bg-stone-950/70 p-4 space-y-3">
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <div className="flex flex-wrap items-center gap-2">
+                <span className="text-[11px] font-semibold uppercase tracking-wider text-stone-400 inline-flex items-center gap-1.5">
+                  <Images className="w-3.5 h-3.5 text-emerald-400" weight="duotone" />
+                  <span>3. Airfield Charts</span>
+                </span>
+                {chartsInfo?.departure_airbase && (
+                  <span className="px-2 py-0.5 rounded bg-sky-500/15 border border-sky-500/35 text-[10px] font-mono text-sky-300">
+                    DEP: {chartsInfo.departure_airbase.icao || chartsInfo.departure_airbase.name}
+                  </span>
+                )}
+                {chartsInfo?.destination_airbase && (
+                  <span className="px-2 py-0.5 rounded bg-emerald-500/15 border border-emerald-500/35 text-[10px] font-mono text-emerald-300">
+                    ARR: {chartsInfo.destination_airbase.icao || chartsInfo.destination_airbase.name}
+                  </span>
+                )}
+              </div>
+
+              {availableCharts.length > 0 && (
+                <div className="flex flex-wrap items-center gap-1.5 text-[10px]">
+                  {(['ground', 'departure', 'arrival'] as const).map((t) => {
+                    const matching = availableCharts.filter((c) => c.type === t);
+                    if (matching.length === 0) return null;
+                    const allOn = matching.every((c) => selectedChartIds.has(c.id));
+                    const label = t === 'ground' ? 'Ground' : t === 'departure' ? 'Departure' : 'Arrival';
+                    const colorClass =
+                      t === 'ground'
+                        ? allOn
+                          ? 'bg-amber-500/20 border-amber-400 text-amber-200'
+                          : 'bg-stone-900 border-stone-800 text-stone-400'
+                        : t === 'departure'
+                          ? allOn
+                            ? 'bg-sky-500/20 border-sky-400 text-sky-200'
+                            : 'bg-stone-900 border-stone-800 text-stone-400'
+                          : allOn
+                            ? 'bg-emerald-500/20 border-emerald-400 text-emerald-200'
+                            : 'bg-stone-900 border-stone-800 text-stone-400';
+                    return (
+                      <button
+                        key={t}
+                        type="button"
+                        onClick={() => handleToggleChartType(t)}
+                        className={`px-2 py-0.5 rounded-lg border font-semibold cursor-pointer transition ${colorClass}`}
+                      >
+                        {label} ({matching.length})
+                      </button>
+                    );
+                  })}
+                  <button
+                    type="button"
+                    onClick={() => handleSelectAllCharts(true)}
+                    className="px-2 py-0.5 rounded-lg bg-stone-900 hover:bg-stone-800 border border-stone-800 text-stone-300 cursor-pointer"
+                  >
+                    All
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => handleSelectAllCharts(false)}
+                    className="px-2 py-0.5 rounded-lg bg-stone-900 hover:bg-stone-800 border border-stone-800 text-stone-400 hover:text-stone-200 cursor-pointer"
+                  >
+                    None
+                  </button>
+                </div>
+              )}
+            </div>
+
+            {isLoadingCharts ? (
+              <p className="text-[11px] text-stone-500">Checking linked airfield charts...</p>
+            ) : !chartsInfo?.departure_airbase && !chartsInfo?.destination_airbase ? (
+              <p className="text-[11px] text-stone-500">
+                Link a departure or arrival airfield on this flight plan to include airfield charts.
+              </p>
+            ) : availableCharts.length === 0 ? (
+              <p className="text-[11px] text-stone-500">
+                No charts uploaded yet for{' '}
+                {[chartsInfo.departure_airbase?.name, chartsInfo.destination_airbase?.name]
+                  .filter((v, i, arr) => v && arr.indexOf(v) === i)
+                  .join(' / ')}
+                .
+              </p>
+            ) : (
+              <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-2 max-h-40 overflow-y-auto pr-1">
+                {availableCharts.map((chart) => {
+                  const checked = selectedChartIds.has(chart.id);
+                  const roleTag =
+                    chart.role === 'both' ? 'DEP & ARR' : chart.role === 'arrival' ? 'ARR' : 'DEP';
+                  const badgeCls =
+                    chart.type === 'ground'
+                      ? 'bg-amber-500/20 text-amber-300 border-amber-500/35'
+                      : chart.type === 'departure'
+                        ? 'bg-sky-500/20 text-sky-300 border-sky-500/35'
+                        : 'bg-emerald-500/20 text-emerald-300 border-emerald-500/35';
+                  return (
+                    <button
+                      key={chart.id}
+                      type="button"
+                      onClick={() => handleToggleChartId(chart.id)}
+                      className={`p-2 rounded-xl border text-left flex items-center gap-2 transition cursor-pointer ${
+                        checked
+                          ? 'bg-stone-900 border-emerald-500/60 ring-1 ring-emerald-500/30'
+                          : 'bg-stone-950/60 border-stone-800 opacity-55 hover:opacity-90'
+                      }`}
+                    >
+                      <div className="w-10 h-12 rounded border border-stone-700 bg-white overflow-hidden shrink-0">
+                        {chart.url ? (
+                          <img
+                            src={chart.url}
+                            alt={chart.title}
+                            className="w-full h-full object-contain"
+                          />
+                        ) : (
+                          <div className="w-full h-full flex items-center justify-center bg-stone-900 text-stone-500">
+                            <Images className="w-3.5 h-3.5" />
+                          </div>
+                        )}
+                      </div>
+                      <div className="min-w-0 flex-1 space-y-0.5">
+                        <div className="flex flex-wrap items-center gap-1">
+                          <span
+                            className={`px-1 py-0.2 rounded border text-[9px] font-bold uppercase inline-flex items-center gap-0.5 ${badgeCls}`}
+                          >
+                            {chart.type === 'ground' ? (
+                              <RoadHorizon className="w-2.5 h-2.5" />
+                            ) : chart.type === 'departure' ? (
+                              <AirplaneTakeoff className="w-2.5 h-2.5" />
+                            ) : (
+                              <AirplaneLanding className="w-2.5 h-2.5" />
+                            )}
+                            {chart.type_short}
+                          </span>
+                          <span className="text-[9px] font-mono text-stone-400">
+                            {chart.airbase_icao || ''} {roleTag}
+                          </span>
+                        </div>
+                        <div className="text-[11px] font-semibold text-stone-100 truncate">
+                          {chart.title}
+                        </div>
+                        {chart.runway && (
+                          <div className="text-[9px] font-mono text-stone-500">
+                            {(chart.runways?.length ?? 0) > 1 ? 'RWYS' : 'RWY'} {chart.runway}
+                          </div>
+                        )}
+                      </div>
+                      <div
+                        className={`w-4 h-4 rounded flex items-center justify-center shrink-0 border ${
+                          checked
+                            ? 'bg-emerald-500 border-emerald-400 text-stone-950'
+                            : 'border-stone-700'
+                        }`}
+                      >
+                        {checked && <Check className="w-2.5 h-2.5" weight="bold" />}
+                      </div>
+                    </button>
+                  );
+                })}
+              </div>
+            )}
+          </div>
+
+          {/* 4. Page Selection */}
           <div className="rounded-2xl border border-stone-800 bg-stone-950/70 p-4 space-y-3.5">
             <div className="flex flex-wrap items-center justify-between gap-3">
               <div>
                 <span className="text-[11px] font-semibold uppercase tracking-wider text-stone-400 block">
-                  3. Pages to Include
+                  4. Pages to Include
                 </span>
                 <p className="text-xs text-stone-400 mt-0.5">
                   Export all pages or enter a print-style range (e.g.{' '}

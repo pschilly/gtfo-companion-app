@@ -1,8 +1,11 @@
 import {
+  AirbaseChartItem,
+  AirbaseChartWritePayload,
   AirbaseOpsBootstrapResponse,
   AirbaseOpsTheatrePayload,
   AirbaseProcedurePayload,
   CampaignMapProcedure,
+  FlightPlanAirfieldChartsResponse,
 } from '../types';
 import { normalizeCompanionBaseUrl } from './flightPlanService';
 import { sendPortalApiRequest } from './tauriBridge';
@@ -155,5 +158,101 @@ export async function deleteAirbaseProcedure(
   return {
     deleted_id: res?.deleted_id ?? procedureId,
     airbase_id: res?.airbase_id ?? 0,
+  };
+}
+
+/**
+ * POST /api/v1/companion/airbase-operations/charts
+ */
+export async function createAirbaseChart(
+  baseUrl: string,
+  payload: AirbaseChartWritePayload & { image_base64: string },
+  options: AirbaseProcedureAuthOptions = {}
+): Promise<AirbaseChartItem> {
+  const cleanBase = normalizeCompanionBaseUrl(baseUrl);
+  const endpoint = `${cleanBase}/airbase-operations/charts`;
+  const res = await sendPortalApiRequest<{ success?: boolean; chart?: AirbaseChartItem }>(
+    endpoint,
+    'POST',
+    payload,
+    options.token || undefined
+  );
+
+  if (!res?.chart) {
+    throw new Error('Server did not return the uploaded chart.');
+  }
+
+  return res.chart;
+}
+
+/**
+ * PUT /api/v1/companion/airbase-operations/charts/{chartId}
+ */
+export async function updateAirbaseChart(
+  baseUrl: string,
+  chartId: number,
+  payload: Partial<AirbaseChartWritePayload>,
+  options: AirbaseProcedureAuthOptions = {}
+): Promise<AirbaseChartItem> {
+  const cleanBase = normalizeCompanionBaseUrl(baseUrl);
+  const endpoint = `${cleanBase}/airbase-operations/charts/${encodeURIComponent(String(chartId))}`;
+  const res = await sendPortalApiRequest<{ success?: boolean; chart?: AirbaseChartItem }>(
+    endpoint,
+    'PUT',
+    payload,
+    options.token || undefined
+  );
+
+  if (!res?.chart) {
+    throw new Error('Server did not return the updated chart.');
+  }
+
+  return res.chart;
+}
+
+/**
+ * DELETE /api/v1/companion/airbase-operations/charts/{chartId}
+ */
+export async function deleteAirbaseChart(
+  baseUrl: string,
+  chartId: number,
+  options: AirbaseProcedureAuthOptions = {}
+): Promise<{ deleted_id: number; airbase_id: number }> {
+  const cleanBase = normalizeCompanionBaseUrl(baseUrl);
+  const endpoint = `${cleanBase}/airbase-operations/charts/${encodeURIComponent(String(chartId))}`;
+  const res = await sendPortalApiRequest<{
+    success?: boolean;
+    deleted_id: number;
+    airbase_id: number;
+  }>(endpoint, 'DELETE', undefined, options.token || undefined);
+
+  return {
+    deleted_id: res?.deleted_id ?? chartId,
+    airbase_id: res?.airbase_id ?? 0,
+  };
+}
+
+/**
+ * GET /api/v1/companion/flight-plans/{idOrIdentifier}/charts
+ */
+export async function fetchFlightPlanAirfieldCharts(
+  baseUrl: string,
+  idOrIdentifier: string | number,
+  token?: string | null
+): Promise<FlightPlanAirfieldChartsResponse> {
+  const cleanBase = normalizeCompanionBaseUrl(baseUrl);
+  const endpoint = `${cleanBase}/flight-plans/${encodeURIComponent(String(idOrIdentifier))}/charts`;
+  const res = await sendPortalApiRequest<FlightPlanAirfieldChartsResponse>(
+    endpoint,
+    'GET',
+    undefined,
+    token || undefined
+  );
+
+  return {
+    success: res?.success ?? true,
+    departure_airbase: res?.departure_airbase ?? null,
+    destination_airbase: res?.destination_airbase ?? null,
+    charts: Array.isArray(res?.charts) ? res.charts : [],
   };
 }

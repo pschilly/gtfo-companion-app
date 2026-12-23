@@ -872,6 +872,10 @@ export interface FlightPlanDetail extends FlightPlanSummary {
     awacs?: FlightPlanCommsEntry[] | Record<string, any>;
     [key: string]: any;
   };
+  /**
+   * Optional airfield charts returned on detailed flight plan payload.
+   */
+  airfield_charts?: FlightPlanAirfieldChartsResponse;
   airfield_frequencies?: Record<string, FlightPlanCommsEntry[]> | Array<any>;
   avionics?: {
     mids: Record<string, unknown> | null;
@@ -2622,6 +2626,63 @@ export interface AirbaseProcedureTypeOption {
   defaultColor: string;
 }
 
+export type AirbaseChartType = 'ground' | 'departure' | 'arrival';
+
+export interface AirbaseChartTypeOption {
+  value: AirbaseChartType;
+  label: string;
+  shortLabel: string;
+  defaultColor: string;
+}
+
+export interface AirbaseChartItem {
+  id: number;
+  airbase_id: number;
+  airbase_name?: string | null;
+  airbase_icao?: string | null;
+  type: AirbaseChartType;
+  type_label: string;
+  type_short: string;
+  color: string;
+  title: string;
+  runway?: string | null;
+  runways?: string[];
+  notes?: string | null;
+  url?: string | null;
+  mime_type: string;
+  original_filename?: string | null;
+  file_size?: number | null;
+  sort_order: number;
+  is_active: boolean;
+  uploaded_by?: number | null;
+  updated_at?: string | null;
+}
+
+export interface AirbaseChartWritePayload {
+  airbase_id: number;
+  type: AirbaseChartType;
+  title: string;
+  runway?: string | null;
+  runways?: string[];
+  notes?: string | null;
+  sort_order?: number;
+  is_active?: boolean;
+  original_filename?: string | null;
+  image_base64?: string;
+}
+
+export interface FlightPlanLinkedChart extends AirbaseChartItem {
+  role: 'departure' | 'arrival' | 'both';
+  role_label: string;
+}
+
+export interface FlightPlanAirfieldChartsResponse {
+  success?: boolean;
+  departure_airbase: { id: number; name: string; icao?: string | null } | null;
+  destination_airbase: { id: number; name: string; icao?: string | null } | null;
+  charts: FlightPlanLinkedChart[];
+}
+
 export interface AirbaseOpsTheatreSummary {
   id: number;
   name: string;
@@ -2630,6 +2691,7 @@ export interface AirbaseOpsTheatreSummary {
   bounds_json?: unknown;
   airbases_count: number;
   procedures_count: number;
+  charts_count?: number;
   center: {
     lat: number;
     lng: number;
@@ -2641,6 +2703,7 @@ export interface AirbaseOpsBootstrapResponse {
   success: boolean;
   theatres: AirbaseOpsTheatreSummary[];
   procedureTypes: AirbaseProcedureTypeOption[];
+  chartTypes?: AirbaseChartTypeOption[];
 }
 
 export interface AirbaseOpsTheatrePayload {
@@ -2684,6 +2747,7 @@ export interface CampaignMapAirbase {
   description?: string | null;
   status?: string | null;
   procedures: CampaignMapProcedure[];
+  charts?: AirbaseChartItem[];
 }
 
 export interface AirbaseAtisPressure {

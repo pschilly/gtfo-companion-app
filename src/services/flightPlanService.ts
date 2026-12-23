@@ -543,6 +543,51 @@ export function appendPdfThemeParam(pdfUrl: string, theme: 'light' | 'dark'): st
 }
 
 /**
+ * Appends or updates include_charts / chart_ids query parameters on a flight plan PDF URL.
+ */
+export function appendPdfChartParams(
+  pdfUrl: string,
+  options?: { includeCharts?: boolean; chartIds?: number[] | null }
+): string {
+  if (!pdfUrl || !options) return pdfUrl;
+  const { includeCharts, chartIds } = options;
+
+  try {
+    const parsed = new URL(pdfUrl);
+    parsed.searchParams.delete('include_charts');
+    parsed.searchParams.delete('chart_ids');
+
+    if (includeCharts === false || (Array.isArray(chartIds) && chartIds.length === 0)) {
+      parsed.searchParams.set('include_charts', '0');
+    } else if (Array.isArray(chartIds) && chartIds.length > 0) {
+      const normalized = Array.from(
+        new Set(chartIds.filter((id) => Number.isInteger(id) && id > 0))
+      ).sort((a, b) => a - b);
+      if (normalized.length === 0) {
+        parsed.searchParams.set('include_charts', '0');
+      } else {
+        parsed.searchParams.set('chart_ids', normalized.join(','));
+      }
+    }
+
+    return parsed.toString();
+  } catch {
+    const params: string[] = [];
+    if (includeCharts === false || (Array.isArray(chartIds) && chartIds.length === 0)) {
+      params.push('include_charts=0');
+    } else if (Array.isArray(chartIds) && chartIds.length > 0) {
+      const normalized = Array.from(
+        new Set(chartIds.filter((id) => Number.isInteger(id) && id > 0))
+      ).sort((a, b) => a - b);
+      params.push(normalized.length > 0 ? `chart_ids=${normalized.join(',')}` : 'include_charts=0');
+    }
+    if (params.length === 0) return pdfUrl;
+    const sep = pdfUrl.includes('?') ? '&' : '?';
+    return `${pdfUrl}${sep}${params.join('&')}`;
+  }
+}
+
+/**
  * Normalizes DCS theatre name into official DCS RouteToolPresets Lua file name
  * e.g., 'Persian Gulf' -> 'PersianGulf.lua' (no space)
  */

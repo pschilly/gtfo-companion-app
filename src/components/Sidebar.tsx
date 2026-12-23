@@ -418,12 +418,6 @@ export const Sidebar: React.FC<SidebarProps> = ({ mobileOpen = false, onCloseMob
           badge: memberFlightPlans?.length || undefined,
           badgeColor: 'bg-amber-500/20 text-amber-300 border border-amber-500/40',
         },
-        {
-          id: 'airbase_operations',
-          sectionKey: 'airbase_operations',
-          label: 'Airbase Operations',
-          icon: <Path className="w-[18px] h-[18px]" />,
-        },
       ],
     },
     {
@@ -520,6 +514,12 @@ export const Sidebar: React.FC<SidebarProps> = ({ mobileOpen = false, onCloseMob
           sectionKey: 'awards_manage',
           label: 'Awards',
           icon: <Medal className="w-[18px] h-[18px]" />,
+        },
+        {
+          id: 'airbase_operations',
+          sectionKey: 'airbase_operations',
+          label: 'Airbase Operations',
+          icon: <Path className="w-[18px] h-[18px]" />,
         },
         {
           id: 'admin_campaign_assets',

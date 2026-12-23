@@ -4,6 +4,7 @@ import { invoke } from '@tauri-apps/api/core';
 import { isTrustedPortalAuthUrl } from '../utils/sanitizeHtml';
 import { FlightPlanDetail, FlightPlanSummary } from '../types';
 import {
+  appendPdfChartParams,
   appendPdfThemeParam,
   getFlightPlanPdfUrl,
   installAircraftKneeboardPageCommand,
@@ -551,6 +552,8 @@ export interface ExportKneeboardOptions {
   customDcsPath?: string;
   customTargetDir?: string;
   theme?: PdfExportTheme;
+  includeCharts?: boolean;
+  chartIds?: number[] | null;
   selectedPages?: number[];
   preloadedPdfBytes?: Uint8Array | null;
   clearExistingFolderExports?: boolean;
@@ -571,6 +574,8 @@ export async function exportFlightPlanKneeboardPages(
     customDcsPath,
     customTargetDir,
     theme = 'light',
+    includeCharts,
+    chartIds,
     selectedPages,
     preloadedPdfBytes,
     clearExistingFolderExports = false,
@@ -581,7 +586,10 @@ export async function exportFlightPlanKneeboardPages(
   const prefix = getFlightPlanPrefix(plan);
   const aircraftFolder = plan.airframe?.dcs_entity || 'ALL';
   const rawPdfUrl = plan.download_urls?.pdf || getFlightPlanPdfUrl(baseUrl, plan.id, theme);
-  const pdfUrl = appendPdfThemeParam(rawPdfUrl, theme);
+  const pdfUrl = appendPdfChartParams(appendPdfThemeParam(rawPdfUrl, theme), {
+    includeCharts,
+    chartIds,
+  });
 
   let renderedPages: RenderedPdfPagePng[] = [];
 

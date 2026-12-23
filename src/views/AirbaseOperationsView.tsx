@@ -8,15 +8,16 @@ import {
   CaretDown,
   Check,
   Copy,
-  Crosshair,
   CrosshairSimple,
   GlobeHemisphereWest,
+  Images,
   LockSimple,
   MapPin,
   MapTrifold,
   Path,
   Plus,
   Ruler,
+  ShieldCheck,
   Stack,
 } from '@phosphor-icons/react';
 import { PageHeader } from '../components/PageHeader';
@@ -29,11 +30,13 @@ import {
 } from '../services/airbaseProcedureService';
 import { fetchTerrainElevation } from '../services/campaignMapService';
 import {
+  AirbaseChartItem,
   AirbaseOpsTheatreSummary,
   CampaignMapAirbase,
   CampaignMapNavaid,
   CampaignMapProcedure,
 } from '../types';
+import { AirbaseChartsDrawer } from './campaigns/map/AirbaseChartsDrawer';
 import { ActiveMeasureLayerController } from './campaigns/map/activeMeasureLayer';
 import {
   ActiveProcedureMapController,
@@ -59,7 +62,7 @@ import {
 } from './campaigns/map/portalLayers';
 import { ProcedurePlannerDrawer } from './campaigns/map/ProcedurePlannerDrawer';
 
-type OpsToolKey = 'procedures' | 'measure' | 'converter';
+type OpsToolKey = 'procedures' | 'charts' | 'measure' | 'converter';
 
 interface AirbaseOpsLayerStates {
   airbases: boolean;
@@ -83,6 +86,7 @@ const DEFAULT_LAYERS: AirbaseOpsLayerStates = {
 
 const DEFAULT_OPEN_WINDOWS: Record<OpsToolKey, boolean> = {
   procedures: true,
+  charts: false,
   measure: false,
   converter: false,
 };
@@ -121,10 +125,11 @@ export const AirbaseOperationsView: React.FC = () => {
   const [openWindows, setOpenWindows] = useState<Record<OpsToolKey, boolean>>(DEFAULT_OPEN_WINDOWS);
   const [windowOrder, setWindowOrder] = useState<OpsToolKey[]>(['procedures']);
 
-  // Procedure authoring state
+  // Procedure & Chart authoring state
   const [procedureDraft, setProcedureDraft] = useState<ProcedureEditorDraft | null>(null);
   const [isPlacingOnMap, setIsPlacingOnMap] = useState(true);
   const [hiddenProcedureIds, setHiddenProcedureIds] = useState<Set<number>>(() => new Set());
+  const [chartsFilterAirbaseId, setChartsFilterAirbaseId] = useState<number | null>(null);
 
   // Measure & Coordinate Converter state
   const [measurePoints, setMeasurePoints] = useState<MeasurePoint[]>([]);
@@ -814,6 +819,53 @@ export const AirbaseOperationsView: React.FC = () => {
     [activeTheatre]
   );
 
+  const handleChartSaved = useCallback(
+    (saved: AirbaseChartItem, isNew: boolean) => {
+      setAirbases((prev) =>
+        prev.map((ab) => {
+          if (ab.id !== saved.airbase_id) return ab;
+          const list = ab.charts || [];
+          const idx = list.findIndex((c) => c.id === saved.id);
+          const nextList =
+            idx >= 0 ? list.map((c, i) => (i === idx ? saved : c)) : [...list, saved];
+          return { ...ab, charts: nextList };
+        })
+      );
+      if (isNew && activeTheatre) {
+        setTheatres((prev) =>
+          prev.map((t) =>
+            t.id === activeTheatre.id
+              ? { ...t, charts_count: (t.charts_count ?? 0) + 1 }
+              : t
+          )
+        );
+      }
+    },
+    [activeTheatre]
+  );
+
+  const handleChartDeleted = useCallback(
+    (chartId: number, airbaseId: number) => {
+      setAirbases((prev) =>
+        prev.map((ab) =>
+          ab.id === airbaseId || (ab.charts || []).some((c) => c.id === chartId)
+            ? { ...ab, charts: (ab.charts || []).filter((c) => c.id !== chartId) }
+            : ab
+        )
+      );
+      if (activeTheatre) {
+        setTheatres((prev) =>
+          prev.map((t) =>
+            t.id === activeTheatre.id
+              ? { ...t, charts_count: Math.max(0, (t.charts_count ?? 0) - 1) }
+              : t
+          )
+        );
+      }
+    },
+    [activeTheatre]
+  );
+
   // Render bounds, airbases, static procedures & navaids
   useEffect(() => {
     const map = mapRef.current;
@@ -876,6 +928,7 @@ export const AirbaseOperationsView: React.FC = () => {
       });
 
       marker.bindPopup(() => {
+        const chartCount = (ab.charts || []).length;
         const container = document.createElement('div');
         container.className = 'p-2 text-xs text-stone-200 min-w-[220px] space-y-2';
         container.innerHTML = `
@@ -891,10 +944,15 @@ export const AirbaseOperationsView: React.FC = () => {
           </div>
           <div class="text-[11px] text-stone-300">${procCount} procedure${
             procCount === 1 ? '' : 's'
-          } configured</div>
-          <button type="button" class="ab-new-proc w-full px-2.5 py-1.5 rounded-lg bg-cyan-600 hover:bg-cyan-500 text-white font-bold text-xs cursor-pointer">
-            + Create Procedure Here
-          </button>
+          } · ${chartCount} chart${chartCount === 1 ? '' : 's'}</div>
+          <div class="flex flex-col gap-1.5">
+            <button type="button" class="ab-new-proc w-full px-2.5 py-1.5 rounded-lg bg-cyan-600 hover:bg-cyan-500 text-white font-bold text-xs cursor-pointer">
+              + Create Procedure Here
+            </button>
+            <button type="button" class="ab-manage-charts w-full px-2.5 py-1.5 rounded-lg bg-emerald-700 hover:bg-emerald-600 text-white font-bold text-xs cursor-pointer">
+              Manage Charts (${chartCount})
+            </button>
+          </div>
         `;
         const btn = container.querySelector('.ab-new-proc') as HTMLButtonElement | null;
         btn?.addEventListener('click', () => {
@@ -902,6 +960,12 @@ export const AirbaseOperationsView: React.FC = () => {
           setProcedureDraft(buildNewProcedureDraft(ab, { lat: ab.lat, lng: ab.lng }, 'departure'));
           setIsPlacingOnMap(true);
           openWindow('procedures');
+        });
+        const chartsBtn = container.querySelector('.ab-manage-charts') as HTMLButtonElement | null;
+        chartsBtn?.addEventListener('click', () => {
+          marker.closePopup();
+          setChartsFilterAirbaseId(ab.id ?? null);
+          openWindow('charts');
         });
         return container;
       });
@@ -1068,6 +1132,9 @@ export const AirbaseOperationsView: React.FC = () => {
       if (k === 'p') {
         e.preventDefault();
         toggleWindow('procedures');
+      } else if (k === 'k') {
+        e.preventDefault();
+        toggleWindow('charts');
       } else if (k === 'm') {
         e.preventDefault();
         toggleWindow('measure');
@@ -1088,6 +1155,11 @@ export const AirbaseOperationsView: React.FC = () => {
 
   const totalProceduresInTheatre = useMemo(
     () => airbases.reduce((acc, ab) => acc + (ab.procedures || []).length, 0),
+    [airbases]
+  );
+
+  const totalChartsInTheatre = useMemo(
+    () => airbases.reduce((acc, ab) => acc + (ab.charts || []).length, 0),
     [airbases]
   );
 
@@ -1126,7 +1198,7 @@ export const AirbaseOperationsView: React.FC = () => {
         className="relative z-30"
         ariaLabel="Airbase Operations breadcrumb"
         breadcrumbs={[
-          { label: 'S2 - Operations', icon: <Crosshair className="w-3.5 h-3.5" /> },
+          { label: 'S5 - Administration', icon: <ShieldCheck className="w-3.5 h-3.5" /> },
           { label: 'Airbase Operations', icon: <Path className="w-3.5 h-3.5" /> },
           ...(activeTheatre ? [{ label: activeTheatre.name }] : []),
         ]}
@@ -1138,7 +1210,8 @@ export const AirbaseOperationsView: React.FC = () => {
                 : 'Airbase Operations'}
             </span>
             <span className="px-2 py-0.5 rounded-full bg-cyan-500/15 border border-cyan-500/30 text-cyan-300 text-xs font-mono font-semibold">
-              {airbases.length} airbases · {totalProceduresInTheatre} procedures
+              {airbases.length} airbases · {totalProceduresInTheatre} procedures ·{' '}
+              {totalChartsInTheatre} charts
             </span>
           </span>
         }
@@ -1257,6 +1330,28 @@ export const AirbaseOperationsView: React.FC = () => {
             >
               <Path className="w-4 h-4 text-cyan-400" weight="duotone" />
               <span>Procedures</span>
+            </button>
+
+            <button
+              type="button"
+              onClick={() => {
+                setChartsFilterAirbaseId(null);
+                toggleWindow('charts');
+              }}
+              title="Airbase Charts Library (Alt + K)"
+              className={`h-9 px-3 rounded-lg border text-xs font-semibold flex items-center gap-1.5 backdrop-blur-md shadow-lg transition cursor-pointer ${
+                openWindows.charts
+                  ? 'bg-emerald-600/25 border-emerald-500/80 text-emerald-200'
+                  : 'bg-stone-900/90 border-stone-700 text-stone-200 hover:bg-stone-800'
+              }`}
+            >
+              <Images className="w-4 h-4 text-emerald-400" weight="duotone" />
+              <span>Charts</span>
+              {totalChartsInTheatre > 0 && (
+                <span className="px-1.5 py-0.2 rounded-full bg-emerald-500/20 border border-emerald-500/40 text-[10px] font-mono text-emerald-300">
+                  {totalChartsInTheatre}
+                </span>
+              )}
             </button>
 
             <button
@@ -1445,22 +1540,37 @@ export const AirbaseOperationsView: React.FC = () => {
               </div>
 
               {contextMenu.airbase && (
-                <button
-                  type="button"
-                  onClick={() => {
-                    const ab = contextMenu.airbase!;
-                    setContextMenu(null);
-                    setProcedureDraft(
-                      buildNewProcedureDraft(ab, { lat: ab.lat, lng: ab.lng }, 'departure')
-                    );
-                    setIsPlacingOnMap(true);
-                    openWindow('procedures');
-                  }}
-                  className="w-full px-3 py-1.5 text-left hover:bg-stone-800/80 flex items-center gap-2 text-cyan-300 border-b border-stone-800 cursor-pointer"
-                >
-                  <Path className="w-3.5 h-3.5 shrink-0" />
-                  <span>Create Procedure...</span>
-                </button>
+                <>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      const ab = contextMenu.airbase!;
+                      setContextMenu(null);
+                      setProcedureDraft(
+                        buildNewProcedureDraft(ab, { lat: ab.lat, lng: ab.lng }, 'departure')
+                      );
+                      setIsPlacingOnMap(true);
+                      openWindow('procedures');
+                    }}
+                    className="w-full px-3 py-1.5 text-left hover:bg-stone-800/80 flex items-center gap-2 text-cyan-300 cursor-pointer"
+                  >
+                    <Path className="w-3.5 h-3.5 shrink-0" />
+                    <span>Create Procedure...</span>
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      const ab = contextMenu.airbase!;
+                      setContextMenu(null);
+                      setChartsFilterAirbaseId(ab.id ?? null);
+                      openWindow('charts');
+                    }}
+                    className="w-full px-3 py-1.5 text-left hover:bg-stone-800/80 flex items-center gap-2 text-emerald-300 border-b border-stone-800 cursor-pointer"
+                  >
+                    <Images className="w-3.5 h-3.5 shrink-0" />
+                    <span>Manage Charts...</span>
+                  </button>
+                </>
               )}
 
               <button
@@ -1556,6 +1666,22 @@ export const AirbaseOperationsView: React.FC = () => {
             onPanToFixIndex={(idx) => procControllerRef.current?.panAndOpenPopup(idx)}
             onSaved={handleProcedureSaved}
             onDeleted={handleProcedureDeleted}
+            onNotify={handleNotify}
+          />
+
+          <AirbaseChartsDrawer
+            isOpen={openWindows.charts}
+            onClose={() => closeWindow('charts')}
+            zIndex={getZIndex('charts', 1145)}
+            onFocus={() => bringToFront('charts')}
+            apiBaseUrl={baseUrl}
+            discordId={discordId}
+            token={authToken}
+            airbases={airbases}
+            initialAirbaseId={chartsFilterAirbaseId}
+            onPanToPoint={handleCenterMap}
+            onSaved={handleChartSaved}
+            onDeleted={handleChartDeleted}
             onNotify={handleNotify}
           />
 
