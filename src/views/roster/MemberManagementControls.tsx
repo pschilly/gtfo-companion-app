@@ -1,7 +1,6 @@
 import React, { useEffect, useMemo, useState } from 'react';
 import {
   AirplaneTilt,
-  ArrowSquareOut,
   ArrowsLeftRight,
   Certificate,
   CheckCircle,
@@ -79,7 +78,6 @@ export type MemberManagementModalType =
 interface MemberManagementControlsProps {
   member: RosterMemberDetail;
   permissions: RosterMemberPermissions;
-  portalUrl: string | null;
   externalModal: MemberManagementModalType;
   pendingDeleteEntry: ServiceRecordEntry | null;
   pendingRemoveCertificate?: MemberCertificate | null;
@@ -109,7 +107,6 @@ function interpolateCitationTemplate(
 export const MemberManagementControls: React.FC<MemberManagementControlsProps> = ({
   member,
   permissions,
-  portalUrl,
   externalModal,
   pendingDeleteEntry,
   pendingRemoveCertificate = null,
@@ -622,18 +619,6 @@ export const MemberManagementControls: React.FC<MemberManagementControlsProps> =
                 {authorityLabel}
               </span>
             </div>
-
-            {portalUrl && (
-              <a
-                href={portalUrl}
-                target="_blank"
-                rel="noreferrer"
-                className="px-3 py-1 rounded-xl bg-stone-950 hover:bg-stone-800 border border-amber-500/35 text-amber-300 text-[11px] font-semibold inline-flex items-center gap-1.5 transition-colors shrink-0 self-start sm:self-auto"
-              >
-                <span>Web Portal</span>
-                <ArrowSquareOut className="w-3.5 h-3.5" />
-              </a>
-            )}
           </div>
 
           <div className="flex flex-wrap items-center gap-2">

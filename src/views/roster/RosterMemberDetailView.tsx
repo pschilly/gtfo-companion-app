@@ -7,7 +7,6 @@ import {
   Anchor,
   ArrowLeft,
   ArrowRight,
-  ArrowSquareOut,
   ArrowsClockwise,
   Briefcase,
   Calendar,
@@ -257,7 +256,6 @@ export const RosterMemberDetailView: React.FC<RosterMemberDetailViewProps> = ({
   const [detail, setDetail] = useState<RosterMemberDetail | null>(null);
   const [viewerPermissions, setViewerPermissions] =
     useState<RosterMemberPermissions>(DEFAULT_VIEWER_PERMISSIONS);
-  const [portalUrl, setPortalUrl] = useState<string | null>(null);
   const [isLoading, setIsLoading] = useState(true);
   const [isRefreshing, setIsRefreshing] = useState(false);
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
@@ -298,7 +296,6 @@ export const RosterMemberDetailView: React.FC<RosterMemberDetailViewProps> = ({
         );
         setDetail(res.member);
         setViewerPermissions(res.viewer_permissions);
-        setPortalUrl(res.portal_url || res.member.portalUrl || null);
       } catch (err) {
         setErrorMessage(
           err instanceof Error ? err.message : 'Unable to load member dossier.'
@@ -821,7 +818,6 @@ export const RosterMemberDetailView: React.FC<RosterMemberDetailViewProps> = ({
         <MemberManagementControls
           member={detail}
           permissions={effectivePermissions}
-          portalUrl={portalUrl}
           externalModal={externalMgmtModal}
           pendingDeleteEntry={pendingDeleteEntry}
           pendingRemoveCertificate={pendingRemoveCertificate}

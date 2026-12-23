@@ -1884,17 +1884,6 @@ export const TrainingMissionsView: React.FC = () => {
                       <ArrowSquareOut className="w-3.5 h-3.5" />
                     </button>
                   )}
-
-                  {selectedSortie.portal_url && (
-                    <button
-                      type="button"
-                      onClick={() => openExternalUrl(selectedSortie.portal_url!)}
-                      className="px-3 py-1.5 rounded-xl bg-stone-900 hover:bg-stone-800 border border-stone-800 text-stone-300 text-xs font-medium flex items-center gap-1.5 cursor-pointer"
-                    >
-                      <span>Open in Portal</span>
-                      <ArrowSquareOut className="w-3.5 h-3.5" />
-                    </button>
-                  )}
                 </div>
 
                 <button
