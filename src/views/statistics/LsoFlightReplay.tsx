@@ -26,6 +26,7 @@ interface LsoPoint {
   speed: number;
   bank: number;
   phase?: string;
+  headingRad?: number;
 }
 
 interface LsoSegment {
@@ -57,28 +58,49 @@ const CARRIER_EXTENT = {
 
 let cachedCarrierTexture: HTMLImageElement | HTMLCanvasElement | null = null;
 
-export const LsoFlightReplay: React.FC<LsoFlightReplayProps> = ({ passId, config }) => {
+export const LsoFlightReplay: React.FC<LsoFlightReplayProps> = React.memo(({ passId, config }) => {
   const [viewMode, setViewMode] = useState<LsoViewMode>('dual');
   const [isPlaying, setIsPlaying] = useState(true);
-  const [progress, setProgress] = useState(0);
   const [speed, setSpeed] = useState(1);
-
-  const [telemetryHud, setTelemetryHud] = useState({
-    phase: 'INITIAL',
-    speed: Math.round(config.speeds?.initial ?? 300),
-    alt: Math.round(config.altitudes?.initial ?? 800),
-    bank: 0,
-  });
 
   const overheadCanvasRef = useRef<HTMLCanvasElement | null>(null);
   const deckCanvasRef = useRef<HTMLCanvasElement | null>(null);
   const profileCanvasRef = useRef<HTMLCanvasElement | null>(null);
 
+  const overheadCacheRef = useRef<{
+    canvas: HTMLCanvasElement;
+    key: string;
+    scale: number;
+    offsetX: number;
+    offsetY: number;
+  } | null>(null);
+  const deckCacheRef = useRef<{
+    canvas: HTMLCanvasElement;
+    key: string;
+    scale: number;
+    offsetX: number;
+    offsetY: number;
+  } | null>(null);
+  const profileCacheRef = useRef<{
+    canvas: HTMLCanvasElement;
+    key: string;
+    worldMinX: number;
+    worldMaxX: number;
+    worldMinAlt: number;
+    worldMaxAlt: number;
+  } | null>(null);
+
+  const geometryRevRef = useRef(0);
+  const carrierTextureRevRef = useRef(cachedCarrierTexture ? 1 : 0);
+
   const carrierImgRef = useRef<HTMLImageElement | HTMLCanvasElement | null>(cachedCarrierTexture);
   const progressRef = useRef(0);
   const scrubberInputRef = useRef<HTMLInputElement | null>(null);
   const progressLabelRef = useRef<HTMLSpanElement | null>(null);
-  const lastProgressStateSyncRef = useRef(0);
+  const phaseHudRef = useRef<HTMLSpanElement | null>(null);
+  const speedHudRef = useRef<HTMLSpanElement | null>(null);
+  const altHudRef = useRef<HTMLSpanElement | null>(null);
+  const bankHudRef = useRef<HTMLSpanElement | null>(null);
   const speedRef = useRef(1);
   const isPlayingRef = useRef(true);
   const viewModeRef = useRef<LsoViewMode>('dual');
@@ -93,7 +115,31 @@ export const LsoFlightReplay: React.FC<LsoFlightReplayProps> = ({ passId, config
     }
   }, []);
 
-  progressRef.current = progress;
+  const updateTelemetryHudDom = useCallback((sample: LsoSampledPoint, force = false) => {
+    const now = performance.now();
+    if (!force && isPlayingRef.current && now - lastHudUpdateRef.current < 80) {
+      return;
+    }
+    lastHudUpdateRef.current = now;
+
+    if (phaseHudRef.current) {
+      phaseHudRef.current.textContent = sample.phase;
+    }
+    if (speedHudRef.current) {
+      speedHudRef.current.textContent = `${Math.round(sample.speed)} kt`;
+    }
+    if (altHudRef.current) {
+      altHudRef.current.textContent = `${Math.round(sample.alt)} ft`;
+    }
+    if (bankHudRef.current) {
+      const bankVal = Math.round(sample.bank);
+      bankHudRef.current.textContent = `${bankVal}°`;
+      bankHudRef.current.className = `font-bold tabular-nums ${
+        Math.abs(bankVal) > 35 ? 'text-rose-400' : 'text-blue-300'
+      }`;
+    }
+  }, []);
+
   speedRef.current = speed;
   isPlayingRef.current = isPlaying;
   viewModeRef.current = viewMode;
@@ -107,6 +153,29 @@ export const LsoFlightReplay: React.FC<LsoFlightReplayProps> = ({ passId, config
   }, [aircraftMeta]);
 
   const { segments, totalLength } = useMemo(() => {
+    const smoothHeadings = (pts: LsoPoint[]) => {
+      for (let i = 0; i < pts.length; i++) {
+        let h = 0;
+        if (i < pts.length - 1) {
+          h = Math.atan2(pts[i + 1].y - pts[i].y, pts[i + 1].x - pts[i].x);
+        } else if (i > 0) {
+          h = Math.atan2(pts[i].y - pts[i - 1].y, pts[i].x - pts[i - 1].x);
+        }
+        pts[i].headingRad = h;
+      }
+
+      if (pts.length > 2) {
+        for (let i = 1; i < pts.length - 1; i++) {
+          const prevH = pts[i - 1].headingRad ?? 0;
+          const currH = pts[i].headingRad ?? prevH;
+          let diff = (currH - prevH) % (2 * Math.PI);
+          if (diff > Math.PI) diff -= 2 * Math.PI;
+          if (diff < -Math.PI) diff += 2 * Math.PI;
+          pts[i].headingRad = prevH + diff * 0.5;
+        }
+      }
+    };
+
     const segs: LsoSegment[] = [];
     const rawTelemetry = config.telemetry;
 
@@ -125,49 +194,40 @@ export const LsoFlightReplay: React.FC<LsoFlightReplayProps> = ({ passId, config
         BOLTER: '#dc3545',
       };
 
+      const pts: LsoPoint[] = [];
+      for (let i = 0; i < rawTelemetry.length; i++) {
+        const t = rawTelemetry[i];
+        const x = Number(t.rx ?? t.local_x_m ?? 0);
+        const y = -Number(t.ry ?? t.local_y_m ?? 0);
+        const alt = Math.round(
+          Number(
+            t.alt_agl_m
+              ? t.alt_agl_m * 3.28084
+              : t.alt_msl_m
+                ? t.alt_msl_m * 3.28084
+                : t.alt_agl_ft ?? t.alt_msl_ft ?? 0
+          )
+        );
+        const spd = Number(t.speed_knots ?? t.speed_kts ?? 250);
+        const bank = Number(t.bank_deg ?? 0);
+        const phase = String(t.section ?? t.leg ?? 'FINAL').toUpperCase();
+        pts.push({ x, y, alt, speed: spd, bank, phase });
+      }
+
+      smoothHeadings(pts);
+
       let accumDist = 0;
-      for (let i = 1; i < rawTelemetry.length; i++) {
-        const t0 = rawTelemetry[i - 1];
-        const t1 = rawTelemetry[i];
-
-        const x0 = Number(t0.rx ?? t0.local_x_m ?? 0);
-        const y0 = -Number(t0.ry ?? t0.local_y_m ?? 0);
-        const x1 = Number(t1.rx ?? t1.local_x_m ?? 0);
-        const y1 = -Number(t1.ry ?? t1.local_y_m ?? 0);
-
-        const alt0 = Math.round(
-          Number(
-            t0.alt_agl_m
-              ? t0.alt_agl_m * 3.28084
-              : t0.alt_msl_m
-                ? t0.alt_msl_m * 3.28084
-                : t0.alt_agl_ft ?? t0.alt_msl_ft ?? 0
-          )
-        );
-        const alt1 = Math.round(
-          Number(
-            t1.alt_agl_m
-              ? t1.alt_agl_m * 3.28084
-              : t1.alt_msl_m
-                ? t1.alt_msl_m * 3.28084
-                : t1.alt_agl_ft ?? t1.alt_msl_ft ?? 0
-          )
-        );
-
-        const spd0 = Number(t0.speed_knots ?? t0.speed_kts ?? 250);
-        const spd1 = Number(t1.speed_knots ?? t1.speed_kts ?? 250);
-
-        const bank0 = Number(t0.bank_deg ?? 0);
-        const bank1 = Number(t1.bank_deg ?? 0);
-
-        const phase = String(t1.section ?? t1.leg ?? 'FINAL').toUpperCase();
-        const segLen = Math.hypot(x1 - x0, y1 - y0);
+      for (let i = 1; i < pts.length; i++) {
+        const p0 = pts[i - 1];
+        const p1 = pts[i];
+        const phase = p1.phase || 'FINAL';
+        const segLen = Math.hypot(p1.x - p0.x, p1.y - p0.y);
 
         segs.push({
           phase,
           color: phaseColorMap[phase] || '#2ca02c',
-          p0: { x: x0, y: y0, alt: alt0, speed: spd0, bank: bank0, phase },
-          p1: { x: x1, y: y1, alt: alt1, speed: spd1, bank: bank1, phase },
+          p0,
+          p1,
           length: segLen,
           startDist: accumDist,
           endDist: accumDist + segLen,
@@ -222,6 +282,8 @@ export const LsoFlightReplay: React.FC<LsoFlightReplayProps> = ({ passId, config
       },
     ];
 
+    smoothHeadings(pts);
+
     const colors: Record<string, string> = {
       INITIAL: '#1f77b4',
       UPWIND: '#58a6ff',
@@ -262,7 +324,7 @@ export const LsoFlightReplay: React.FC<LsoFlightReplayProps> = ({ passId, config
       if (dist <= 0) {
         const p0 = segments[0].p0;
         const p1 = segments[0].p1;
-        const h = Math.atan2(p1.y - p0.y, p1.x - p0.x);
+        const h = p0.headingRad ?? Math.atan2(p1.y - p0.y, p1.x - p0.x);
         return {
           ...p0,
           headingRad: h,
@@ -273,7 +335,7 @@ export const LsoFlightReplay: React.FC<LsoFlightReplayProps> = ({ passId, config
       }
       if (dist >= totalLength) {
         const last = segments[segments.length - 1];
-        const h = Math.atan2(last.p1.y - last.p0.y, last.p1.x - last.p0.x);
+        const h = last.p1.headingRad ?? Math.atan2(last.p1.y - last.p0.y, last.p1.x - last.p0.x);
         return {
           ...last.p1,
           headingRad: h,
@@ -305,7 +367,12 @@ export const LsoFlightReplay: React.FC<LsoFlightReplayProps> = ({ passId, config
       const p0 = targetSeg.p0;
       const p1 = targetSeg.p1;
 
-      const headingRad = Math.atan2(p1.y - p0.y, p1.x - p0.x);
+      const h0 = p0.headingRad ?? Math.atan2(p1.y - p0.y, p1.x - p0.x);
+      const h1 = p1.headingRad ?? h0;
+      let diff = (h1 - h0) % (2 * Math.PI);
+      if (diff > Math.PI) diff -= 2 * Math.PI;
+      if (diff < -Math.PI) diff += 2 * Math.PI;
+      const headingRad = h0 + diff * t;
 
       return {
         x: p0.x + (p1.x - p0.x) * t,
@@ -322,151 +389,212 @@ export const LsoFlightReplay: React.FC<LsoFlightReplayProps> = ({ passId, config
     [segments, totalLength]
   );
 
+  const { overheadBounds, overheadSamples, deckTrack, groovePts } = useMemo(() => {
+    let worldMinX = -5500;
+    let worldMaxX = 2600;
+    let worldMinY = -800;
+    let worldMaxY = 2400;
+
+    for (let i = 0; i < segments.length; i++) {
+      const seg = segments[i];
+      worldMinX = Math.min(worldMinX, seg.p0.x - 400, seg.p1.x - 400);
+      worldMaxX = Math.max(worldMaxX, seg.p0.x + 300, seg.p1.x + 300);
+      worldMinY = Math.min(worldMinY, seg.p0.y - 250, seg.p1.y - 250);
+      worldMaxY = Math.max(worldMaxY, seg.p0.y + 250, seg.p1.y + 250);
+    }
+
+    worldMinX = Math.min(worldMinX, -5500);
+    worldMaxX = Math.max(worldMaxX, 2600);
+
+    const numOverheadDots = 280;
+    const ohSamples: Array<{ x: number; y: number; color: string }> = [];
+    for (let i = 0; i <= numOverheadDots; i++) {
+      const pt = samplePoint((i / numOverheadDots) * totalLength);
+      if (pt) {
+        ohSamples.push({ x: pt.x, y: pt.y, color: pt.color });
+      }
+    }
+
+    const dTrack: Array<{ x: number; y: number }> = [];
+    const numDeckStep = 240;
+    const finalPhases = new Set(['FINAL', 'GROOVE', 'LANDING', 'TOUCH_AND_GO', 'BOLTER']);
+    for (let i = 0; i <= numDeckStep; i++) {
+      const pt = samplePoint((i / numDeckStep) * totalLength);
+      if (pt && finalPhases.has(pt.phase) && pt.x >= -120.0 && pt.x <= 160.0 && Math.abs(pt.y) <= 30.0) {
+        dTrack.push({ x: pt.x, y: pt.y });
+      }
+    }
+
+    const gPts: Array<{ x: number; alt: number }> = [];
+    const numGrooveStep = 180;
+    for (let i = 0; i <= numGrooveStep; i++) {
+      const pt = samplePoint((i / numGrooveStep) * totalLength);
+      if (pt && pt.x >= -1800 && pt.x <= 20) {
+        gPts.push({ x: pt.x, alt: pt.alt });
+      }
+    }
+
+    return {
+      overheadBounds: { worldMinX, worldMaxX, worldMinY, worldMaxY },
+      overheadSamples: ohSamples,
+      deckTrack: dTrack,
+      groovePts: gPts,
+    };
+  }, [samplePoint, segments, totalLength]);
+
+  useEffect(() => {
+    geometryRevRef.current += 1;
+    overheadCacheRef.current = null;
+    deckCacheRef.current = null;
+    profileCacheRef.current = null;
+  }, [overheadBounds, overheadSamples, deckTrack, groovePts]);
+
   const drawOverheadScope = useCallback(
     (canvas: HTMLCanvasElement, currentSample: LsoSampledPoint | null) => {
-      const ctx = canvas.getContext('2d');
-      if (!ctx) return;
       const w = canvas.width;
       const h = canvas.height;
+      if (w <= 0 || h <= 0) return;
+
+      const ctx = canvas.getContext('2d');
+      if (!ctx) return;
       const dpr = Math.max(1, window.devicePixelRatio || 1);
-
-      ctx.clearRect(0, 0, w, h);
-      ctx.imageSmoothingEnabled = true;
-      ctx.imageSmoothingQuality = 'high';
-
-      let worldMinX = -5500;
-      let worldMaxX = 2600;
-      let worldMinY = -800;
-      let worldMaxY = 2400;
-
-      for (let i = 0; i < segments.length; i++) {
-        const seg = segments[i];
-        worldMinX = Math.min(worldMinX, seg.p0.x - 400, seg.p1.x - 400);
-        worldMaxX = Math.max(worldMaxX, seg.p0.x + 300, seg.p1.x + 300);
-        worldMinY = Math.min(worldMinY, seg.p0.y - 250, seg.p1.y - 250);
-        worldMaxY = Math.max(worldMaxY, seg.p0.y + 250, seg.p1.y + 250);
-      }
-
-      worldMinX = Math.min(worldMinX, -5500);
-      worldMaxX = Math.max(worldMaxX, 2600);
-
-      const worldW = worldMaxX - worldMinX;
-      const worldH = worldMaxY - worldMinY;
-
-      const scale = Math.min(w / worldW, h / worldH) * 0.92;
-      const offsetX = (w - worldW * scale) / 2 - worldMinX * scale;
-      const offsetY = (h - worldH * scale) / 2 + worldMaxY * scale;
-
-      const toScreen = (wx: number, wy: number) => ({
-        x: offsetX + wx * scale,
-        y: offsetY - wy * scale,
-      });
-
-      ctx.strokeStyle = 'rgba(30, 58, 100, 0.35)';
-      ctx.lineWidth = 1 * dpr;
-      ctx.setLineDash([4 * dpr, 6 * dpr]);
-
-      const gridTicksX: number[] = [];
-      for (let gx = -7000; gx <= 3000; gx += 1000) {
-        if (gx >= worldMinX + 150 && gx <= worldMaxX - 150) {
-          gridTicksX.push(gx);
-        }
-      }
-      ctx.font = `bold ${Math.round(9 * dpr)}px ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace`;
-      ctx.fillStyle = 'rgba(148, 163, 184, 0.7)';
-      ctx.textAlign = 'center';
-
-      gridTicksX.forEach((gx) => {
-        const topP = toScreen(gx, worldMaxY);
-        const botP = toScreen(gx, worldMinY);
-        ctx.beginPath();
-        ctx.moveTo(topP.x, topP.y);
-        ctx.lineTo(botP.x, botP.y);
-        ctx.stroke();
-        ctx.fillText(`${gx}m`, topP.x, h - 10 * dpr);
-      });
-
-      const coneAstern = Math.max(worldMinX + 400, -2800);
-      const pCone0 = toScreen(0, 0);
-      const pCone1 = toScreen(coneAstern, 130);
-      const pCone2 = toScreen(coneAstern, -130);
-      ctx.fillStyle = 'rgba(35, 134, 54, 0.09)';
-      ctx.beginPath();
-      ctx.moveTo(pCone0.x, pCone0.y);
-      ctx.lineTo(pCone1.x, pCone1.y);
-      ctx.lineTo(pCone2.x, pCone2.y);
-      ctx.closePath();
-      ctx.fill();
-
-      const pWakeStart = toScreen(CARRIER_EXTENT.rampX, 0);
-      const pWakeEnd = toScreen(CARRIER_EXTENT.rampX - 1600, 0);
-      ctx.strokeStyle = 'rgba(56, 189, 248, 0.25)';
-      ctx.lineWidth = 2.5 * dpr;
-      ctx.setLineDash([6 * dpr, 6 * dpr]);
-      ctx.beginPath();
-      ctx.moveTo(pWakeStart.x, pWakeStart.y);
-      ctx.lineTo(pWakeEnd.x, pWakeEnd.y);
-      ctx.stroke();
-      ctx.setLineDash([]);
-
-      ctx.strokeStyle = 'rgba(240, 136, 62, 0.5)';
-      ctx.lineWidth = 1.2 * dpr;
-      ctx.setLineDash([8 * dpr, 6 * dpr]);
-      const pExt0 = toScreen(worldMinX + 150, 0);
-      const pExt1 = toScreen(800, 0);
-      ctx.beginPath();
-      ctx.moveTo(pExt0.x, pExt0.y);
-      ctx.lineTo(pExt1.x, pExt1.y);
-      ctx.stroke();
-      ctx.setLineDash([]);
-
-      if (carrierImgRef.current) {
-        const ext = CARRIER_EXTENT;
-        const pTopLeft = toScreen(ext.xMin, ext.yMax);
-        const imgW = (ext.xMax - ext.xMin) * scale;
-        const imgH = (ext.yMax - ext.yMin) * scale;
-        ctx.drawImage(carrierImgRef.current, pTopLeft.x, pTopLeft.y, imgW, imgH);
-      } else {
-        const pRamp = toScreen(CARRIER_EXTENT.rampX, -11);
-        const pBow = toScreen(CARRIER_EXTENT.rampX + 300, 11);
-        ctx.fillStyle = '#161b22';
-        ctx.strokeStyle = '#484f58';
-        ctx.lineWidth = 1.5 * dpr;
-        ctx.fillRect(pRamp.x, pBow.y, pBow.x - pRamp.x, pRamp.y - pBow.y);
-        ctx.strokeRect(pRamp.x, pBow.y, pBow.x - pRamp.x, pRamp.y - pBow.y);
-      }
-
-      const numDots = 280;
-      for (let i = 0; i <= numDots; i++) {
-        const sDist = (i / numDots) * totalLength;
-        const pt = samplePoint(sDist);
-        if (!pt) continue;
-        const sp = toScreen(pt.x, pt.y);
-
-        ctx.fillStyle = pt.color;
-        ctx.beginPath();
-        ctx.arc(sp.x, sp.y, 1.8 * dpr, 0, Math.PI * 2);
-        ctx.fill();
-      }
 
       const tdX = Number(config.touchdownDist) || 0.0;
       const tdY = Number(config.centerlineDev) || 0.0;
-      const pTd = toScreen(tdX, tdY);
+      const cacheKey = `${w}x${h}@${dpr}|g${geometryRevRef.current}|c${carrierTextureRevRef.current}|${tdX}|${tdY}`;
 
-      ctx.strokeStyle = '#ffffff';
-      ctx.lineWidth = 2 * dpr;
-      const sz = 6 * dpr;
-      ctx.beginPath();
-      ctx.moveTo(pTd.x - sz, pTd.y - sz);
-      ctx.lineTo(pTd.x + sz, pTd.y + sz);
-      ctx.moveTo(pTd.x + sz, pTd.y - sz);
-      ctx.lineTo(pTd.x - sz, pTd.y + sz);
-      ctx.stroke();
+      let cache = overheadCacheRef.current;
+      if (!cache || cache.key !== cacheKey) {
+        const offCanvas = cache?.canvas ?? document.createElement('canvas');
+        offCanvas.width = w;
+        offCanvas.height = h;
+        const offCtx = offCanvas.getContext('2d');
+        if (!offCtx) return;
+
+        offCtx.clearRect(0, 0, w, h);
+        offCtx.imageSmoothingEnabled = true;
+        offCtx.imageSmoothingQuality = 'high';
+
+        const { worldMinX, worldMaxX, worldMinY, worldMaxY } = overheadBounds;
+        const worldW = worldMaxX - worldMinX;
+        const worldH = worldMaxY - worldMinY;
+
+        const scale = Math.min(w / worldW, h / worldH) * 0.92;
+        const offsetX = (w - worldW * scale) / 2 - worldMinX * scale;
+        const offsetY = (h - worldH * scale) / 2 + worldMaxY * scale;
+
+        const toScreen = (wx: number, wy: number) => ({
+          x: offsetX + wx * scale,
+          y: offsetY - wy * scale,
+        });
+
+        offCtx.strokeStyle = 'rgba(30, 58, 100, 0.35)';
+        offCtx.lineWidth = 1 * dpr;
+        offCtx.setLineDash([4 * dpr, 6 * dpr]);
+
+        const gridTicksX: number[] = [];
+        for (let gx = -7000; gx <= 3000; gx += 1000) {
+          if (gx >= worldMinX + 150 && gx <= worldMaxX - 150) {
+            gridTicksX.push(gx);
+          }
+        }
+        offCtx.font = `bold ${Math.round(9 * dpr)}px ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace`;
+        offCtx.fillStyle = 'rgba(148, 163, 184, 0.7)';
+        offCtx.textAlign = 'center';
+
+        gridTicksX.forEach((gx) => {
+          const topP = toScreen(gx, worldMaxY);
+          const botP = toScreen(gx, worldMinY);
+          offCtx.beginPath();
+          offCtx.moveTo(topP.x, topP.y);
+          offCtx.lineTo(botP.x, botP.y);
+          offCtx.stroke();
+          offCtx.fillText(`${gx}m`, topP.x, h - 10 * dpr);
+        });
+
+        const coneAstern = Math.max(worldMinX + 400, -2800);
+        const pCone0 = toScreen(0, 0);
+        const pCone1 = toScreen(coneAstern, 130);
+        const pCone2 = toScreen(coneAstern, -130);
+        offCtx.fillStyle = 'rgba(35, 134, 54, 0.09)';
+        offCtx.beginPath();
+        offCtx.moveTo(pCone0.x, pCone0.y);
+        offCtx.lineTo(pCone1.x, pCone1.y);
+        offCtx.lineTo(pCone2.x, pCone2.y);
+        offCtx.closePath();
+        offCtx.fill();
+
+        const pWakeStart = toScreen(CARRIER_EXTENT.rampX, 0);
+        const pWakeEnd = toScreen(CARRIER_EXTENT.rampX - 1600, 0);
+        offCtx.strokeStyle = 'rgba(56, 189, 248, 0.25)';
+        offCtx.lineWidth = 2.5 * dpr;
+        offCtx.setLineDash([6 * dpr, 6 * dpr]);
+        offCtx.beginPath();
+        offCtx.moveTo(pWakeStart.x, pWakeStart.y);
+        offCtx.lineTo(pWakeEnd.x, pWakeEnd.y);
+        offCtx.stroke();
+        offCtx.setLineDash([]);
+
+        offCtx.strokeStyle = 'rgba(240, 136, 62, 0.5)';
+        offCtx.lineWidth = 1.2 * dpr;
+        offCtx.setLineDash([8 * dpr, 6 * dpr]);
+        const pExt0 = toScreen(worldMinX + 150, 0);
+        const pExt1 = toScreen(800, 0);
+        offCtx.beginPath();
+        offCtx.moveTo(pExt0.x, pExt0.y);
+        offCtx.lineTo(pExt1.x, pExt1.y);
+        offCtx.stroke();
+        offCtx.setLineDash([]);
+
+        if (carrierImgRef.current) {
+          const ext = CARRIER_EXTENT;
+          const pTopLeft = toScreen(ext.xMin, ext.yMax);
+          const imgW = (ext.xMax - ext.xMin) * scale;
+          const imgH = (ext.yMax - ext.yMin) * scale;
+          offCtx.drawImage(carrierImgRef.current, pTopLeft.x, pTopLeft.y, imgW, imgH);
+        } else {
+          const pRamp = toScreen(CARRIER_EXTENT.rampX, -11);
+          const pBow = toScreen(CARRIER_EXTENT.rampX + 300, 11);
+          offCtx.fillStyle = '#161b22';
+          offCtx.strokeStyle = '#484f58';
+          offCtx.lineWidth = 1.5 * dpr;
+          offCtx.fillRect(pRamp.x, pBow.y, pBow.x - pRamp.x, pRamp.y - pBow.y);
+          offCtx.strokeRect(pRamp.x, pBow.y, pBow.x - pRamp.x, pRamp.y - pBow.y);
+        }
+
+        const dotR = 1.8 * dpr;
+        for (let i = 0; i < overheadSamples.length; i++) {
+          const pt = overheadSamples[i];
+          const sp = toScreen(pt.x, pt.y);
+          offCtx.fillStyle = pt.color;
+          offCtx.beginPath();
+          offCtx.arc(sp.x, sp.y, dotR, 0, Math.PI * 2);
+          offCtx.fill();
+        }
+
+        const pTd = toScreen(tdX, tdY);
+        offCtx.strokeStyle = '#ffffff';
+        offCtx.lineWidth = 2 * dpr;
+        const sz = 6 * dpr;
+        offCtx.beginPath();
+        offCtx.moveTo(pTd.x - sz, pTd.y - sz);
+        offCtx.lineTo(pTd.x + sz, pTd.y + sz);
+        offCtx.moveTo(pTd.x + sz, pTd.y - sz);
+        offCtx.lineTo(pTd.x - sz, pTd.y + sz);
+        offCtx.stroke();
+
+        cache = { canvas: offCanvas, key: cacheKey, scale, offsetX, offsetY };
+        overheadCacheRef.current = cache;
+      }
+
+      ctx.clearRect(0, 0, w, h);
+      ctx.drawImage(cache.canvas, 0, 0);
 
       if (currentSample) {
-        const pAc = toScreen(currentSample.x, currentSample.y);
+        const acX = cache.offsetX + currentSample.x * cache.scale;
+        const acY = cache.offsetY - currentSample.y * cache.scale;
         ctx.save();
-        ctx.translate(pAc.x, pAc.y);
+        ctx.translate(acX, acY);
         ctx.rotate(-currentSample.headingRad + Math.PI / 2);
 
         const acScale = (24 * dpr) / (aircraftMeta.h || 800);
@@ -488,212 +616,220 @@ export const LsoFlightReplay: React.FC<LsoFlightReplayProps> = ({ passId, config
         ctx.restore();
       }
     },
-    [aircraftMeta, aircraftPath2D, config.centerlineDev, config.touchdownDist, samplePoint, segments, totalLength]
+    [aircraftMeta, aircraftPath2D, config.centerlineDev, config.touchdownDist, overheadBounds, overheadSamples]
   );
 
   const drawDeckCloseUpScope = useCallback(
     (canvas: HTMLCanvasElement, currentSample: LsoSampledPoint | null) => {
-      const ctx = canvas.getContext('2d');
-      if (!ctx) return;
       const w = canvas.width;
       const h = canvas.height;
+      if (w <= 0 || h <= 0) return;
+
+      const ctx = canvas.getContext('2d');
+      if (!ctx) return;
       const dpr = Math.max(1, window.devicePixelRatio || 1);
 
-      ctx.clearRect(0, 0, w, h);
-      ctx.imageSmoothingEnabled = true;
-      ctx.imageSmoothingQuality = 'high';
-
-      const worldMinX = -95.0;
-      const worldMaxX = 180.0;
-      const worldMinY = -32.0;
-      const worldMaxY = 32.0;
-
-      const worldW = worldMaxX - worldMinX;
-      const worldH = worldMaxY - worldMinY;
-
-      const scale = Math.min(w / worldW, h / worldH) * 0.94;
-      const offsetX = (w - worldW * scale) / 2 - worldMinX * scale;
-      const offsetY = (h - worldH * scale) / 2 + worldMaxY * scale;
-
-      const toScreen = (wx: number, wy: number) => ({
-        x: offsetX + wx * scale,
-        y: offsetY - wy * scale,
-      });
-
-      ctx.strokeStyle = 'rgba(35, 134, 54, 0.25)';
-      ctx.lineWidth = 1 * dpr;
-      ctx.setLineDash([4 * dpr, 4 * dpr]);
-
-      const ticksX = [-50, 0, 50, 100, 150];
-      ctx.font = `bold ${Math.round(9 * dpr)}px ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace`;
-      ctx.fillStyle = 'rgba(126, 231, 135, 0.6)';
-      ctx.textAlign = 'center';
-
-      ticksX.forEach((gx) => {
-        const p0 = toScreen(gx, worldMaxY);
-        const p1 = toScreen(gx, worldMinY);
-        ctx.beginPath();
-        ctx.moveTo(p0.x, p0.y);
-        ctx.lineTo(p1.x, p1.y);
-        ctx.stroke();
-        ctx.fillText(`${gx}m`, p0.x, h - 8 * dpr);
-      });
-
-      const ticksY = [-20, 0, 20];
-      ticksY.forEach((gy) => {
-        const p0 = toScreen(worldMinX, gy);
-        const p1 = toScreen(worldMaxX, gy);
-        ctx.beginPath();
-        ctx.moveTo(p0.x, p0.y);
-        ctx.lineTo(p1.x, p1.y);
-        ctx.stroke();
-        ctx.textAlign = 'left';
-        ctx.fillText(`${gy > 0 ? '+' : ''}${gy}m`, 8 * dpr, p0.y - 3 * dpr);
-      });
-      ctx.setLineDash([]);
-
-      if (carrierImgRef.current) {
-        const ext = CARRIER_EXTENT;
-        const pTopLeft = toScreen(ext.xMin, ext.yMax);
-        const imgW = (ext.xMax - ext.xMin) * scale;
-        const imgH = (ext.yMax - ext.yMin) * scale;
-        ctx.drawImage(carrierImgRef.current, pTopLeft.x, pTopLeft.y, imgW, imgH);
-      }
-
-      ctx.strokeStyle = '#f0883e';
-      ctx.lineWidth = 1.6 * dpr;
-      ctx.setLineDash([6 * dpr, 6 * dpr]);
-      const cl0 = toScreen(-90, 0);
-      const cl1 = toScreen(175, 0);
-      ctx.beginPath();
-      ctx.moveTo(cl0.x, cl0.y);
-      ctx.lineTo(cl1.x, cl1.y);
-      ctx.stroke();
-      ctx.setLineDash([]);
-
       const caughtWire = Number(config.wire) || 3;
-      CARRIER_EXTENT.wireStations.forEach((wx, idx) => {
-        const wireNum = idx + 1;
-        const isCaught = wireNum === caughtWire;
-        const wireCol = isCaught ? '#f85149' : wireNum === 3 ? '#7ee787' : '#388bfd';
-        const wireW = (isCaught ? 3.0 : 1.8) * dpr;
-
-        const pwTop = toScreen(wx, 11.5);
-        const pwBot = toScreen(wx, -11.5);
-
-        ctx.strokeStyle = wireCol;
-        ctx.lineWidth = wireW;
-        ctx.beginPath();
-        ctx.moveTo(pwTop.x, pwTop.y);
-        ctx.lineTo(pwBot.x, pwBot.y);
-        ctx.stroke();
-
-        ctx.font = `bold ${Math.round(9.5 * dpr)}px ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace`;
-        ctx.fillStyle = wireCol;
-        ctx.textAlign = 'center';
-        ctx.textBaseline = 'bottom';
-        ctx.fillText(`W${wireNum}`, pwTop.x, pwTop.y - 4 * dpr);
-      });
-
-      const deckTrack: LsoSampledPoint[] = [];
-      const numStep = 240;
-      const finalPhases = ['FINAL', 'GROOVE', 'LANDING', 'TOUCH_AND_GO', 'BOLTER'];
-      for (let i = 0; i <= numStep; i++) {
-        const d = (i / numStep) * totalLength;
-        const pt = samplePoint(d);
-        if (pt && finalPhases.includes(pt.phase) && pt.x >= -120.0 && pt.x <= 160.0 && Math.abs(pt.y) <= 30.0) {
-          deckTrack.push(pt);
-        }
-      }
-
-      if (deckTrack.length > 1) {
-        ctx.strokeStyle = '#2ca02c';
-        ctx.lineWidth = 2.4 * dpr;
-        ctx.beginPath();
-        let isDrawing = false;
-        for (let i = 0; i < deckTrack.length; i++) {
-          const pt = deckTrack[i];
-          const sp = toScreen(pt.x, pt.y);
-          if (!isDrawing || Math.hypot(pt.x - deckTrack[i - 1].x, pt.y - deckTrack[i - 1].y) > 25.0) {
-            ctx.moveTo(sp.x, sp.y);
-            isDrawing = true;
-          } else {
-            ctx.lineTo(sp.x, sp.y);
-          }
-        }
-        ctx.stroke();
-      }
-
       const tdX = Number(config.touchdownDist) || 0.0;
       const tdY = Number(config.centerlineDev) || 0.0;
-      const pTd = toScreen(tdX, tdY);
-
       const passType = (config.passType || 'TRAP').toUpperCase();
-      let markerColor = '#f85149';
-      let titleText = `HOOK ARREST [W#${caughtWire}]`;
+      const cacheKey = `${w}x${h}@${dpr}|g${geometryRevRef.current}|c${carrierTextureRevRef.current}|w${caughtWire}|${passType}|${tdX}|${tdY}`;
 
-      if (passType === 'BOLTER') {
-        markerColor = '#dc3545';
-        titleText = 'BOLTER — NO ARREST';
-      } else if (passType === 'TOUCH_AND_GO') {
-        markerColor = '#e377c2';
-        titleText = 'HOOK UP (T&G)';
+      let cache = deckCacheRef.current;
+      if (!cache || cache.key !== cacheKey) {
+        const offCanvas = cache?.canvas ?? document.createElement('canvas');
+        offCanvas.width = w;
+        offCanvas.height = h;
+        const offCtx = offCanvas.getContext('2d');
+        if (!offCtx) return;
+
+        offCtx.clearRect(0, 0, w, h);
+        offCtx.imageSmoothingEnabled = true;
+        offCtx.imageSmoothingQuality = 'high';
+
+        const worldMinX = -95.0;
+        const worldMaxX = 180.0;
+        const worldMinY = -32.0;
+        const worldMaxY = 32.0;
+
+        const worldW = worldMaxX - worldMinX;
+        const worldH = worldMaxY - worldMinY;
+
+        const scale = Math.min(w / worldW, h / worldH) * 0.94;
+        const offsetX = (w - worldW * scale) / 2 - worldMinX * scale;
+        const offsetY = (h - worldH * scale) / 2 + worldMaxY * scale;
+
+        const toScreen = (wx: number, wy: number) => ({
+          x: offsetX + wx * scale,
+          y: offsetY - wy * scale,
+        });
+
+        offCtx.strokeStyle = 'rgba(35, 134, 54, 0.25)';
+        offCtx.lineWidth = 1 * dpr;
+        offCtx.setLineDash([4 * dpr, 4 * dpr]);
+
+        const ticksX = [-50, 0, 50, 100, 150];
+        offCtx.font = `bold ${Math.round(9 * dpr)}px ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace`;
+        offCtx.fillStyle = 'rgba(126, 231, 135, 0.6)';
+        offCtx.textAlign = 'center';
+
+        ticksX.forEach((gx) => {
+          const p0 = toScreen(gx, worldMaxY);
+          const p1 = toScreen(gx, worldMinY);
+          offCtx.beginPath();
+          offCtx.moveTo(p0.x, p0.y);
+          offCtx.lineTo(p1.x, p1.y);
+          offCtx.stroke();
+          offCtx.fillText(`${gx}m`, p0.x, h - 8 * dpr);
+        });
+
+        const ticksY = [-20, 0, 20];
+        ticksY.forEach((gy) => {
+          const p0 = toScreen(worldMinX, gy);
+          const p1 = toScreen(worldMaxX, gy);
+          offCtx.beginPath();
+          offCtx.moveTo(p0.x, p0.y);
+          offCtx.lineTo(p1.x, p1.y);
+          offCtx.stroke();
+          offCtx.textAlign = 'left';
+          offCtx.fillText(`${gy > 0 ? '+' : ''}${gy}m`, 8 * dpr, p0.y - 3 * dpr);
+        });
+        offCtx.setLineDash([]);
+
+        if (carrierImgRef.current) {
+          const ext = CARRIER_EXTENT;
+          const pTopLeft = toScreen(ext.xMin, ext.yMax);
+          const imgW = (ext.xMax - ext.xMin) * scale;
+          const imgH = (ext.yMax - ext.yMin) * scale;
+          offCtx.drawImage(carrierImgRef.current, pTopLeft.x, pTopLeft.y, imgW, imgH);
+        }
+
+        offCtx.strokeStyle = '#f0883e';
+        offCtx.lineWidth = 1.6 * dpr;
+        offCtx.setLineDash([6 * dpr, 6 * dpr]);
+        const cl0 = toScreen(-90, 0);
+        const cl1 = toScreen(175, 0);
+        offCtx.beginPath();
+        offCtx.moveTo(cl0.x, cl0.y);
+        offCtx.lineTo(cl1.x, cl1.y);
+        offCtx.stroke();
+        offCtx.setLineDash([]);
+
+        CARRIER_EXTENT.wireStations.forEach((wx, idx) => {
+          const wireNum = idx + 1;
+          const isCaught = wireNum === caughtWire;
+          const wireCol = isCaught ? '#f85149' : wireNum === 3 ? '#7ee787' : '#388bfd';
+          const wireW = (isCaught ? 3.0 : 1.8) * dpr;
+
+          const pwTop = toScreen(wx, 11.5);
+          const pwBot = toScreen(wx, -11.5);
+
+          offCtx.strokeStyle = wireCol;
+          offCtx.lineWidth = wireW;
+          offCtx.beginPath();
+          offCtx.moveTo(pwTop.x, pwTop.y);
+          offCtx.lineTo(pwBot.x, pwBot.y);
+          offCtx.stroke();
+
+          offCtx.font = `bold ${Math.round(9.5 * dpr)}px ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace`;
+          offCtx.fillStyle = wireCol;
+          offCtx.textAlign = 'center';
+          offCtx.textBaseline = 'bottom';
+          offCtx.fillText(`W${wireNum}`, pwTop.x, pwTop.y - 4 * dpr);
+        });
+
+        if (deckTrack.length > 1) {
+          offCtx.strokeStyle = '#2ca02c';
+          offCtx.lineWidth = 2.4 * dpr;
+          offCtx.beginPath();
+          let isDrawing = false;
+          for (let i = 0; i < deckTrack.length; i++) {
+            const pt = deckTrack[i];
+            const sp = toScreen(pt.x, pt.y);
+            if (!isDrawing || Math.hypot(pt.x - deckTrack[i - 1].x, pt.y - deckTrack[i - 1].y) > 25.0) {
+              offCtx.moveTo(sp.x, sp.y);
+              isDrawing = true;
+            } else {
+              offCtx.lineTo(sp.x, sp.y);
+            }
+          }
+          offCtx.stroke();
+        }
+
+        const pTd = toScreen(tdX, tdY);
+        let markerColor = '#f85149';
+        let titleText = `HOOK ARREST [W#${caughtWire}]`;
+
+        if (passType === 'BOLTER') {
+          markerColor = '#dc3545';
+          titleText = 'BOLTER — NO ARREST';
+        } else if (passType === 'TOUCH_AND_GO') {
+          markerColor = '#e377c2';
+          titleText = 'HOOK UP (T&G)';
+        }
+
+        offCtx.strokeStyle = '#ffffff';
+        offCtx.lineWidth = 2.5 * dpr;
+        const xSz = 7 * dpr;
+        offCtx.beginPath();
+        offCtx.moveTo(pTd.x - xSz, pTd.y - xSz);
+        offCtx.lineTo(pTd.x + xSz, pTd.y + xSz);
+        offCtx.moveTo(pTd.x + xSz, pTd.y - xSz);
+        offCtx.lineTo(pTd.x - xSz, pTd.y + xSz);
+        offCtx.stroke();
+
+        offCtx.strokeStyle = markerColor;
+        offCtx.lineWidth = 1.5 * dpr;
+        offCtx.beginPath();
+        offCtx.arc(pTd.x, pTd.y, 10 * dpr, 0, Math.PI * 2);
+        offCtx.stroke();
+
+        const calloutW = 145 * dpr;
+        const calloutH = 34 * dpr;
+        const calloutX = pTd.x - 70 * dpr;
+        const calloutY = pTd.y - 48 * dpr;
+
+        offCtx.strokeStyle = markerColor;
+        offCtx.lineWidth = 1.5 * dpr;
+        offCtx.beginPath();
+        offCtx.moveTo(calloutX + calloutW / 2, calloutY + calloutH);
+        offCtx.lineTo(pTd.x, pTd.y - 10 * dpr);
+        offCtx.stroke();
+
+        offCtx.fillStyle = 'rgba(22, 27, 34, 0.95)';
+        offCtx.strokeStyle = markerColor;
+        offCtx.lineWidth = 1.2 * dpr;
+        offCtx.beginPath();
+        offCtx.roundRect(calloutX, calloutY, calloutW, calloutH, 6 * dpr);
+        offCtx.fill();
+        offCtx.stroke();
+
+        offCtx.fillStyle = markerColor;
+        offCtx.font = `bold ${Math.round(9.5 * dpr)}px ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace`;
+        offCtx.textAlign = 'center';
+        offCtx.textBaseline = 'top';
+        offCtx.fillText(titleText, calloutX + calloutW / 2, calloutY + 4 * dpr);
+
+        offCtx.fillStyle = '#c9d1d9';
+        offCtx.font = `${Math.round(8.5 * dpr)}px ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace`;
+        offCtx.fillText(
+          `ΔX: ${tdX >= 0 ? '+' : ''}${tdX.toFixed(1)}m | ΔY: ${tdY >= 0 ? '+' : ''}${tdY.toFixed(1)}m`,
+          calloutX + calloutW / 2,
+          calloutY + 18 * dpr
+        );
+
+        cache = { canvas: offCanvas, key: cacheKey, scale, offsetX, offsetY };
+        deckCacheRef.current = cache;
       }
 
-      ctx.strokeStyle = '#ffffff';
-      ctx.lineWidth = 2.5 * dpr;
-      const xSz = 7 * dpr;
-      ctx.beginPath();
-      ctx.moveTo(pTd.x - xSz, pTd.y - xSz);
-      ctx.lineTo(pTd.x + xSz, pTd.y + xSz);
-      ctx.moveTo(pTd.x + xSz, pTd.y - xSz);
-      ctx.lineTo(pTd.x - xSz, pTd.y + xSz);
-      ctx.stroke();
-
-      ctx.strokeStyle = markerColor;
-      ctx.lineWidth = 1.5 * dpr;
-      ctx.beginPath();
-      ctx.arc(pTd.x, pTd.y, 10 * dpr, 0, Math.PI * 2);
-      ctx.stroke();
-
-      const calloutW = 145 * dpr;
-      const calloutH = 34 * dpr;
-      const calloutX = pTd.x - 70 * dpr;
-      const calloutY = pTd.y - 48 * dpr;
-
-      ctx.strokeStyle = markerColor;
-      ctx.lineWidth = 1.5 * dpr;
-      ctx.beginPath();
-      ctx.moveTo(calloutX + calloutW / 2, calloutY + calloutH);
-      ctx.lineTo(pTd.x, pTd.y - 10 * dpr);
-      ctx.stroke();
-
-      ctx.fillStyle = 'rgba(22, 27, 34, 0.95)';
-      ctx.strokeStyle = markerColor;
-      ctx.lineWidth = 1.2 * dpr;
-      ctx.beginPath();
-      ctx.roundRect(calloutX, calloutY, calloutW, calloutH, 6 * dpr);
-      ctx.fill();
-      ctx.stroke();
-
-      ctx.fillStyle = markerColor;
-      ctx.font = `bold ${Math.round(9.5 * dpr)}px ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace`;
-      ctx.textAlign = 'center';
-      ctx.textBaseline = 'top';
-      ctx.fillText(titleText, calloutX + calloutW / 2, calloutY + 4 * dpr);
-
-      ctx.fillStyle = '#c9d1d9';
-      ctx.font = `${Math.round(8.5 * dpr)}px ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace`;
-      ctx.fillText(
-        `ΔX: ${tdX >= 0 ? '+' : ''}${tdX.toFixed(1)}m | ΔY: ${tdY >= 0 ? '+' : ''}${tdY.toFixed(1)}m`,
-        calloutX + calloutW / 2,
-        calloutY + 18 * dpr
-      );
+      ctx.clearRect(0, 0, w, h);
+      ctx.drawImage(cache.canvas, 0, 0);
 
       if (currentSample && currentSample.x >= -110.0 && currentSample.x <= 160.0) {
-        const pAc = toScreen(currentSample.x, currentSample.y);
+        const acX = cache.offsetX + currentSample.x * cache.scale;
+        const acY = cache.offsetY - currentSample.y * cache.scale;
         ctx.save();
-        ctx.translate(pAc.x, pAc.y);
+        ctx.translate(acX, acY);
         ctx.rotate(-currentSample.headingRad + Math.PI / 2);
 
         const acScale = (36 * dpr) / (aircraftMeta.h || 800);
@@ -715,106 +851,114 @@ export const LsoFlightReplay: React.FC<LsoFlightReplayProps> = ({ passId, config
         ctx.restore();
       }
     },
-    [aircraftMeta, aircraftPath2D, config.centerlineDev, config.passType, config.touchdownDist, config.wire, samplePoint, totalLength]
+    [aircraftMeta, aircraftPath2D, config.centerlineDev, config.passType, config.touchdownDist, config.wire, deckTrack]
   );
 
   const drawVerticalProfile = useCallback(
     (canvas: HTMLCanvasElement, currentSample: LsoSampledPoint | null) => {
-      const ctx = canvas.getContext('2d');
-      if (!ctx) return;
       const w = canvas.width;
       const h = canvas.height;
+      if (w <= 0 || h <= 0) return;
+
+      const ctx = canvas.getContext('2d');
+      if (!ctx) return;
       const dpr = Math.max(1, window.devicePixelRatio || 1);
 
-      ctx.clearRect(0, 0, w, h);
-
+      const gsDeg = Number(config.carrierInfo?.glideslope_deg) || 3.5;
       const worldMinX = -1800;
       const worldMaxX = 50;
       const worldMinAlt = -20;
       const worldMaxAlt = 450;
+      const cacheKey = `${w}x${h}@${dpr}|g${geometryRevRef.current}|gs${gsDeg}`;
 
       const toScreen = (distM: number, altFt: number) => ({
         x: ((distM - worldMinX) / (worldMaxX - worldMinX)) * (w - 70 * dpr) + 40 * dpr,
         y: h - 25 * dpr - ((altFt - worldMinAlt) / (worldMaxAlt - worldMinAlt)) * (h - 45 * dpr),
       });
 
-      ctx.strokeStyle = 'rgba(255, 255, 255, 0.08)';
-      ctx.lineWidth = 1 * dpr;
-      ctx.font = `${Math.round(8.5 * dpr)}px ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace`;
-      ctx.fillStyle = '#64748b';
-      ctx.textAlign = 'right';
+      let cache = profileCacheRef.current;
+      if (!cache || cache.key !== cacheKey) {
+        const offCanvas = cache?.canvas ?? document.createElement('canvas');
+        offCanvas.width = w;
+        offCanvas.height = h;
+        const offCtx = offCanvas.getContext('2d');
+        if (!offCtx) return;
 
-      [0, 100, 200, 300, 400].forEach((alt) => {
-        const p = toScreen(worldMinX, alt);
-        ctx.beginPath();
-        ctx.moveTo(40 * dpr, p.y);
-        ctx.lineTo(w - 20 * dpr, p.y);
-        ctx.stroke();
-        ctx.fillText(`${alt}ft`, 34 * dpr, p.y + 3 * dpr);
-      });
+        offCtx.clearRect(0, 0, w, h);
 
-      [-1750, -1250, -750, -250, 0].forEach((dist) => {
-        const p = toScreen(dist, 0);
-        ctx.beginPath();
-        ctx.moveTo(p.x, 20 * dpr);
-        ctx.lineTo(p.x, h - 25 * dpr);
-        ctx.stroke();
-        ctx.textAlign = 'center';
-        ctx.fillText(`${dist}m`, p.x, h - 10 * dpr);
-      });
+        offCtx.strokeStyle = 'rgba(255, 255, 255, 0.08)';
+        offCtx.lineWidth = 1 * dpr;
+        offCtx.font = `${Math.round(8.5 * dpr)}px ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace`;
+        offCtx.fillStyle = '#64748b';
+        offCtx.textAlign = 'right';
 
-      const gsDeg = Number(config.carrierInfo?.glideslope_deg) || 3.5;
-      const tanGs = Math.tan((gsDeg * Math.PI) / 180);
-      const mToFt = 3.28084;
+        [0, 100, 200, 300, 400].forEach((alt) => {
+          const p = toScreen(worldMinX, alt);
+          offCtx.beginPath();
+          offCtx.moveTo(40 * dpr, p.y);
+          offCtx.lineTo(w - 20 * dpr, p.y);
+          offCtx.stroke();
+          offCtx.fillText(`${alt}ft`, 34 * dpr, p.y + 3 * dpr);
+        });
 
-      const pGsStart = toScreen(-1750, 1750 * tanGs * mToFt);
-      const pGsEnd = toScreen(0, 0);
+        [-1750, -1250, -750, -250, 0].forEach((dist) => {
+          const p = toScreen(dist, 0);
+          offCtx.beginPath();
+          offCtx.moveTo(p.x, 20 * dpr);
+          offCtx.lineTo(p.x, h - 25 * dpr);
+          offCtx.stroke();
+          offCtx.textAlign = 'center';
+          offCtx.fillText(`${dist}m`, p.x, h - 10 * dpr);
+        });
 
-      const pCorridorTopStart = toScreen(-1750, 1750 * tanGs * mToFt + 40);
-      const pCorridorTopEnd = toScreen(0, 40);
-      const pCorridorBotEnd = toScreen(0, -20);
-      const pCorridorBotStart = toScreen(-1750, Math.max(0, 1750 * tanGs * mToFt - 40));
+        const tanGs = Math.tan((gsDeg * Math.PI) / 180);
+        const mToFt = 3.28084;
 
-      ctx.fillStyle = 'rgba(35, 134, 54, 0.18)';
-      ctx.beginPath();
-      ctx.moveTo(pCorridorTopStart.x, pCorridorTopStart.y);
-      ctx.lineTo(pCorridorTopEnd.x, pCorridorTopEnd.y);
-      ctx.lineTo(pCorridorBotEnd.x, pCorridorBotEnd.y);
-      ctx.lineTo(pCorridorBotStart.x, pCorridorBotStart.y);
-      ctx.closePath();
-      ctx.fill();
+        const pGsStart = toScreen(-1750, 1750 * tanGs * mToFt);
+        const pGsEnd = toScreen(0, 0);
 
-      ctx.strokeStyle = '#3fb950';
-      ctx.lineWidth = 1.8 * dpr;
-      ctx.setLineDash([5 * dpr, 4 * dpr]);
-      ctx.beginPath();
-      ctx.moveTo(pGsStart.x, pGsStart.y);
-      ctx.lineTo(pGsEnd.x, pGsEnd.y);
-      ctx.stroke();
-      ctx.setLineDash([]);
+        const pCorridorTopStart = toScreen(-1750, 1750 * tanGs * mToFt + 40);
+        const pCorridorTopEnd = toScreen(0, 40);
+        const pCorridorBotEnd = toScreen(0, -20);
+        const pCorridorBotStart = toScreen(-1750, Math.max(0, 1750 * tanGs * mToFt - 40));
 
-      const groovePts: LsoSampledPoint[] = [];
-      const numStep = 180;
-      for (let i = 0; i <= numStep; i++) {
-        const d = (i / numStep) * totalLength;
-        const pt = samplePoint(d);
-        if (pt && pt.x >= -1800 && pt.x <= 20) {
-          groovePts.push(pt);
+        offCtx.fillStyle = 'rgba(35, 134, 54, 0.18)';
+        offCtx.beginPath();
+        offCtx.moveTo(pCorridorTopStart.x, pCorridorTopStart.y);
+        offCtx.lineTo(pCorridorTopEnd.x, pCorridorTopEnd.y);
+        offCtx.lineTo(pCorridorBotEnd.x, pCorridorBotEnd.y);
+        offCtx.lineTo(pCorridorBotStart.x, pCorridorBotStart.y);
+        offCtx.closePath();
+        offCtx.fill();
+
+        offCtx.strokeStyle = '#3fb950';
+        offCtx.lineWidth = 1.8 * dpr;
+        offCtx.setLineDash([5 * dpr, 4 * dpr]);
+        offCtx.beginPath();
+        offCtx.moveTo(pGsStart.x, pGsStart.y);
+        offCtx.lineTo(pGsEnd.x, pGsEnd.y);
+        offCtx.stroke();
+        offCtx.setLineDash([]);
+
+        if (groovePts.length > 1) {
+          offCtx.strokeStyle = '#58a6ff';
+          offCtx.lineWidth = 2 * dpr;
+          offCtx.beginPath();
+          const p0 = toScreen(groovePts[0].x, groovePts[0].alt);
+          offCtx.moveTo(p0.x, p0.y);
+          for (let i = 1; i < groovePts.length; i++) {
+            const p = toScreen(groovePts[i].x, groovePts[i].alt);
+            offCtx.lineTo(p.x, p.y);
+          }
+          offCtx.stroke();
         }
+
+        cache = { canvas: offCanvas, key: cacheKey, worldMinX, worldMaxX, worldMinAlt, worldMaxAlt };
+        profileCacheRef.current = cache;
       }
 
-      if (groovePts.length > 1) {
-        ctx.strokeStyle = '#58a6ff';
-        ctx.lineWidth = 2 * dpr;
-        ctx.beginPath();
-        const p0 = toScreen(groovePts[0].x, groovePts[0].alt);
-        ctx.moveTo(p0.x, p0.y);
-        for (let i = 1; i < groovePts.length; i++) {
-          const p = toScreen(groovePts[i].x, groovePts[i].alt);
-          ctx.lineTo(p.x, p.y);
-        }
-        ctx.stroke();
-      }
+      ctx.clearRect(0, 0, w, h);
+      ctx.drawImage(cache.canvas, 0, 0);
 
       if (currentSample && currentSample.x >= -1800 && currentSample.x <= 20) {
         const curP = toScreen(currentSample.x, currentSample.alt);
@@ -827,25 +971,16 @@ export const LsoFlightReplay: React.FC<LsoFlightReplayProps> = ({ passId, config
         ctx.stroke();
       }
     },
-    [config.carrierInfo?.glideslope_deg, samplePoint, totalLength]
+    [config.carrierInfo?.glideslope_deg, groovePts]
   );
 
   const drawAll = useCallback(
-    (prog: number) => {
+    (prog: number, forceHud = false) => {
       const curDist = prog * totalLength;
       const currentSample = samplePoint(curDist);
 
       if (currentSample) {
-        const now = performance.now();
-        if (now - lastHudUpdateRef.current > 45 || !isPlayingRef.current) {
-          lastHudUpdateRef.current = now;
-          setTelemetryHud({
-            phase: currentSample.phase,
-            speed: Math.round(currentSample.speed),
-            alt: Math.round(currentSample.alt),
-            bank: Math.round(currentSample.bank),
-          });
-        }
+        updateTelemetryHudDom(currentSample, forceHud || !isPlayingRef.current);
       }
 
       const mode = viewModeRef.current;
@@ -859,7 +994,7 @@ export const LsoFlightReplay: React.FC<LsoFlightReplayProps> = ({ passId, config
         drawVerticalProfile(profileCanvasRef.current, currentSample);
       }
     },
-    [drawDeckCloseUpScope, drawOverheadScope, drawVerticalProfile, samplePoint, totalLength]
+    [drawDeckCloseUpScope, drawOverheadScope, drawVerticalProfile, samplePoint, totalLength, updateTelemetryHudDom]
   );
 
   const resizeCanvases = useCallback(() => {
@@ -879,37 +1014,53 @@ export const LsoFlightReplay: React.FC<LsoFlightReplayProps> = ({ passId, config
     resize(overheadCanvasRef.current, isDual ? 360 : 500);
     resize(deckCanvasRef.current, isDual ? 360 : 500);
     resize(profileCanvasRef.current, 175);
-    drawAll(progressRef.current);
+    drawAll(progressRef.current, true);
   }, [drawAll]);
 
   // Reset playback cleanly when passId changes
   useEffect(() => {
     progressRef.current = 0;
-    lastProgressStateSyncRef.current = 0;
+    lastHudUpdateRef.current = 0;
     syncProgressDom(0);
-    setProgress(0);
     setIsPlaying(true);
+    overheadCacheRef.current = null;
+    deckCacheRef.current = null;
+    profileCacheRef.current = null;
     if (segments.length > 0 && segments[0].p0) {
-      setTelemetryHud({
-        phase: segments[0].phase || 'INITIAL',
-        speed: Math.round(segments[0].p0.speed ?? (config.speeds?.initial || 300)),
-        alt: Math.round(segments[0].p0.alt ?? (config.altitudes?.initial || 800)),
-        bank: 0,
-      });
+      updateTelemetryHudDom(
+        {
+          ...segments[0].p0,
+          headingRad: segments[0].p0.headingRad ?? 0,
+          headingDeg: ((segments[0].p0.headingRad ?? 0) * 180) / Math.PI,
+          phase: segments[0].phase || 'INITIAL',
+          color: segments[0].color,
+        },
+        true
+      );
     }
-  }, [passId, segments, config]);
+  }, [passId, segments, syncProgressDom, updateTelemetryHudDom]);
 
   // Load carrier texture once (prefer bundled local asset to avoid CORS taint)
   useEffect(() => {
     if (cachedCarrierTexture) {
-      carrierImgRef.current = cachedCarrierTexture;
-      drawAll(progressRef.current);
+      if (carrierImgRef.current !== cachedCarrierTexture) {
+        carrierImgRef.current = cachedCarrierTexture;
+        carrierTextureRevRef.current += 1;
+      }
+      drawAll(progressRef.current, false);
       return;
     }
 
     let cancelled = false;
     const localRotated = '/images/airbases/carrier-top-rotated.png';
     const localRaw = '/images/airbases/carrier-top.png';
+
+    const setLoadedTexture = (tex: HTMLImageElement | HTMLCanvasElement) => {
+      cachedCarrierTexture = tex;
+      carrierImgRef.current = tex;
+      carrierTextureRevRef.current += 1;
+      drawAll(progressRef.current, false);
+    };
 
     const tryFallbackRaw = (srcUrl: string, onFail?: () => void) => {
       const rawImg = new Image();
@@ -925,9 +1076,7 @@ export const LsoFlightReplay: React.FC<LsoFlightReplayProps> = ({ passId, config
           offCtx.rotate((-171.4 * Math.PI) / 180);
           offCtx.drawImage(rawImg, -600, -178, 1200, 356);
         }
-        cachedCarrierTexture = offCanvas;
-        carrierImgRef.current = offCanvas;
-        drawAll(progressRef.current);
+        setLoadedTexture(offCanvas);
       };
       if (onFail) rawImg.onerror = onFail;
       rawImg.src = srcUrl;
@@ -936,9 +1085,7 @@ export const LsoFlightReplay: React.FC<LsoFlightReplayProps> = ({ passId, config
     const testImg = new Image();
     testImg.onload = () => {
       if (cancelled) return;
-      cachedCarrierTexture = testImg;
-      carrierImgRef.current = testImg;
-      drawAll(progressRef.current);
+      setLoadedTexture(testImg);
     };
     testImg.onerror = () => {
       if (cancelled) return;
@@ -948,9 +1095,7 @@ export const LsoFlightReplay: React.FC<LsoFlightReplayProps> = ({ passId, config
           remoteImg.crossOrigin = 'anonymous';
           remoteImg.onload = () => {
             if (cancelled) return;
-            cachedCarrierTexture = remoteImg;
-            carrierImgRef.current = remoteImg;
-            drawAll(progressRef.current);
+            setLoadedTexture(remoteImg);
           };
           remoteImg.onerror = () => {
             if (config.carrierRawImageUrl) {
@@ -995,8 +1140,7 @@ export const LsoFlightReplay: React.FC<LsoFlightReplayProps> = ({ passId, config
   useEffect(() => {
     if (!isPlaying) {
       syncProgressDom(progressRef.current);
-      setProgress(progressRef.current);
-      drawAll(progressRef.current);
+      drawAll(progressRef.current, true);
       return;
     }
 
@@ -1005,7 +1149,7 @@ export const LsoFlightReplay: React.FC<LsoFlightReplayProps> = ({ passId, config
 
     const loop = (ts: number) => {
       if (lastTs === null) lastTs = ts;
-      const delta = (ts - lastTs) / 1000;
+      const delta = Math.min(0.1, Math.max(0, (ts - lastTs) / 1000));
       lastTs = ts;
 
       const duration = 22 / (speedRef.current || 1);
@@ -1015,10 +1159,6 @@ export const LsoFlightReplay: React.FC<LsoFlightReplayProps> = ({ passId, config
       }
       progressRef.current = nextProg;
       syncProgressDom(nextProg);
-      if (ts - lastProgressStateSyncRef.current >= 250) {
-        lastProgressStateSyncRef.current = ts;
-        setProgress(nextProg);
-      }
       drawAll(nextProg);
 
       rafId = requestAnimationFrame(loop);
@@ -1030,19 +1170,16 @@ export const LsoFlightReplay: React.FC<LsoFlightReplayProps> = ({ passId, config
 
   const handleRestart = () => {
     progressRef.current = 0;
-    lastProgressStateSyncRef.current = performance.now();
+    lastHudUpdateRef.current = 0;
     syncProgressDom(0);
-    setProgress(0);
     setIsPlaying(true);
-    drawAll(0);
+    drawAll(0, true);
   };
 
   const handleScrub = (val: number) => {
     progressRef.current = val;
-    lastProgressStateSyncRef.current = performance.now();
     syncProgressDom(val);
-    setProgress(val);
-    drawAll(val);
+    drawAll(val, true);
   };
 
   const brcRounded = Math.round(config.carrierBrc || 0);
@@ -1147,26 +1284,29 @@ export const LsoFlightReplay: React.FC<LsoFlightReplayProps> = ({ passId, config
       <div className="grid grid-cols-2 sm:grid-cols-5 gap-2 mb-3 text-xs">
         <div className="px-2.5 py-1.5 rounded-lg bg-black/60 border border-stone-800 text-center">
           <span className="text-[9px] text-stone-500 uppercase block font-semibold">Phase</span>
-          <span className="font-bold text-cyan-300 text-[11px] truncate block">
-            {telemetryHud.phase}
+          <span
+            ref={phaseHudRef}
+            className="font-bold text-cyan-300 text-[11px] truncate block"
+          >
+            INITIAL
           </span>
         </div>
         <div className="px-2.5 py-1.5 rounded-lg bg-black/60 border border-stone-800 text-center">
           <span className="text-[9px] text-stone-500 uppercase block font-semibold">Airspeed</span>
-          <span className="font-bold text-cyan-400 tabular-nums">{telemetryHud.speed} kt</span>
+          <span ref={speedHudRef} className="font-bold text-cyan-400 tabular-nums">
+            {Math.round(config.speeds?.initial ?? 300)} kt
+          </span>
         </div>
         <div className="px-2.5 py-1.5 rounded-lg bg-black/60 border border-stone-800 text-center">
           <span className="text-[9px] text-stone-500 uppercase block font-semibold">Altitude AGL</span>
-          <span className="font-bold text-amber-300 tabular-nums">{telemetryHud.alt} ft</span>
+          <span ref={altHudRef} className="font-bold text-amber-300 tabular-nums">
+            {Math.round(config.altitudes?.initial ?? 800)} ft
+          </span>
         </div>
         <div className="px-2.5 py-1.5 rounded-lg bg-black/60 border border-stone-800 text-center">
           <span className="text-[9px] text-stone-500 uppercase block font-semibold">Bank Angle</span>
-          <span
-            className={`font-bold tabular-nums ${
-              Math.abs(telemetryHud.bank) > 35 ? 'text-rose-400' : 'text-blue-300'
-            }`}
-          >
-            {telemetryHud.bank}°
+          <span ref={bankHudRef} className="font-bold tabular-nums text-blue-300">
+            0°
           </span>
         </div>
         <div className="px-2.5 py-1.5 rounded-lg bg-black/60 border border-stone-800 text-center col-span-2 sm:col-span-1">
@@ -1339,7 +1479,7 @@ export const LsoFlightReplay: React.FC<LsoFlightReplayProps> = ({ passId, config
             ref={progressLabelRef}
             className="text-[11px] text-stone-400 min-w-[36px] tabular-nums"
           >
-            {Math.round(progress * 100)}%
+            0%
           </span>
           <input
             ref={scrubberInputRef}
@@ -1347,7 +1487,7 @@ export const LsoFlightReplay: React.FC<LsoFlightReplayProps> = ({ passId, config
             min="0"
             max="1"
             step="0.001"
-            value={progress}
+            defaultValue="0"
             onChange={(e) => handleScrub(Number(e.target.value))}
             className="w-full h-1.5 bg-stone-800 rounded-lg appearance-none cursor-pointer accent-emerald-500"
           />
@@ -1355,4 +1495,6 @@ export const LsoFlightReplay: React.FC<LsoFlightReplayProps> = ({ passId, config
       </div>
     </div>
   );
-};
+});
+
+LsoFlightReplay.displayName = 'LsoFlightReplay';

@@ -1,4 +1,4 @@
-import React from 'react';
+import React, { useMemo } from 'react';
 import { GradingBoardType, GradingPassChip } from '../../types';
 import { buildPassChipTooltip, getGradeChipStyle } from './passFormatting';
 
@@ -8,15 +8,18 @@ interface PassChipProps {
   onSelect: (passId: number) => void;
 }
 
-export const PassChip: React.FC<PassChipProps> = ({ pass, board, onSelect }) => {
-  const style = getGradeChipStyle(pass.grade, pass.score, board);
+export const PassChip: React.FC<PassChipProps> = React.memo(({ pass, board, onSelect }) => {
+  const style = useMemo(
+    () => getGradeChipStyle(pass.grade, pass.score, board),
+    [pass.grade, pass.score, board]
+  );
+  const tooltip = useMemo(() => buildPassChipTooltip(pass, board), [pass, board]);
   const rules = (pass.flight_rules || '').toUpperCase();
   const isSpecialRules =
     board === 'lso'
       ? rules.includes('CASE III') || rules.includes('CASE II') || rules.includes('IFR')
       : rules === 'IFR';
   const isValid = pass.is_valid ?? true;
-  const tooltip = buildPassChipTooltip(pass, board);
 
   return (
     <button
@@ -59,4 +62,6 @@ export const PassChip: React.FC<PassChipProps> = ({ pass, board, onSelect }) => 
       )}
     </button>
   );
-};
+});
+
+PassChip.displayName = 'PassChip';

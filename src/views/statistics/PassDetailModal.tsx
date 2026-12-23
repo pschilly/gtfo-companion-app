@@ -37,7 +37,7 @@ interface PassDetailModalProps {
   onRevalidateCircuit: (passId: number, circuitNum: number) => void;
 }
 
-export const PassDetailModal: React.FC<PassDetailModalProps> = ({
+export const PassDetailModal: React.FC<PassDetailModalProps> = React.memo(({
   isOpen,
   board,
   pass,
@@ -834,4 +834,6 @@ export const PassDetailModal: React.FC<PassDetailModalProps> = ({
     </div>,
     document.body
   );
-};
+});
+
+PassDetailModal.displayName = 'PassDetailModal';

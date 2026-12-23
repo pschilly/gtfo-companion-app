@@ -149,6 +149,9 @@ export const GradingBoardTab: React.FC<GradingBoardTabProps> = ({
   const [invalidatedPasses, setInvalidatedPasses] = useState<InvalidatedPassRecord[]>([]);
   const [isLoadingInvalidated, setIsLoadingInvalidated] = useState(false);
 
+  const isModalOpenRef = useRef(false);
+  isModalOpenRef.current = selectedPassId !== null || showInvalidatedModal;
+
   useEffect(() => {
     const timer = window.setTimeout(() => {
       setDebouncedSearch(searchInput.trim());
@@ -245,7 +248,7 @@ export const GradingBoardTab: React.FC<GradingBoardTabProps> = ({
   useEffect(() => {
     if (isDossierScope) return;
     const interval = window.setInterval(() => {
-      if (document.visibilityState === 'visible') {
+      if (document.visibilityState === 'visible' && !isModalOpenRef.current) {
         loadBoard(true);
       }
     }, 15000);
@@ -356,101 +359,160 @@ export const GradingBoardTab: React.FC<GradingBoardTabProps> = ({
     }
   };
 
-  const handleInvalidatePass = async (passId: number, reason?: string) => {
-    if (!userSession?.id || (!canManage && !effectivePassCanManage)) return;
-    setIsMutating(true);
-    setDetailError(null);
-    try {
-      const res = await invalidatePass(
-        settings.memberPortalApiUrl,
-        board,
-        passId,
-        userSession.id,
-        reason,
-        userSession.accessToken
-      );
-      setPassDetail(res.pass);
-      await loadBoard(true);
-      if (showInvalidatedModal) await loadInvalidatedList();
-    } catch (err) {
-      setDetailError(err instanceof Error ? err.message : 'Failed to invalidate pass.');
-    } finally {
-      setIsMutating(false);
-    }
-  };
+  const handleClosePassModal = useCallback(() => {
+    setSelectedPassId(null);
+    setPassDetail(null);
+  }, []);
 
-  const handleRevalidatePass = async (passId: number) => {
-    if (!userSession?.id || (!canManage && !effectivePassCanManage)) return;
-    setIsMutating(true);
-    setDetailError(null);
-    try {
-      const res = await revalidatePass(
-        settings.memberPortalApiUrl,
-        board,
-        passId,
-        userSession.id,
-        userSession.accessToken
-      );
-      if (selectedPassId === passId) {
+  const handleInvalidatePass = useCallback(
+    async (passId: number, reason?: string) => {
+      if (!userSession?.id || (!canManage && !effectivePassCanManage)) return;
+      setIsMutating(true);
+      setDetailError(null);
+      try {
+        const res = await invalidatePass(
+          settings.memberPortalApiUrl,
+          board,
+          passId,
+          userSession.id,
+          reason,
+          userSession.accessToken
+        );
         setPassDetail(res.pass);
+        await loadBoard(true);
+        if (showInvalidatedModal) await loadInvalidatedList();
+      } catch (err) {
+        setDetailError(err instanceof Error ? err.message : 'Failed to invalidate pass.');
+      } finally {
+        setIsMutating(false);
       }
-      await loadBoard(true);
-      if (showInvalidatedModal) await loadInvalidatedList();
-    } catch (err) {
-      setDetailError(err instanceof Error ? err.message : 'Failed to revalidate pass.');
-    } finally {
-      setIsMutating(false);
-    }
-  };
+    },
+    [
+      board,
+      canManage,
+      effectivePassCanManage,
+      loadBoard,
+      loadInvalidatedList,
+      settings.memberPortalApiUrl,
+      showInvalidatedModal,
+      userSession?.accessToken,
+      userSession?.id,
+    ]
+  );
 
-  const handleInvalidateCircuit = async (passId: number, circuitNum: number) => {
-    if (!userSession?.id || (!canManage && !effectivePassCanManage)) return;
-    setIsMutating(true);
-    setDetailError(null);
-    try {
-      const res = await invalidatePassCircuit(
-        settings.memberPortalApiUrl,
-        board,
-        passId,
-        circuitNum,
-        userSession.id,
-        undefined,
-        userSession.accessToken
-      );
-      setPassDetail(res.pass);
-      await loadBoard(true);
-      if (showInvalidatedModal) await loadInvalidatedList();
-    } catch (err) {
-      setDetailError(err instanceof Error ? err.message : 'Failed to invalidate circuit.');
-    } finally {
-      setIsMutating(false);
-    }
-  };
+  const handleRevalidatePass = useCallback(
+    async (passId: number) => {
+      if (!userSession?.id || (!canManage && !effectivePassCanManage)) return;
+      setIsMutating(true);
+      setDetailError(null);
+      try {
+        const res = await revalidatePass(
+          settings.memberPortalApiUrl,
+          board,
+          passId,
+          userSession.id,
+          userSession.accessToken
+        );
+        if (selectedPassId === passId) {
+          setPassDetail(res.pass);
+        }
+        await loadBoard(true);
+        if (showInvalidatedModal) await loadInvalidatedList();
+      } catch (err) {
+        setDetailError(err instanceof Error ? err.message : 'Failed to revalidate pass.');
+      } finally {
+        setIsMutating(false);
+      }
+    },
+    [
+      board,
+      canManage,
+      effectivePassCanManage,
+      loadBoard,
+      loadInvalidatedList,
+      selectedPassId,
+      settings.memberPortalApiUrl,
+      showInvalidatedModal,
+      userSession?.accessToken,
+      userSession?.id,
+    ]
+  );
 
-  const handleRevalidateCircuit = async (passId: number, circuitNum: number) => {
-    if (!userSession?.id || (!canManage && !effectivePassCanManage)) return;
-    setIsMutating(true);
-    setDetailError(null);
-    try {
-      const res = await revalidatePassCircuit(
-        settings.memberPortalApiUrl,
-        board,
-        passId,
-        circuitNum,
-        userSession.id,
-        userSession.accessToken
-      );
-      if (selectedPassId === passId) {
+  const handleInvalidateCircuit = useCallback(
+    async (passId: number, circuitNum: number) => {
+      if (!userSession?.id || (!canManage && !effectivePassCanManage)) return;
+      setIsMutating(true);
+      setDetailError(null);
+      try {
+        const res = await invalidatePassCircuit(
+          settings.memberPortalApiUrl,
+          board,
+          passId,
+          circuitNum,
+          userSession.id,
+          undefined,
+          userSession.accessToken
+        );
         setPassDetail(res.pass);
+        await loadBoard(true);
+        if (showInvalidatedModal) await loadInvalidatedList();
+      } catch (err) {
+        setDetailError(err instanceof Error ? err.message : 'Failed to invalidate circuit.');
+      } finally {
+        setIsMutating(false);
       }
-      await loadBoard(true);
-      if (showInvalidatedModal) await loadInvalidatedList();
-    } catch (err) {
-      setDetailError(err instanceof Error ? err.message : 'Failed to revalidate circuit.');
-    } finally {
-      setIsMutating(false);
-    }
-  };
+    },
+    [
+      board,
+      canManage,
+      effectivePassCanManage,
+      loadBoard,
+      loadInvalidatedList,
+      settings.memberPortalApiUrl,
+      showInvalidatedModal,
+      userSession?.accessToken,
+      userSession?.id,
+    ]
+  );
+
+  const handleRevalidateCircuit = useCallback(
+    async (passId: number, circuitNum: number) => {
+      if (!userSession?.id || (!canManage && !effectivePassCanManage)) return;
+      setIsMutating(true);
+      setDetailError(null);
+      try {
+        const res = await revalidatePassCircuit(
+          settings.memberPortalApiUrl,
+          board,
+          passId,
+          circuitNum,
+          userSession.id,
+          userSession.accessToken
+        );
+        if (selectedPassId === passId) {
+          setPassDetail(res.pass);
+        }
+        await loadBoard(true);
+        if (showInvalidatedModal) await loadInvalidatedList();
+      } catch (err) {
+        setDetailError(err instanceof Error ? err.message : 'Failed to revalidate circuit.');
+      } finally {
+        setIsMutating(false);
+      }
+    },
+    [
+      board,
+      canManage,
+      effectivePassCanManage,
+      loadBoard,
+      loadInvalidatedList,
+      selectedPassId,
+      settings.memberPortalApiUrl,
+      showInvalidatedModal,
+      userSession?.accessToken,
+      userSession?.id,
+    ]
+  );
 
   const summary = boardData?.summary || {
     total_landings: 0,
@@ -519,6 +581,186 @@ export const GradingBoardTab: React.FC<GradingBoardTabProps> = ({
 
   const showAvgComparison = avgPeriod !== 'all_time';
   const avgColumnWidth = showAvgComparison ? 96 : 70;
+
+  const matrixPilotRows = useMemo(() => {
+    if (pilots.length === 0) {
+      return (
+        <div className="col-span-full py-12 text-center text-sm text-stone-400">
+          {isLso ? (
+            <Anchor className="w-12 h-12 mx-auto mb-3 opacity-30" weight="duotone" />
+          ) : (
+            <AirplaneLanding className="w-12 h-12 mx-auto mb-3 opacity-30" weight="duotone" />
+          )}
+          <p className="font-medium">
+            No {board.toUpperCase()} landing records found matching current filters.
+          </p>
+        </div>
+      );
+    }
+
+    return pilots.map((pilot) => {
+      const rowDisplayLabel = pilot.row_label || pilot.pilot_name;
+      const rowKey = pilot.row_key || pilot.pilot_name;
+      const hasRowCurrentAvg = (pilot.avg_passes_count ?? pilot.total_passes) > 0;
+      const avgBadge = hasRowCurrentAvg
+        ? getScoreBadgeClass(pilot.avg_score)
+        : 'bg-stone-800/70 border-stone-700 text-stone-400';
+      const rowDelta = formatDeltaDisplay(pilot.avg_delta);
+      const avgTooltip =
+        avgPeriod === 'all_time'
+          ? `All-time avg: ${pilot.avg_score.toFixed(2)} (${pilot.avg_passes_count ?? pilot.total_passes} passes)`
+          : `${activeAvgPeriodOption.shortLabel}: ${
+              hasRowCurrentAvg ? pilot.avg_score.toFixed(2) : '—'
+            } (${pilot.avg_passes_count ?? 0}) · Prior: ${
+              pilot.previous_avg_score !== null && pilot.previous_avg_score !== undefined
+                ? `${pilot.previous_avg_score.toFixed(2)} (${pilot.previous_passes_count ?? 0})`
+                : 'No records'
+            }`;
+
+      return (
+        <React.Fragment key={rowKey}>
+          <div
+            className="sticky left-0 z-20 bg-stone-900 font-semibold text-xs h-11 flex items-center truncate border-r border-stone-800 pr-2"
+            title={rowDisplayLabel}
+          >
+            <span className="text-stone-100 truncate font-mono font-bold">
+              {rowDisplayLabel}
+            </span>
+          </div>
+
+          <div className="flex items-center justify-center h-11 text-xs font-mono font-semibold text-stone-300 tabular-nums">
+            {pilot.total_passes}
+          </div>
+
+          <div
+            className="flex flex-col items-center justify-center h-11 leading-tight"
+            title={avgTooltip}
+          >
+            <span
+              className={`px-2 py-0.5 rounded-md text-xs font-mono font-black border tabular-nums ${avgBadge}`}
+            >
+              {hasRowCurrentAvg ? pilot.avg_score.toFixed(2) : '—'}
+            </span>
+            {showAvgComparison && pilot.avg_delta !== null && pilot.avg_delta !== undefined && (
+              <span
+                className={`text-[10px] font-mono font-bold tabular-nums mt-0.5 ${rowDelta.colorClass}`}
+              >
+                {rowDelta.text}
+              </span>
+            )}
+          </div>
+
+          <div
+            className="flex items-center justify-center h-11 text-xs font-mono font-bold text-emerald-400 tabular-nums"
+            title={`Best: ${pilot.best_grade} (${pilot.best_score} pts)`}
+          >
+            {pilot.best_score.toFixed(1)}
+          </div>
+
+          <div
+            className="flex items-center justify-center h-11 text-xs font-mono font-bold text-rose-400 border-r border-stone-800 pr-2 tabular-nums"
+            title={`Worst: ${pilot.worst_grade} (${pilot.worst_score} pts)`}
+          >
+            {pilot.worst_score.toFixed(1)}
+          </div>
+
+          {pilot.passes.map((pass, idx) => (
+            <div
+              key={`${rowKey}-${idx}-${pass?.id ?? 'empty'}-${pass?.circuit_num ?? 1}`}
+              className="flex items-center justify-center h-11"
+            >
+              {pass ? (
+                <PassChip pass={pass} board={board} onSelect={openPassModal} />
+              ) : (
+                <div className="w-9 h-9 rounded-lg border border-dashed border-stone-800 opacity-40" />
+              )}
+            </div>
+          ))}
+        </React.Fragment>
+      );
+    });
+  }, [activeAvgPeriodOption.shortLabel, avgPeriod, board, isLso, openPassModal, pilots, showAvgComparison]);
+
+  const statsTableRows = useMemo(() => {
+    if (pilots.length === 0) {
+      return (
+        <tr>
+          <td
+            colSpan={isLso ? 11 : 10}
+            className="py-10 text-center text-sm text-stone-400 font-sans"
+          >
+            {isLso
+              ? 'No carrier recovery records found.'
+              : 'No pilot landing records found.'}
+          </td>
+        </tr>
+      );
+    }
+
+    return pilots.map((pilot, index) => {
+      const rowDisplayLabel = pilot.row_label || pilot.pilot_name;
+      const rowKey = pilot.row_key || pilot.pilot_name;
+      const hasRowCurrentAvg = (pilot.avg_passes_count ?? pilot.total_passes) > 0;
+      const avgBadge = hasRowCurrentAvg
+        ? getScoreBadgeClass(pilot.avg_score)
+        : 'bg-stone-800/70 border-stone-700 text-stone-400';
+      const rowDelta = formatDeltaDisplay(pilot.avg_delta);
+      return (
+        <tr key={rowKey} className="hover:bg-stone-800/40 transition">
+          <td className="py-3.5 px-4 font-bold text-stone-500 text-xs">
+            #{index + 1}
+          </td>
+          <td className="py-3.5 px-4 font-bold text-white">{rowDisplayLabel}</td>
+          <td className="py-3.5 px-4 text-center font-bold text-stone-300 tabular-nums">
+            {pilot.total_passes}
+          </td>
+          <td className="py-3.5 px-4 text-center">
+            <div className="inline-flex flex-col items-center">
+              <span
+                className={`px-2.5 py-1 rounded-lg text-xs font-black border tabular-nums ${avgBadge}`}
+              >
+                {hasRowCurrentAvg ? pilot.avg_score.toFixed(2) : '—'}
+              </span>
+              {showAvgComparison &&
+                pilot.avg_delta !== null &&
+                pilot.avg_delta !== undefined && (
+                  <span
+                    className={`text-[10px] font-mono font-bold tabular-nums mt-1 ${rowDelta.colorClass}`}
+                  >
+                    {rowDelta.text}
+                  </span>
+                )}
+            </div>
+          </td>
+          <td className="py-3.5 px-4 text-center font-bold text-emerald-400 tabular-nums">
+            {pilot.best_grade} ({pilot.best_score.toFixed(1)})
+          </td>
+          <td className="py-3.5 px-4 text-center font-bold text-rose-400 tabular-nums">
+            {pilot.worst_grade} ({pilot.worst_score.toFixed(1)})
+          </td>
+          <td className="py-3.5 px-4 text-center font-bold text-amber-400 tabular-nums">
+            {pilot.perfect_count}
+          </td>
+          <td className="py-3.5 px-4 text-center text-xs text-stone-300 tabular-nums">
+            {pilot.avg_sink_rate !== null ? `${pilot.avg_sink_rate} fpm` : '—'}
+          </td>
+          <td className="py-3.5 px-4 text-center text-xs text-stone-300 tabular-nums">
+            {pilot.avg_centerline_dev !== null
+              ? `±${pilot.avg_centerline_dev}m`
+              : '—'}
+          </td>
+          {isLso && (
+            <td className="py-3.5 px-4 text-center font-bold text-xs text-indigo-400">
+              {pilot.top_wire ? `Wire #${pilot.top_wire}` : '—'}
+            </td>
+          )}
+          <td className="py-3.5 px-4 text-right text-xs text-stone-400 font-sans">
+            {formatRelativeTime(pilot.last_time)}
+          </td>
+        </tr>
+      );
+    });
+  }, [isLso, pilots, showAvgComparison]);
 
   return (
     <div className={compact ? 'space-y-4' : 'space-y-5'}>
@@ -948,100 +1190,7 @@ export const GradingBoardTab: React.FC<GradingBoardTabProps> = ({
               ))}
 
               {/* Pilot / Airframe Rows */}
-              {pilots.length === 0 ? (
-                <div className="col-span-full py-12 text-center text-sm text-stone-400">
-                  {isLso ? (
-                    <Anchor className="w-12 h-12 mx-auto mb-3 opacity-30" weight="duotone" />
-                  ) : (
-                    <AirplaneLanding className="w-12 h-12 mx-auto mb-3 opacity-30" weight="duotone" />
-                  )}
-                  <p className="font-medium">
-                    No {board.toUpperCase()} landing records found matching current filters.
-                  </p>
-                </div>
-              ) : (
-                pilots.map((pilot) => {
-                  const rowDisplayLabel = pilot.row_label || pilot.pilot_name;
-                  const rowKey = pilot.row_key || pilot.pilot_name;
-                  const hasRowCurrentAvg = (pilot.avg_passes_count ?? pilot.total_passes) > 0;
-                  const avgBadge = hasRowCurrentAvg
-                    ? getScoreBadgeClass(pilot.avg_score)
-                    : 'bg-stone-800/70 border-stone-700 text-stone-400';
-                  const rowDelta = formatDeltaDisplay(pilot.avg_delta);
-                  const avgTooltip =
-                    avgPeriod === 'all_time'
-                      ? `All-time avg: ${pilot.avg_score.toFixed(2)} (${pilot.avg_passes_count ?? pilot.total_passes} passes)`
-                      : `${activeAvgPeriodOption.shortLabel}: ${
-                          hasRowCurrentAvg ? pilot.avg_score.toFixed(2) : '—'
-                        } (${pilot.avg_passes_count ?? 0}) · Prior: ${
-                          pilot.previous_avg_score !== null && pilot.previous_avg_score !== undefined
-                            ? `${pilot.previous_avg_score.toFixed(2)} (${pilot.previous_passes_count ?? 0})`
-                            : 'No records'
-                        }`;
-
-                  return (
-                    <React.Fragment key={rowKey}>
-                      <div
-                        className="sticky left-0 z-20 bg-stone-900 font-semibold text-xs h-11 flex items-center truncate border-r border-stone-800 pr-2"
-                        title={rowDisplayLabel}
-                      >
-                        <span className="text-stone-100 truncate font-mono font-bold">
-                          {rowDisplayLabel}
-                        </span>
-                      </div>
-
-                      <div className="flex items-center justify-center h-11 text-xs font-mono font-semibold text-stone-300 tabular-nums">
-                        {pilot.total_passes}
-                      </div>
-
-                      <div
-                        className="flex flex-col items-center justify-center h-11 leading-tight"
-                        title={avgTooltip}
-                      >
-                        <span
-                          className={`px-2 py-0.5 rounded-md text-xs font-mono font-black border tabular-nums ${avgBadge}`}
-                        >
-                          {hasRowCurrentAvg ? pilot.avg_score.toFixed(2) : '—'}
-                        </span>
-                        {showAvgComparison && pilot.avg_delta !== null && pilot.avg_delta !== undefined && (
-                          <span
-                            className={`text-[10px] font-mono font-bold tabular-nums mt-0.5 ${rowDelta.colorClass}`}
-                          >
-                            {rowDelta.text}
-                          </span>
-                        )}
-                      </div>
-
-                      <div
-                        className="flex items-center justify-center h-11 text-xs font-mono font-bold text-emerald-400 tabular-nums"
-                        title={`Best: ${pilot.best_grade} (${pilot.best_score} pts)`}
-                      >
-                        {pilot.best_score.toFixed(1)}
-                      </div>
-
-                      <div
-                        className="flex items-center justify-center h-11 text-xs font-mono font-bold text-rose-400 border-r border-stone-800 pr-2 tabular-nums"
-                        title={`Worst: ${pilot.worst_grade} (${pilot.worst_score} pts)`}
-                      >
-                        {pilot.worst_score.toFixed(1)}
-                      </div>
-
-                      {pilot.passes.map((pass, idx) => (
-                        <div
-                          key={`${rowKey}-${idx}-${pass?.id ?? 'empty'}-${pass?.circuit_num ?? 1}`}
-                          className="flex items-center justify-center h-11"
-                        >
-                          {pass ? (
-                            <PassChip pass={pass} board={board} onSelect={openPassModal} />
-                          ) : (
-                            <div className="w-9 h-9 rounded-lg border border-dashed border-stone-800 opacity-40" />
-                          )}
-                        </div>
-                      ))}
-                    </React.Fragment>
-                  );
-                })
-              )}
+              {matrixPilotRows}
             </div>
           </div>
         </div>
@@ -1116,85 +1265,7 @@ export const GradingBoardTab: React.FC<GradingBoardTabProps> = ({
                 </tr>
               </thead>
               <tbody className="divide-y divide-stone-800/80 font-mono">
-                {pilots.length === 0 ? (
-                  <tr>
-                    <td
-                      colSpan={isLso ? 11 : 10}
-                      className="py-10 text-center text-sm text-stone-400 font-sans"
-                    >
-                      {isLso
-                        ? 'No carrier recovery records found.'
-                        : 'No pilot landing records found.'}
-                    </td>
-                  </tr>
-                ) : (
-                  pilots.map((pilot, index) => {
-                    const rowDisplayLabel = pilot.row_label || pilot.pilot_name;
-                    const rowKey = pilot.row_key || pilot.pilot_name;
-                    const hasRowCurrentAvg = (pilot.avg_passes_count ?? pilot.total_passes) > 0;
-                    const avgBadge = hasRowCurrentAvg
-                      ? getScoreBadgeClass(pilot.avg_score)
-                      : 'bg-stone-800/70 border-stone-700 text-stone-400';
-                    const rowDelta = formatDeltaDisplay(pilot.avg_delta);
-                    return (
-                      <tr
-                        key={rowKey}
-                        className="hover:bg-stone-800/40 transition"
-                      >
-                        <td className="py-3.5 px-4 font-bold text-stone-500 text-xs">
-                          #{index + 1}
-                        </td>
-                        <td className="py-3.5 px-4 font-bold text-white">{rowDisplayLabel}</td>
-                        <td className="py-3.5 px-4 text-center font-bold text-stone-300 tabular-nums">
-                          {pilot.total_passes}
-                        </td>
-                        <td className="py-3.5 px-4 text-center">
-                          <div className="inline-flex flex-col items-center">
-                            <span
-                              className={`px-2.5 py-1 rounded-lg text-xs font-black border tabular-nums ${avgBadge}`}
-                            >
-                              {hasRowCurrentAvg ? pilot.avg_score.toFixed(2) : '—'}
-                            </span>
-                            {showAvgComparison &&
-                              pilot.avg_delta !== null &&
-                              pilot.avg_delta !== undefined && (
-                                <span
-                                  className={`text-[10px] font-mono font-bold tabular-nums mt-1 ${rowDelta.colorClass}`}
-                                >
-                                  {rowDelta.text}
-                                </span>
-                              )}
-                          </div>
-                        </td>
-                        <td className="py-3.5 px-4 text-center font-bold text-emerald-400 tabular-nums">
-                          {pilot.best_grade} ({pilot.best_score.toFixed(1)})
-                        </td>
-                        <td className="py-3.5 px-4 text-center font-bold text-rose-400 tabular-nums">
-                          {pilot.worst_grade} ({pilot.worst_score.toFixed(1)})
-                        </td>
-                        <td className="py-3.5 px-4 text-center font-bold text-amber-400 tabular-nums">
-                          {pilot.perfect_count}
-                        </td>
-                        <td className="py-3.5 px-4 text-center text-xs text-stone-300 tabular-nums">
-                          {pilot.avg_sink_rate !== null ? `${pilot.avg_sink_rate} fpm` : '—'}
-                        </td>
-                        <td className="py-3.5 px-4 text-center text-xs text-stone-300 tabular-nums">
-                          {pilot.avg_centerline_dev !== null
-                            ? `±${pilot.avg_centerline_dev}m`
-                            : '—'}
-                        </td>
-                        {isLso && (
-                          <td className="py-3.5 px-4 text-center font-bold text-xs text-indigo-400">
-                            {pilot.top_wire ? `Wire #${pilot.top_wire}` : '—'}
-                          </td>
-                        )}
-                        <td className="py-3.5 px-4 text-right text-xs text-stone-400 font-sans">
-                          {formatRelativeTime(pilot.last_time)}
-                        </td>
-                      </tr>
-                    );
-                  })
-                )}
+                {statsTableRows}
               </tbody>
             </table>
           </div>
@@ -1211,10 +1282,7 @@ export const GradingBoardTab: React.FC<GradingBoardTabProps> = ({
         isLoading={isLoadingDetail}
         isMutating={isMutating}
         errorMessage={detailError}
-        onClose={() => {
-          setSelectedPassId(null);
-          setPassDetail(null);
-        }}
+        onClose={handleClosePassModal}
         onInvalidatePass={handleInvalidatePass}
         onRevalidatePass={handleRevalidatePass}
         onInvalidateCircuit={handleInvalidateCircuit}
