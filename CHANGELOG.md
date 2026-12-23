@@ -2,6 +2,22 @@
 
 All notable changes to the GTFO Companion App are documented in this file.
 
+## [0.1.1] - 2026-12-23
+- **Airfield Operations, Procedures & Charts**:
+  - Added **Airfield Operations** (`AirbaseOperationsView`), **Procedure Planner**, and a live Campaign Map active procedure layer.
+  - Added airbase chart storage and management (`AirbaseChartsDrawer`), a view-only chart viewer for flight planners (`AirbaseChartsViewerDrawer`), and automatic chart inclusion in Flight Plan PDF kneeboard exports.
+- **Campaign Airbase Warehouse**:
+  - Split **Airbase Warehouse** into dedicated **Airframes** and **Munitions** tabs with squadron filters, pagination, and airframe inventory management.
+- **RSO & LSO Grading Boards**:
+  - Improved **LSO & RSO Flight Replay** track rendering performance across grading board views.
+  - Added dedicated **F-100 Super Sabre** and **F-104 Starfighter** aircraft track icons.
+- **Member Certifications, Evaluations & Asset Progress**:
+  - Added Council-only removal of qualified and in-training certifications from Member Dossiers (automatically removing campaign airframes granted solely by that qualification).
+  - Made qualification evaluation reports visible to members in their Dossier with refined grading-level styles, added in-training qualification Discord roles and `@mention` pings, and added the live **InstallProgressDock** asset download/install indicator.
+- **Fixes & Cleanup**:
+  - Fixed Notification Center deep-linking for Transfer Requests (routing directly to `My Requests`, `Leadership`, or `Council` queues) and refined custom event hero image preview sizing.
+  - Fixed walk-in attendee search in `CalendarEventAttendancePanel`, unified airframe image resolution across views, and removed legacy web portal links from Training Missions and Member Dossier controls.
+
 ## [0.1.1-beta.2] - 2026-12-22
 - **Member Certifications Removal**:
   - Added Council-only ability to remove qualified and in-training certifications from a member's Roster Dossier (`RosterMemberDetailView` / `MemberManagementControls`), with confirmation warnings and automatic removal of any campaign airframes granted solely by that qualification.
