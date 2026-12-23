@@ -393,181 +393,169 @@ export const HomeView: React.FC = () => {
   return (
     <div className="space-y-8 pb-10 w-full max-w-[2400px] mx-auto">
       {/* WELCOME BACK & HERO SPOTLIGHT BANNER */}
-      <div
-        onClick={handleSpotlightBannerClick}
-        className={`relative rounded-3xl overflow-hidden border border-stone-800 bg-stone-950 shadow-2xl min-h-[380px] sm:min-h-[440px] lg:min-h-[500px] xl:min-h-[540px] flex flex-col justify-between group ${
-          currentHero ? 'cursor-zoom-in' : ''
-        }`}
-      >
-        {/* Background Hero Images (if available) with smooth opacity crossfade */}
-        {heroImages.length > 0 ? (
-          <>
-            {heroImages.map((hero, idx) => (
-              <img
-                key={hero.id}
-                src={hero.image_url}
-                alt={hero.title}
-                className={`absolute inset-0 w-full h-full object-cover object-center transition-opacity duration-1000 ease-in-out ${
-                  idx === activeSlide ? 'opacity-100' : 'opacity-0 pointer-events-none'
-                }`}
-              />
-            ))}
-            {/* Subtle edge scrims for text legibility without darkening the showcase center */}
-            <div className="absolute inset-x-0 top-0 h-32 bg-gradient-to-b from-stone-950/65 via-stone-950/25 to-transparent pointer-events-none" />
-            <div className="absolute inset-x-0 bottom-0 h-28 bg-gradient-to-t from-stone-950/75 via-stone-950/25 to-transparent pointer-events-none" />
-          </>
-        ) : (
-          <>
-            {/* Ambient glows when no hero image is present */}
-            <div className="absolute -top-32 -left-28 w-[450px] h-[450px] rounded-full bg-amber-500/10 blur-3xl pointer-events-none" />
-            <div className="absolute -bottom-32 -right-28 w-[450px] h-[450px] rounded-full bg-red-500/10 blur-3xl pointer-events-none" />
-          </>
-        )}
+      <div className="hero-spotlight-layout w-full">
+        <div
+          onClick={handleSpotlightBannerClick}
+          className={`relative rounded-3xl overflow-hidden border border-stone-800 bg-stone-950 shadow-2xl w-full flex flex-col justify-between group ${
+            heroImages.length > 0
+              ? 'hero-spotlight-banner cursor-zoom-in'
+              : 'min-h-[220px] sm:min-h-[260px]'
+          }`}
+        >
+          {/* Background Hero Images (if available) with smooth opacity crossfade */}
+          {heroImages.length > 0 ? (
+            <>
+              {heroImages.map((hero, idx) => (
+                <img
+                  key={hero.id}
+                  src={hero.image_url}
+                  alt={hero.title}
+                  className={`absolute inset-0 w-full h-full object-cover object-center transition-opacity duration-1000 ease-in-out select-none ${
+                    idx === activeSlide ? 'opacity-100' : 'opacity-0 pointer-events-none'
+                  }`}
+                />
+              ))}
+              {/* Subtle edge scrims for text legibility without darkening the showcase center */}
+              <div className="absolute inset-x-0 top-0 h-24 sm:h-32 bg-gradient-to-b from-stone-950/65 via-stone-950/25 to-transparent pointer-events-none" />
+              <div className="absolute inset-x-0 bottom-0 h-24 sm:h-28 bg-gradient-to-t from-stone-950/75 via-stone-950/25 to-transparent pointer-events-none" />
+            </>
+          ) : (
+            <>
+              {/* Ambient glows when no hero image is present */}
+              <div className="absolute -top-32 -left-28 w-[450px] h-[450px] rounded-full bg-amber-500/10 blur-3xl pointer-events-none" />
+              <div className="absolute -bottom-32 -right-28 w-[450px] h-[450px] rounded-full bg-red-500/10 blur-3xl pointer-events-none" />
+            </>
+          )}
 
-        {/* Top Section: Always shows "Welcome back" & Member Profile Grade */}
-        <div className="relative z-10 p-6 sm:p-8 flex flex-col lg:flex-row lg:items-center justify-between gap-6">
-          <div className="space-y-2.5 max-w-2xl">
-            <h1 className="font-display text-3xl sm:text-4xl font-bold text-stone-100 leading-tight drop-shadow-[0_2px_10px_rgba(0,0,0,0.85)]">
-              Welcome back,{' '}
-              <span className="bg-gradient-to-r from-amber-200 via-amber-400 to-amber-200 bg-clip-text text-transparent">
-                {memberProfile.callsign || 'Pilot'}
-              </span>
-            </h1>
+          {/* Top Section: Always shows "Welcome back" */}
+          <div className="relative z-10 p-4 sm:p-6 lg:p-8 flex flex-col lg:flex-row lg:items-center justify-between gap-4 sm:gap-6">
+            <div className="space-y-2.5 max-w-2xl">
+              <h1 className="font-display text-2xl sm:text-3xl lg:text-4xl font-bold text-stone-100 leading-tight drop-shadow-[0_2px_10px_rgba(0,0,0,0.85)]">
+                Welcome back,{' '}
+                <span className="bg-gradient-to-r from-amber-200 via-amber-400 to-amber-200 bg-clip-text text-transparent">
+                  {memberProfile.callsign || 'Pilot'}
+                </span>
+              </h1>
+            </div>
           </div>
 
-          {/* Member Grade Insignia Badge
-          <div className="flex items-center gap-3.5 bg-stone-950/70 border border-stone-800/80 rounded-2xl px-4 py-2.5 shrink-0 backdrop-blur-md self-start lg:self-center shadow-lg">
-            <img
-              src={memberProfile.gradeIconUrl || currentGradeMeta.iconUrl}
-              alt={memberProfile.gradeTitle}
-              className="size-14 sm:size-16 object-contain drop-shadow-xl"
-            />
-            <div>
-              <div className="text-sm sm:text-base font-bold text-stone-100">
-                {memberProfile.gradeTitle}
-              </div>
-              <div className="text-xs text-amber-400/90 font-medium">
-                {memberProfile.rosterTier
-                  ? `${memberProfile.rosterTier} Roster`
-                  : 'Taskforce Member'}
-              </div>
-            </div>
-          </div> */}
-        </div>
+          {/* Bottom Section: Discreet, tasteful Hero Photo Credit Bar & Navigation/Submission Controls */}
+          {(currentHero || canSubmitHero) && (
+            <div className="relative z-10 p-3 sm:p-5 pt-0 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+              {currentHero ? (
+                <div className="flex flex-wrap items-center gap-2 bg-stone-950/80 backdrop-blur-md px-3.5 py-1.5 rounded-full border border-stone-800/80 shadow-lg text-xs">
+                  <span className="inline-flex items-center gap-1 text-amber-400 text-[11px] uppercase font-bold tracking-wider">
+                    <Camera className="w-3.5 h-3.5" />
+                    Spotlight
+                  </span>
+                  {currentHero.caption && (
+                    <>
+                      <span className="text-stone-600 hidden md:inline">•</span>
+                      <span className="text-stone-400 hidden md:inline text-xs max-w-xs truncate">
+                        {currentHero.caption}
+                      </span>
+                    </>
+                  )}
+                  <span className="text-stone-600">•</span>
+                  <span className="text-stone-400 text-xs">
+                    Shot by{' '}
+                    <strong className="text-amber-300 font-semibold">{currentHero.credit}</strong>
+                  </span>
+                </div>
+              ) : (
+                <div />
+              )}
 
-        {/* Bottom Section: Discreet, tasteful Hero Photo Credit Bar & Navigation/Submission Controls */}
-        {(currentHero || canSubmitHero) && (
-          <div className="relative z-10 p-4 sm:p-6 pt-0 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
-            {currentHero ? (
-              <div className="flex flex-wrap items-center gap-2 bg-stone-950/80 backdrop-blur-md px-3.5 py-1.5 rounded-full border border-stone-800/80 shadow-lg text-xs">
-                <span className="inline-flex items-center gap-1 text-amber-400 text-[11px] uppercase font-bold tracking-wider">
-                  <Camera className="w-3.5 h-3.5" />
-                  Spotlight
-                </span>
-                {currentHero.caption && (
+              {/* Slide Navigation Dots, Arrows, Fullscreen Expand & Submit Trigger */}
+              <div className="flex items-center gap-2 shrink-0 self-end sm:self-auto">
+                {currentHero && heroImages.length > 1 && (
                   <>
-                    <span className="text-stone-600 hidden md:inline">•</span>
-                    <span className="text-stone-400 hidden md:inline text-xs max-w-xs truncate">
-                      {currentHero.caption}
-                    </span>
-                  </>
-                )}
-                <span className="text-stone-600">•</span>
-                <span className="text-stone-400 text-xs">
-                  Shot by{' '}
-                  <strong className="text-amber-300 font-semibold">{currentHero.credit}</strong>
-                </span>
-              </div>
-            ) : (
-              <div />
-            )}
+                    <div className="flex items-center gap-1 bg-stone-950/80 backdrop-blur-md px-2.5 py-1.5 rounded-full border border-stone-800/80 shadow-lg">
+                      {heroImages.map((_, idx) => (
+                        <button
+                          type="button"
+                          key={idx}
+                          onClick={(e) => {
+                            e.stopPropagation();
+                            setActiveSlide(idx);
+                          }}
+                          className={`h-1.5 rounded-full transition-all duration-300 cursor-pointer ${
+                            activeSlide === idx
+                              ? 'w-5 bg-amber-400'
+                              : 'w-1.5 bg-stone-600 hover:bg-stone-400'
+                          }`}
+                          title={`Slide ${idx + 1}`}
+                          aria-label={`Go to slide ${idx + 1}`}
+                        />
+                      ))}
+                    </div>
 
-            {/* Slide Navigation Dots, Arrows, Fullscreen Expand & Submit Trigger */}
-            <div className="flex items-center gap-2 shrink-0 self-end sm:self-auto">
-              {currentHero && heroImages.length > 1 && (
-                <>
-                  <div className="flex items-center gap-1 bg-stone-950/80 backdrop-blur-md px-2.5 py-1.5 rounded-full border border-stone-800/80 shadow-lg">
-                    {heroImages.map((_, idx) => (
+                    <div className="flex items-center gap-1">
                       <button
                         type="button"
-                        key={idx}
                         onClick={(e) => {
                           e.stopPropagation();
-                          setActiveSlide(idx);
+                          setActiveSlide(
+                            (prev) => (prev - 1 + heroImages.length) % heroImages.length
+                          );
                         }}
-                        className={`h-1.5 rounded-full transition-all duration-300 ${
-                          activeSlide === idx
-                            ? 'w-5 bg-amber-400'
-                            : 'w-1.5 bg-stone-600 hover:bg-stone-400'
-                        }`}
-                        title={`Slide ${idx + 1}`}
-                      />
-                    ))}
-                  </div>
+                        className="w-7 h-7 rounded-full bg-stone-950/80 hover:bg-stone-900 text-stone-300 border border-stone-800/80 flex items-center justify-center transition backdrop-blur-md shadow-lg cursor-pointer"
+                        title="Previous Slide"
+                        aria-label="Previous slide"
+                      >
+                        <CaretLeft className="w-4 h-4" />
+                      </button>
+                      <button
+                        type="button"
+                        onClick={(e) => {
+                          e.stopPropagation();
+                          setActiveSlide((prev) => (prev + 1) % heroImages.length);
+                        }}
+                        className="w-7 h-7 rounded-full bg-stone-950/80 hover:bg-stone-900 text-stone-300 border border-stone-800/80 flex items-center justify-center transition backdrop-blur-md shadow-lg cursor-pointer"
+                        title="Next Slide"
+                        aria-label="Next slide"
+                      >
+                        <CaretRight className="w-4 h-4" />
+                      </button>
+                    </div>
+                  </>
+                )}
 
-                  <div className="flex items-center gap-1">
-                    <button
-                      type="button"
-                      onClick={(e) => {
-                        e.stopPropagation();
-                        setActiveSlide(
-                          (prev) => (prev - 1 + heroImages.length) % heroImages.length
-                        );
-                      }}
-                      className="w-7 h-7 rounded-full bg-stone-950/80 hover:bg-stone-900 text-stone-300 border border-stone-800/80 flex items-center justify-center transition backdrop-blur-md shadow-lg"
-                      title="Previous Slide"
-                    >
-                      <CaretLeft className="w-4 h-4" />
-                    </button>
-                    <button
-                      type="button"
-                      onClick={(e) => {
-                        e.stopPropagation();
-                        setActiveSlide((prev) => (prev + 1) % heroImages.length);
-                      }}
-                      className="w-7 h-7 rounded-full bg-stone-950/80 hover:bg-stone-900 text-stone-300 border border-stone-800/80 flex items-center justify-center transition backdrop-blur-md shadow-lg"
-                      title="Next Slide"
-                    >
-                      <CaretRight className="w-4 h-4" />
-                    </button>
-                  </div>
-                </>
-              )}
+                {currentHero && (
+                  <button
+                    type="button"
+                    onClick={(e) => {
+                      e.stopPropagation();
+                      setIsSpotlightLightboxOpen(true);
+                    }}
+                    className="w-7 h-7 rounded-full bg-stone-950/80 hover:bg-stone-900 text-stone-300 hover:text-amber-300 border border-stone-800/80 flex items-center justify-center transition backdrop-blur-md shadow-lg cursor-pointer"
+                    title="View Full Image"
+                    aria-label="View full spotlight image"
+                  >
+                    <ArrowsOut className="w-3.5 h-3.5" />
+                  </button>
+                )}
 
-              {currentHero && (
-                <button
-                  type="button"
-                  onClick={(e) => {
-                    e.stopPropagation();
-                    setIsSpotlightLightboxOpen(true);
-                  }}
-                  className="w-7 h-7 rounded-full bg-stone-950/80 hover:bg-stone-900 text-stone-300 hover:text-amber-300 border border-stone-800/80 flex items-center justify-center transition backdrop-blur-md shadow-lg"
-                  title="View Full Image"
-                  aria-label="View full spotlight image"
-                >
-                  <ArrowsOut className="w-3.5 h-3.5" />
-                </button>
-              )}
-
-              {canSubmitHero && (
-                <button
-                  type="button"
-                  onClick={(e) => {
-                    e.stopPropagation();
-                    setHeroModalInitialTab('submit');
-                    setIsSubmitHeroModalOpen(true);
-                  }}
-                  className="h-7 px-3 rounded-full bg-stone-950/85 hover:bg-stone-900 text-stone-200 hover:text-amber-300 border border-stone-800/90 hover:border-amber-500/45 flex items-center gap-1.5 text-[11px] font-semibold transition backdrop-blur-md shadow-lg cursor-pointer"
-                  title="Submit a screenshot for the Hero Spotlight"
-                  aria-label="Submit a Hero Spotlight screenshot"
-                >
-                  <CameraPlus className="w-3.5 h-3.5 text-amber-400" />
-                  <span>Submit</span>
-                </button>
-              )}
+                {canSubmitHero && (
+                  <button
+                    type="button"
+                    onClick={(e) => {
+                      e.stopPropagation();
+                      setHeroModalInitialTab('submit');
+                      setIsSubmitHeroModalOpen(true);
+                    }}
+                    className="h-7 px-3 rounded-full bg-stone-950/85 hover:bg-stone-900 text-stone-200 hover:text-amber-300 border border-stone-800/90 hover:border-amber-500/45 flex items-center gap-1.5 text-[11px] font-semibold transition backdrop-blur-md shadow-lg cursor-pointer"
+                    title="Submit a screenshot for the Hero Spotlight"
+                    aria-label="Submit a Hero Spotlight screenshot"
+                  >
+                    <CameraPlus className="w-3.5 h-3.5 text-amber-400" />
+                    <span>Submit</span>
+                  </button>
+                )}
+              </div>
             </div>
-          </div>
-        )}
+          )}
+        </div>
       </div>
 
       {/* 24-HOUR SORTIE CHECK-IN ALERT BANNER */}
@@ -1038,7 +1026,7 @@ export const HomeView: React.FC = () => {
             {/* Center Full-Image Stage */}
             <div
               onClick={(e) => e.stopPropagation()}
-              className="relative flex items-center justify-center max-w-6xl w-full min-h-0"
+              className="relative flex-1 flex items-center justify-center max-w-6xl w-full min-h-0"
             >
               {heroImages.length > 1 && (
                 <button
@@ -1057,7 +1045,7 @@ export const HomeView: React.FC = () => {
               <img
                 src={currentHero.image_url}
                 alt={currentHero.title}
-                className="max-w-full max-h-[78vh] w-auto h-auto object-contain rounded-2xl border border-stone-800/80 shadow-2xl select-none"
+                className="max-w-full max-h-full w-auto h-auto object-contain rounded-2xl border border-stone-800/80 shadow-2xl select-none"
               />
 
               {heroImages.length > 1 && (

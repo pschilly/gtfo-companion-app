@@ -1058,11 +1058,11 @@ export const CalendarEventFormModal: React.FC<CalendarEventFormModalProps> = ({
                     </div>
                   ) : preparedHeroImage ? (
                     <div className="space-y-2">
-                      <div className="relative rounded-xl overflow-hidden border border-stone-800 bg-stone-900 aspect-[5/2] max-h-44 w-full">
+                      <div className="relative rounded-xl overflow-hidden border border-stone-800 bg-stone-900 aspect-[5/2] w-full max-w-xl">
                         <img
                           src={preparedHeroImage.dataUrl}
                           alt="Custom event hero preview"
-                          className="w-full h-full object-cover"
+                          className="w-full h-full object-cover object-center"
                         />
                         {isSubmitting && (submitStage === 'cropping' || submitStage === 'uploading') ? (
                           <div className="absolute inset-0 bg-stone-950/75 backdrop-blur-[2px] flex flex-col items-center justify-center gap-2 p-3 text-center">
@@ -1110,11 +1110,11 @@ export const CalendarEventFormModal: React.FC<CalendarEventFormModalProps> = ({
                     </div>
                   ) : mode === 'edit' && existingHeroUrl && editingEvent?.hero_image_mode === 'custom' ? (
                     <div className="space-y-2">
-                      <div className="relative rounded-xl overflow-hidden border border-stone-800 bg-stone-900 aspect-[5/2] max-h-44 w-full">
+                      <div className="relative rounded-xl overflow-hidden border border-stone-800 bg-stone-900 aspect-[5/2] w-full max-w-xl">
                         <img
                           src={existingHeroUrl}
                           alt="Current event banner"
-                          className="w-full h-full object-cover"
+                          className="w-full h-full object-cover object-center"
                         />
                         {isPreparingHero && (
                           <div className="absolute inset-0 bg-stone-950/75 backdrop-blur-[2px] flex flex-col items-center justify-center gap-2">

@@ -48,6 +48,7 @@ export const NotificationCenterDropdown: React.FC<NotificationCenterDropdownProp
     permissions,
     setOpenMyHeroSubmissionsRequested,
     setRequestedRosterTab,
+    setRequestedTransferTab,
     setRequestedApplicantId,
     syncServerNotifications,
   } = useApp();
@@ -196,6 +197,48 @@ export const NotificationCenterDropdown: React.FC<NotificationCenterDropdownProp
 
     if (item.metadata?.openBravoZulu || item.metadata?.kind === 'kudos_approved') {
       setActiveTab('dashboard');
+      setIsOpen(false);
+      return;
+    }
+
+    const trimmedTitle = item.title.trim();
+    const metaTransferTab = item.metadata?.transferTab;
+    const metaKind = typeof item.metadata?.kind === 'string' ? item.metadata.kind : '';
+    const isTransferRequestNotification =
+      item.actionTab === 'transfer_requests' ||
+      typeof metaTransferTab === 'string' ||
+      metaKind.startsWith('transfer_request') ||
+      /^transfer request approved by leadership$/i.test(trimmedTitle) ||
+      /^new group transfer request$/i.test(trimmedTitle) ||
+      /^new transfer request(?:\s*\(incoming\))?$/i.test(trimmedTitle) ||
+      /^transfer (?:approved by leadership|request (?:processed|rejected|submitted))$/i.test(
+        trimmedTitle
+      );
+
+    if (isTransferRequestNotification) {
+      let resolvedTransferTab: 'mine' | 'leadership' | 'council' = 'mine';
+      if (
+        metaTransferTab === 'mine' ||
+        metaTransferTab === 'leadership' ||
+        metaTransferTab === 'council'
+      ) {
+        resolvedTransferTab = metaTransferTab;
+      } else if (metaKind === 'transfer_request_ready_to_process') {
+        resolvedTransferTab = 'council';
+      } else if (metaKind === 'transfer_request_pending_leadership') {
+        resolvedTransferTab = 'leadership';
+      } else if (
+        /^(?:transfer request approved by leadership|new group transfer request)$/i.test(
+          trimmedTitle
+        )
+      ) {
+        resolvedTransferTab = 'council';
+      } else if (/^new transfer request(?:\s*\(incoming\))?$/i.test(trimmedTitle)) {
+        resolvedTransferTab = 'leadership';
+      }
+
+      setRequestedTransferTab(resolvedTransferTab);
+      setActiveTab('transfer_requests');
       setIsOpen(false);
       return;
     }

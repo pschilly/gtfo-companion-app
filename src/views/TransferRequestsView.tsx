@@ -220,7 +220,16 @@ interface RejectModalState {
 }
 
 export const TransferRequestsView: React.FC = () => {
-  const { userSession, permissions, settings, squadronsList, addLog, addNotification } = useApp();
+  const {
+    userSession,
+    permissions,
+    settings,
+    squadronsList,
+    addLog,
+    addNotification,
+    requestedTransferTab,
+    setRequestedTransferTab,
+  } = useApp();
 
   const transferPerms = permissions.crud.transfer_requests ?? DEFAULT_TRANSFER_PERMISSIONS;
   const canSeeLeadershipQueue = Boolean(
@@ -364,6 +373,40 @@ export const TransferRequestsView: React.FC = () => {
     }
   }, [activeViewTab, canSeeLeadershipQueue, canSeeCouncilQueue]);
 
+  useEffect(() => {
+    if (!requestedTransferTab) return;
+    if (requestedTransferTab === 'council') {
+      if (canSeeCouncilQueue) {
+        setActiveViewTab('council');
+        if (councilScope !== 'process') {
+          setCouncilScope('process');
+        } else {
+          void loadCouncil();
+        }
+      }
+      setRequestedTransferTab(null);
+      return;
+    }
+    if (requestedTransferTab === 'leadership') {
+      if (canSeeLeadershipQueue) {
+        setActiveViewTab('leadership');
+        void loadQueue();
+      }
+      setRequestedTransferTab(null);
+      return;
+    }
+    setActiveViewTab('mine');
+    setRequestedTransferTab(null);
+  }, [
+    requestedTransferTab,
+    canSeeCouncilQueue,
+    canSeeLeadershipQueue,
+    councilScope,
+    setRequestedTransferTab,
+    loadCouncil,
+    loadQueue,
+  ]);
+
   const refreshAll = useCallback(async () => {
     await Promise.all([
       loadMemberData(),
@@ -407,6 +450,8 @@ export const TransferRequestsView: React.FC = () => {
         title: 'Transfer Request Submitted',
         message: `Your ${TYPE_LABEL[formType].toLowerCase()} request is now pending review.`,
         category: 'app',
+        actionTab: 'transfer_requests',
+        metadata: { transferTab: 'mine' },
         fingerprint: `transfer:submitted:${formType}:${Date.now()}`,
       });
       showToast('success', 'Request Submitted', `Your ${TYPE_LABEL[formType].toLowerCase()} request is now pending review.`);
@@ -478,6 +523,8 @@ export const TransferRequestsView: React.FC = () => {
         title: 'Transfer Request Rejected',
         message: `Transfer request #${request.id} was rejected.`,
         category: 'app',
+        actionTab: 'transfer_requests',
+        metadata: { transferTab: 'council', transferRequestId: request.id },
         fingerprint: `transfer:reject:${request.id}:${Date.now()}`,
       });
       showToast('success', 'Request Rejected', `Request #${request.id} was rejected.`);

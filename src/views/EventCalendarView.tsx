@@ -2387,11 +2387,11 @@ export const EventCalendarView: React.FC = () => {
             <div className="p-5 sm:p-6 overflow-y-auto space-y-6 flex-1">
               {selectedEvent.type === 'event' && selectedEvent.hero_image_url && (
                 selectedEvent.hero_image_mode === 'custom' ? (
-                  <div className="relative rounded-2xl overflow-hidden border border-stone-800/90 bg-stone-950 aspect-[5/2] max-h-56 w-full">
+                  <div className="relative rounded-2xl overflow-hidden border border-stone-800/90 bg-stone-950 aspect-[5/2] w-full">
                     <img
                       src={selectedEvent.hero_image_url}
                       alt={selectedEvent.title}
-                      className="w-full h-full object-cover"
+                      className="w-full h-full object-cover object-center"
                     />
                     <div className="absolute inset-0 bg-gradient-to-t from-stone-950/75 via-transparent to-transparent pointer-events-none" />
                   </div>

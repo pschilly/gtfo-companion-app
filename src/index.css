@@ -533,3 +533,12 @@ path.procedure-track-line {
 .scrollbar-none::-webkit-scrollbar {
   display: none;
 }
+
+/* Fluid Full-Bleed Hero Spotlight Banner */
+.hero-spotlight-layout {
+  container-type: inline-size;
+}
+
+.hero-spotlight-banner {
+  height: clamp(240px, 45cqi, min(62vh, 840px));
+}

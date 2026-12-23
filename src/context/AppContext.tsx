@@ -298,6 +298,8 @@ interface AppContextValue {
   setRequestedRosterTab: (
     tab: 'leadership' | 'roster' | 'applicants' | 'kudos_queue' | null
   ) => void;
+  requestedTransferTab: 'mine' | 'leadership' | 'council' | null;
+  setRequestedTransferTab: (tab: 'mine' | 'leadership' | 'council' | null) => void;
   requestedApplicantId: number | null;
   setRequestedApplicantId: (id: number | null) => void;
   highlightedCertId: number | null;
@@ -693,6 +695,9 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
   const [openMyHeroSubmissionsRequested, setOpenMyHeroSubmissionsRequested] = useState(false);
   const [requestedRosterTab, setRequestedRosterTab] = useState<
     'leadership' | 'roster' | 'applicants' | 'kudos_queue' | null
+  >(null);
+  const [requestedTransferTab, setRequestedTransferTab] = useState<
+    'mine' | 'leadership' | 'council' | null
   >(null);
   const [requestedApplicantId, setRequestedApplicantId] = useState<number | null>(null);
   const [highlightedCertId, setHighlightedCertId] = useState<number | null>(null);
@@ -5515,6 +5520,8 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         setOpenMyHeroSubmissionsRequested,
         requestedRosterTab,
         setRequestedRosterTab,
+        requestedTransferTab,
+        setRequestedTransferTab,
         requestedApplicantId,
         setRequestedApplicantId,
         highlightedCertId,

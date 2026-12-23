@@ -2795,12 +2795,12 @@ export const HeroGalleryManageView: React.FC = () => {
 
             <div
               onClick={(e) => e.stopPropagation()}
-              className="relative flex items-center justify-center max-w-6xl w-full min-h-0"
+              className="relative flex-1 flex items-center justify-center max-w-6xl w-full min-h-0"
             >
               <img
                 src={inspectedImage.image_url}
                 alt={inspectedImage.title}
-                className="max-w-full max-h-[74vh] w-auto h-auto object-contain rounded-2xl border border-stone-800 shadow-2xl"
+                className="max-w-full max-h-full w-auto h-auto object-contain rounded-2xl border border-stone-800 shadow-2xl"
               />
             </div>
 
