@@ -1285,6 +1285,15 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
               can_delete: Boolean(base.is_super_admin || base.is_council),
               can_manage: Boolean(base.is_super_admin || base.is_council),
             },
+        airbase_procedures: base.crud.airbase_procedures
+          ? { ...base.crud.airbase_procedures }
+          : {
+              can_view: Boolean(base.is_super_admin || base.is_council),
+              can_create: Boolean(base.is_super_admin || base.is_council),
+              can_update: Boolean(base.is_super_admin || base.is_council),
+              can_delete: Boolean(base.is_super_admin || base.is_council),
+              can_manage: Boolean(base.is_super_admin || base.is_council),
+            },
         intel_reports: base.crud.intel_reports
           ? { ...base.crud.intel_reports }
           : {
@@ -1365,6 +1374,17 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     if (typeof mp.canMarkupIsr === 'boolean') next.crud.campaign_map.can_markup_isr = mp.canMarkupIsr;
     if (typeof mp.canManageIsr === 'boolean') next.crud.campaign_map.can_manage_isr = mp.canManageIsr;
     if (typeof mp.canEditMissionAor === 'boolean') next.crud.campaign_map.can_edit_mission_aor = mp.canEditMissionAor;
+    if (typeof mp.canManageProcedures === 'boolean') {
+      next.crud.campaign_map.can_manage_procedures = mp.canManageProcedures;
+      next.views.airbase_operations = mp.canManageProcedures;
+      next.crud.airbase_procedures = {
+        can_view: mp.canManageProcedures,
+        can_create: mp.canManageProcedures,
+        can_update: mp.canManageProcedures,
+        can_delete: mp.canManageProcedures,
+        can_manage: mp.canManageProcedures,
+      };
+    }
 
     const tp = devPermissionOverrides.trainingPermissions || {};
     if (typeof tp.canCreateTrainingSortie === 'boolean') next.crud.training_sorties.can_create = tp.canCreateTrainingSortie;
@@ -1408,6 +1428,14 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         can_delete: false,
       };
       next.views.awards_manage = false;
+      next.views.airbase_operations = false;
+      next.crud.airbase_procedures = {
+        can_view: false,
+        can_create: false,
+        can_update: false,
+        can_delete: false,
+        can_manage: false,
+      };
       next.views.admin_campaign_assets = false;
       next.views.admin_airframes = false;
       next.views.admin_ranks = false;

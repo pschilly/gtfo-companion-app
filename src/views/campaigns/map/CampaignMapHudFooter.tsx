@@ -27,8 +27,8 @@ interface CampaignMapHudFooterProps {
   onToggleFocusMode: () => void;
   navaidsEnabled: boolean;
   onToggleNavaids: () => void;
-  legendOpen: boolean;
-  onToggleLegend: () => void;
+  legendOpen?: boolean;
+  onToggleLegend?: () => void;
 }
 
 /**
@@ -190,18 +190,20 @@ export const CampaignMapHudFooter: React.FC<CampaignMapHudFooterProps> = ({
           <Compass className="w-4 h-4" weight="duotone" />
         </button>
 
-        <button
-          type="button"
-          onClick={onToggleLegend}
-          title="Legend"
-          className={`p-2 rounded-lg border cursor-pointer transition ${
-            legendOpen
-              ? 'bg-sky-500/20 border-sky-500/70 text-sky-300'
-              : 'bg-stone-900 hover:bg-stone-800 border-stone-700 text-stone-300'
-          }`}
-        >
-          <SealQuestion className="w-4 h-4" weight="duotone" />
-        </button>
+        {onToggleLegend && (
+          <button
+            type="button"
+            onClick={onToggleLegend}
+            title="Legend"
+            className={`p-2 rounded-lg border cursor-pointer transition ${
+              legendOpen
+                ? 'bg-sky-500/20 border-sky-500/70 text-sky-300'
+                : 'bg-stone-900 hover:bg-stone-800 border-stone-700 text-stone-300'
+            }`}
+          >
+            <SealQuestion className="w-4 h-4" weight="duotone" />
+          </button>
+        )}
       </div>
     </div>
   );

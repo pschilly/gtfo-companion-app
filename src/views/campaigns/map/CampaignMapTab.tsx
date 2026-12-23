@@ -42,6 +42,7 @@ import {
   saveCampaignTacticalMarking,
 } from '../../../services/campaignMapService';
 import { fetchFlightPlanDetail } from '../../../services/flightPlanService';
+import { deleteAirbaseProcedure } from '../../../services/airbaseProcedureService';
 import {
   fetchCampaignMissionOptions,
   MissionAorInput,
@@ -69,6 +70,12 @@ import {
 import {
   ActiveFlightPlanMapController,
 } from './activeFlightPlanLayer';
+import {
+  ActiveProcedureMapController,
+  buildDraftFromProcedure,
+  buildNewProcedureDraft,
+  ProcedureEditorDraft,
+} from './activeProcedureLayer';
 import {
   ActiveMeasureLayerController,
 } from './activeMeasureLayer';
@@ -125,6 +132,7 @@ import {
 import { CampaignMapHudFooter } from './CampaignMapHudFooter';
 import { MapLegendModal } from './MapLegendModal';
 import { FlightPlannerDrawer } from './FlightPlannerDrawer';
+import { ProcedurePlannerDrawer } from './ProcedurePlannerDrawer';
 import { CoordinateConverterDrawer } from './CoordinateConverterDrawer';
 import { MeasurePoint, MeasureToolDrawer } from './MeasureToolDrawer';
 import { SupportAssetsDrawer } from './SupportAssetsDrawer';
@@ -162,6 +170,7 @@ type WindowKey = MapToolKey | 'legend' | 'weather' | 'warehouse';
 
 const DEFAULT_OPEN_WINDOWS: Record<MapToolKey, boolean> = {
   flight: false,
+  procedures: false,
   threats: false,
   support: false,
   markings: false,
@@ -410,6 +419,28 @@ export const CampaignMapTab: React.FC<CampaignMapTabProps> = ({
   const [isPickingThreat, setIsPickingThreat] = useState(false);
   const [focusThreatIndex, setFocusThreatIndex] = useState<number | null>(null);
 
+  const [procedureDraft, setProcedureDraft] = useState<ProcedureEditorDraft | null>(null);
+  const [isPlacingProcedureFix, setIsPlacingProcedureFix] = useState(true);
+  const [hiddenProcedureIds, setHiddenProcedureIds] = useState<Set<number>>(() => new Set());
+  const handleToggleHideProcedure = useCallback((procedureId: number) => {
+    setHiddenProcedureIds((prev) => {
+      const next = new Set(prev);
+      if (next.has(procedureId)) {
+        next.delete(procedureId);
+      } else {
+        next.add(procedureId);
+      }
+      return next;
+    });
+  }, []);
+  const activeProcedureControllerRef = useRef<ActiveProcedureMapController | null>(null);
+  const procedureDraftRef = useRef<ProcedureEditorDraft | null>(null);
+  procedureDraftRef.current = procedureDraft;
+  const openWindowsProceduresRef = useRef(false);
+  openWindowsProceduresRef.current = openWindows.procedures;
+  const isPlacingProcedureFixRef = useRef(true);
+  isPlacingProcedureFixRef.current = isPlacingProcedureFix;
+
   const [selectedSupportAssetType, setSelectedSupportAssetType] = useState<string>('tanker');
   const [supportAssetStats, setSupportAssetStats] = useState<SupportAssetsControllerStats>({
     confirmedCount: 0,
@@ -507,6 +538,7 @@ export const CampaignMapTab: React.FC<CampaignMapTabProps> = ({
     supportAssets: L.LayerGroup;
     tacticalMarkings: L.LayerGroup;
     activePlan: L.LayerGroup;
+    activeProcedure: L.LayerGroup;
     measure: L.LayerGroup;
     tacticalDraft: L.LayerGroup;
     converterPin: L.LayerGroup;
@@ -575,6 +607,33 @@ export const CampaignMapTab: React.FC<CampaignMapTabProps> = ({
 
   const openWindow = useCallback(
     (key: MapToolKey) => {
+      if (key === 'procedures' && !mapDataRef.current?.permissions.canManageProcedures) {
+        return;
+      }
+      if (key === 'procedures') {
+        tacticalMarkingsControllerRef.current?.cancelDrawing();
+        setAvionicsDrawTarget(null);
+        setIsPickingConverter(false);
+        setIsPickingThreat(false);
+        setMeasurePoints([]);
+        setContextMenu(null);
+        setLayerStates((s) => {
+          const anyOn =
+            s.airbaseProceduresDeparture ||
+            s.airbaseProceduresArrival ||
+            s.airbaseProceduresApproach ||
+            s.airbaseProceduresPattern;
+          return anyOn
+            ? s
+            : {
+                ...s,
+                airbaseProceduresDeparture: true,
+                airbaseProceduresArrival: true,
+                airbaseProceduresApproach: true,
+                airbaseProceduresPattern: true,
+              };
+        });
+      }
       if (key === 'threats' && !mapDataRef.current?.permissions.canManageThreats) {
         return;
       }
@@ -636,10 +695,17 @@ export const CampaignMapTab: React.FC<CampaignMapTabProps> = ({
       setFocusAssetIndex(null);
       setOpenWindows((prev) => (prev.support ? { ...prev, support: false } : prev));
     }
+    if (!mapData.permissions.canManageProcedures) {
+      setProcedureDraft(null);
+      setOpenWindows((prev) => (prev.procedures ? { ...prev, procedures: false } : prev));
+    }
   }, [mapData]);
 
   const closeWindow = useCallback((key: MapToolKey) => {
     setOpenWindows((prev) => ({ ...prev, [key]: false }));
+    if (key === 'procedures') {
+      setProcedureDraft(null);
+    }
     if (key === 'flight') {
       setAvionicsDrawTarget(null);
     }
@@ -807,6 +873,7 @@ export const CampaignMapTab: React.FC<CampaignMapTabProps> = ({
       supportAssets: L.layerGroup(),
       tacticalMarkings: L.layerGroup(),
       activePlan: L.layerGroup().addTo(map),
+      activeProcedure: L.layerGroup().addTo(map),
       measure: L.layerGroup().addTo(map),
       tacticalDraft: L.layerGroup().addTo(map),
       converterPin: L.layerGroup().addTo(map),
@@ -914,6 +981,10 @@ export const CampaignMapTab: React.FC<CampaignMapTabProps> = ({
       if (activePlanControllerRef.current) {
         activePlanControllerRef.current.clear();
         activePlanControllerRef.current = null;
+      }
+      if (activeProcedureControllerRef.current) {
+        activeProcedureControllerRef.current.clear();
+        activeProcedureControllerRef.current = null;
       }
       if (supportAssetsControllerRef.current) {
         supportAssetsControllerRef.current.clear();
@@ -1828,6 +1899,196 @@ export const CampaignMapTab: React.FC<CampaignMapTabProps> = ({
     []
   );
 
+  const handleProcedureSaved = useCallback(
+    (savedProc: CampaignMapProcedure, _isNew: boolean) => {
+      setRawMapData((prev) => {
+        if (!prev) return prev;
+        const nextAirbases = (prev.airbases || []).map((ab) => {
+          const matchesAirbase =
+            (savedProc.airbase_id && ab.id === savedProc.airbase_id) ||
+            (savedProc.airbase_name &&
+              ab.name.toLowerCase().replace(/\s+airbase$/i, '') ===
+                savedProc.airbase_name.toLowerCase().replace(/\s+airbase$/i, ''));
+          if (!matchesAirbase) return ab;
+          const existing = ab.procedures || [];
+          const idx = existing.findIndex((p) => p.id === savedProc.id);
+          if (savedProc.is_active === false) {
+            return { ...ab, procedures: existing.filter((p) => p.id !== savedProc.id) };
+          }
+          const updatedList =
+            idx >= 0
+              ? existing.map((p, i) => (i === idx ? savedProc : p))
+              : [...existing, savedProc];
+          return { ...ab, procedures: updatedList };
+        });
+        return { ...prev, airbases: nextAirbases };
+      });
+    },
+    []
+  );
+
+  const handleProcedureDeleted = useCallback((procedureId: number, _airbaseId: number) => {
+    setRawMapData((prev) => {
+      if (!prev) return prev;
+      return {
+        ...prev,
+        airbases: (prev.airbases || []).map((ab) => ({
+          ...ab,
+          procedures: (ab.procedures || []).filter((p) => p.id !== procedureId),
+        })),
+      };
+    });
+  }, []);
+
+  const handleStartEditProcedure = useCallback(
+    (proc: CampaignMapProcedure) => {
+      const data = mapDataRef.current;
+      if (!data?.permissions.canManageProcedures) return;
+      const draft = buildDraftFromProcedure(proc, data.airbases || []);
+      setProcedureDraft(draft);
+      setIsPlacingProcedureFix(true);
+      openWindow('procedures');
+    },
+    [openWindow]
+  );
+
+  const handleStartNewProcedureForAirbase = useCallback(
+    (ab: CampaignMapAirbase) => {
+      const data = mapDataRef.current;
+      if (!data?.permissions.canManageProcedures) return;
+      const draft = buildNewProcedureDraft(
+        ab,
+        data.campaign.center || { lat: ab.lat, lng: ab.lng },
+        'departure'
+      );
+      setProcedureDraft(draft);
+      setIsPlacingProcedureFix(true);
+      openWindow('procedures');
+    },
+    [openWindow]
+  );
+
+  const handlePopupDeleteProcedure = useCallback(
+    async (proc: CampaignMapProcedure) => {
+      if (!mapDataRef.current?.permissions.canManageProcedures) return;
+      try {
+        await deleteAirbaseProcedure(baseUrl, proc.id, { discordId, token: authToken });
+        handleProcedureDeleted(proc.id, proc.airbase_id);
+        setProcedureDraft((prev) => (prev?.id === proc.id ? null : prev));
+        handleNotify('success', `Deleted procedure "${proc.name}".`);
+      } catch (err: any) {
+        handleNotify('error', err?.message || 'Failed to delete procedure.');
+      }
+    },
+    [baseUrl, discordId, authToken, handleProcedureDeleted, handleNotify]
+  );
+
+  // Sync ActiveProcedureMapController with live procedureDraft
+  useEffect(() => {
+    const map = mapRef.current;
+    const g = layerGroupsRef.current;
+    if (!map || !g) return;
+
+    const callbacks = {
+      onMoveFix: (index: number, lat: number, lng: number) => {
+        setProcedureDraft((prev) =>
+          prev
+            ? {
+                ...prev,
+                fixes: prev.fixes.map((f, i) => (i === index ? { ...f, lat, lng } : f)),
+              }
+            : prev
+        );
+      },
+      onUpdateFix: (index: number, patch: Record<string, any>) => {
+        setProcedureDraft((prev) =>
+          prev
+            ? {
+                ...prev,
+                fixes: prev.fixes.map((f, i) => (i === index ? { ...f, ...patch } : f)),
+              }
+            : prev
+        );
+      },
+      onDeleteFix: (index: number) => {
+        setProcedureDraft((prev) =>
+          prev
+            ? {
+                ...prev,
+                fixes: prev.fixes.filter((_, i) => i !== index),
+              }
+            : prev
+        );
+      },
+      onInsertFixAt: (insertIndex: number, lat: number, lng: number) => {
+        setProcedureDraft((prev) => {
+          if (!prev) return prev;
+          const next = [...prev.fixes];
+          next.splice(insertIndex, 0, {
+            name: `FIX ${insertIndex + 1}`,
+            lat,
+            lng,
+            alt: prev.initial_altitude ?? 3000,
+            speed: 250,
+            type: 'FIX',
+            is_fix: true,
+            remarks: null,
+          });
+          return { ...prev, fixes: next };
+        });
+      },
+      onMoveOverheadP0: (lat: number, lng: number) => {
+        setProcedureDraft((prev) =>
+          prev ? { ...prev, overhead: { ...prev.overhead, p0: { lat, lng } } } : prev
+        );
+      },
+      onUpdateOverheadHandle: (course: number, lengthNm: number) => {
+        setProcedureDraft((prev) =>
+          prev
+            ? { ...prev, overhead: { ...prev.overhead, course, lengthNm } }
+            : prev
+        );
+      },
+    };
+
+    if (!activeProcedureControllerRef.current) {
+      activeProcedureControllerRef.current = new ActiveProcedureMapController(
+        map,
+        g.activeProcedure,
+        callbacks
+      );
+    } else {
+      activeProcedureControllerRef.current.setCallbacks(callbacks);
+    }
+
+    activeProcedureControllerRef.current.sync({
+      draft: openWindows.procedures ? procedureDraft : null,
+      unit,
+      magneticDeclination: mapData?.campaign.magneticDeclination ?? null,
+    });
+  }, [procedureDraft, openWindows.procedures, unit, mapData?.campaign.magneticDeclination]);
+
+  // Crosshair cursor when actively placing procedure fixes on map
+  useEffect(() => {
+    const container = mapRef.current?.getContainer();
+    if (!container) return;
+    const isProcPlacing =
+      openWindows.procedures &&
+      Boolean(procedureDraft) &&
+      isPlacingProcedureFix &&
+      Boolean(mapData?.permissions.canManageProcedures);
+    if (isProcPlacing) {
+      container.style.cursor = 'crosshair';
+    } else if (container.style.cursor === 'crosshair') {
+      container.style.cursor = '';
+    }
+  }, [
+    openWindows.procedures,
+    procedureDraft,
+    isPlacingProcedureFix,
+    mapData?.permissions.canManageProcedures,
+  ]);
+
   // Sync Leaflet LayerGroup mount state to layerStates
   useEffect(() => {
     const map = mapRef.current;
@@ -1894,7 +2155,15 @@ export const CampaignMapTab: React.FC<CampaignMapTabProps> = ({
         overhead_pattern: g.airbaseProceduresPattern,
       },
       mapData.airbases || [],
-      handleApplyProcedure
+      handleApplyProcedure,
+      {
+        hiddenProcedureId: openWindows.procedures ? procedureDraft?.id ?? null : null,
+        hiddenProcedureIds,
+        canManageProcedures: Boolean(mapData.permissions.canManageProcedures),
+        onToggleHideProcedure: (proc) => handleToggleHideProcedure(proc.id),
+        onEditProcedure: handleStartEditProcedure,
+        onDeleteProcedure: handlePopupDeleteProcedure,
+      }
     );
 
     renderMissionsLayer(map, g.missions, mapData.missions || [], unit, (missionId, tab) => {
@@ -1936,6 +2205,12 @@ export const CampaignMapTab: React.FC<CampaignMapTabProps> = ({
     selectedMissionId,
     selectedSortieId,
     handleApplyProcedure,
+    handleStartEditProcedure,
+    handlePopupDeleteProcedure,
+    openWindows.procedures,
+    procedureDraft?.id,
+    hiddenProcedureIds,
+    handleToggleHideProcedure,
     handleSetAirbaseRole,
     handleToggleDivert,
     handleAirbaseContextMenu,
@@ -2435,6 +2710,44 @@ export const CampaignMapTab: React.FC<CampaignMapTabProps> = ({
         return;
       }
 
+      if (
+        openWindowsProceduresRef.current &&
+        procedureDraftRef.current &&
+        isPlacingProcedureFixRef.current &&
+        mapData?.permissions.canManageProcedures &&
+        !activeProcedureControllerRef.current?.wasInteractedRecently()
+      ) {
+        setProcedureDraft((prev) => {
+          if (!prev) return prev;
+          if (prev.type === 'overhead_pattern') {
+            return { ...prev, overhead: { ...prev.overhead, p0: { lat, lng } } };
+          }
+          const idx = prev.fixes.length + 1;
+          let defaultName = `FIX ${idx}`;
+          if (idx === 1 && prev.type === 'departure') defaultName = 'DEP';
+          else if (idx === 1 && (prev.type === 'arrival' || prev.type === 'approach')) {
+            defaultName = 'IAF';
+          }
+          return {
+            ...prev,
+            fixes: [
+              ...prev.fixes,
+              {
+                name: defaultName,
+                lat,
+                lng,
+                alt: prev.initial_altitude ?? 3000,
+                speed: 250,
+                type: 'FIX',
+                is_fix: true,
+                remarks: null,
+              },
+            ],
+          };
+        });
+        return;
+      }
+
       if (isPickingConverter) {
         setConverterPick({ lat, lng });
         setConverterPin({ lat, lng, seq: Date.now() });
@@ -2498,6 +2811,7 @@ export const CampaignMapTab: React.FC<CampaignMapTabProps> = ({
     activeSequence,
     mapData?.permissions.canManageFlightPlans,
     mapData?.permissions.canManageSupportAssets,
+    mapData?.permissions.canManageProcedures,
     handleInsertOrAppendWaypoint,
     handleNotify,
     openWindows.measure,
@@ -3958,6 +4272,22 @@ export const CampaignMapTab: React.FC<CampaignMapTabProps> = ({
                   </div>
                 )}
 
+                {/* Create Airbase Procedure (Council Only) */}
+                {mapData?.permissions.canManageProcedures && ab.id && (
+                  <button
+                    type="button"
+                    onMouseEnter={() => setActiveContextSubmenu(null)}
+                    onClick={() => {
+                      setContextMenu(null);
+                      handleStartNewProcedureForAirbase(ab);
+                    }}
+                    className="w-full px-3 py-1.5 text-left hover:bg-stone-800/80 flex items-center gap-2 text-cyan-300 cursor-pointer border-t border-stone-800 mt-0.5 pt-1.5"
+                  >
+                    <Path className="w-3.5 h-3.5 shrink-0" />
+                    <span>Create Procedure...</span>
+                  </button>
+                )}
+
                 {/* Weather Report (ATIS) */}
                 <button
                   type="button"
@@ -4150,6 +4480,36 @@ export const CampaignMapTab: React.FC<CampaignMapTabProps> = ({
               onClearRoute={handleClearRoute}
               onNotify={handleNotify}
             />
+
+            {mapData.permissions.canManageProcedures && (
+              <ProcedurePlannerDrawer
+                presentation="floating"
+                isOpen={openWindows.procedures}
+                onClose={() => closeWindow('procedures')}
+                zIndex={getZIndex('procedures', 1135)}
+                onFocus={() => bringToFront('procedures')}
+                apiBaseUrl={baseUrl}
+                discordId={discordId}
+                token={authToken}
+                campaignId={mapData.campaign.id}
+                airbases={mapData.airbases || []}
+                navaids={mapData.navaids || []}
+                unit={unit}
+                hiddenProcedureIds={hiddenProcedureIds}
+                onToggleHideProcedure={handleToggleHideProcedure}
+                onSetHiddenProcedureIds={setHiddenProcedureIds}
+                draft={procedureDraft}
+                onDraftChange={setProcedureDraft}
+                isPlacingOnMap={isPlacingProcedureFix}
+                onTogglePlacingOnMap={() => setIsPlacingProcedureFix((v) => !v)}
+                mapCenterFallback={mapData.campaign.center}
+                onPanToPoint={handleCenterMap}
+                onPanToFixIndex={(idx) => activeProcedureControllerRef.current?.panAndOpenPopup(idx)}
+                onSaved={handleProcedureSaved}
+                onDeleted={handleProcedureDeleted}
+                onNotify={handleNotify}
+              />
+            )}
 
             {mapData.permissions.canManageThreats && (
               <ThreatEditorDrawer

@@ -955,6 +955,7 @@ export function buildDefaultCompanionPermissions(
       campaigns: true,
       campaign_map: true,
       atc: true,
+      airbase_operations: isCouncil,
       qualifications: true,
       training_maps: true,
       training_missions: true,
@@ -1030,6 +1031,7 @@ export function buildDefaultCompanionPermissions(
         can_markup_isr: false,
         can_manage_isr: false,
         can_edit_mission_aor: isCouncil,
+        can_manage_procedures: isCouncil,
         can_refresh_warehouse: false,
       },
       statistics: {
@@ -1067,6 +1069,13 @@ export function buildDefaultCompanionPermissions(
         can_manage: isCouncil,
       },
       missions: {
+        can_create: isCouncil,
+        can_update: isCouncil,
+        can_delete: isCouncil,
+        can_manage: isCouncil,
+      },
+      airbase_procedures: {
+        can_view: isCouncil,
         can_create: isCouncil,
         can_update: isCouncil,
         can_delete: isCouncil,

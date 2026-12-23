@@ -27,6 +27,7 @@ export type NavigationTab =
   | 'service_record'
   | 'evaluation_reports'
   | 'atc'
+  | 'airbase_operations'
   | 'campaigns'
   | 'calendar'
   | 'liveries'
@@ -268,6 +269,7 @@ export type CompanionSectionKey =
   | 'campaigns'
   | 'campaign_map'
   | 'atc'
+  | 'airbase_operations'
   | 'qualifications'
   | 'training_maps'
   | 'training_missions'
@@ -598,6 +600,7 @@ export interface CompanionPermissions {
       can_markup_isr: boolean;
       can_manage_isr: boolean;
       can_edit_mission_aor: boolean;
+      can_manage_procedures?: boolean;
       can_refresh_warehouse: boolean;
     };
     statistics: {
@@ -622,6 +625,13 @@ export interface CompanionPermissions {
       can_manage: boolean;
     };
     missions?: {
+      can_create: boolean;
+      can_update: boolean;
+      can_delete: boolean;
+      can_manage: boolean;
+    };
+    airbase_procedures?: {
+      can_view: boolean;
       can_create: boolean;
       can_update: boolean;
       can_delete: boolean;
@@ -2519,6 +2529,7 @@ export interface CampaignMapPermissions {
   canManageIsr: boolean;
   canMarkupIsr: boolean;
   canEditMissionAor: boolean;
+  canManageProcedures?: boolean;
   canManageSharedCmdsPresets: boolean;
   isSuperAdmin: boolean;
   isCouncil: boolean;
@@ -2582,6 +2593,10 @@ export interface CampaignMapProcedureWaypoint {
   lng: number;
   alt?: number | string | null;
   speed?: number | string | null;
+  type?: string;
+  is_fix?: boolean;
+  is_curve?: boolean;
+  remarks?: string | null;
   notes?: string | null;
 }
 
@@ -2590,13 +2605,63 @@ export interface CampaignMapProcedure {
   airbase_id: number;
   airbase_name?: string;
   name: string;
-  type: 'sid' | 'star' | 'iap' | 'overhead' | string;
+  type: 'departure' | 'arrival' | 'approach' | 'overhead_pattern' | 'sid' | 'star' | 'iap' | 'overhead' | string;
   type_label?: string;
   runway?: string | null;
   initial_altitude?: number | string | null;
   color?: string | null;
   waypoints: CampaignMapProcedureWaypoint[];
   description?: string | null;
+  is_active?: boolean;
+  updated_at?: string | null;
+}
+
+export interface AirbaseProcedureTypeOption {
+  value: 'departure' | 'arrival' | 'approach' | 'overhead_pattern';
+  label: string;
+  defaultColor: string;
+}
+
+export interface AirbaseOpsTheatreSummary {
+  id: number;
+  name: string;
+  dcs_name?: string | null;
+  magnetic_declination?: number | null;
+  bounds_json?: unknown;
+  airbases_count: number;
+  procedures_count: number;
+  center: {
+    lat: number;
+    lng: number;
+    zoom: number;
+  };
+}
+
+export interface AirbaseOpsBootstrapResponse {
+  success: boolean;
+  theatres: AirbaseOpsTheatreSummary[];
+  procedureTypes: AirbaseProcedureTypeOption[];
+}
+
+export interface AirbaseOpsTheatrePayload {
+  success: boolean;
+  theatre: AirbaseOpsTheatreSummary;
+  airbases: CampaignMapAirbase[];
+  navaids: CampaignMapNavaid[];
+}
+
+export interface AirbaseProcedurePayload {
+  airbase_id?: number | null;
+  campaign_id?: number | null;
+  airbase_name?: string | null;
+  name: string;
+  type: 'departure' | 'arrival' | 'approach' | 'overhead_pattern';
+  runway?: string | null;
+  initial_altitude?: number | null;
+  color?: string | null;
+  description?: string | null;
+  is_active?: boolean;
+  waypoints: CampaignMapProcedureWaypoint[];
 }
 
 export interface CampaignMapAirbase {

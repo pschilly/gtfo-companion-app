@@ -33,7 +33,7 @@ import {
 /* ============================================================================
  * SVG Icon Fragments (Inline Phosphor / C-130 replicas of Member Portal SVGs)
  * ========================================================================== */
-const SVG_ATC_TOWER =
+export const SVG_ATC_TOWER =
   '<svg class="w-6 h-6 fill-current" viewBox="0 0 256 256"><path d="M236.22,55.34a16,16,0,0,0-13.71-7.82H152V32h16a8,8,0,0,0,0-16H88a8,8,0,0,0,0,16h16V47.52H33.49a16,16,0,0,0-13.71,7.82,15.81,15.81,0,0,0-.58,15.49l26.64,53.28A15.86,15.86,0,0,0,60.15,133H83.5l-11,83H56a8,8,0,0,0,0,16H200a8,8,0,0,0,0-16H183.48l-11-83h23.35a15.86,15.86,0,0,0,14.31-8.89l26.64-53.28A15.81,15.81,0,0,0,236.22,55.34ZM156.71,63.52l-7.55,53.48H106.84L99.29,63.52ZM60.15,117,33.49,63.52H83.14l7.55,53.48Zm107.17,99H88.68l10.95-83h56.74Zm28.53-99H165.31l7.55-53.48h49.65Z"/></svg>';
 
 const SVG_TAKEOFF = (cls = 'w-7 h-7 fill-current') =>
@@ -741,6 +741,17 @@ function formatProcedureNameplate(proc: CampaignMapProcedure): string {
   return clean.toUpperCase();
 }
 
+export interface RenderAirbaseProceduresOptions {
+  hiddenProcedureId?: number | null;
+  hiddenProcedureIds?: Set<number> | number[];
+  canManageProcedures?: boolean;
+  includeInactive?: boolean;
+  onEditProcedure?: (proc: CampaignMapProcedure) => void;
+  onDeleteProcedure?: (proc: CampaignMapProcedure) => void;
+  onToggleHideProcedure?: (proc: CampaignMapProcedure) => void;
+  showApplyButtons?: boolean;
+}
+
 export function renderAirbaseProceduresLayer(
   typeGroups: {
     departure: L.LayerGroup;
@@ -749,12 +760,22 @@ export function renderAirbaseProceduresLayer(
     overhead_pattern: L.LayerGroup;
   },
   airbases: CampaignMapAirbase[],
-  onApplyProcedure: (proc: CampaignMapProcedure, mode: 'auto' | 'prepend' | 'append') => void
+  onApplyProcedure: (proc: CampaignMapProcedure, mode: 'auto' | 'prepend' | 'append') => void,
+  options: RenderAirbaseProceduresOptions = {}
 ): void {
   Object.values(typeGroups).forEach((g) => g.clearLayers());
+  const showApply = options.showApplyButtons !== false;
+  const hiddenSet =
+    options.hiddenProcedureIds instanceof Set
+      ? options.hiddenProcedureIds
+      : new Set<number>(options.hiddenProcedureIds || []);
 
   airbases.forEach((ab) => {
     (ab.procedures || []).forEach((proc) => {
+      if (options.hiddenProcedureId && proc.id === options.hiddenProcedureId) return;
+      if (hiddenSet.has(proc.id)) return;
+      if (!options.includeInactive && proc.is_active === false) return;
+      const isInactive = proc.is_active === false;
       const rawPoints = proc.waypoints || [];
       if (rawPoints.length < 2) return;
 
@@ -916,7 +937,7 @@ export function renderAirbaseProceduresLayer(
       const polyline = L.polyline(latlngs, {
         color: proc.color || '#38bdf8',
         weight: 3.5,
-        opacity: 0.85,
+        opacity: isInactive ? 0.45 : 0.85,
         dashArray: dashPattern,
         lineCap: 'round',
         lineJoin: 'round',
@@ -949,6 +970,16 @@ export function renderAirbaseProceduresLayer(
       });
       const nameplateMarker = L.marker(nameplatePos, { icon: nameplateIcon, zIndexOffset: 850 });
 
+      const validKeyNames = ['INITIAL', 'BREAK', 'DOWNWIND', 'BASE', 'FINAL'];
+      const displayPoints =
+        normType === 'overhead_pattern'
+          ? rawPoints.filter(
+              (pt: any) =>
+                pt.is_fix === true || validKeyNames.includes(String(pt.name || '').toUpperCase())
+            )
+          : rawPoints.filter((pt: any) => pt.type !== 'CURVE' && pt.is_curve !== true);
+      const pointsToShow = displayPoints.length > 0 ? displayPoints : rawPoints;
+
       const popupHtml = `<div class="p-2 text-xs text-stone-200 min-w-[250px] max-w-[300px]">
         <div class="flex items-center justify-between gap-2 mb-1">
           <span class="px-2 py-0.5 rounded text-[11px] font-bold uppercase" style="color:${
@@ -956,12 +987,16 @@ export function renderAirbaseProceduresLayer(
           };border:1px solid ${proc.color || '#38bdf8'}66">${escapeHtml(
         proc.type_label || proc.type
       )}</span>
-          ${proc.runway ? `<span class="text-[11px] font-mono px-1.5 py-0.5 rounded bg-stone-800 border border-stone-700">RWY ${escapeHtml(proc.runway)}</span>` : ''}
+          <div class="flex items-center gap-1">
+            ${isInactive ? `<span class="text-[10px] font-bold uppercase px-1.5 py-0.5 rounded bg-stone-800 text-stone-400 border border-stone-700">Inactive</span>` : ''}
+            ${proc.runway ? `<span class="text-[11px] font-mono px-1.5 py-0.5 rounded bg-stone-800 border border-stone-700">RWY ${escapeHtml(proc.runway)}</span>` : ''}
+          </div>
         </div>
         <div class="font-bold text-sm text-white">${escapeHtml(proc.name)}</div>
         <div class="text-xs text-stone-400 mb-2">${escapeHtml(ab.name)}</div>
+        ${proc.description ? `<div class="text-[11px] text-stone-300 italic bg-stone-900/80 border border-stone-800 rounded p-1.5 mb-2">${escapeHtml(proc.description)}</div>` : ''}
         <div class="border-t border-stone-800 pt-1.5 max-h-28 overflow-y-auto space-y-0.5 font-mono text-xs">
-          ${rawPoints
+          ${pointsToShow
             .slice(0, 12)
             .map(
               (pt, i) =>
@@ -971,10 +1006,29 @@ export function renderAirbaseProceduresLayer(
             )
             .join('')}
         </div>
-        <div class="mt-2.5 pt-2 border-t border-stone-800 grid grid-cols-2 gap-1.5">
-          <button type="button" data-proc-mode="prepend" class="px-2 py-1 rounded bg-stone-800 hover:bg-stone-700 text-xs font-bold uppercase text-stone-200 cursor-pointer">Insert Start</button>
-          <button type="button" data-proc-mode="append" class="px-2 py-1 rounded bg-sky-600 hover:bg-sky-500 text-xs font-bold uppercase text-white cursor-pointer">Append End</button>
-        </div>
+        ${
+          showApply
+            ? `<div class="mt-2.5 pt-2 border-t border-stone-800 grid grid-cols-2 gap-1.5">
+                <button type="button" data-proc-mode="prepend" class="px-2 py-1 rounded bg-stone-800 hover:bg-stone-700 text-xs font-bold uppercase text-stone-200 cursor-pointer">Insert Start</button>
+                <button type="button" data-proc-mode="append" class="px-2 py-1 rounded bg-sky-600 hover:bg-sky-500 text-xs font-bold uppercase text-white cursor-pointer">Append End</button>
+              </div>`
+            : ''
+        }
+        ${
+          options.onToggleHideProcedure
+            ? `<div class="mt-1.5 pt-1.5 border-t border-stone-800">
+                <button type="button" data-proc-hide="1" class="w-full px-2 py-1 rounded bg-stone-800 hover:bg-stone-700 text-stone-300 border border-stone-700 text-[11px] font-semibold cursor-pointer">Hide from Map</button>
+              </div>`
+            : ''
+        }
+        ${
+          options.canManageProcedures
+            ? `<div class="mt-1.5 pt-1.5 border-t border-stone-800 flex items-center gap-1.5">
+                <button type="button" data-proc-edit="1" class="flex-1 px-2 py-1 rounded bg-amber-500/20 hover:bg-amber-500/30 text-amber-300 border border-amber-500/50 text-[11px] font-bold cursor-pointer">Edit Procedure</button>
+                <button type="button" data-proc-delete="1" class="px-2 py-1 rounded bg-rose-500/20 hover:bg-rose-500/30 text-rose-300 border border-rose-500/50 text-[11px] font-bold cursor-pointer">Delete</button>
+              </div>`
+            : ''
+        }
       </div>`;
 
       const bindApplyHandlers = (layer: L.Layer) => {
@@ -987,6 +1041,27 @@ export function renderAirbaseProceduresLayer(
               onApplyProcedure(proc, mode || 'auto');
             };
           });
+          const hideBtn = el.querySelector('[data-proc-hide]') as HTMLButtonElement | null;
+          if (hideBtn && options.onToggleHideProcedure) {
+            hideBtn.onclick = () => {
+              (layer as any).closePopup?.();
+              options.onToggleHideProcedure?.(proc);
+            };
+          }
+          const editBtn = el.querySelector('[data-proc-edit]') as HTMLButtonElement | null;
+          if (editBtn && options.onEditProcedure) {
+            editBtn.onclick = () => {
+              (layer as any).closePopup?.();
+              options.onEditProcedure?.(proc);
+            };
+          }
+          const delBtn = el.querySelector('[data-proc-delete]') as HTMLButtonElement | null;
+          if (delBtn && options.onDeleteProcedure) {
+            delBtn.onclick = () => {
+              (layer as any).closePopup?.();
+              options.onDeleteProcedure?.(proc);
+            };
+          }
         });
       };
 

@@ -48,6 +48,7 @@ import { StatisticsCentreView } from './views/StatisticsCentreView';
 import { ReplaysView } from './views/ReplaysView';
 import { HeroGalleryManageView } from './views/HeroGalleryManageView';
 import { ServersView } from './views/ServersView';
+import { AirbaseOperationsView } from './views/AirbaseOperationsView';
 
 const TAB_SECTION_MAP: Partial<Record<NavigationTab, CompanionSectionKey>> = {
   news: 'news',
@@ -63,6 +64,7 @@ const TAB_SECTION_MAP: Partial<Record<NavigationTab, CompanionSectionKey>> = {
   elections: 'elections',
   campaigns: 'campaigns',
   atc: 'atc',
+  airbase_operations: 'airbase_operations',
   library: 'assets',
   liveries: 'assets',
   mods: 'assets',
@@ -94,7 +96,8 @@ const MainShell: React.FC = () => {
   const isFullHeightMapView =
     !isTabRestricted &&
     ((activeTab === 'campaigns' && activeCampaignSubTab === 'map') ||
-      (activeTab === 'training_maps' && trainingMapsList.length > 0));
+      (activeTab === 'training_maps' && trainingMapsList.length > 0) ||
+      activeTab === 'airbase_operations');
 
   useEffect(() => {
     if (!isDesktop && (activeTab === 'library' || activeTab === 'liveries' || activeTab === 'mods')) {
@@ -273,6 +276,7 @@ const MainShell: React.FC = () => {
               {activeTab === 'evaluation_reports' && <EvaluationReportsView />}
               {activeTab === 'campaigns' && <CampaignsView />}
               {activeTab === 'atc' && <AtcView />}
+              {activeTab === 'airbase_operations' && <AirbaseOperationsView />}
               {(activeTab === 'library' || activeTab === 'liveries' || activeTab === 'mods') &&
                 (isDesktop ? <AssetManagerView searchQuery={searchQuery} /> : <HomeView />)}
               {activeTab === 'hero_images' && <HeroGalleryManageView />}
