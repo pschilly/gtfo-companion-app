@@ -90,7 +90,7 @@ interface CampaignMapLayerControlsProps {
 /**
  * Replicates `partials/map-canvas.blade.php` top-right controls:
  * 1) Sorties 2-Column Master-Detail Popover (`w-[560px]`)
- * 2) Tiles Popover (`DCS Tiles v2`, `DCS Terrain Map`, `Carto Dark`, `Carto Voyager`)
+ * 2) Tiles Popover (`DCS Tiles v2`, `DCS Terrain Map`, `Carto Dark`, `Carto Voyager`, `Esri NatGeo World Map`, `OpenTopoMap`)
  * 3) Categorized Layers Accordion Popover (`Airbases`, `Airfield Procedures`, `Terrain`, `Mission`, `Areas of Operations`, `Logistics`)
  */
 export const CampaignMapLayerControls: React.FC<CampaignMapLayerControlsProps> = ({
@@ -368,7 +368,7 @@ export const CampaignMapLayerControls: React.FC<CampaignMapLayerControlsProps> =
         </button>
 
         {openMenu === 'tiles' && (
-          <div className="w-56 bg-stone-900/95 border border-stone-700/80 rounded-xl shadow-2xl backdrop-blur-md p-2 space-y-1 z-[1200] absolute right-0 top-full mt-2">
+          <div className="w-60 bg-stone-900/95 border border-stone-700/80 rounded-xl shadow-2xl backdrop-blur-md p-2 space-y-1 z-[1200] absolute right-0 top-full mt-2">
             <p className="text-[11px] font-bold uppercase tracking-wider text-stone-400 px-2 py-1 border-b border-stone-800 flex items-center justify-between">
               <span>Base Maps</span>
               <GlobeHemisphereWest className="w-3.5 h-3.5 text-stone-500" />
@@ -388,7 +388,7 @@ export const CampaignMapLayerControls: React.FC<CampaignMapLayerControlsProps> =
                       : 'hover:bg-stone-800 text-stone-300'
                   }`}
                 >
-                  <span className="flex items-center gap-2">
+                  <span className="flex items-center gap-2 whitespace-nowrap">
                     <GlobeHemisphereWest
                       className={`w-4 h-4 ${
                         activeTileName === name ? 'text-amber-400' : 'text-stone-400'

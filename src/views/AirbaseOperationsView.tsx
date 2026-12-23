@@ -143,7 +143,12 @@ export const AirbaseOperationsView: React.FC = () => {
   const [isPickingConverter, setIsPickingConverter] = useState(false);
 
   // Map chrome state
-  const [tileNames, setTileNames] = useState<string[]>(['Carto Dark', 'Carto Voyager']);
+  const [tileNames, setTileNames] = useState<string[]>([
+    'Carto Dark',
+    'Carto Voyager',
+    'Esri NatGeo World Map',
+    'OpenTopoMap',
+  ]);
   const [activeTileName, setActiveTileName] = useState<string>('Carto Dark');
   const [openMenu, setOpenMenu] = useState<'none' | 'theatre' | 'tiles' | 'layers'>('none');
   const [layers, setLayers] = useState<AirbaseOpsLayerStates>(DEFAULT_LAYERS);
@@ -1396,7 +1401,7 @@ export const AirbaseOperationsView: React.FC = () => {
                 <CaretDown className="w-3 h-3 text-stone-400" />
               </button>
               {openMenu === 'tiles' && (
-                <div className="absolute right-0 top-full mt-1.5 w-52 rounded-xl border border-stone-700 bg-stone-950/95 backdrop-blur-md shadow-2xl p-1.5 space-y-1">
+                <div className="absolute right-0 top-full mt-1.5 w-56 rounded-xl border border-stone-700 bg-stone-950/95 backdrop-blur-md shadow-2xl p-1.5 space-y-1">
                   {tileNames.map((name) => (
                     <button
                       key={name}

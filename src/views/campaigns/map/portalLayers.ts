@@ -104,7 +104,7 @@ export function resolveIsrVariants(req: CampaignMapIsrRequest): Array<{ url: str
 }
 
 /* ============================================================================
- * 1. DCS Tile Layers (`DCS Tiles v2`, `DCS Terrain Map`, `Carto Dark`, `Carto Voyager`)
+ * 1. DCS Tile Layers (`DCS Tiles v2`, `DCS Terrain Map`, `Carto Dark`, `Carto Voyager`, `Esri NatGeo World Map`, `OpenTopoMap`)
  * ========================================================================== */
 const DCS_TERRAIN_SLUGS: Record<string, string> = {
   Syria: 'alt-syria',
@@ -203,6 +203,28 @@ export function createDcsTileLayers(
     }
   );
 
+  const esriNatGeoLayer = L.tileLayer(
+    'https://server.arcgisonline.com/ArcGIS/rest/services/NatGeo_World_Map/MapServer/tile/{z}/{y}/{x}',
+    {
+      minZoom: 3,
+      maxZoom: 18,
+      maxNativeZoom: 16,
+      attribution:
+        'Tiles &copy; Esri &mdash; National Geographic, Esri, DeLorme, NAVTEQ, UNEP-WCMC, USGS, NASA, ESA, METI, NRCAN, GEBCO, NOAA, iPC',
+      crossOrigin: 'anonymous',
+    }
+  );
+
+  const openTopoMapLayer = L.tileLayer('https://{s}.tile.opentopomap.org/{z}/{x}/{y}.png', {
+    minZoom: 3,
+    maxZoom: 18,
+    maxNativeZoom: 17,
+    subdomains: 'abc',
+    attribution:
+      'Map data: &copy; OpenStreetMap contributors, SRTM | Map style: &copy; OpenTopoMap (CC-BY-SA)',
+    crossOrigin: 'anonymous',
+  });
+
   let tileBounds: L.LatLngBounds | undefined;
   if (Array.isArray(boundsJson) && boundsJson.length > 0) {
     try {
@@ -224,6 +246,8 @@ export function createDcsTileLayers(
   const layers: Record<string, L.Layer> = {
     'Carto Dark': cartoDarkLayer,
     'Carto Voyager': cartoVoyagerLayer,
+    'Esri NatGeo World Map': esriNatGeoLayer,
+    OpenTopoMap: openTopoMapLayer,
   };
 
   const dcsSlug = resolveDcsSlug(theatreName) || resolveDcsSlug(theatreDcsName);
@@ -272,6 +296,8 @@ export function createDcsTileLayers(
     ...(layers['DCS Terrain Map'] ? ['DCS Terrain Map'] : []),
     'Carto Dark',
     'Carto Voyager',
+    'Esri NatGeo World Map',
+    'OpenTopoMap',
   ];
 
   return { layers, names: orderedNames, defaultName };

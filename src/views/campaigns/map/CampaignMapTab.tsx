@@ -253,7 +253,12 @@ export const CampaignMapTab: React.FC<CampaignMapTabProps> = ({
   const [selectedSortieId, setSelectedSortieId] = useState<number | null>(null);
 
   // Tile & Layer controls
-  const [tileNames, setTileNames] = useState<string[]>(['Carto Dark', 'Carto Voyager']);
+  const [tileNames, setTileNames] = useState<string[]>([
+    'Carto Dark',
+    'Carto Voyager',
+    'Esri NatGeo World Map',
+    'OpenTopoMap',
+  ]);
   const [activeTileName, setActiveTileName] = useState<string>('Carto Dark');
   const [layerStates, setLayerStates] = useState<PortalLayerStates>(DEFAULT_PORTAL_LAYER_STATES);
   const [polygonGroupStates, setPolygonGroupStates] = useState<Record<string, boolean>>({});
