@@ -1,6 +1,8 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
+  AirplaneTilt,
   ArrowsClockwise,
+  Asterisk,
   Bomb,
   Check,
   Copy,
@@ -24,10 +26,13 @@ import {
 } from '../../../services/campaignMapService';
 import {
   CampaignMapAirbase,
+  CampaignMapAirframeCatalogItem,
+  CampaignMapWarehouseAirframe,
   CampaignMapWarehouseInventory,
   CampaignMapWarehouseItem,
 } from '../../../types';
 import { FloatingToolWindow } from './FloatingToolWindow';
+import { PaginationBar } from '../../../components/PaginationBar';
 import { SearchableSelect } from '../../../components/SearchableSelect';
 
 interface AirbaseWarehouseDrawerProps {
@@ -41,11 +46,14 @@ interface AirbaseWarehouseDrawerProps {
   airbases: CampaignMapAirbase[];
   onSelectAirbase: (airbase: CampaignMapAirbase) => void;
   warehouseCatalog?: Array<{ id: number; name: string; dcs_entity?: string | null }>;
+  airframesCatalog?: CampaignMapAirframeCatalogItem[];
   canManageWarehouse?: boolean;
   discordId?: string | null;
   token?: string | null;
 }
 
+type WarehousePrimaryTab = 'airframes' | 'munitions';
+type AirframeFilterKey = 'all' | 'unassigned' | `sq:${number}`;
 type CategoryFilterKey = 'all' | 'missiles' | 'bombs' | 'nurs' | 'containers' | 'droptanks';
 type SortMode = 'name_asc' | 'qty_desc' | 'qty_asc';
 
@@ -118,6 +126,41 @@ function deriveItemsFromRawWeapons(
   return derived;
 }
 
+function deriveAirframesFromRawAircraft(
+  aircraft: Record<string, number> | Array<any> | undefined,
+  airframesCatalogMap: Map<string, CampaignMapAirframeCatalogItem>
+): CampaignMapWarehouseAirframe[] {
+  if (!aircraft || Array.isArray(aircraft) || typeof aircraft !== 'object') {
+    return [];
+  }
+
+  const derived: CampaignMapWarehouseAirframe[] = [];
+  for (const [key, rawQty] of Object.entries(aircraft)) {
+    const qty = Number(rawQty);
+    if (!Number.isFinite(qty) || qty <= 0) continue;
+
+    const known = airframesCatalogMap.get(key);
+    derived.push({
+      dcs_entity: key,
+      name: known?.name || key,
+      abbreviation: known?.abbreviation || null,
+      squadron_id: known?.squadron_id ?? null,
+      squadron_name: known?.squadron_name ?? null,
+      squadron_abbreviation: known?.squadron_abbreviation ?? null,
+      squadron_sort_order: known?.squadron_sort_order ?? null,
+      squadron_logo: known?.squadron_logo ?? null,
+      is_known: Boolean(known),
+      quantity: Math.floor(qty),
+    });
+  }
+
+  derived.sort((a, b) =>
+    a.name.localeCompare(b.name, undefined, { numeric: true, sensitivity: 'base' })
+  );
+
+  return derived;
+}
+
 export const AirbaseWarehouseDrawer: React.FC<AirbaseWarehouseDrawerProps> = ({
   isOpen,
   onClose,
@@ -129,6 +172,7 @@ export const AirbaseWarehouseDrawer: React.FC<AirbaseWarehouseDrawerProps> = ({
   airbases,
   onSelectAirbase,
   warehouseCatalog,
+  airframesCatalog,
   canManageWarehouse = false,
   discordId,
   token,
@@ -136,6 +180,8 @@ export const AirbaseWarehouseDrawer: React.FC<AirbaseWarehouseDrawerProps> = ({
   const [report, setReport] = useState<CampaignMapWarehouseInventory | null>(null);
   const [isLoading, setIsLoading] = useState(false);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
+  const [activeTab, setActiveTab] = useState<WarehousePrimaryTab>('airframes');
+  const [airframeFilter, setAirframeFilter] = useState<AirframeFilterKey>('all');
   const [categoryFilter, setCategoryFilter] = useState<CategoryFilterKey>('all');
   const [searchQuery, setSearchQuery] = useState('');
   const [sortMode, setSortMode] = useState<SortMode>('name_asc');
@@ -145,9 +191,13 @@ export const AirbaseWarehouseDrawer: React.FC<AirbaseWarehouseDrawerProps> = ({
   const [isSavingItem, setIsSavingItem] = useState(false);
   const [showAddForm, setShowAddForm] = useState(false);
   const [addEntity, setAddEntity] = useState('');
-  const [addQty, setAddQty] = useState('10');
+  const [addQty, setAddQty] = useState('1');
   const [manageNotice, setManageNotice] = useState<string | null>(null);
+  const [currentPage, setCurrentPage] = useState(1);
+  const [pageSize, setPageSize] = useState<number>(10);
+  const [failedLogos, setFailedLogos] = useState<Record<string, boolean>>({});
   const copyTimerRef = useRef<number | null>(null);
+  const listScrollRef = useRef<HTMLDivElement | null>(null);
 
   useEffect(() => {
     return () => {
@@ -191,9 +241,25 @@ export const AirbaseWarehouseDrawer: React.FC<AirbaseWarehouseDrawerProps> = ({
     [apiBaseUrl, campaignIdOrSlug, airbase?.name, discordId, token]
   );
 
-  const handleSaveItemQuantity = async (dcsEntity: string, quantity: number) => {
+  const handleSelectMainTab = useCallback((nextTab: WarehousePrimaryTab) => {
+    setActiveTab(nextTab);
+    setEditingEntity(null);
+    setShowAddForm(false);
+    setAddEntity('');
+    setAddQty(nextTab === 'airframes' ? '1' : '10');
+    setSearchQuery('');
+    setManageNotice(null);
+  }, []);
+
+  const handleSaveItemQuantity = async (
+    dcsEntity: string,
+    quantity: number,
+    displayName?: string
+  ) => {
     if (!airbase?.name || !dcsEntity.trim()) return;
     const safeQty = Math.max(0, Math.floor(quantity));
+    const trimmedEntity = dcsEntity.trim();
+    const label = displayName || trimmedEntity;
     setIsSavingItem(true);
     setErrorMsg(null);
     setManageNotice(null);
@@ -202,8 +268,8 @@ export const AirbaseWarehouseDrawer: React.FC<AirbaseWarehouseDrawerProps> = ({
         apiBaseUrl,
         campaignIdOrSlug,
         {
-          airbase: airbase.name,
-          dcs_entity: dcsEntity.trim(),
+          airbase: report?.airbase || airbase.name,
+          dcs_entity: trimmedEntity,
           quantity: safeQty,
         },
         { discordId, token }
@@ -214,8 +280,8 @@ export const AirbaseWarehouseDrawer: React.FC<AirbaseWarehouseDrawerProps> = ({
       setAddEntity('');
       setManageNotice(
         safeQty === 0
-          ? `Removed ${dcsEntity.trim()} (set to 0).`
-          : `Updated ${dcsEntity.trim()} to ${safeQty.toLocaleString()}.`
+          ? `Removed ${label} (set to 0).`
+          : `Updated ${label} to ${safeQty.toLocaleString()}.`
       );
     } catch (err: unknown) {
       setErrorMsg(err instanceof Error ? err.message : 'Unable to update warehouse quantity.');
@@ -230,11 +296,19 @@ export const AirbaseWarehouseDrawer: React.FC<AirbaseWarehouseDrawerProps> = ({
     setReport(null);
     setErrorMsg(null);
     setCopiedSummary(false);
+    setEditingEntity(null);
+    setShowAddForm(false);
+    setAddEntity('');
+    setManageNotice(null);
     void loadWarehouse(false, signal);
     return () => {
       signal.cancelled = true;
     };
   }, [isOpen, airbase?.name, loadWarehouse]);
+
+  useEffect(() => {
+    setCurrentPage(1);
+  }, [airbase?.name, activeTab, airframeFilter, categoryFilter, searchQuery, sortMode, pageSize]);
 
   const sortedAirbases = useMemo(
     () => [...airbases].sort((a, b) => a.name.localeCompare(b.name)),
@@ -250,6 +324,210 @@ export const AirbaseWarehouseDrawer: React.FC<AirbaseWarehouseDrawerProps> = ({
     });
     return map;
   }, [warehouseCatalog]);
+
+  const airframesCatalogMap = useMemo(() => {
+    const map = new Map<string, CampaignMapAirframeCatalogItem>();
+    (airframesCatalog || []).forEach((af) => {
+      if (af.dcs_entity && !map.has(af.dcs_entity)) {
+        map.set(af.dcs_entity, af);
+      }
+    });
+    return map;
+  }, [airframesCatalog]);
+
+  const airframeSelectOptions = useMemo(() => {
+    const seen = new Set<string>();
+    const options: Array<{
+      value: string;
+      label: string;
+      sublabel?: string;
+      searchText?: string;
+    }> = [];
+    (airframesCatalog || []).forEach((af) => {
+      const entity = (af.dcs_entity || '').trim();
+      if (!entity || seen.has(entity)) return;
+      seen.add(entity);
+      options.push({
+        value: entity,
+        label: af.name,
+        sublabel: af.squadron_name ? `${af.squadron_name} · ${entity}` : entity,
+        searchText: [
+          af.abbreviation,
+          af.squadron_name,
+          af.squadron_abbreviation,
+          entity,
+        ]
+          .filter(Boolean)
+          .join(' '),
+      });
+    });
+    options.sort((a, b) =>
+      a.label.localeCompare(b.label, undefined, { numeric: true, sensitivity: 'base' })
+    );
+    return options;
+  }, [airframesCatalog]);
+
+  const munitionSelectOptions = useMemo(() => {
+    const seen = new Set<string>();
+    const options: Array<{
+      value: string;
+      label: string;
+      sublabel?: string;
+    }> = [];
+    (warehouseCatalog || []).forEach((c) => {
+      const entity = (c.dcs_entity || '').trim();
+      if (!entity || seen.has(entity)) return;
+      seen.add(entity);
+      options.push({
+        value: entity,
+        label: c.name,
+        sublabel: entity,
+      });
+    });
+    options.sort((a, b) =>
+      a.label.localeCompare(b.label, undefined, { numeric: true, sensitivity: 'base' })
+    );
+    return options;
+  }, [warehouseCatalog]);
+
+  const allAirframes = useMemo<CampaignMapWarehouseAirframe[]>(() => {
+    if (!report) return [];
+    if (Array.isArray(report.airframes)) {
+      return report.airframes;
+    }
+    return deriveAirframesFromRawAircraft(report.aircraft, airframesCatalogMap);
+  }, [report, airframesCatalogMap]);
+
+  const airframeSubtabs = useMemo(() => {
+    const squadronMap = new Map<
+      number,
+      {
+        id: number;
+        label: string;
+        fullName: string;
+        sortOrder: number | null;
+        logoUrl: string | null;
+      }
+    >();
+
+    const register = (entry: {
+      squadron_id?: number | null;
+      squadron_name?: string | null;
+      squadron_abbreviation?: string | null;
+      squadron_sort_order?: number | null;
+      squadron_logo?: string | null;
+    }) => {
+      const id = entry.squadron_id;
+      if (!id) return;
+      const existing = squadronMap.get(id);
+      const abbr = entry.squadron_abbreviation?.trim();
+      const fullName = entry.squadron_name?.trim();
+      const sortOrder =
+        typeof entry.squadron_sort_order === 'number'
+          ? entry.squadron_sort_order
+          : existing?.sortOrder ?? null;
+      const logoUrl = entry.squadron_logo?.trim() || existing?.logoUrl || null;
+      const label = abbr || fullName || existing?.label || `Squadron ${id}`;
+      squadronMap.set(id, {
+        id,
+        label,
+        fullName: fullName || existing?.fullName || label,
+        sortOrder,
+        logoUrl,
+      });
+    };
+
+    (airframesCatalog || []).forEach(register);
+    allAirframes.forEach(register);
+
+    const sortedSquadrons = Array.from(squadronMap.values()).sort((a, b) => {
+      const aOrder = a.sortOrder ?? Number.MAX_SAFE_INTEGER;
+      const bOrder = b.sortOrder ?? Number.MAX_SAFE_INTEGER;
+      if (aOrder !== bOrder) return aOrder - bOrder;
+      return a.label.localeCompare(b.label, undefined, {
+        numeric: true,
+        sensitivity: 'base',
+      });
+    });
+
+    return [
+      {
+        key: 'all' as AirframeFilterKey,
+        kind: 'all' as const,
+        label: 'All',
+        title: 'All airframes',
+        logoUrl: null as string | null,
+      },
+      ...sortedSquadrons.map((sq) => ({
+        key: `sq:${sq.id}` as AirframeFilterKey,
+        kind: 'squadron' as const,
+        label: sq.label,
+        title: sq.fullName,
+        logoUrl: sq.logoUrl,
+      })),
+      {
+        key: 'unassigned' as AirframeFilterKey,
+        kind: 'unassigned' as const,
+        label: 'Unassigned',
+        title: 'Unassigned Airframes',
+        logoUrl: null as string | null,
+      },
+    ];
+  }, [airframesCatalog, allAirframes]);
+
+  const airframeTabCounts = useMemo(() => {
+    const counts: Record<string, number> = {
+      all: allAirframes.length,
+      unassigned: 0,
+    };
+    allAirframes.forEach((af) => {
+      if (af.squadron_id) {
+        const key = `sq:${af.squadron_id}`;
+        counts[key] = (counts[key] || 0) + 1;
+      } else {
+        counts.unassigned += 1;
+      }
+    });
+    return counts;
+  }, [allAirframes]);
+
+  const filteredAirframes = useMemo(() => {
+    const q = searchQuery.trim().toLowerCase();
+    const list = allAirframes.filter((af) => {
+      if (airframeFilter === 'unassigned') {
+        if (af.squadron_id) return false;
+      } else if (airframeFilter.startsWith('sq:')) {
+        const targetSqId = Number(airframeFilter.slice(3));
+        if (af.squadron_id !== targetSqId) return false;
+      }
+      if (!q) return true;
+      return (
+        af.name.toLowerCase().includes(q) ||
+        af.dcs_entity.toLowerCase().includes(q) ||
+        (af.abbreviation || '').toLowerCase().includes(q) ||
+        (af.squadron_name || '').toLowerCase().includes(q) ||
+        (af.squadron_abbreviation || '').toLowerCase().includes(q)
+      );
+    });
+
+    const sorted = [...list];
+    if (sortMode === 'qty_desc') {
+      sorted.sort((a, b) => b.quantity - a.quantity || a.name.localeCompare(b.name));
+    } else if (sortMode === 'qty_asc') {
+      sorted.sort((a, b) => a.quantity - b.quantity || a.name.localeCompare(b.name));
+    } else {
+      sorted.sort((a, b) =>
+        a.name.localeCompare(b.name, undefined, { numeric: true, sensitivity: 'base' })
+      );
+    }
+
+    return sorted;
+  }, [allAirframes, airframeFilter, searchQuery, sortMode]);
+
+  const totalVisibleAirframeQty = useMemo(
+    () => filteredAirframes.reduce((sum, af) => sum + af.quantity, 0),
+    [filteredAirframes]
+  );
 
   const allItems = useMemo<CampaignMapWarehouseItem[]>(() => {
     if (!report) return [];
@@ -314,12 +592,29 @@ export const AirbaseWarehouseDrawer: React.FC<AirbaseWarehouseDrawerProps> = ({
     [filteredItems]
   );
 
+  const isActiveTabUnlimited =
+    activeTab === 'airframes'
+      ? Boolean(report?.is_aircraft_unlimited)
+      : Boolean(report?.is_unlimited);
+
   const handleCopySummary = useCallback(() => {
     if (!report || !airbase) return;
     const abLabel = `${airbase.name}${airbase.icao ? ` (${airbase.icao})` : ''}`;
-    const lines: string[] = [`${abLabel} Warehouse`];
+    const lines: string[] = [
+      `${abLabel} Warehouse — ${activeTab === 'airframes' ? 'Airframes' : 'Munitions'}`,
+    ];
 
-    if (report.is_unlimited) {
+    if (activeTab === 'airframes') {
+      if (report.is_aircraft_unlimited) {
+        lines.push('Status: Unlimited Aircraft Stock');
+      } else if (filteredAirframes.length === 0) {
+        lines.push('No matching airframes in stock.');
+      } else {
+        filteredAirframes.forEach((af) => {
+          lines.push(`- ${af.name}: ${af.quantity}`);
+        });
+      }
+    } else if (report.is_unlimited) {
       lines.push('Status: Unlimited Weapon Stock');
     } else if (filteredItems.length === 0) {
       lines.push('No matching munitions in stock.');
@@ -341,7 +636,25 @@ export const AirbaseWarehouseDrawer: React.FC<AirbaseWarehouseDrawerProps> = ({
         }, 1800);
       })
       .catch(() => {});
-  }, [report, airbase, filteredItems]);
+  }, [report, airbase, activeTab, filteredAirframes, filteredItems]);
+
+  const visibleCount =
+    activeTab === 'airframes' ? filteredAirframes.length : filteredItems.length;
+  const visibleTotalQty =
+    activeTab === 'airframes' ? totalVisibleAirframeQty : totalVisibleQty;
+  const totalPages = Math.max(1, Math.ceil(visibleCount / pageSize));
+  const safePage = Math.min(Math.max(1, currentPage), totalPages);
+
+  const paginatedAirframes = useMemo(
+    () =>
+      filteredAirframes.slice((safePage - 1) * pageSize, safePage * pageSize),
+    [filteredAirframes, safePage, pageSize]
+  );
+
+  const paginatedItems = useMemo(
+    () => filteredItems.slice((safePage - 1) * pageSize, safePage * pageSize),
+    [filteredItems, safePage, pageSize]
+  );
 
   if (!isOpen) return null;
 
@@ -364,7 +677,7 @@ export const AirbaseWarehouseDrawer: React.FC<AirbaseWarehouseDrawerProps> = ({
         </span>
       );
     }
-    if (report.is_unlimited) {
+    if (isActiveTabUnlimited) {
       return (
         <span className="px-2.5 py-1 rounded-lg border text-[11px] font-mono shrink-0 bg-sky-500/15 border-sky-500/35 text-sky-300">
           Unlimited
@@ -380,7 +693,10 @@ export const AirbaseWarehouseDrawer: React.FC<AirbaseWarehouseDrawerProps> = ({
 
   const subtitle = report?.server
     ? `Server: ${report.server}`
-    : 'Airbase Munitions & Stores';
+    : 'Airbase Airframes & Munitions';
+
+  const activeAddOptions =
+    activeTab === 'airframes' ? airframeSelectOptions : munitionSelectOptions;
 
   return (
     <FloatingToolWindow
@@ -440,77 +756,208 @@ export const AirbaseWarehouseDrawer: React.FC<AirbaseWarehouseDrawerProps> = ({
         </div>
       )}
 
-      {/* Category Filter Tabs & Search/Sort Bar (shown when inventory is available) */}
+      {/* Primary Two-Tab Bar + Contextual Sub-Tabs & Search/Sort Bar */}
       {!isLoading && !errorMsg && isAvailable && (
-        <div className="shrink-0 px-4 py-2.5 bg-stone-950/40 border-b border-stone-800/80 space-y-2.5">
-          <div className="flex flex-wrap items-center gap-1.5">
-            {CATEGORY_TABS.map((tab) => {
-              const isActive = categoryFilter === tab.key;
-              const count = categoryCounts[tab.key] ?? 0;
-              return (
-                <button
-                  key={tab.key}
-                  type="button"
-                  onClick={() => setCategoryFilter(tab.key)}
-                  className={`px-2.5 py-1 rounded-lg text-xs font-semibold flex items-center gap-1.5 border transition-colors cursor-pointer ${
-                    isActive
-                      ? 'bg-amber-500 text-stone-950 border-amber-400'
-                      : 'bg-stone-900/90 hover:bg-stone-800 text-stone-300 border-stone-800'
-                  }`}
-                >
-                  <span>{tab.label}</span>
-                  <span
-                    className={`px-1.5 py-0.2 rounded text-[10px] font-mono tabular-nums ${
-                      isActive
-                        ? 'bg-stone-950/20 text-stone-950'
-                        : 'bg-stone-950 text-stone-400'
-                    }`}
-                  >
-                    {count}
-                  </span>
-                </button>
-              );
-            })}
+        <div className="shrink-0 bg-stone-950/40 border-b border-stone-800/80">
+          {/* Top-level Tabs: AIRFRAMES | MUNITIONS */}
+          <div className="grid grid-cols-2 gap-1.5 px-4 pt-2.5 pb-2 border-b border-stone-800/60">
+            <button
+              type="button"
+              onClick={() => handleSelectMainTab('airframes')}
+              className={`px-3 py-1.5 rounded-lg text-xs font-bold tracking-wider uppercase flex items-center justify-center gap-2 border transition-colors cursor-pointer ${
+                activeTab === 'airframes'
+                  ? 'bg-amber-500 text-stone-950 border-amber-400'
+                  : 'bg-stone-900/90 hover:bg-stone-800 text-stone-300 border-stone-800'
+              }`}
+            >
+              <AirplaneTilt className="w-3.5 h-3.5" weight="duotone" />
+              <span>AIRFRAMES</span>
+              <span
+                className={`px-1.5 py-0.2 rounded text-[10px] font-mono tabular-nums ${
+                  activeTab === 'airframes'
+                    ? 'bg-stone-950/20 text-stone-950'
+                    : 'bg-stone-950 text-stone-400'
+                }`}
+              >
+                {allAirframes.length}
+              </span>
+            </button>
+
+            <button
+              type="button"
+              onClick={() => handleSelectMainTab('munitions')}
+              className={`px-3 py-1.5 rounded-lg text-xs font-bold tracking-wider uppercase flex items-center justify-center gap-2 border transition-colors cursor-pointer ${
+                activeTab === 'munitions'
+                  ? 'bg-amber-500 text-stone-950 border-amber-400'
+                  : 'bg-stone-900/90 hover:bg-stone-800 text-stone-300 border-stone-800'
+              }`}
+            >
+              <Package className="w-3.5 h-3.5" weight="duotone" />
+              <span>MUNITIONS</span>
+              <span
+                className={`px-1.5 py-0.2 rounded text-[10px] font-mono tabular-nums ${
+                  activeTab === 'munitions'
+                    ? 'bg-stone-950/20 text-stone-950'
+                    : 'bg-stone-950 text-stone-400'
+                }`}
+              >
+                {allItems.length}
+              </span>
+            </button>
           </div>
 
-          <div className="flex items-center gap-2">
-            <div className="relative flex-1">
-              <MagnifyingGlass className="w-3.5 h-3.5 text-stone-500 absolute left-2.5 top-1/2 -translate-y-1/2 pointer-events-none" />
-              <input
-                type="text"
-                value={searchQuery}
-                onChange={(e) => setSearchQuery(e.target.value)}
-                placeholder="Search munitions or DCS entity..."
-                className="w-full pl-8 pr-7 py-1.5 rounded-lg bg-stone-900 border border-stone-800 text-xs text-stone-100 placeholder:text-stone-500 focus:outline-none focus:border-amber-500/60"
-              />
-              {searchQuery && (
-                <button
-                  type="button"
-                  onClick={() => setSearchQuery('')}
-                  aria-label="Clear warehouse search"
-                  className="absolute right-2 top-1/2 -translate-y-1/2 text-stone-500 hover:text-stone-300 cursor-pointer"
-                >
-                  <X className="w-3.5 h-3.5" />
-                </button>
-              )}
+          <div className="px-4 py-2.5 space-y-2.5">
+            {/* Sub-Tabs */}
+            <div className="flex flex-wrap items-center gap-1.5">
+              {activeTab === 'airframes'
+                ? airframeSubtabs.map((tab) => {
+                    const isActive = airframeFilter === tab.key;
+                    const count = airframeTabCounts[tab.key] ?? 0;
+                    const showPatch =
+                      tab.kind === 'squadron' &&
+                      Boolean(tab.logoUrl) &&
+                      !failedLogos[tab.logoUrl!];
+                    return (
+                      <button
+                        key={tab.key}
+                        type="button"
+                        title={tab.title}
+                        aria-label={tab.title}
+                        onClick={() => setAirframeFilter(tab.key)}
+                        className={`px-2 py-1 rounded-lg text-xs font-semibold flex items-center gap-1.5 border transition-colors cursor-pointer ${
+                          isActive
+                            ? 'bg-amber-500 text-stone-950 border-amber-400'
+                            : 'bg-stone-900/90 hover:bg-stone-800 text-stone-300 border-stone-800'
+                        }`}
+                      >
+                        {tab.kind === 'squadron' ? (
+                          showPatch ? (
+                            <img
+                              src={tab.logoUrl!}
+                              alt={tab.title}
+                              onError={() =>
+                                setFailedLogos((prev) => ({
+                                  ...prev,
+                                  [tab.logoUrl!]: true,
+                                }))
+                              }
+                              className="w-6 h-6 object-contain rounded-sm"
+                            />
+                          ) : (
+                            <span>{tab.label}</span>
+                          )
+                        ) : tab.kind === 'unassigned' ? (
+                          <span
+                            className={`w-6 h-6 rounded-full border border-dashed flex items-center justify-center ${
+                              isActive
+                                ? 'border-stone-950/60 bg-stone-950/15 text-stone-950'
+                                : 'border-stone-600 bg-stone-950 text-stone-300'
+                            }`}
+                          >
+                            <Asterisk className="w-3.5 h-3.5" weight="bold" />
+                          </span>
+                        ) : (
+                          <span>{tab.label}</span>
+                        )}
+                        <span
+                          className={`px-1.5 py-0.2 rounded text-[10px] font-mono tabular-nums ${
+                            isActive
+                              ? 'bg-stone-950/20 text-stone-950'
+                              : 'bg-stone-950 text-stone-400'
+                          }`}
+                        >
+                          {count}
+                        </span>
+                      </button>
+                    );
+                  })
+                : CATEGORY_TABS.map((tab) => {
+                    const isActive = categoryFilter === tab.key;
+                    const count = categoryCounts[tab.key] ?? 0;
+                    return (
+                      <button
+                        key={tab.key}
+                        type="button"
+                        onClick={() => setCategoryFilter(tab.key)}
+                        className={`px-2.5 py-1 rounded-lg text-xs font-semibold flex items-center gap-1.5 border transition-colors cursor-pointer ${
+                          isActive
+                            ? 'bg-amber-500 text-stone-950 border-amber-400'
+                            : 'bg-stone-900/90 hover:bg-stone-800 text-stone-300 border-stone-800'
+                        }`}
+                      >
+                        <span>{tab.label}</span>
+                        <span
+                          className={`px-1.5 py-0.2 rounded text-[10px] font-mono tabular-nums ${
+                            isActive
+                              ? 'bg-stone-950/20 text-stone-950'
+                              : 'bg-stone-950 text-stone-400'
+                          }`}
+                        >
+                          {count}
+                        </span>
+                      </button>
+                    );
+                  })}
             </div>
 
-            <select
-              value={sortMode}
-              onChange={(e) => setSortMode(e.target.value as SortMode)}
-              aria-label="Sort warehouse items"
-              className="px-2.5 py-1.5 rounded-lg bg-stone-900 border border-stone-800 text-xs text-stone-200 focus:outline-none focus:border-amber-500/60"
-            >
-              <option value="name_asc">Name A–Z</option>
-              <option value="qty_desc">Qty: High → Low</option>
-              <option value="qty_asc">Qty: Low → High</option>
-            </select>
+            {/* Search & Sort */}
+            <div className="flex items-center gap-2">
+              <div className="relative flex-1">
+                <MagnifyingGlass className="w-3.5 h-3.5 text-stone-500 absolute left-2.5 top-1/2 -translate-y-1/2 pointer-events-none" />
+                <input
+                  type="text"
+                  value={searchQuery}
+                  onChange={(e) => setSearchQuery(e.target.value)}
+                  placeholder={
+                    activeTab === 'airframes'
+                      ? 'Search airframes, squadron, or DCS entity...'
+                      : 'Search munitions or DCS entity...'
+                  }
+                  className="w-full pl-8 pr-7 py-1.5 rounded-lg bg-stone-900 border border-stone-800 text-xs text-stone-100 placeholder:text-stone-500 focus:outline-none focus:border-amber-500/60"
+                />
+                {searchQuery && (
+                  <button
+                    type="button"
+                    onClick={() => setSearchQuery('')}
+                    aria-label="Clear warehouse search"
+                    className="absolute right-2 top-1/2 -translate-y-1/2 text-stone-500 hover:text-stone-300 cursor-pointer"
+                  >
+                    <X className="w-3.5 h-3.5" />
+                  </button>
+                )}
+              </div>
+
+              <select
+                value={sortMode}
+                onChange={(e) => setSortMode(e.target.value as SortMode)}
+                aria-label="Sort warehouse items"
+                className="px-2.5 py-1.5 rounded-lg bg-stone-900 border border-stone-800 text-xs text-stone-200 focus:outline-none focus:border-amber-500/60"
+              >
+                <option value="name_asc">Name A–Z</option>
+                <option value="qty_desc">Qty: High → Low</option>
+                <option value="qty_asc">Qty: Low → High</option>
+              </select>
+
+              <select
+                value={pageSize}
+                onChange={(e) => setPageSize(Number(e.target.value))}
+                aria-label="Items per page"
+                className="px-2.5 py-1.5 rounded-lg bg-stone-900 border border-stone-800 text-xs text-stone-200 focus:outline-none focus:border-amber-500/60"
+              >
+                <option value={10}>10 / page</option>
+                <option value={25}>25 / page</option>
+                <option value={50}>50 / page</option>
+              </select>
+            </div>
           </div>
         </div>
       )}
 
       {/* Scrollable Main Content Body */}
-      <div className="flex-1 min-h-0 overflow-y-auto p-4 space-y-3">
+      <div
+        ref={listScrollRef}
+        className="flex-1 min-h-0 overflow-y-auto p-4 space-y-3"
+      >
         {/* Loading State */}
         {isLoading && (
           <div className="p-8 rounded-xl bg-stone-900/70 border border-stone-800 flex flex-col items-center justify-center gap-2.5 text-xs text-stone-300">
@@ -580,7 +1027,19 @@ export const AirbaseWarehouseDrawer: React.FC<AirbaseWarehouseDrawerProps> = ({
         {/* Available Inventory */}
         {!isLoading && !errorMsg && report && isAvailable && (
           <>
-            {report.is_unlimited && (
+            {activeTab === 'airframes' && report.is_aircraft_unlimited && (
+              <div className="p-3.5 rounded-xl bg-sky-950/40 border border-sky-500/35 flex items-start gap-2.5 text-xs text-sky-200">
+                <InfinityIcon className="w-5 h-5 text-sky-400 shrink-0 mt-0.5" weight="bold" />
+                <div>
+                  <div className="font-bold text-sky-200">Unlimited Airframes</div>
+                  <div className="text-sky-300/80 mt-0.5">
+                    This airbase is configured with unlimited aircraft stock on the server.
+                  </div>
+                </div>
+              </div>
+            )}
+
+            {activeTab === 'munitions' && report.is_unlimited && (
               <div className="p-3.5 rounded-xl bg-sky-950/40 border border-sky-500/35 flex items-start gap-2.5 text-xs text-sky-200">
                 <InfinityIcon className="w-5 h-5 text-sky-400 shrink-0 mt-0.5" weight="bold" />
                 <div>
@@ -600,11 +1059,21 @@ export const AirbaseWarehouseDrawer: React.FC<AirbaseWarehouseDrawerProps> = ({
                   </span>
                   <button
                     type="button"
-                    onClick={() => setShowAddForm((v) => !v)}
+                    onClick={() => {
+                      setShowAddForm((v) => !v);
+                      setAddEntity('');
+                      setAddQty(activeTab === 'airframes' ? '1' : '10');
+                    }}
                     className="px-2.5 py-1 rounded-lg bg-amber-500/20 hover:bg-amber-500/30 border border-amber-500/40 text-amber-200 text-[11px] font-semibold inline-flex items-center gap-1 cursor-pointer"
                   >
                     <Plus className="w-3 h-3" weight="bold" />
-                    <span>{showAddForm ? 'Cancel' : 'Add Munition'}</span>
+                    <span>
+                      {showAddForm
+                        ? 'Cancel'
+                        : activeTab === 'airframes'
+                          ? 'Add Airframe'
+                          : 'Add Munition'}
+                    </span>
                   </button>
                 </div>
 
@@ -620,15 +1089,17 @@ export const AirbaseWarehouseDrawer: React.FC<AirbaseWarehouseDrawerProps> = ({
                       className="flex-1 min-w-0"
                       value={addEntity}
                       onChange={setAddEntity}
-                      placeholder="Select munition from catalog..."
-                      searchPlaceholder="Search munition name or DCS entity..."
-                      options={(warehouseCatalog || [])
-                        .filter((c) => Boolean(c.dcs_entity))
-                        .map((c) => ({
-                          value: c.dcs_entity || '',
-                          label: c.name,
-                          sublabel: c.dcs_entity || undefined,
-                        }))}
+                      placeholder={
+                        activeTab === 'airframes'
+                          ? 'Select airframe from catalog...'
+                          : 'Select munition from catalog...'
+                      }
+                      searchPlaceholder={
+                        activeTab === 'airframes'
+                          ? 'Search airframe name, squadron, or DCS entity...'
+                          : 'Search munition name or DCS entity...'
+                      }
+                      options={activeAddOptions}
                     />
                     <input
                       type="number"
@@ -642,7 +1113,16 @@ export const AirbaseWarehouseDrawer: React.FC<AirbaseWarehouseDrawerProps> = ({
                     <button
                       type="button"
                       disabled={isSavingItem || !addEntity}
-                      onClick={() => void handleSaveItemQuantity(addEntity, Number(addQty) || 0)}
+                      onClick={() => {
+                        const selectedLabel = activeAddOptions.find(
+                          (opt) => opt.value === addEntity
+                        )?.label;
+                        void handleSaveItemQuantity(
+                          addEntity,
+                          Number(addQty) || 0,
+                          selectedLabel
+                        );
+                      }}
                       className="h-8 px-3 rounded-lg bg-amber-500 hover:bg-amber-400 text-stone-950 text-xs font-bold cursor-pointer disabled:opacity-50"
                     >
                       {isSavingItem ? 'Saving...' : 'Set'}
@@ -652,7 +1132,159 @@ export const AirbaseWarehouseDrawer: React.FC<AirbaseWarehouseDrawerProps> = ({
               </div>
             )}
 
-            {filteredItems.length === 0 ? (
+            {activeTab === 'airframes' ? (
+              filteredAirframes.length === 0 ? (
+                <div className="p-8 rounded-xl bg-stone-900/60 border border-stone-800 text-center space-y-1.5">
+                  <AirplaneTilt className="w-7 h-7 text-stone-500 mx-auto" />
+                  <div className="text-xs font-semibold text-stone-200">
+                    {allAirframes.length === 0
+                      ? report.is_aircraft_unlimited
+                        ? 'No tracked limited airframe entries'
+                        : 'No airframes currently in stock'
+                      : 'No airframes matched your filter'}
+                  </div>
+                  <div className="text-[11px] text-stone-400">
+                    {allAirframes.length === 0
+                      ? 'Airframes with quantity greater than 0 will appear here.'
+                      : 'Try clearing your search query or switching filter tabs.'}
+                  </div>
+                </div>
+              ) : (
+                <div className="space-y-2">
+                  {paginatedAirframes.map((af) => {
+                    const isLowStock = af.quantity <= 2;
+                    const squadronBadge =
+                      af.squadron_abbreviation || af.squadron_name || 'Unassigned';
+                    const iconColor = af.squadron_id ? 'text-sky-400' : 'text-stone-400';
+
+                    return (
+                      <div
+                        key={af.dcs_entity}
+                        className="px-3.5 py-2.5 rounded-xl bg-stone-900/75 border border-stone-800/90 hover:border-stone-700 transition-colors flex items-center justify-between gap-3"
+                      >
+                        <div className="flex items-center gap-3 min-w-0">
+                          <div className="w-8 h-8 rounded-lg bg-stone-950 border border-stone-800 flex items-center justify-center shrink-0">
+                            {af.squadron_logo && !failedLogos[af.squadron_logo] ? (
+                              <img
+                                src={af.squadron_logo}
+                                alt={af.squadron_name || 'Squadron patch'}
+                                onError={() =>
+                                  setFailedLogos((prev) => ({
+                                    ...prev,
+                                    [af.squadron_logo!]: true,
+                                  }))
+                                }
+                                className="w-6 h-6 object-contain"
+                              />
+                            ) : (
+                              <AirplaneTilt className={`w-4 h-4 ${iconColor}`} weight="duotone" />
+                            )}
+                          </div>
+                          <div className="min-w-0">
+                            <div className="flex items-center gap-2 min-w-0">
+                              <span className="text-xs font-semibold text-stone-100 truncate">
+                                {af.name}
+                              </span>
+                              <span
+                                title={af.squadron_name || undefined}
+                                className="px-1.5 py-0.2 rounded bg-stone-950 border border-stone-800 text-[10px] font-medium text-stone-400 shrink-0"
+                              >
+                                {squadronBadge}
+                              </span>
+                            </div>
+                            <div className="text-[11px] font-mono text-stone-500 truncate mt-0.5">
+                              {af.abbreviation && af.abbreviation !== af.name
+                                ? `${af.abbreviation} · ${af.dcs_entity}`
+                                : af.dcs_entity}
+                            </div>
+                          </div>
+                        </div>
+
+                        {canManageWarehouse && editingEntity === af.dcs_entity ? (
+                          <div className="flex items-center gap-1.5 shrink-0">
+                            <input
+                              type="number"
+                              min={0}
+                              max={1000000}
+                              value={editQty}
+                              onChange={(e) => setEditQty(e.target.value)}
+                              onKeyDown={(e) => {
+                                if (e.key === 'Enter') {
+                                  void handleSaveItemQuantity(
+                                    af.dcs_entity,
+                                    Number(editQty) || 0,
+                                    af.name
+                                  );
+                                } else if (e.key === 'Escape') {
+                                  setEditingEntity(null);
+                                }
+                              }}
+                              className="w-20 h-7 px-2 rounded-lg bg-stone-950 border border-amber-500/60 font-mono text-xs text-stone-100 focus:outline-none"
+                              autoFocus
+                            />
+                            <button
+                              type="button"
+                              disabled={isSavingItem}
+                              onClick={() =>
+                                void handleSaveItemQuantity(
+                                  af.dcs_entity,
+                                  Number(editQty) || 0,
+                                  af.name
+                                )
+                              }
+                              className="h-7 px-2 rounded-lg bg-amber-500 hover:bg-amber-400 text-stone-950 text-[11px] font-bold cursor-pointer disabled:opacity-50"
+                            >
+                              Save
+                            </button>
+                            <button
+                              type="button"
+                              onClick={() => setEditingEntity(null)}
+                              className="p-1 rounded-lg bg-stone-800 hover:bg-stone-700 text-stone-300 cursor-pointer"
+                              title="Cancel"
+                            >
+                              <X className="w-3.5 h-3.5" />
+                            </button>
+                          </div>
+                        ) : (
+                          <div className="flex items-center gap-1.5 shrink-0">
+                            <button
+                              type="button"
+                              disabled={!canManageWarehouse}
+                              onClick={() => {
+                                if (!canManageWarehouse) return;
+                                setEditingEntity(af.dcs_entity);
+                                setEditQty(String(af.quantity));
+                              }}
+                              title={canManageWarehouse ? 'Click to edit quantity' : undefined}
+                              className={`px-2.5 py-1 rounded-lg border font-mono font-bold text-xs tabular-nums shrink-0 ${
+                                isLowStock
+                                  ? 'bg-amber-500/15 border-amber-500/40 text-amber-300'
+                                  : 'bg-emerald-500/15 border-emerald-500/35 text-emerald-300'
+                              } ${canManageWarehouse ? 'cursor-pointer hover:border-amber-400' : 'cursor-default'}`}
+                            >
+                              {af.quantity.toLocaleString()}
+                            </button>
+                            {canManageWarehouse && (
+                              <button
+                                type="button"
+                                disabled={isSavingItem}
+                                onClick={() =>
+                                  void handleSaveItemQuantity(af.dcs_entity, 0, af.name)
+                                }
+                                title="Set quantity to 0 (remove)"
+                                className="p-1.5 rounded-lg bg-stone-950 hover:bg-rose-500/20 border border-stone-800 hover:border-rose-500/40 text-stone-500 hover:text-rose-300 cursor-pointer disabled:opacity-50"
+                              >
+                                <Trash className="w-3.5 h-3.5" />
+                              </button>
+                            )}
+                          </div>
+                        )}
+                      </div>
+                    );
+                  })}
+                </div>
+              )
+            ) : filteredItems.length === 0 ? (
               <div className="p-8 rounded-xl bg-stone-900/60 border border-stone-800 text-center space-y-1.5">
                 <Package className="w-7 h-7 text-stone-500 mx-auto" />
                 <div className="text-xs font-semibold text-stone-200">
@@ -670,7 +1302,7 @@ export const AirbaseWarehouseDrawer: React.FC<AirbaseWarehouseDrawerProps> = ({
               </div>
             ) : (
               <div className="space-y-2">
-                {filteredItems.map((item) => {
+                {paginatedItems.map((item) => {
                   const isLowStock = item.quantity <= 5;
                   return (
                     <div
@@ -706,7 +1338,11 @@ export const AirbaseWarehouseDrawer: React.FC<AirbaseWarehouseDrawerProps> = ({
                             onChange={(e) => setEditQty(e.target.value)}
                             onKeyDown={(e) => {
                               if (e.key === 'Enter') {
-                                void handleSaveItemQuantity(item.dcs_entity, Number(editQty) || 0);
+                                void handleSaveItemQuantity(
+                                  item.dcs_entity,
+                                  Number(editQty) || 0,
+                                  item.name
+                                );
                               } else if (e.key === 'Escape') {
                                 setEditingEntity(null);
                               }
@@ -717,7 +1353,13 @@ export const AirbaseWarehouseDrawer: React.FC<AirbaseWarehouseDrawerProps> = ({
                           <button
                             type="button"
                             disabled={isSavingItem}
-                            onClick={() => void handleSaveItemQuantity(item.dcs_entity, Number(editQty) || 0)}
+                            onClick={() =>
+                              void handleSaveItemQuantity(
+                                item.dcs_entity,
+                                Number(editQty) || 0,
+                                item.name
+                              )
+                            }
                             className="h-7 px-2 rounded-lg bg-amber-500 hover:bg-amber-400 text-stone-950 text-[11px] font-bold cursor-pointer disabled:opacity-50"
                           >
                             Save
@@ -754,7 +1396,9 @@ export const AirbaseWarehouseDrawer: React.FC<AirbaseWarehouseDrawerProps> = ({
                             <button
                               type="button"
                               disabled={isSavingItem}
-                              onClick={() => void handleSaveItemQuantity(item.dcs_entity, 0)}
+                              onClick={() =>
+                                void handleSaveItemQuantity(item.dcs_entity, 0, item.name)
+                              }
                               title="Set quantity to 0 (remove)"
                               className="p-1.5 rounded-lg bg-stone-950 hover:bg-rose-500/20 border border-stone-800 hover:border-rose-500/40 text-stone-500 hover:text-rose-300 cursor-pointer disabled:opacity-50"
                             >
@@ -772,6 +1416,22 @@ export const AirbaseWarehouseDrawer: React.FC<AirbaseWarehouseDrawerProps> = ({
         )}
       </div>
 
+      {/* Pinned Pagination Bar */}
+      {!isLoading && !errorMsg && report && isAvailable && visibleCount > pageSize && (
+        <div className="shrink-0 px-4 pb-2.5 bg-stone-950/50">
+          <PaginationBar
+            currentPage={safePage}
+            totalItems={visibleCount}
+            pageSize={pageSize}
+            itemLabel={activeTab === 'airframes' ? 'airframes' : 'munitions'}
+            onPageChange={(page) => {
+              setCurrentPage(page);
+              listScrollRef.current?.scrollTo({ top: 0 });
+            }}
+          />
+        </div>
+      )}
+
       {/* Pinned Bottom Footer */}
       {!isLoading && !errorMsg && report && isAvailable && (
         <div className="shrink-0 px-4 py-3 bg-stone-950/70 border-t border-stone-800/80 flex items-center justify-between gap-3">
@@ -787,8 +1447,8 @@ export const AirbaseWarehouseDrawer: React.FC<AirbaseWarehouseDrawerProps> = ({
               </span>
             )}
             <span>
-              {filteredItems.length} {filteredItems.length === 1 ? 'type' : 'types'} ·{' '}
-              {totalVisibleQty.toLocaleString()} total
+              {visibleCount} {visibleCount === 1 ? 'type' : 'types'} ·{' '}
+              {visibleTotalQty.toLocaleString()} total
             </span>
           </div>
 

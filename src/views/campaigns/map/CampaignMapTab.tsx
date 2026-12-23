@@ -4412,6 +4412,7 @@ export const CampaignMapTab: React.FC<CampaignMapTabProps> = ({
                 bringToFront('warehouse');
               }}
               warehouseCatalog={mapData.warehouseItems}
+              airframesCatalog={mapData.airframesCatalog}
               canManageWarehouse={Boolean(
                 mapData.permissions?.isCouncil || mapData.permissions?.isSuperAdmin
               )}

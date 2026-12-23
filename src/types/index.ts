@@ -3151,6 +3151,9 @@ export interface CampaignMapAirframeCatalogItem {
   dcs_entity: string;
   squadron_id?: number | null;
   squadron_name?: string | null;
+  squadron_abbreviation?: string | null;
+  squadron_sort_order?: number | null;
+  squadron_logo?: string | null;
   is_qualified: boolean;
   is_f18: boolean;
   is_f16: boolean;
@@ -3208,6 +3211,19 @@ export interface CampaignMapWarehouseItem {
   quantity: number;
 }
 
+export interface CampaignMapWarehouseAirframe {
+  dcs_entity: string;
+  name: string;
+  abbreviation?: string | null;
+  squadron_id?: number | null;
+  squadron_name?: string | null;
+  squadron_abbreviation?: string | null;
+  squadron_sort_order?: number | null;
+  squadron_logo?: string | null;
+  is_known?: boolean;
+  quantity: number;
+}
+
 export interface CampaignMapWarehouseCategorySummary {
   value: string;
   label: string;
@@ -3224,8 +3240,11 @@ export interface CampaignMapWarehouseInventory {
   fetched_at?: string;
   cached?: boolean;
   is_unlimited: boolean;
+  is_aircraft_unlimited?: boolean;
   weapons: Record<string, number> | Array<any>;
   items?: CampaignMapWarehouseItem[];
+  aircraft?: Record<string, number> | Array<any>;
+  airframes?: CampaignMapWarehouseAirframe[];
   categories?: CampaignMapWarehouseCategorySummary[];
 }
 
