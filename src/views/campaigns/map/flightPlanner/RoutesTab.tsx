@@ -3,11 +3,13 @@ import {
   AirplaneLanding,
   CaretDown,
   CaretUp,
+  Check,
   Clock,
   DotsSixVertical,
   MagnifyingGlass,
   MapPin,
   MapPinArea,
+  Minus,
   Path,
   Plus,
 } from '@phosphor-icons/react';
@@ -32,7 +34,145 @@ import {
   isFixPoint,
   isSequenceTrackPoint,
   isTargetPoint,
+  recalculateTransitSpeeds,
 } from './helpers';
+
+interface RouteCheckboxProps {
+  checked: boolean;
+  indeterminate?: boolean;
+  ariaLabel: string;
+  title?: string;
+  onToggle: (shiftKey: boolean) => void;
+}
+
+const RouteCheckbox: React.FC<RouteCheckboxProps> = ({
+  checked,
+  indeterminate = false,
+  ariaLabel,
+  title,
+  onToggle,
+}) => {
+  return (
+    <button
+      type="button"
+      role="checkbox"
+      aria-checked={indeterminate ? 'mixed' : checked}
+      aria-label={ariaLabel}
+      title={title}
+      onMouseDown={(e) => e.stopPropagation()}
+      onClick={(e) => {
+        e.stopPropagation();
+        onToggle(e.shiftKey);
+      }}
+      className={`w-4 h-4 rounded-[4px] border flex items-center justify-center shrink-0 transition-all duration-150 cursor-pointer focus:outline-none focus-visible:ring-2 focus-visible:ring-amber-400/70 ${
+        checked
+          ? 'bg-amber-500 border-amber-400 text-stone-950 shadow-sm shadow-amber-500/25 hover:bg-amber-400'
+          : indeterminate
+            ? 'bg-amber-500/20 border-amber-400/80 text-amber-300 hover:bg-amber-500/30'
+            : 'bg-stone-950 border-stone-700 hover:border-amber-500/60 hover:bg-stone-900 text-transparent'
+      }`}
+    >
+      {checked ? (
+        <Check className="size-2.5" weight="bold" />
+      ) : indeterminate ? (
+        <Minus className="size-2.5" weight="bold" />
+      ) : null}
+    </button>
+  );
+};
+
+interface InlineMetricInputProps {
+  value: number | null | undefined;
+  unitLabel: string;
+  placeholder?: string;
+  ariaLabel: string;
+  widthClass?: string;
+  onCommit: (nextDisplayValue: number | null) => void;
+}
+
+const InlineMetricInput: React.FC<InlineMetricInputProps> = ({
+  value,
+  unitLabel,
+  placeholder = '—',
+  ariaLabel,
+  widthClass = 'w-[78px]',
+  onCommit,
+}) => {
+  const [isFocused, setIsFocused] = useState(false);
+  const [draft, setDraft] = useState(() =>
+    value && Number(value) > 0 ? String(Math.round(Number(value))) : ''
+  );
+
+  useEffect(() => {
+    if (!isFocused) {
+      setDraft(value && Number(value) > 0 ? String(Math.round(Number(value))) : '');
+    }
+  }, [value, isFocused]);
+
+  const revert = () => {
+    setDraft(value && Number(value) > 0 ? String(Math.round(Number(value))) : '');
+  };
+
+  return (
+    <div
+      onClick={(e) => e.stopPropagation()}
+      onMouseDown={(e) => e.stopPropagation()}
+      className={`bg-stone-950/90 border border-stone-700/80 focus-within:border-amber-400 rounded px-1.5 py-0.5 flex items-center gap-1 transition-colors shrink-0 ${widthClass}`}
+    >
+      <input
+        type="text"
+        inputMode="numeric"
+        aria-label={ariaLabel}
+        value={draft}
+        placeholder={placeholder}
+        onFocus={(e) => {
+          setIsFocused(true);
+          e.currentTarget.select();
+        }}
+        onChange={(e) => setDraft(e.target.value)}
+        onKeyDown={(e) => {
+          e.stopPropagation();
+          if (e.key === 'Enter') {
+            e.preventDefault();
+            e.currentTarget.blur();
+          } else if (e.key === 'Escape') {
+            e.preventDefault();
+            revert();
+            e.currentTarget.blur();
+          }
+        }}
+        onBlur={() => {
+          setIsFocused(false);
+          const trimmed = draft.trim();
+          const currentRounded = Math.round(Number(value || 0));
+          if (trimmed === '') {
+            if (currentRounded !== 0) {
+              onCommit(0);
+            } else {
+              revert();
+            }
+            return;
+          }
+          const parsed = Number(trimmed);
+          if (Number.isFinite(parsed) && parsed >= 0) {
+            const rounded = Math.round(parsed);
+            if (rounded !== currentRounded) {
+              onCommit(rounded);
+            } else {
+              setDraft(rounded > 0 ? String(rounded) : '');
+            }
+          } else {
+            revert();
+          }
+        }}
+        className="w-full min-w-0 bg-transparent text-right font-mono text-[11px] text-stone-100 placeholder:text-stone-600 focus:outline-none tabular-nums"
+      />
+      <span className="text-[10px] font-mono text-stone-500 shrink-0 select-none">
+        {unitLabel}
+      </span>
+    </div>
+  );
+};
 
 interface RoutesTabProps {
   plan: FlightPlanDetail;
@@ -56,6 +196,7 @@ interface RoutesTabProps {
   onPanToPoint: (globalIdx: number) => void;
   onCenterMap: (lat: number, lng: number, zoom?: number) => void;
   onReorderWaypoints: (seq: number, fromSeqIdx: number, toSeqIdx: number) => void;
+  onUpdatePoint: (globalIdx: number, patch: Partial<FlightPlanRoutePoint>) => void;
   onDeletePoint: (globalIdx: number) => void;
   onSetWaypointSequence: (globalIdx: number, seq: number) => void;
   onMutatePlan: (updater: (prev: FlightPlanDetail) => FlightPlanDetail) => void;
@@ -105,6 +246,7 @@ export const RoutesTab: React.FC<RoutesTabProps> = ({
   onPanToPoint,
   onCenterMap,
   onReorderWaypoints,
+  onUpdatePoint,
   onDeletePoint,
   onSetWaypointSequence,
   onMutatePlan,
@@ -121,6 +263,12 @@ export const RoutesTab: React.FC<RoutesTabProps> = ({
 
   const [draggedIdx, setDraggedIdx] = useState<number | null>(null);
   const [dragOverIdx, setDragOverIdx] = useState<number | null>(null);
+
+  const [selectedGlobalIndices, setSelectedGlobalIndices] = useState<Set<number>>(() => new Set());
+  const lastClickedSeqIdxRef = useRef<number | null>(null);
+  const [bulkMode, setBulkMode] = useState<'set' | 'delta'>('set');
+  const [bulkAltInput, setBulkAltInput] = useState('');
+  const [bulkSpeedInput, setBulkSpeedInput] = useState('');
 
   const isF14 = isF14Airframe(plan, selectedAirframe);
   const isF16 = isF16Airframe(plan, selectedAirframe);
@@ -173,6 +321,276 @@ export const RoutesTab: React.FC<RoutesTabProps> = ({
       .map((wp, globalIdx) => ({ wp, globalIdx }))
       .filter(({ wp }) => !isTargetPoint(wp) && !isDivertPoint(wp) && (Number(wp.sequence || 1) === activeSequence));
   }, [points, activeSequence]);
+
+  const editableSeqWaypoints = useMemo(
+    () => currentSeqWaypoints.filter(({ wp }) => !isAdditionalPoint(wp)),
+    [currentSeqWaypoints]
+  );
+
+  const departureProcedureFixIndices = useMemo(() => {
+    const excluded = new Set<number>();
+    if (editableSeqWaypoints.length === 0) return excluded;
+
+    type ProcFixRef = { name: string; lat: number; lng: number };
+    const depProcNames = new Set<string>();
+    const nonDepProcNames = new Set<string>();
+    const depProcFixes: ProcFixRef[] = [];
+    const nonDepProcFixes: ProcFixRef[] = [];
+
+    (mapData.airbases || []).forEach((ab) => {
+      (ab.procedures || []).forEach((proc) => {
+        const procType = String(proc.type || '').trim().toLowerCase();
+        const isDepProc = procType === 'departure' || procType === 'sid';
+        const procNameLow = String(proc.name || '').trim().toLowerCase();
+        if (procNameLow) {
+          if (isDepProc) depProcNames.add(procNameLow);
+          else nonDepProcNames.add(procNameLow);
+        }
+        const rawWps = Array.isArray(proc.waypoints) ? proc.waypoints : [];
+        rawWps.forEach((raw) => {
+          const pt = raw as Record<string, any>;
+          if (pt.type === 'CURVE' || pt.is_curve === true) return;
+          const lat = Number(pt.lat);
+          const lng = Number(pt.lng);
+          if (!Number.isFinite(lat) || !Number.isFinite(lng)) return;
+          const ref: ProcFixRef = {
+            name: String(pt.name || '').trim().toLowerCase(),
+            lat,
+            lng,
+          };
+          if (isDepProc) depProcFixes.push(ref);
+          else nonDepProcFixes.push(ref);
+        });
+      });
+    });
+
+    const matchesFixList = (wp: FlightPlanRoutePoint, list: ProcFixRef[]): boolean => {
+      const lat = Number(wp.lat);
+      const lng = Number(wp.lng);
+      if (!Number.isFinite(lat) || !Number.isFinite(lng)) return false;
+      const wpNameLow = String(wp.name || '').trim().toLowerCase();
+      return list.some((f) => {
+        const closeCoords = Math.abs(f.lat - lat) < 0.002 && Math.abs(f.lng - lng) < 0.002;
+        if (!closeCoords) return false;
+        if (f.name && wpNameLow) return f.name === wpNameLow;
+        return true;
+      });
+    };
+
+    const depIdx = editableSeqWaypoints.findIndex(
+      ({ wp }) => String(wp.type || '').toUpperCase() === 'DEP'
+    );
+    const leadingStart = depIdx >= 0 ? depIdx + 1 : 0;
+    let inLeadingDepartureBlock = true;
+
+    editableSeqWaypoints.forEach(({ wp, globalIdx }, seqPos) => {
+      const t = String(wp.type || '').toUpperCase();
+      if (t === 'DEP' || t === 'ARR') {
+        if (seqPos > depIdx) inLeadingDepartureBlock = false;
+        return;
+      }
+
+      if (!isFixPoint(wp)) {
+        if (seqPos >= leadingStart) inLeadingDepartureBlock = false;
+        return;
+      }
+
+      const explicitProcType = String(wp.procedure_type || '').trim().toLowerCase();
+      if (explicitProcType) {
+        if (explicitProcType === 'departure' || explicitProcType === 'sid') {
+          excluded.add(globalIdx);
+        } else if (seqPos >= leadingStart) {
+          inLeadingDepartureBlock = false;
+        }
+        return;
+      }
+
+      const remarksLow = String(wp.remarks || '').trim().toLowerCase();
+      const isOverheadInitial =
+        String(wp.name || '').trim().toUpperCase() === 'INITIAL' ||
+        remarksLow.includes('overhead');
+      const matchesNonDep =
+        isOverheadInitial ||
+        (remarksLow !== '' && nonDepProcNames.has(remarksLow)) ||
+        matchesFixList(wp, nonDepProcFixes);
+      const matchesDep =
+        (remarksLow !== '' && depProcNames.has(remarksLow)) ||
+        matchesFixList(wp, depProcFixes);
+
+      if (matchesDep && !matchesNonDep) {
+        excluded.add(globalIdx);
+        return;
+      }
+      if (matchesNonDep && !matchesDep) {
+        if (seqPos >= leadingStart) inLeadingDepartureBlock = false;
+        return;
+      }
+
+      if (seqPos >= leadingStart && inLeadingDepartureBlock) {
+        excluded.add(globalIdx);
+      }
+    });
+
+    return excluded;
+  }, [editableSeqWaypoints, mapData.airbases]);
+
+  const enrouteGlobalIndices = useMemo(() => {
+    const hasExplicitDepOrArr = editableSeqWaypoints.some(({ wp }) => {
+      const t = String(wp.type || '').toUpperCase();
+      return t === 'DEP' || t === 'ARR';
+    });
+    if (hasExplicitDepOrArr || departureProcedureFixIndices.size > 0) {
+      return editableSeqWaypoints
+        .filter(({ wp, globalIdx }) => {
+          const t = String(wp.type || '').toUpperCase();
+          return t !== 'DEP' && t !== 'ARR' && !departureProcedureFixIndices.has(globalIdx);
+        })
+        .map(({ globalIdx }) => globalIdx);
+    }
+    if (editableSeqWaypoints.length >= 3) {
+      return editableSeqWaypoints.slice(1, -1).map(({ globalIdx }) => globalIdx);
+    }
+    return editableSeqWaypoints.map(({ globalIdx }) => globalIdx);
+  }, [editableSeqWaypoints, departureProcedureFixIndices]);
+
+  useEffect(() => {
+    setSelectedGlobalIndices(new Set());
+    lastClickedSeqIdxRef.current = null;
+  }, [plan.id, activeSequence]);
+
+  const validSelectedIndices = useMemo(() => {
+    const validSet = new Set<number>();
+    const allowed = new Set(editableSeqWaypoints.map(({ globalIdx }) => globalIdx));
+    selectedGlobalIndices.forEach((idx) => {
+      if (allowed.has(idx)) validSet.add(idx);
+    });
+    return validSet;
+  }, [selectedGlobalIndices, editableSeqWaypoints]);
+
+  const selectedCount = validSelectedIndices.size;
+
+  const effectiveTargetIndices = useMemo(() => {
+    if (selectedCount > 0) return validSelectedIndices;
+    return new Set(editableSeqWaypoints.map(({ globalIdx }) => globalIdx));
+  }, [selectedCount, validSelectedIndices, editableSeqWaypoints]);
+
+  const handleToggleSelectAll = () => {
+    if (editableSeqWaypoints.length > 0 && selectedCount === editableSeqWaypoints.length) {
+      setSelectedGlobalIndices(new Set());
+    } else {
+      setSelectedGlobalIndices(new Set(editableSeqWaypoints.map(({ globalIdx }) => globalIdx)));
+    }
+  };
+
+  const handleSelectEnroute = () => {
+    setSelectedGlobalIndices(new Set(enrouteGlobalIndices));
+  };
+
+  const handleRowCheckboxClick = (seqIdx: number, globalIdx: number, shiftKey: boolean) => {
+    if (shiftKey && lastClickedSeqIdxRef.current !== null) {
+      const start = Math.min(lastClickedSeqIdxRef.current, seqIdx);
+      const end = Math.max(lastClickedSeqIdxRef.current, seqIdx);
+      const shouldSelect = !validSelectedIndices.has(globalIdx);
+      setSelectedGlobalIndices((prev) => {
+        const next = new Set(prev);
+        for (let i = start; i <= end; i++) {
+          const item = currentSeqWaypoints[i];
+          if (item && !isAdditionalPoint(item.wp)) {
+            if (shouldSelect) next.add(item.globalIdx);
+            else next.delete(item.globalIdx);
+          }
+        }
+        return next;
+      });
+    } else {
+      setSelectedGlobalIndices((prev) => {
+        const next = new Set(prev);
+        if (next.has(globalIdx)) next.delete(globalIdx);
+        else next.add(globalIdx);
+        return next;
+      });
+    }
+    lastClickedSeqIdxRef.current = seqIdx;
+  };
+
+  const handleApplyBulk = () => {
+    if (!canEdit || effectiveTargetIndices.size === 0) return;
+    const altStr = bulkAltInput.trim();
+    const spdStr = bulkSpeedInput.trim();
+    const hasAlt = altStr !== '';
+    const hasSpeed = spdStr !== '';
+    if (!hasAlt && !hasSpeed) return;
+
+    let parsedAlt = 0;
+    let parsedSpeed = 0;
+
+    if (hasAlt) {
+      parsedAlt = Number(altStr);
+      if (!Number.isFinite(parsedAlt) || (bulkMode === 'set' && parsedAlt < 0)) {
+        onNotify(
+          'warning',
+          bulkMode === 'set'
+            ? 'Enter a valid non-negative altitude.'
+            : 'Enter a valid altitude offset.'
+        );
+        return;
+      }
+    }
+
+    if (hasSpeed) {
+      parsedSpeed = Number(spdStr);
+      if (!Number.isFinite(parsedSpeed) || (bulkMode === 'set' && parsedSpeed < 0)) {
+        onNotify(
+          'warning',
+          bulkMode === 'set'
+            ? 'Enter a valid non-negative speed.'
+            : 'Enter a valid speed offset.'
+        );
+        return;
+      }
+    }
+
+    const altFt = hasAlt ? (unit === 'km' ? parsedAlt / 0.3048 : parsedAlt) : 0;
+    const speedKts = hasSpeed ? (unit === 'km' ? parsedSpeed / 1.852 : parsedSpeed) : 0;
+    const targetSet = new Set(effectiveTargetIndices);
+    const affectedCount = targetSet.size;
+    const usedSelection = selectedCount > 0;
+
+    onMutatePlan((prev) => {
+      const nextPoints = (prev.route_points || []).map((pt, i) => {
+        if (!targetSet.has(i)) return pt;
+        const next: FlightPlanRoutePoint = { ...pt };
+        if (hasAlt) {
+          next.alt =
+            bulkMode === 'set'
+              ? Math.max(0, Math.round(altFt))
+              : Math.max(0, Math.round((Number(pt.alt) || 0) + altFt));
+        }
+        if (hasSpeed) {
+          next.speed =
+            bulkMode === 'set'
+              ? Math.max(0, Math.round(speedKts))
+              : Math.max(0, Math.round((Number(pt.speed) || 0) + speedKts));
+        }
+        return next;
+      });
+      return {
+        ...prev,
+        route_points: recalculateTransitSpeeds(nextPoints.map((p, i) => ({ ...p, index: i }))),
+      };
+    });
+
+    const what =
+      hasAlt && hasSpeed ? 'altitude & speed' : hasAlt ? 'altitude' : 'speed';
+    const verb = bulkMode === 'set' ? 'Updated' : 'Adjusted';
+    const scope = usedSelection
+      ? `${affectedCount} selected waypoint${affectedCount === 1 ? '' : 's'}`
+      : `${affectedCount} waypoint${affectedCount === 1 ? '' : 's'}`;
+    onNotify('success', `${verb} ${what} on ${scope}.`);
+
+    setBulkAltInput('');
+    setBulkSpeedInput('');
+  };
 
   const nonDivertWpCount = useMemo(
     () => points.filter((p) => !isTargetPoint(p) && !isDivertPoint(p)).length,
@@ -352,6 +770,8 @@ export const RoutesTab: React.FC<RoutesTabProps> = ({
       name: initWp.name || 'INITIAL',
       type: 'FIX',
       is_fix: true,
+      procedure_type: 'overhead_pattern',
+      procedure_name: overhead.name || null,
       lat: Number(initWp.lat),
       lng: Number(initWp.lng),
       alt: Number(initWp.alt || overhead.altitude_ft || 1500),
@@ -801,8 +1221,196 @@ export const RoutesTab: React.FC<RoutesTabProps> = ({
         </div>
       )}
 
+      {/* Bulk Speed & Altitude Toolbar */}
+      {canEdit && editableSeqWaypoints.length > 0 && (
+        <div className="rounded-lg bg-stone-900/95 border border-stone-800 p-2 space-y-2">
+          <div className="flex items-center justify-between gap-2">
+            <div className="flex items-center gap-2 text-xs select-none min-w-0">
+              <RouteCheckbox
+                checked={
+                  editableSeqWaypoints.length > 0 &&
+                  selectedCount === editableSeqWaypoints.length
+                }
+                indeterminate={
+                  selectedCount > 0 && selectedCount < editableSeqWaypoints.length
+                }
+                ariaLabel="Select all waypoints in this sequence"
+                title={
+                  selectedCount === editableSeqWaypoints.length && editableSeqWaypoints.length > 0
+                    ? 'Clear selection'
+                    : 'Select all waypoints'
+                }
+                onToggle={() => handleToggleSelectAll()}
+              />
+              <span
+                onClick={handleToggleSelectAll}
+                className="cursor-pointer truncate"
+              >
+                {selectedCount > 0 ? (
+                  <span className="text-amber-300 font-bold">
+                    {selectedCount} of {editableSeqWaypoints.length} selected
+                  </span>
+                ) : (
+                  <span className="text-stone-300 font-semibold">
+                    Bulk Speed &amp; Altitude
+                  </span>
+                )}
+              </span>
+            </div>
+
+            <div className="flex items-center gap-1 shrink-0">
+              <button
+                type="button"
+                onClick={() =>
+                  setSelectedGlobalIndices(
+                    new Set(editableSeqWaypoints.map(({ globalIdx }) => globalIdx))
+                  )
+                }
+                className="px-1.5 py-0.5 rounded text-[11px] font-semibold bg-stone-800 hover:bg-stone-700 text-stone-300 border border-stone-700 transition-colors cursor-pointer"
+                title="Select all waypoints in this sequence"
+              >
+                All
+              </button>
+              {enrouteGlobalIndices.length > 0 &&
+                enrouteGlobalIndices.length < editableSeqWaypoints.length && (
+                  <button
+                    type="button"
+                    onClick={handleSelectEnroute}
+                    className="px-1.5 py-0.5 rounded text-[11px] font-semibold bg-stone-800 hover:bg-stone-700 text-sky-300 border border-stone-700 transition-colors cursor-pointer"
+                    title="Select enroute waypoints (excludes DEP, ARR, and departure procedure fixes)"
+                  >
+                    Enroute
+                  </button>
+                )}
+              {selectedCount > 0 && (
+                <button
+                  type="button"
+                  onClick={() => {
+                    setSelectedGlobalIndices(new Set());
+                    lastClickedSeqIdxRef.current = null;
+                  }}
+                  className="px-1.5 py-0.5 rounded text-[11px] font-semibold bg-stone-800 hover:bg-stone-700 text-stone-400 hover:text-stone-200 border border-stone-700 transition-colors cursor-pointer"
+                  title="Clear selection"
+                >
+                  Clear
+                </button>
+              )}
+            </div>
+          </div>
+
+          <div className="flex items-center gap-1.5 flex-wrap sm:flex-nowrap">
+            <div className="flex items-center bg-stone-950 p-0.5 rounded border border-stone-800 shrink-0">
+              <button
+                type="button"
+                onClick={() => setBulkMode('set')}
+                className={`px-2 py-0.5 rounded text-[11px] transition-colors cursor-pointer ${
+                  bulkMode === 'set'
+                    ? 'bg-amber-500 text-stone-950 font-bold'
+                    : 'text-stone-400 hover:text-stone-200'
+                }`}
+              >
+                Set
+              </button>
+              <button
+                type="button"
+                onClick={() => setBulkMode('delta')}
+                className={`px-2 py-0.5 rounded text-[11px] transition-colors cursor-pointer ${
+                  bulkMode === 'delta'
+                    ? 'bg-sky-500 text-stone-950 font-bold'
+                    : 'text-stone-400 hover:text-stone-200'
+                }`}
+              >
+                ± Offset
+              </button>
+            </div>
+
+            <div className="relative flex-1 min-w-[110px]">
+              <input
+                type="text"
+                inputMode={bulkMode === 'delta' ? 'text' : 'numeric'}
+                value={bulkAltInput}
+                onChange={(e) => setBulkAltInput(e.target.value)}
+                onKeyDown={(e) => {
+                  if (e.key === 'Enter') {
+                    e.preventDefault();
+                    handleApplyBulk();
+                  }
+                }}
+                placeholder={
+                  bulkMode === 'set'
+                    ? unit === 'km'
+                      ? 'Alt (m)'
+                      : 'Alt (ft)'
+                    : unit === 'km'
+                      ? '±Alt (m)'
+                      : '±Alt (ft)'
+                }
+                aria-label="Bulk altitude"
+                className="w-full bg-stone-950 border border-stone-700 focus:border-amber-400 rounded px-2 pr-7 py-1 text-xs font-mono text-stone-100 placeholder:text-stone-500 focus:outline-none tabular-nums"
+              />
+              <span className="absolute right-2 top-1/2 -translate-y-1/2 text-[10px] font-mono text-stone-500 pointer-events-none select-none">
+                {unit === 'km' ? 'm' : 'ft'}
+              </span>
+            </div>
+
+            <div className="relative flex-1 min-w-[110px]">
+              <input
+                type="text"
+                inputMode={bulkMode === 'delta' ? 'text' : 'numeric'}
+                value={bulkSpeedInput}
+                onChange={(e) => setBulkSpeedInput(e.target.value)}
+                onKeyDown={(e) => {
+                  if (e.key === 'Enter') {
+                    e.preventDefault();
+                    handleApplyBulk();
+                  }
+                }}
+                placeholder={
+                  bulkMode === 'set'
+                    ? unit === 'km'
+                      ? 'Spd (kph)'
+                      : 'Spd (kts)'
+                    : unit === 'km'
+                      ? '±Spd (kph)'
+                      : '±Spd (kts)'
+                }
+                aria-label="Bulk speed"
+                className="w-full bg-stone-950 border border-stone-700 focus:border-amber-400 rounded px-2 pr-8 py-1 text-xs font-mono text-stone-100 placeholder:text-stone-500 focus:outline-none tabular-nums"
+              />
+              <span className="absolute right-2 top-1/2 -translate-y-1/2 text-[10px] font-mono text-stone-500 pointer-events-none select-none">
+                {unit === 'km' ? 'kph' : 'kts'}
+              </span>
+            </div>
+
+            <button
+              type="button"
+              disabled={
+                (bulkAltInput.trim() === '' && bulkSpeedInput.trim() === '') ||
+                effectiveTargetIndices.size === 0
+              }
+              onClick={handleApplyBulk}
+              className={`px-2.5 py-1 rounded text-xs font-bold transition-colors shrink-0 cursor-pointer disabled:opacity-40 disabled:cursor-not-allowed ${
+                bulkMode === 'set'
+                  ? 'bg-amber-500 hover:bg-amber-400 text-stone-950'
+                  : 'bg-sky-500 hover:bg-sky-400 text-stone-950'
+              }`}
+            >
+              {selectedCount > 0
+                ? `Apply (${selectedCount})`
+                : `Apply All (${effectiveTargetIndices.size})`}
+            </button>
+          </div>
+
+          {selectedCount === 0 && editableSeqWaypoints.length >= 3 && (
+            <p className="text-[11px] text-stone-500 leading-tight">
+              Leave a field blank to keep existing values • Shift+Click checkboxes to select a range
+            </p>
+          )}
+        </div>
+      )}
+
       {/* Waypoint List Table */}
-      <div className="space-y-1.5 max-h-72 overflow-y-auto pr-1">
+      <div className="space-y-1.5 max-h-80 overflow-y-auto pr-1">
         {currentSeqWaypoints.length === 0 ? (
           <div className="text-center p-4 text-stone-500 italic text-xs bg-stone-900/50 rounded-lg border border-stone-800">
             No waypoints in {isF14 ? 'Plan ' : 'Sequence '}
@@ -818,6 +1426,17 @@ export const RoutesTab: React.FC<RoutesTabProps> = ({
             const fix = isFixPoint(wp);
             const additional = isAdditionalPoint(wp);
             const typeUp = String(wp.type || '').toUpperCase();
+            const isSelected = validSelectedIndices.has(globalIdx);
+            const altDisplayVal = wp.alt
+              ? unit === 'km'
+                ? Math.round(Number(wp.alt) * 0.3048)
+                : Math.round(Number(wp.alt))
+              : null;
+            const speedDisplayVal = wp.speed
+              ? unit === 'km'
+                ? Math.round(Number(wp.speed) * 1.852)
+                : Math.round(Number(wp.speed))
+              : null;
 
             return (
               <div
@@ -851,6 +1470,8 @@ export const RoutesTab: React.FC<RoutesTabProps> = ({
                   setDraggedIdx(null);
                   setDragOverIdx(null);
                   if (from === null || from === idx) return;
+                  setSelectedGlobalIndices(new Set());
+                  lastClickedSeqIdxRef.current = null;
                   onReorderWaypoints(activeSequence, from, idx);
                 }}
                 className={`flex items-center justify-between p-2 rounded-lg bg-stone-900/90 border text-xs gap-2 transition-all duration-150 relative select-none group/row ${
@@ -858,7 +1479,9 @@ export const RoutesTab: React.FC<RoutesTabProps> = ({
                 } ${
                   dragOverIdx === idx
                     ? 'border-amber-400 bg-amber-950/40 ring-1 ring-amber-400 scale-[1.01]'
-                    : 'border-stone-800 hover:border-stone-700'
+                    : isSelected
+                      ? 'border-amber-500/50 bg-amber-950/15'
+                      : 'border-stone-800 hover:border-stone-700'
                 } ${draggedIdx === idx ? 'opacity-30 scale-[0.98]' : ''}`}
               >
                 <div className="flex items-center gap-1.5 min-w-0 flex-1">
@@ -872,6 +1495,15 @@ export const RoutesTab: React.FC<RoutesTabProps> = ({
                         weight="bold"
                       />
                     </div>
+                  )}
+
+                  {canEdit && !additional && (
+                    <RouteCheckbox
+                      checked={isSelected}
+                      ariaLabel={`Select waypoint ${wp.name || idx + 1}`}
+                      title="Select waypoint (Shift+Click for range)"
+                      onToggle={(shiftKey) => handleRowCheckboxClick(idx, globalIdx, shiftKey)}
+                    />
                   )}
 
                   {fix ? (
@@ -924,30 +1556,73 @@ export const RoutesTab: React.FC<RoutesTabProps> = ({
                         </span>
                       )}
                     </div>
-                    <div className="text-[11px] font-mono text-stone-400 mt-0.5 flex gap-2">
-                      <span>
-                        {wp.alt
-                          ? unit === 'km'
-                            ? `${Math.round(Number(wp.alt) * 0.3048)} m`
-                            : `${Math.round(Number(wp.alt))} ft`
-                          : '—'}
-                      </span>
-                      <span>•</span>
-                      <span>
-                        {wp.speed
-                          ? unit === 'km'
-                            ? `${Math.round(Number(wp.speed) * 1.852)} kph`
-                            : `${Math.round(Number(wp.speed))} kts`
-                          : '—'}
-                      </span>
-                      {wp.tot && (
+                    {canEdit && !additional ? (
+                      wp.tot ? (
+                        <div className="text-[11px] font-mono text-stone-400 mt-0.5">
+                          TOT: <span className="text-amber-300">{wp.tot}</span>
+                        </div>
+                      ) : null
+                    ) : (
+                      <div className="text-[11px] font-mono text-stone-400 mt-0.5 flex gap-2">
                         <span>
-                          • TOT: <span className="text-amber-300">{wp.tot}</span>
+                          {wp.alt
+                            ? unit === 'km'
+                              ? `${Math.round(Number(wp.alt) * 0.3048)} m`
+                              : `${Math.round(Number(wp.alt))} ft`
+                            : '—'}
                         </span>
-                      )}
-                    </div>
+                        <span>•</span>
+                        <span>
+                          {wp.speed
+                            ? unit === 'km'
+                              ? `${Math.round(Number(wp.speed) * 1.852)} kph`
+                              : `${Math.round(Number(wp.speed))} kts`
+                            : '—'}
+                        </span>
+                        {wp.tot && (
+                          <span>
+                            • TOT: <span className="text-amber-300">{wp.tot}</span>
+                          </span>
+                        )}
+                      </div>
+                    )}
                   </div>
                 </div>
+
+                {canEdit && !additional && (
+                  <div className="flex items-center gap-1 shrink-0">
+                    <InlineMetricInput
+                      value={altDisplayVal}
+                      unitLabel={unit === 'km' ? 'm' : 'ft'}
+                      ariaLabel={`Altitude for ${wp.name || `waypoint ${idx + 1}`}`}
+                      widthClass="w-[82px]"
+                      onCommit={(nextVal) => {
+                        const altFt =
+                          nextVal === null || nextVal === 0
+                            ? 0
+                            : unit === 'km'
+                              ? Math.round(nextVal / 0.3048)
+                              : Math.round(nextVal);
+                        onUpdatePoint(globalIdx, { alt: altFt });
+                      }}
+                    />
+                    <InlineMetricInput
+                      value={speedDisplayVal}
+                      unitLabel={unit === 'km' ? 'kph' : 'kts'}
+                      ariaLabel={`Speed for ${wp.name || `waypoint ${idx + 1}`}`}
+                      widthClass="w-[74px]"
+                      onCommit={(nextVal) => {
+                        const spdKts =
+                          nextVal === null || nextVal === 0
+                            ? 0
+                            : unit === 'km'
+                              ? Math.round(nextVal / 1.852)
+                              : Math.round(nextVal);
+                        onUpdatePoint(globalIdx, { speed: spdKts });
+                      }}
+                    />
+                  </div>
+                )}
 
                 <div className="flex items-center gap-1 shrink-0">
                   {canEdit && (
@@ -957,6 +1632,8 @@ export const RoutesTab: React.FC<RoutesTabProps> = ({
                         disabled={idx === 0}
                         onClick={(e) => {
                           e.stopPropagation();
+                          setSelectedGlobalIndices(new Set());
+                          lastClickedSeqIdxRef.current = null;
                           onReorderWaypoints(activeSequence, idx, idx - 1);
                         }}
                         className="p-0.5 rounded hover:bg-stone-800 disabled:opacity-20 text-stone-400 hover:text-amber-300 transition-colors cursor-pointer disabled:cursor-not-allowed"
@@ -969,6 +1646,8 @@ export const RoutesTab: React.FC<RoutesTabProps> = ({
                         disabled={idx >= currentSeqWaypoints.length - 1}
                         onClick={(e) => {
                           e.stopPropagation();
+                          setSelectedGlobalIndices(new Set());
+                          lastClickedSeqIdxRef.current = null;
                           onReorderWaypoints(activeSequence, idx, idx + 1);
                         }}
                         className="p-0.5 rounded hover:bg-stone-800 disabled:opacity-20 text-stone-400 hover:text-amber-300 transition-colors cursor-pointer disabled:cursor-not-allowed"
@@ -1021,6 +1700,8 @@ export const RoutesTab: React.FC<RoutesTabProps> = ({
                       type="button"
                       onClick={(e) => {
                         e.stopPropagation();
+                        setSelectedGlobalIndices(new Set());
+                        lastClickedSeqIdxRef.current = null;
                         onDeletePoint(globalIdx);
                       }}
                       className="p-1 rounded hover:bg-stone-800 text-stone-400 hover:text-red-400 transition-colors font-bold text-sm cursor-pointer"

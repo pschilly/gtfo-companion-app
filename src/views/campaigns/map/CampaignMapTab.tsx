@@ -1675,6 +1675,8 @@ export const CampaignMapTab: React.FC<CampaignMapTabProps> = ({
             action: type,
             type,
             is_fix: true,
+            procedure_type: procType || null,
+            procedure_name: proc.name || null,
             remarks: String(w.remarks || w.notes || proc.name || 'Procedure'),
             sequence: seq,
             mgrs: toMgrs(cleanLat, cleanLng),

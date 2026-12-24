@@ -746,6 +746,8 @@ export interface FlightPlanRoutePoint {
   is_additional?: boolean;
   is_target?: boolean;
   is_fix?: boolean;
+  procedure_type?: string | null;
+  procedure_name?: string | null;
   elev?: number | string | null;
   drop_alt?: number | string | null;
   drop_spd?: number | string | null;

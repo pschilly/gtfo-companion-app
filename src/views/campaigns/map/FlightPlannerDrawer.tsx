@@ -1927,6 +1927,7 @@ export const FlightPlannerDrawer: React.FC<FlightPlannerDrawerProps> = ({
                   onPanToPoint={(idx) => onPanToPoint(idx, true)}
                   onCenterMap={onCenterMap}
                   onReorderWaypoints={onReorderWaypoints}
+                  onUpdatePoint={onUpdatePoint}
                   onDeletePoint={onDeletePoint}
                   onSetWaypointSequence={onSetWaypointSequence}
                   onMutatePlan={onMutatePlan}
