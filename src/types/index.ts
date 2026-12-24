@@ -49,7 +49,8 @@ export type NavigationTab =
   | 'admin_airframes'
   | 'admin_ranks'
   | 'admin_dcs_servers'
-  | 'admin_adoption';
+  | 'admin_adoption'
+  | 'admin_roles';
 
 export type StatisticsSubTab = 'overview' | 'lso_board' | 'rso_board';
 
@@ -286,7 +287,8 @@ export type CompanionSectionKey =
   | 'admin_ranks'
   | 'admin_dcs_servers'
   | 'admin_squadrons'
-  | 'admin_adoption';
+  | 'admin_adoption'
+  | 'admin_roles';
 
 export type CompanionViewPermissions = Record<CompanionSectionKey, boolean>;
 
@@ -648,6 +650,7 @@ export interface CompanionPermissions {
       can_manage_dcs_servers?: boolean;
       can_manage_squadrons?: boolean;
       can_view_adoption?: boolean;
+      can_manage_roles?: boolean;
     };
     squadrons?: SquadronManagementPermissions;
     transfer_requests: TransferRequestsPermissions;
@@ -1536,6 +1539,7 @@ export interface RosterMemberDetail extends TaskForceMember {
   positionCode?: string | null;
   squadrons?: RosterMemberSquadronEntry[];
   adminPositionDetails?: AdminPositionDetail[];
+  roles?: string[];
   gradeProgression?: RosterMemberGradeProgression | null;
   qualifiedAirframes: QualifiedAirframe[];
   certificates: MemberCertificate[];

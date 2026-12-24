@@ -528,6 +528,7 @@ function normalizeRosterMemberDetail(raw: any): RosterMemberDetail {
         ? normalizePortalCdnUrl(String(raw.ribbonRackUrl || raw.ribbon_rack_url), '')
         : null,
     xp: Number(raw.xp || 0),
+    roles: Array.isArray(raw.roles) ? raw.roles.map(String) : [],
     gradeProgression: normalizedGp,
     enlistedAt: raw.enlistedAt ? String(raw.enlistedAt) : null,
     appliedAt: raw.appliedAt ? String(raw.appliedAt) : null,

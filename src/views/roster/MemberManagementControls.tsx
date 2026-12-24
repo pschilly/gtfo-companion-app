@@ -6,6 +6,7 @@ import {
   CheckCircle,
   CircleNotch,
   IdentificationBadge,
+  LockKey,
   Medal,
   NotePencil,
   Plus,
@@ -23,6 +24,7 @@ import { FloatingModalWindow } from '../../components/FloatingModalWindow';
 import { STATIC_CONFIG } from '../../config/constants';
 import { useApp } from '../../context/AppContext';
 import { createMemberNote } from '../../services/memberNotesService';
+import { syncAdminUserRoles } from '../../services/rolesAdminService';
 import {
   EvaluationTemplateMetric,
   fetchQualificationsFull,
@@ -73,7 +75,8 @@ export type MemberManagementModalType =
   | 'service_record'
   | 'delete_service_record'
   | 'remove_certificate'
-  | 'admin_override';
+  | 'admin_override'
+  | 'roles';
 
 interface MemberManagementControlsProps {
   member: RosterMemberDetail;
@@ -113,7 +116,7 @@ export const MemberManagementControls: React.FC<MemberManagementControlsProps> =
   onCloseExternalModal,
   onActionSuccess,
 }) => {
-  const { settings, userSession, addLog } = useApp();
+  const { settings, userSession, addLog, setActiveTab } = useApp();
   const baseUrl = settings.memberPortalApiUrl || STATIC_CONFIG.portalBaseUrl;
 
   const [activeModal, setActiveModal] = useState<MemberManagementModalType>(null);
@@ -146,6 +149,7 @@ export const MemberManagementControls: React.FC<MemberManagementControlsProps> =
   const [adminPositions, setAdminPositions] = useState<string[]>([]);
   const [adminCustomPosition, setAdminCustomPosition] = useState('');
   const [isSyncingUcid, setIsSyncingUcid] = useState(false);
+  const [roleQuickSearch, setRoleQuickSearch] = useState('');
 
   // Squadron state
   const [selectedSquadronId, setSelectedSquadronId] = useState<string>('');
@@ -334,7 +338,7 @@ export const MemberManagementControls: React.FC<MemberManagementControlsProps> =
     ) {
       void ensureOptionsLoaded();
     }
-    if (effectiveModal === 'admin_override' && permissions.is_super_admin) {
+    if ((effectiveModal === 'admin_override' || effectiveModal === 'roles') && permissions.is_super_admin) {
       void loadAdminMember();
     }
     if (externalModal === 'award') {
@@ -372,8 +376,9 @@ export const MemberManagementControls: React.FC<MemberManagementControlsProps> =
     setRequiresOverridePrompt(false);
     setConfirmDismissSquadron(false);
 
-    if (type === 'admin_override') {
+    if (type === 'admin_override' || type === 'roles') {
       setAdminRecord(null);
+      setRoleQuickSearch('');
     } else if (type === 'group') {
       setTargetGroup(member.isCore ? 'community' : 'core');
     } else if (type === 'positions') {
@@ -713,6 +718,17 @@ export const MemberManagementControls: React.FC<MemberManagementControlsProps> =
             {permissions.is_super_admin && (
               <button
                 type="button"
+                onClick={() => openModal('roles')}
+                className="px-3 py-1.5 rounded-xl bg-stone-950 hover:bg-stone-800 border border-amber-500/40 hover:border-amber-400/70 text-xs font-semibold text-stone-200 hover:text-amber-300 inline-flex items-center gap-1.5 transition-colors cursor-pointer"
+              >
+                <LockKey className="w-3.5 h-3.5 text-amber-400" />
+                <span>Manage Roles</span>
+              </button>
+            )}
+
+            {permissions.is_super_admin && (
+              <button
+                type="button"
                 onClick={() => openModal('admin_override')}
                 className="px-3 py-1.5 rounded-xl bg-stone-950 hover:bg-stone-800 border border-red-500/40 hover:border-red-400/70 text-xs font-semibold text-stone-200 hover:text-red-300 inline-flex items-center gap-1.5 transition-colors cursor-pointer"
               >
@@ -761,7 +777,9 @@ export const MemberManagementControls: React.FC<MemberManagementControlsProps> =
         minWidth={480}
         minHeight={360}
         title={
-          effectiveModal === 'admin_override'
+          effectiveModal === 'roles'
+            ? `Manage Roles — ${member.callsign}`
+            : effectiveModal === 'admin_override'
             ? `Admin Override — ${member.callsign}`
             : effectiveModal === 'group'
             ? `Transfer Roster Tier — ${member.callsign}`
@@ -811,10 +829,78 @@ export const MemberManagementControls: React.FC<MemberManagementControlsProps> =
                   )}
 
                 {/* 0. Super Admin Override */}
-                {effectiveModal === 'admin_override' && isLoadingAdmin && (
+                {(effectiveModal === 'admin_override' || effectiveModal === 'roles') && isLoadingAdmin && (
                   <div className="py-6 text-center text-xs text-stone-400 flex items-center justify-center gap-2">
                     <CircleNotch className="w-4 h-4 animate-spin text-amber-400" />
                     <span>Loading member record...</span>
+                  </div>
+                )}
+                {effectiveModal === 'roles' && !isLoadingAdmin && adminRecord && (
+                  <div className="space-y-3.5">
+                    <div className="flex flex-wrap items-center justify-between gap-2 text-xs text-stone-400">
+                      <span>
+                        Assigned roles for <strong className="text-stone-100">{member.callsign}</strong> ({adminRoles.length})
+                      </span>
+                      <button
+                        type="button"
+                        onClick={() => {
+                          closeModal();
+                          setActiveTab('admin_roles');
+                        }}
+                        className="text-amber-400 hover:text-amber-300 font-semibold cursor-pointer"
+                      >
+                        Open Roles &amp; Permissions →
+                      </button>
+                    </div>
+                    <input
+                      type="text"
+                      value={roleQuickSearch}
+                      onChange={(e) => setRoleQuickSearch(e.target.value)}
+                      placeholder="Filter roles..."
+                      className="w-full px-3 py-2 rounded-xl bg-stone-950 border border-stone-800 focus:border-amber-500/60 focus:outline-none text-xs text-stone-100"
+                    />
+                    <div className="rounded-xl bg-stone-950 border border-stone-800 divide-y divide-stone-800/70 max-h-72 overflow-y-auto">
+                      {Array.from(new Set([...adminOptions.roles, ...adminRoles]))
+                        .filter((role) => {
+                          const q = roleQuickSearch.trim().toLowerCase();
+                          return !q || role.toLowerCase().includes(q);
+                        })
+                        .map((role) => {
+                          const checked = adminRoles.includes(role);
+                          const lockSelf = Boolean(
+                            role === 'super_admin' &&
+                              checked &&
+                              adminRecord.discord_id &&
+                              adminRecord.discord_id === userSession?.id
+                          );
+                          return (
+                            <label
+                              key={role}
+                              className={`flex items-center gap-2.5 px-3.5 py-2.5 text-xs text-stone-200 ${
+                                lockSelf ? 'opacity-75 cursor-not-allowed' : 'cursor-pointer hover:bg-stone-900'
+                              }`}
+                            >
+                              <input
+                                type="checkbox"
+                                checked={checked}
+                                disabled={lockSelf}
+                                onChange={(e) =>
+                                  setAdminRoles((prev) =>
+                                    e.target.checked
+                                      ? [...prev, role]
+                                      : prev.filter((r) => r !== role)
+                                  )
+                                }
+                                className="accent-amber-500"
+                              />
+                              <span className="font-semibold">{role}</span>
+                              {lockSelf && (
+                                <span className="text-[10px] text-amber-300">(Locked)</span>
+                              )}
+                            </label>
+                          );
+                        })}
+                    </div>
                   </div>
                 )}
                 {effectiveModal === 'admin_override' && !isLoadingAdmin && adminRecord && (
@@ -2269,6 +2355,29 @@ export const MemberManagementControls: React.FC<MemberManagementControlsProps> =
                   >
                     {isSubmitting && <CircleNotch className="w-3.5 h-3.5 animate-spin" />}
                     <span>Add Entry</span>
+                  </button>
+                )}
+
+                {effectiveModal === 'roles' && (
+                  <button
+                    type="button"
+                    disabled={isSubmitting || isLoadingAdmin || !adminRecord}
+                    onClick={() =>
+                      void runAction(
+                        () =>
+                          syncAdminUserRoles(
+                            baseUrl,
+                            member.id,
+                            adminRoles,
+                            userSession?.accessToken
+                          ),
+                        true
+                      )
+                    }
+                    className="px-4 py-2 rounded-xl bg-amber-500 hover:bg-amber-400 text-stone-950 text-xs font-bold inline-flex items-center gap-1.5 cursor-pointer disabled:opacity-50"
+                  >
+                    {isSubmitting && <CircleNotch className="w-3.5 h-3.5 animate-spin" />}
+                    <span>Save Roles</span>
                   </button>
                 )}
 
