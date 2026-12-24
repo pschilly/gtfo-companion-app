@@ -2,6 +2,18 @@
 
 All notable changes to the GTFO Companion App are documented in this file.
 
+## [1.0.0] - 2026-12-24
+- **GTFO Companion App 1.0 Release**:
+  - Official v1.0.0 milestone release of the GTFO Companion Desktop App and Web Portal.
+- **Super Admin Roles & Permissions Management**:
+  - Added the **Roles & Permissions Manager** (`RolesManageView`) under **S5 - Administration** for creating/editing roles and managing granular Shield permissions.
+  - Added direct member role assignment controls in **Roster Member Detail** (`MemberManagementControls`).
+- **Flight Planner Bulk Waypoint & Route Editing**:
+  - Added multi-select waypoint checkboxes (with Shift+Click range select, **All**, **Enroute**, and **Clear** controls), inline altitude/speed inputs, and a **Bulk Speed & Altitude** toolbar supporting both absolute **Set** and **± Offset** adjustments in **RoutesTab**.
+  - Updated the **Enroute** selector to exclude `DEP`, `ARR`, and departure procedure (`SID`) `FIX` waypoints while preserving arrival/approach fixes and stamping procedure metadata on applied procedure fixes.
+- **Additional Map Tile Layers**:
+  - Added additional basemap tile layers across **Campaign Maps**, **Training Maps**, and **Airbase Operations** with matching CSP updates.
+
 ## [0.1.1] - 2026-12-23
 - **Airfield Operations, Procedures & Charts**:
   - Added **Airfield Operations** (`AirbaseOperationsView`), **Procedure Planner**, and a live Campaign Map active procedure layer.
