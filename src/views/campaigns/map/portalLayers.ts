@@ -1,4 +1,5 @@
 import L from 'leaflet';
+import { PMTiles, TileType } from 'pmtiles';
 import { sanitizeCssColor, sanitizeSvgMarkup } from '../../../utils/sanitizeHtml';
 import { STATIC_CONFIG } from '../../../config/constants';
 import {
@@ -167,6 +168,184 @@ function resolveDcsV2Config(theatreName?: string | null): { slug: string; detail
   return null;
 }
 
+const GTFO_PMTILES_BASE_URL = 'https://maps.globaltaskforceoverlord.org/pmtiles';
+
+interface GtfoPmtilesConfig {
+  folder: string;
+  alt?: boolean;
+  sat?: boolean;
+}
+
+const GTFO_PMTILES_CONFIGS: Record<string, GtfoPmtilesConfig> = {
+  'Persian Gulf': { folder: 'PersianGulf', alt: true, sat: false },
+  PersianGulf: { folder: 'PersianGulf', alt: true, sat: false },
+};
+
+function resolveGtfoPmtilesConfig(theatreName?: string | null): GtfoPmtilesConfig | null {
+  if (!theatreName) return null;
+  if (GTFO_PMTILES_CONFIGS[theatreName]) return GTFO_PMTILES_CONFIGS[theatreName];
+  const clean = theatreName.trim().toLowerCase();
+  if (clean.includes('persian') || clean.includes('gulf')) {
+    return GTFO_PMTILES_CONFIGS['Persian Gulf'];
+  }
+  return null;
+}
+
+function getRasterMimeType(tileType: TileType): string | null {
+  switch (tileType) {
+    case TileType.Png:
+      return 'image/png';
+    case TileType.Jpeg:
+      return 'image/jpeg';
+    case TileType.Webp:
+      return 'image/webp';
+    case TileType.Avif:
+      return 'image/avif';
+    default:
+      return null;
+  }
+}
+
+function createGtfoPmtilesLayer(
+  url: string,
+  options: L.GridLayerOptions & { bounds?: L.LatLngBoundsExpression }
+): L.GridLayer {
+  const source = new PMTiles(url);
+  let headerPromise: Promise<{ mimeType: string; minZoom: number; maxZoom: number } | null> | null =
+    null;
+
+  const loadHeader = () => {
+    if (!headerPromise) {
+      headerPromise = source
+        .getHeader()
+        .then((header) => {
+          const mimeType = getRasterMimeType(header.tileType);
+          if (!mimeType) {
+            console.warn(`PMTiles archive at ${url} does not contain raster tiles (type ${header.tileType}).`);
+            return null;
+          }
+          return { mimeType, minZoom: header.minZoom, maxZoom: header.maxZoom };
+        })
+        .catch((err) => {
+          console.warn(`Failed to load PMTiles header from ${url}:`, err);
+          return null;
+        });
+    }
+    return headerPromise;
+  };
+
+  const fetchTileWithFallback = async (
+    z: number,
+    x: number,
+    y: number,
+    meta: { mimeType: string; minZoom: number; maxZoom: number },
+    signal: AbortSignal
+  ): Promise<string | null> => {
+    const startZ = Math.min(z, meta.maxZoom);
+    for (let pz = startZ; pz >= meta.minZoom; pz--) {
+      if (signal.aborted) return null;
+      const scale = 2 ** (z - pz);
+      const px = Math.floor(x / scale);
+      const py = Math.floor(y / scale);
+      const res = await source.getZxy(pz, px, py, signal);
+      if (signal.aborted) return null;
+      if (!res || !res.data) continue;
+
+      const blob = new Blob([res.data], { type: meta.mimeType });
+      if (pz === z) {
+        return window.URL.createObjectURL(blob);
+      }
+
+      const bitmap = await createImageBitmap(blob);
+      try {
+        if (signal.aborted) return null;
+        const tileSize = 256;
+        const canvas = document.createElement('canvas');
+        canvas.width = tileSize;
+        canvas.height = tileSize;
+        const ctx = canvas.getContext('2d');
+        if (!ctx) return null;
+        const subW = bitmap.width / scale;
+        const subH = bitmap.height / scale;
+        const sx = (x - px * scale) * subW;
+        const sy = (y - py * scale) * subH;
+        ctx.imageSmoothingEnabled = true;
+        ctx.drawImage(bitmap, sx, sy, subW, subH, 0, 0, tileSize, tileSize);
+        return canvas.toDataURL('image/png');
+      } finally {
+        bitmap.close();
+      }
+    }
+    return null;
+  };
+
+  const PmtilesGridLayer = L.GridLayer.extend({
+    _isValidTile: function (coords: L.Coords) {
+      if (!this.options.bounds) return true;
+      const tb = this._tileCoordsToBounds(coords);
+      const paddedBounds = L.latLngBounds(this.options.bounds).pad(0.05);
+      return paddedBounds.contains(tb.getCenter());
+    },
+    createTile: function (coords: L.Coords, done: L.DoneCallback) {
+      const tile = document.createElement('img') as HTMLImageElement & { cancel?: () => void };
+      const controller = new AbortController();
+      tile.cancel = () => controller.abort();
+      tile.alt = '';
+      tile.setAttribute('role', 'presentation');
+
+      loadHeader()
+        .then((meta) => {
+          if (controller.signal.aborted) return;
+          if (!meta || coords.z < meta.minZoom) {
+            tile.style.display = 'none';
+            tile.cancel = undefined;
+            done(undefined, tile);
+            return;
+          }
+          return fetchTileWithFallback(coords.z, coords.x, coords.y, meta, controller.signal).then(
+            (src) => {
+              if (controller.signal.aborted) return;
+              if (src) {
+                tile.src = src;
+              } else {
+                tile.style.display = 'none';
+              }
+              tile.cancel = undefined;
+              done(undefined, tile);
+            }
+          );
+        })
+        .catch((err: unknown) => {
+          if (err instanceof Error && err.name === 'AbortError') return;
+          tile.style.display = 'none';
+          tile.cancel = undefined;
+          done(undefined, tile);
+        });
+
+      return tile;
+    },
+    _removeTile: function (key: string) {
+      const entry = this._tiles[key];
+      if (!entry) return;
+      const el = entry.el as HTMLImageElement & { cancel?: () => void };
+      if (el.cancel) el.cancel();
+      if (el.src && el.src.startsWith('blob:')) {
+        window.URL.revokeObjectURL(el.src);
+      }
+      el.width = 0;
+      el.height = 0;
+      L.DomUtil.remove(el);
+      delete this._tiles[key];
+      this.fire('tileunload', {
+        tile: el,
+        coords: this._keyToTileCoords(key),
+      });
+    },
+  });
+
+  return new (PmtilesGridLayer as any)(options);
+}
+
 export interface BaseTileDescriptor {
   name: string;
   layer: L.Layer;
@@ -182,7 +361,7 @@ export function createDcsTileLayers(
 
   const createCartoDark = () =>
     L.tileLayer(`https://{s}.basemaps.cartocdn.com/dark_all/{z}/{x}/{y}{r}.png${cartoKeyParam}`, {
-      minZoom: 3,
+      minZoom: 8,
       maxZoom: 18,
       maxNativeZoom: 18,
       subdomains: 'abcd',
@@ -194,7 +373,7 @@ export function createDcsTileLayers(
   const cartoVoyagerLayer = L.tileLayer(
     `https://{s}.basemaps.cartocdn.com/rastertiles/voyager/{z}/{x}/{y}{r}.png${cartoKeyParam}`,
     {
-      minZoom: 3,
+      minZoom: 8,
       maxZoom: 18,
       maxNativeZoom: 18,
       subdomains: 'abcd',
@@ -206,7 +385,7 @@ export function createDcsTileLayers(
   const esriNatGeoLayer = L.tileLayer(
     'https://server.arcgisonline.com/ArcGIS/rest/services/NatGeo_World_Map/MapServer/tile/{z}/{y}/{x}',
     {
-      minZoom: 3,
+      minZoom: 8,
       maxZoom: 18,
       maxNativeZoom: 16,
       attribution:
@@ -216,7 +395,7 @@ export function createDcsTileLayers(
   );
 
   const openTopoMapLayer = L.tileLayer('https://{s}.tile.opentopomap.org/{z}/{x}/{y}.png', {
-    minZoom: 3,
+    minZoom: 8,
     maxZoom: 18,
     maxNativeZoom: 17,
     subdomains: 'abc',
@@ -271,7 +450,7 @@ export function createDcsTileLayers(
     const dcsV2Tiles = new DcsTileLayer(
       `https://maps.bigbeautifulboards.com/v2/${dcsV2Config.slug}/{z}/{x}/{y}.webp`,
       {
-        minZoom: 6,
+        minZoom: 8,
         maxZoom: 18,
         maxNativeZoom: dcsV2Config.detailZoom || 16,
         attribution: '&copy; Big Beautiful Boards',
@@ -285,6 +464,33 @@ export function createDcsTileLayers(
     layers['DCS Tiles v2'] = L.layerGroup([createCartoDark(), dcsV2Tiles]);
   }
 
+  const gtfoPmtilesConfig =
+    resolveGtfoPmtilesConfig(theatreName) || resolveGtfoPmtilesConfig(theatreDcsName);
+  if (gtfoPmtilesConfig?.alt) {
+    const gtfoAltLayer = createGtfoPmtilesLayer(
+      `${GTFO_PMTILES_BASE_URL}/${gtfoPmtilesConfig.folder}/alt.pmtiles`,
+      {
+        minZoom: 8,
+        maxZoom: 18,
+        attribution: '&copy; GTFO',
+        bounds: tileBounds,
+      }
+    );
+    layers['GTFO Terrain Map'] = L.layerGroup([createCartoDark(), gtfoAltLayer]);
+  }
+  if (gtfoPmtilesConfig?.sat) {
+    const gtfoSatLayer = createGtfoPmtilesLayer(
+      `${GTFO_PMTILES_BASE_URL}/${gtfoPmtilesConfig.folder}/sat.pmtiles`,
+      {
+        minZoom: 8,
+        maxZoom: 18,
+        attribution: '&copy; GTFO',
+        bounds: tileBounds,
+      }
+    );
+    layers['GTFO Satellite Map'] = L.layerGroup([createCartoDark(), gtfoSatLayer]);
+  }
+
   const defaultName = layers['DCS Tiles v2']
     ? 'DCS Tiles v2'
     : layers['DCS Terrain Map']
@@ -292,6 +498,8 @@ export function createDcsTileLayers(
       : 'Carto Dark';
 
   const orderedNames = [
+    ...(layers['GTFO Terrain Map'] ? ['GTFO Terrain Map'] : []),
+    ...(layers['GTFO Satellite Map'] ? ['GTFO Satellite Map'] : []),
     ...(layers['DCS Tiles v2'] ? ['DCS Tiles v2'] : []),
     ...(layers['DCS Terrain Map'] ? ['DCS Terrain Map'] : []),
     'Carto Dark',

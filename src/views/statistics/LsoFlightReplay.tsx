@@ -247,7 +247,7 @@ export const LsoFlightReplay: React.FC<LsoFlightReplayProps> = React.memo(({ pas
     const tdSpeed = Number(config.speeds?.touchdown) || 128;
 
     const tdX = Number(config.touchdownDist) || 0.0;
-    const tdY = Number(config.centerlineDev) || 0.0;
+    const tdY = -(Number(config.centerlineDev) || 0.0); // Invert to match telemetry (+Port Up / -Starboard Down)
     const isBolter = (config.passType || '').toUpperCase() === 'BOLTER';
 
     const pts: LsoPoint[] = [
@@ -460,7 +460,7 @@ export const LsoFlightReplay: React.FC<LsoFlightReplayProps> = React.memo(({ pas
       const dpr = Math.max(1, window.devicePixelRatio || 1);
 
       const tdX = Number(config.touchdownDist) || 0.0;
-      const tdY = Number(config.centerlineDev) || 0.0;
+      const tdY = -(Number(config.centerlineDev) || 0.0); // Invert to match telemetry (+Port Up / -Starboard Down)
       const cacheKey = `${w}x${h}@${dpr}|g${geometryRevRef.current}|c${carrierTextureRevRef.current}|${tdX}|${tdY}`;
 
       let cache = overheadCacheRef.current;
@@ -502,6 +502,8 @@ export const LsoFlightReplay: React.FC<LsoFlightReplayProps> = React.memo(({ pas
         offCtx.fillStyle = 'rgba(148, 163, 184, 0.7)';
         offCtx.textAlign = 'center';
 
+        let lastTickScreenX = -Infinity;
+        const minTickGap = 58 * dpr;
         gridTicksX.forEach((gx) => {
           const topP = toScreen(gx, worldMaxY);
           const botP = toScreen(gx, worldMinY);
@@ -509,7 +511,10 @@ export const LsoFlightReplay: React.FC<LsoFlightReplayProps> = React.memo(({ pas
           offCtx.moveTo(topP.x, topP.y);
           offCtx.lineTo(botP.x, botP.y);
           offCtx.stroke();
-          offCtx.fillText(`${gx}m`, topP.x, h - 10 * dpr);
+          if (topP.x - lastTickScreenX >= minTickGap) {
+            offCtx.fillText(`${gx}m`, topP.x, h - 10 * dpr);
+            lastTickScreenX = topP.x;
+          }
         });
 
         const coneAstern = Math.max(worldMinX + 400, -2800);
@@ -601,8 +606,8 @@ export const LsoFlightReplay: React.FC<LsoFlightReplayProps> = React.memo(({ pas
         ctx.scale(acScale, acScale);
         ctx.translate(-(aircraftMeta.cx || 250), -(aircraftMeta.cy || 250));
 
-        ctx.fillStyle = '#38bdf8';
-        ctx.strokeStyle = '#ffffff';
+        ctx.fillStyle = '#ffffff';
+        ctx.strokeStyle = '#020617';
         ctx.lineWidth = 4;
         if (aircraftPath2D) {
           ctx.fill(aircraftPath2D);
@@ -631,7 +636,7 @@ export const LsoFlightReplay: React.FC<LsoFlightReplayProps> = React.memo(({ pas
 
       const caughtWire = Number(config.wire) || 3;
       const tdX = Number(config.touchdownDist) || 0.0;
-      const tdY = Number(config.centerlineDev) || 0.0;
+      const tdY = -(Number(config.centerlineDev) || 0.0); // Invert to match telemetry (+Port Up / -Starboard Down)
       const passType = (config.passType || 'TRAP').toUpperCase();
       const cacheKey = `${w}x${h}@${dpr}|g${geometryRevRef.current}|c${carrierTextureRevRef.current}|w${caughtWire}|${passType}|${tdX}|${tdY}`;
 
@@ -836,8 +841,8 @@ export const LsoFlightReplay: React.FC<LsoFlightReplayProps> = React.memo(({ pas
         ctx.scale(acScale, acScale);
         ctx.translate(-(aircraftMeta.cx || 250), -(aircraftMeta.cy || 250));
 
-        ctx.fillStyle = '#38bdf8';
-        ctx.strokeStyle = '#ffffff';
+        ctx.fillStyle = '#ffffff';
+        ctx.strokeStyle = '#020617';
         ctx.lineWidth = 3;
         if (aircraftPath2D) {
           ctx.fill(aircraftPath2D);
@@ -941,6 +946,11 @@ export const LsoFlightReplay: React.FC<LsoFlightReplayProps> = React.memo(({ pas
         offCtx.setLineDash([]);
 
         if (groovePts.length > 1) {
+          offCtx.save();
+          offCtx.beginPath();
+          offCtx.rect(40 * dpr, 16 * dpr, w - 60 * dpr, h - 41 * dpr);
+          offCtx.clip();
+
           offCtx.strokeStyle = '#58a6ff';
           offCtx.lineWidth = 2 * dpr;
           offCtx.beginPath();
@@ -951,6 +961,7 @@ export const LsoFlightReplay: React.FC<LsoFlightReplayProps> = React.memo(({ pas
             offCtx.lineTo(p.x, p.y);
           }
           offCtx.stroke();
+          offCtx.restore();
         }
 
         cache = { canvas: offCanvas, key: cacheKey, worldMinX, worldMaxX, worldMinAlt, worldMaxAlt };
@@ -962,8 +973,8 @@ export const LsoFlightReplay: React.FC<LsoFlightReplayProps> = React.memo(({ pas
 
       if (currentSample && currentSample.x >= -1800 && currentSample.x <= 20) {
         const curP = toScreen(currentSample.x, currentSample.alt);
-        ctx.fillStyle = '#38bdf8';
-        ctx.strokeStyle = '#ffffff';
+        ctx.fillStyle = '#ffffff';
+        ctx.strokeStyle = '#020617';
         ctx.lineWidth = 1.5 * dpr;
         ctx.beginPath();
         ctx.arc(curP.x, curP.y, 4 * dpr, 0, Math.PI * 2);
@@ -1191,7 +1202,7 @@ export const LsoFlightReplay: React.FC<LsoFlightReplayProps> = React.memo(({ pas
       <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-3 mb-3 pb-3 border-b border-stone-800/80">
         <div>
           <div className="text-sm font-bold text-white tracking-wide flex items-center gap-2">
-            <span className="w-2.5 h-2.5 rounded-full bg-emerald-400 animate-pulse" />
+            <span className="w-2.5 h-2.5 rounded-full bg-cyan-400 animate-pulse" />
             <span>
               LSO Carrier Recovery — {config.pilot} [{config.aircraft}]
             </span>
@@ -1234,7 +1245,7 @@ export const LsoFlightReplay: React.FC<LsoFlightReplayProps> = React.memo(({ pas
             onClick={() => setViewMode('dual')}
             className={`px-2.5 py-1 rounded-lg border transition flex items-center gap-1.5 text-[11px] ${
               viewMode === 'dual'
-                ? 'bg-emerald-500/20 text-emerald-300 border-emerald-500/50 shadow-sm'
+                ? 'bg-cyan-500/20 text-cyan-300 border-cyan-500/50 shadow-sm'
                 : 'text-stone-400 hover:text-white border-transparent'
             }`}
           >
@@ -1246,7 +1257,7 @@ export const LsoFlightReplay: React.FC<LsoFlightReplayProps> = React.memo(({ pas
             onClick={() => setViewMode('deck')}
             className={`px-2.5 py-1 rounded-lg border transition flex items-center gap-1.5 text-[11px] ${
               viewMode === 'deck'
-                ? 'bg-emerald-500/20 text-emerald-300 border-emerald-500/50 shadow-sm'
+                ? 'bg-cyan-500/20 text-cyan-300 border-cyan-500/50 shadow-sm'
                 : 'text-stone-400 hover:text-white border-transparent'
             }`}
           >
@@ -1258,7 +1269,7 @@ export const LsoFlightReplay: React.FC<LsoFlightReplayProps> = React.memo(({ pas
             onClick={() => setViewMode('overhead')}
             className={`px-2.5 py-1 rounded-lg border transition flex items-center gap-1.5 text-[11px] ${
               viewMode === 'overhead'
-                ? 'bg-emerald-500/20 text-emerald-300 border-emerald-500/50 shadow-sm'
+                ? 'bg-cyan-500/20 text-cyan-300 border-cyan-500/50 shadow-sm'
                 : 'text-stone-400 hover:text-white border-transparent'
             }`}
           >
@@ -1270,7 +1281,7 @@ export const LsoFlightReplay: React.FC<LsoFlightReplayProps> = React.memo(({ pas
             onClick={() => setViewMode('profile')}
             className={`px-2.5 py-1 rounded-lg border transition flex items-center gap-1.5 text-[11px] ${
               viewMode === 'profile'
-                ? 'bg-emerald-500/20 text-emerald-300 border-emerald-500/50 shadow-sm'
+                ? 'bg-cyan-500/20 text-cyan-300 border-cyan-500/50 shadow-sm'
                 : 'text-stone-400 hover:text-white border-transparent'
             }`}
           >
@@ -1451,16 +1462,16 @@ export const LsoFlightReplay: React.FC<LsoFlightReplayProps> = React.memo(({ pas
               <Gauge className="w-3.5 h-3.5 text-cyan-400" weight="duotone" />
               <span>Speed</span>
             </span>
-            <span className="text-[9px] font-mono text-stone-500">.25x</span>
+            <span className="text-[9px] font-mono text-stone-500">.05x</span>
             <input
               type="range"
-              min="0.25"
+              min="0.05"
               max="8"
-              step="0.25"
+              step="0.05"
               value={speed}
               onChange={(e) => setSpeed(Number(e.target.value))}
               className="w-20 sm:w-24 h-1.5 bg-stone-800 rounded-lg appearance-none cursor-pointer accent-cyan-400"
-              title="Slide to adjust replay speed (0.25x to 8x)"
+              title="Slide to adjust replay speed (0.05x to 8x)"
             />
             <span className="text-[9px] font-mono text-stone-500">8x</span>
             <button
