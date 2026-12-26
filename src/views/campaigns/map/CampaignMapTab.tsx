@@ -809,8 +809,8 @@ export const CampaignMapTab: React.FC<CampaignMapTabProps> = ({
 
     const map = L.map(mapContainerRef.current, {
       center: [36.0, 38.0],
-      zoom: 7,
-      minZoom: 3,
+      zoom: 8,
+      minZoom: 8,
       maxZoom: 18,
       zoomControl: false,
       attributionControl: false,

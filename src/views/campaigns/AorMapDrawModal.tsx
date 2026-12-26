@@ -244,8 +244,8 @@ export const AorMapDrawModal: React.FC<AorMapDrawModalProps> = ({
 
     const map = L.map(mapContainerRef.current, {
       center: initialCenter,
-      zoom: missionCoords ? 9 : 7,
-      minZoom: 3,
+      zoom: missionCoords ? 9 : 8,
+      minZoom: 8,
       maxZoom: 18,
       zoomControl: true,
       doubleClickZoom: false,
