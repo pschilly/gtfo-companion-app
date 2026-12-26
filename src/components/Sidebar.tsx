@@ -538,7 +538,7 @@ export const Sidebar: React.FC<SidebarProps> = ({ mobileOpen = false, onCloseMob
         },
         {
           id: 'admin_dashboard',
-          sectionKey: 'admin_campaign_assets',
+          sectionKey: 'admin_adoption',
           label: 'Super Admin Dashboard',
           icon: <ShieldCheck className="w-[18px] h-[18px]" />,
         },

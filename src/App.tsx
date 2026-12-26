@@ -68,7 +68,7 @@ const TAB_SECTION_MAP: Partial<Record<NavigationTab, CompanionSectionKey>> = {
   liveries: 'assets',
   mods: 'assets',
   awards_manage: 'awards_manage',
-  admin_dashboard: 'admin_campaign_assets',
+  admin_dashboard: 'admin_adoption',
   admin_campaign_assets: 'admin_campaign_assets',
   admin_airframes: 'admin_airframes',
   admin_ranks: 'admin_ranks',

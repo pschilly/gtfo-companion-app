@@ -18,12 +18,12 @@ import { RolesManageView } from './RolesManageView';
 import { SuperAdminManageView } from './SuperAdminManageView';
 
 export type SuperAdminTabId =
+  | 'admin_adoption'
   | 'admin_campaign_assets'
   | 'admin_airframes'
   | 'admin_ranks'
   | 'admin_dcs_servers'
   | 'admin_notification_templates'
-  | 'admin_adoption'
   | 'admin_roles';
 
 interface SuperAdminTabDef {
@@ -33,6 +33,11 @@ interface SuperAdminTabDef {
 }
 
 const SUPER_ADMIN_TABS: SuperAdminTabDef[] = [
+  {
+    id: 'admin_adoption',
+    label: 'App Adoption',
+    icon: <Desktop className="w-4 h-4 shrink-0" />,
+  },
   {
     id: 'admin_campaign_assets',
     label: 'Campaign Assets',
@@ -59,11 +64,6 @@ const SUPER_ADMIN_TABS: SuperAdminTabDef[] = [
     icon: <ChatTeardropText className="w-4 h-4 shrink-0" />,
   },
   {
-    id: 'admin_adoption',
-    label: 'App Adoption',
-    icon: <Desktop className="w-4 h-4 shrink-0" />,
-  },
-  {
     id: 'admin_roles',
     label: 'Roles & Permissions',
     icon: <LockKey className="w-4 h-4 shrink-0" />,
@@ -83,7 +83,7 @@ export const SuperAdminDashboardView: React.FC<SuperAdminDashboardViewProps> = (
 
   const resolvedTab: SuperAdminTabId = VALID_TAB_IDS.has(activeSubTab)
     ? (activeSubTab as SuperAdminTabId)
-    : 'admin_campaign_assets';
+    : 'admin_adoption';
 
   const hasAccess = Boolean(
     permissions?.is_super_admin ||
