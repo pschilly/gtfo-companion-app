@@ -45,6 +45,7 @@ import { syncAllDcsUcids } from '../services/taskforceService';
 
 interface SuperAdminManageViewProps {
   section: 'campaign_assets' | 'airframes' | 'ranks' | 'dcs_servers';
+  subNav?: React.ReactNode;
 }
 
 type CampaignAssetSubTab = 'sam-systems' | 'warehouse-items' | 'theatres' | 'taskings';
@@ -70,7 +71,7 @@ const SAM_TYPE_FALLBACK = [
 
 const SAM_EFFECTIVENESS_FALLBACK = ['Effective', 'Moderate', 'Resistant', 'No Effect'];
 
-export const SuperAdminManageView: React.FC<SuperAdminManageViewProps> = ({ section }) => {
+export const SuperAdminManageView: React.FC<SuperAdminManageViewProps> = ({ section, subNav }) => {
   const { settings, userSession, permissions, syncMemberPortal, refreshTaskforceData } = useApp();
   const baseUrl = settings.memberPortalApiUrl || STATIC_CONFIG.portalBaseUrl;
 
@@ -691,6 +692,8 @@ export const SuperAdminManageView: React.FC<SuperAdminManageViewProps> = ({ sect
           </>
         }
       />
+
+      {subNav}
 
       {/* Sub-tabs for Campaign Assets */}
       {section === 'campaign_assets' && (

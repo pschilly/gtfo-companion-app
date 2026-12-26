@@ -73,7 +73,7 @@ function getRoleBadgeClasses(roleName: string): string {
   return 'bg-stone-800/80 border-stone-700 text-stone-300';
 }
 
-export const RolesManageView: React.FC = () => {
+export const RolesManageView: React.FC<{ subNav?: React.ReactNode }> = ({ subNav }) => {
   const { settings, userSession, permissions, syncMemberPortal, addLog } = useApp();
   const baseUrl = settings.memberPortalApiUrl || STATIC_CONFIG.portalBaseUrl;
 
@@ -769,6 +769,8 @@ export const RolesManageView: React.FC = () => {
           </>
         }
       />
+
+      {subNav}
 
       {/* Primary Sub-Tabs */}
       <div className="flex flex-wrap items-center gap-1.5 p-1.5 rounded-2xl bg-stone-900/90 border border-stone-800">

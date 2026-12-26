@@ -7,7 +7,6 @@ import {
   HardDrives,
   LockKey,
   Shield,
-  ShieldCheck,
   Warning,
 } from '@phosphor-icons/react';
 import { useApp } from '../context/AppContext';
@@ -106,52 +105,50 @@ export const SuperAdminDashboardView: React.FC<SuperAdminDashboardViewProps> = (
     );
   }
 
+  const subNav = (
+    <div className="flex flex-wrap items-center gap-2 p-1.5 rounded-2xl border border-stone-800 bg-stone-950/75 w-fit">
+      {SUPER_ADMIN_TABS.map((tab) => {
+        const isSelected = resolvedTab === tab.id;
+        return (
+          <button
+            key={tab.id}
+            type="button"
+            onClick={() => setActiveTab(tab.id)}
+            className={`px-4 py-2 rounded-xl text-xs font-semibold flex items-center gap-2 transition-all cursor-pointer ${
+              isSelected
+                ? 'bg-amber-500 text-stone-950 font-bold shadow-md shadow-amber-500/20'
+                : 'text-stone-300 hover:text-stone-100 hover:bg-stone-900'
+            }`}
+          >
+            <span className="shrink-0">{tab.icon}</span>
+            <span className="whitespace-nowrap">{tab.label}</span>
+          </button>
+        );
+      })}
+    </div>
+  );
+
   return (
     <div className="space-y-4 w-full max-w-[2400px] mx-auto">
-      {/* Unified Super Admin Tab Bar */}
-      <div className="sticky top-0 z-20 -mx-2 px-2 pt-1 pb-2 bg-[#0d1014]/90 backdrop-blur-md">
-        <div className="flex flex-wrap items-center gap-2 rounded-xl bg-zinc-950/90 border border-zinc-800/90 p-2 shadow-lg">
-          <div className="inline-flex items-center gap-2 px-2.5 py-1.5 mr-1 border-r border-zinc-800 text-amber-400 shrink-0">
-            <ShieldCheck className="w-4 h-4" weight="duotone" />
-            <span className="text-[11px] font-bold uppercase tracking-wider">Super Admin</span>
-          </div>
-
-          <div className="flex flex-wrap items-center gap-1.5 flex-1">
-            {SUPER_ADMIN_TABS.map((tab) => {
-              const isSelected = resolvedTab === tab.id;
-              return (
-                <button
-                  key={tab.id}
-                  type="button"
-                  onClick={() => setActiveTab(tab.id)}
-                  className={`inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-medium transition-colors cursor-pointer ${
-                    isSelected
-                      ? 'bg-amber-500/20 text-amber-300 border border-amber-500/40'
-                      : 'text-zinc-400 border border-transparent hover:text-zinc-200 hover:bg-zinc-900'
-                  }`}
-                >
-                  <span className={isSelected ? 'text-amber-400' : 'text-zinc-500'}>
-                    {tab.icon}
-                  </span>
-                  <span className="whitespace-nowrap">{tab.label}</span>
-                </button>
-              );
-            })}
-          </div>
-        </div>
-      </div>
-
       {/* Active Super Admin Section */}
       <div>
         {resolvedTab === 'admin_campaign_assets' && (
-          <SuperAdminManageView section="campaign_assets" />
+          <SuperAdminManageView section="campaign_assets" subNav={subNav} />
         )}
-        {resolvedTab === 'admin_airframes' && <SuperAdminManageView section="airframes" />}
-        {resolvedTab === 'admin_ranks' && <SuperAdminManageView section="ranks" />}
-        {resolvedTab === 'admin_dcs_servers' && <SuperAdminManageView section="dcs_servers" />}
-        {resolvedTab === 'admin_notification_templates' && <NotificationTemplatesManageView />}
-        {resolvedTab === 'admin_adoption' && <ClientAdoptionView />}
-        {resolvedTab === 'admin_roles' && <RolesManageView />}
+        {resolvedTab === 'admin_airframes' && (
+          <SuperAdminManageView section="airframes" subNav={subNav} />
+        )}
+        {resolvedTab === 'admin_ranks' && (
+          <SuperAdminManageView section="ranks" subNav={subNav} />
+        )}
+        {resolvedTab === 'admin_dcs_servers' && (
+          <SuperAdminManageView section="dcs_servers" subNav={subNav} />
+        )}
+        {resolvedTab === 'admin_notification_templates' && (
+          <NotificationTemplatesManageView subNav={subNav} />
+        )}
+        {resolvedTab === 'admin_adoption' && <ClientAdoptionView subNav={subNav} />}
+        {resolvedTab === 'admin_roles' && <RolesManageView subNav={subNav} />}
       </div>
     </div>
   );

@@ -141,7 +141,7 @@ const SEGMENT_META: Record<
   },
 };
 
-export const ClientAdoptionView: React.FC = () => {
+export const ClientAdoptionView: React.FC<{ subNav?: React.ReactNode }> = ({ subNav }) => {
   const { settings, userSession, permissions } = useApp();
   const baseUrl = settings.memberPortalApiUrl || STATIC_CONFIG.portalBaseUrl;
 
@@ -425,6 +425,8 @@ export const ClientAdoptionView: React.FC = () => {
           </div>
         }
       />
+
+      {subNav}
 
       {errorMsg && (
         <div className="rounded-2xl border border-red-500/30 bg-red-500/10 p-4 flex items-center gap-3 text-sm text-red-200">

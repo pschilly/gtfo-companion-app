@@ -107,7 +107,7 @@ function toSlug(value: string): string {
     .replace(/^_+|_+$/g, '');
 }
 
-export const NotificationTemplatesManageView: React.FC = () => {
+export const NotificationTemplatesManageView: React.FC<{ subNav?: React.ReactNode }> = ({ subNav }) => {
   const { settings, userSession, permissions } = useApp();
   const baseUrl = settings.memberPortalApiUrl || STATIC_CONFIG.portalBaseUrl;
 
@@ -429,6 +429,8 @@ export const NotificationTemplatesManageView: React.FC = () => {
           </div>
         }
       />
+
+      {subNav}
 
       {toast && (
         <div
