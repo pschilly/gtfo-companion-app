@@ -3899,6 +3899,7 @@ export interface GradingPassMetrics {
   max_turn_bank_deg?: number | null;
   wire?: number | null;
   groove_time_s?: number | null;
+  groove_time_str?: string | null;
   pattern_time_str?: string | null;
   pattern_time_s?: number | null;
   initial_speed_kts?: number | null;

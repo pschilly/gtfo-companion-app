@@ -86,6 +86,89 @@ export const PassDetailModal: React.FC<PassDetailModalProps> = React.memo(({
   const touchdownEval = metrics.touchdown_eval ?? null;
   const wire = pass?.wire ?? metrics.wire ?? null;
   const grooveTime = metrics.groove_time_s ?? null;
+  const computedGrooveTime = (() => {
+    if (!isLso || grooveTime !== null || metrics.groove_time_str) {
+      return null;
+    }
+    const raw = (pass?.replay_config?.telemetry ?? []) as Array<Record<string, unknown>>;
+    if (!Array.isArray(raw) || raw.length < 2) {
+      return null;
+    }
+
+    const groovePhases = new Set(['FINAL', 'GROOVE']);
+    const landingPhases = new Set(['LANDING', 'TOUCH_AND_GO', 'BOLTER']);
+
+    // Find the last landing/final point
+    let endIdx = -1;
+    for (let i = raw.length - 1; i >= 0; i--) {
+      const ph = String(raw[i].section ?? raw[i].leg ?? '').toUpperCase();
+      if (landingPhases.has(ph) || groovePhases.has(ph)) {
+        endIdx = i;
+        break;
+      }
+    }
+    if (endIdx < 1) return null;
+
+    // Step back from touchdown to the first point of the final FINAL/GROOVE run
+    let tdIdx = endIdx;
+    for (let i = endIdx; i >= 0; i--) {
+      const ph = String(raw[i].section ?? raw[i].leg ?? '').toUpperCase();
+      if (groovePhases.has(ph)) {
+        tdIdx = i;
+        break;
+      }
+    }
+    let startIdx = tdIdx;
+    while (startIdx > 0) {
+      const ph = String(raw[startIdx - 1].section ?? raw[startIdx - 1].leg ?? '').toUpperCase();
+      if (!groovePhases.has(ph)) {
+        break;
+      }
+      startIdx -= 1;
+    }
+    if (tdIdx <= startIdx) return null;
+
+    // Prefer recorded timestamps if available
+    const readTime = (pt: Record<string, unknown>): number | null => {
+      const val = pt.t ?? pt.time_s ?? pt.t_sec ?? pt.time ?? pt.elapsed_s;
+      const num = Number(val);
+      return Number.isFinite(num) ? num : null;
+    };
+    const t0 = readTime(raw[startIdx]);
+    const t1 = readTime(raw[tdIdx]);
+    if (t0 !== null && t1 !== null && t1 > t0 && t1 - t0 < 120) {
+      return t1 - t0;
+    }
+
+    // Fallback: integrate segment distance / speed along the final groove approach
+    let totalSec = 0;
+    for (let i = startIdx + 1; i <= tdIdx; i++) {
+      const p0 = raw[i - 1];
+      const p1 = raw[i];
+      const x0 = Number(p0.rx ?? p0.local_x_m ?? 0);
+      const y0 = Number(p0.ry ?? p0.local_y_m ?? 0);
+      const x1 = Number(p1.rx ?? p1.local_x_m ?? 0);
+      const y1 = Number(p1.ry ?? p1.local_y_m ?? 0);
+      const distM = Math.hypot(x1 - x0, y1 - y0);
+      const spdKts =
+        (Number(p0.speed_knots ?? p0.speed_kts ?? 0) +
+          Number(p1.speed_knots ?? p1.speed_kts ?? 0)) /
+        2;
+      const spdMps = spdKts * 0.514444;
+      if (distM > 0 && spdMps > 20) {
+        totalSec += distM / spdMps;
+      }
+    }
+    return totalSec > 1 && totalSec < 120 ? totalSec : null;
+  })();
+
+  const grooveTimeDisplay =
+    metrics.groove_time_str ||
+    (grooveTime !== null
+      ? `${Number(grooveTime).toFixed(1)}s`
+      : computedGrooveTime !== null
+        ? `${computedGrooveTime.toFixed(1)}s`
+        : null);
   const pitch = metrics.touchdown_pitch_deg ?? null;
   const lineupRms = metrics.final_lineup_rms_m ?? null;
   const glidepathRms = metrics.final_glidepath_rms_ft ?? null;
@@ -270,9 +353,7 @@ export const PassDetailModal: React.FC<PassDetailModalProps> = React.memo(({
                         Groove Time
                       </span>
                       <div className="text-lg font-mono font-bold text-white">
-                        {grooveTime !== null
-                          ? `${Number(grooveTime).toFixed(1)}s`
-                          : metrics.pattern_time_str || 'N/A'}
+                        {grooveTimeDisplay || 'N/A'}
                       </div>
                     </div>
 
@@ -489,11 +570,7 @@ export const PassDetailModal: React.FC<PassDetailModalProps> = React.memo(({
                         {isLso ? 'Groove Time' : 'Pattern Time'}
                       </span>
                       <span className="text-sm font-mono font-bold text-white">
-                        {isLso
-                          ? grooveTime !== null
-                            ? `${Number(grooveTime).toFixed(1)}s`
-                            : patternTime || 'N/A'
-                          : patternTime || 'N/A'}
+                        {isLso ? grooveTimeDisplay || 'N/A' : patternTime || 'N/A'}
                       </span>
                     </div>
                     <div className="p-2 rounded-lg bg-stone-950 border border-stone-800 text-center">

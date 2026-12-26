@@ -192,9 +192,10 @@ export const LsoFlightReplay: React.FC<LsoFlightReplayProps> = React.memo(({ pas
         LANDING: '#f85149',
         TOUCH_AND_GO: '#e377c2',
         BOLTER: '#dc3545',
+        TRANSITION: '#64748b',
       };
 
-      const pts: LsoPoint[] = [];
+      const rawPts: LsoPoint[] = [];
       for (let i = 0; i < rawTelemetry.length; i++) {
         const t = rawTelemetry[i];
         const x = Number(t.rx ?? t.local_x_m ?? 0);
@@ -211,8 +212,60 @@ export const LsoFlightReplay: React.FC<LsoFlightReplayProps> = React.memo(({ pas
         const spd = Number(t.speed_knots ?? t.speed_kts ?? 250);
         const bank = Number(t.bank_deg ?? 0);
         const phase = String(t.section ?? t.leg ?? 'FINAL').toUpperCase();
-        pts.push({ x, y, alt, speed: spd, bank, phase });
+        rawPts.push({ x, y, alt, speed: spd, bank, phase });
       }
+
+      // Isolate the final Case I recovery pattern (matching the printout scorecard):
+      // find the last DOWNWIND/BASE/ABEAM leg, walk back to the preceding BREAK/INITIAL run start,
+      // and keep everything through the final landing (including the short gray TRANSITION connector).
+      const findFinalPatternStart = (points: LsoPoint[]): number => {
+        const patternLegPhases = new Set(['BREAK', 'DOWNWIND', 'ABEAM', 'BASE']);
+        let lastLegIdx = -1;
+        for (let i = points.length - 1; i >= 0; i--) {
+          if (patternLegPhases.has(points[i].phase || '')) {
+            lastLegIdx = i;
+            break;
+          }
+        }
+        if (lastLegIdx < 0) {
+          let firstLead = 0;
+          while (firstLead < points.length && points[firstLead].phase === 'TRANSITION') {
+            firstLead += 1;
+          }
+          return firstLead;
+        }
+
+        // Walk back from the final pattern leg to the preceding INITIAL run start
+        let lastBreakIdx = -1;
+        for (let i = lastLegIdx; i >= 0; i--) {
+          if (points[i].phase === 'BREAK') {
+            lastBreakIdx = i;
+            break;
+          }
+        }
+        const searchBackFrom = lastBreakIdx >= 0 ? lastBreakIdx : lastLegIdx;
+        let idx = searchBackFrom;
+        while (idx > 0 && points[idx - 1].phase === 'BREAK') {
+          idx -= 1;
+        }
+        // Include the immediately preceding INITIAL run (stops at TRANSITION/holding before it)
+        if (idx > 0 && points[idx - 1].phase === 'INITIAL') {
+          while (idx > 0 && points[idx - 1].phase === 'INITIAL') {
+            idx -= 1;
+          }
+          return idx;
+        }
+
+        // Fallback: only trim leading TRANSITION points
+        let firstLead = 0;
+        while (firstLead < points.length && points[firstLead].phase === 'TRANSITION') {
+          firstLead += 1;
+        }
+        return firstLead;
+      };
+
+      const startIdx = findFinalPatternStart(rawPts);
+      const pts = rawPts.length - startIdx >= 10 ? rawPts.slice(startIdx) : rawPts;
 
       smoothHeadings(pts);
 
@@ -415,22 +468,37 @@ export const LsoFlightReplay: React.FC<LsoFlightReplayProps> = React.memo(({ pas
       }
     }
 
-    const dTrack: Array<{ x: number; y: number }> = [];
-    const numDeckStep = 240;
     const finalPhases = new Set(['FINAL', 'GROOVE', 'LANDING', 'TOUCH_AND_GO', 'BOLTER']);
-    for (let i = 0; i <= numDeckStep; i++) {
-      const pt = samplePoint((i / numDeckStep) * totalLength);
-      if (pt && finalPhases.has(pt.phase) && pt.x >= -120.0 && pt.x <= 160.0 && Math.abs(pt.y) <= 30.0) {
-        dTrack.push({ x: pt.x, y: pt.y });
+
+    // Extract every recorded point on the flight deck/groove directly from segments
+    // so long pattern/transit distances never starve the close-up deck track.
+    const dTrack: Array<{ x: number; y: number }> = [];
+    for (let i = 0; i < segments.length; i++) {
+      const seg = segments[i];
+      if (!finalPhases.has(seg.phase)) continue;
+      if (seg.p0.x >= -120.0 && seg.p0.x <= 160.0 && Math.abs(seg.p0.y) <= 30.0) {
+        if (
+          dTrack.length === 0 ||
+          Math.hypot(seg.p0.x - dTrack[dTrack.length - 1].x, seg.p0.y - dTrack[dTrack.length - 1].y) > 0.25
+        ) {
+          dTrack.push({ x: seg.p0.x, y: seg.p0.y });
+        }
+      }
+      if (i === segments.length - 1 && seg.p1.x >= -120.0 && seg.p1.x <= 160.0 && Math.abs(seg.p1.y) <= 30.0) {
+        dTrack.push({ x: seg.p1.x, y: seg.p1.y });
       }
     }
 
+    // Build vertical profile strictly from FINAL/GROOVE approach points to avoid overhead spikes
     const gPts: Array<{ x: number; alt: number }> = [];
-    const numGrooveStep = 180;
-    for (let i = 0; i <= numGrooveStep; i++) {
-      const pt = samplePoint((i / numGrooveStep) * totalLength);
-      if (pt && pt.x >= -1800 && pt.x <= 20) {
-        gPts.push({ x: pt.x, alt: pt.alt });
+    for (let i = 0; i < segments.length; i++) {
+      const seg = segments[i];
+      if (!finalPhases.has(seg.phase)) continue;
+      if (seg.p0.x >= -1800 && seg.p0.x <= 20) {
+        gPts.push({ x: seg.p0.x, alt: seg.p0.alt });
+      }
+      if (i === segments.length - 1 && seg.p1.x >= -1800 && seg.p1.x <= 20) {
+        gPts.push({ x: seg.p1.x, alt: seg.p1.alt });
       }
     }
 
@@ -751,7 +819,7 @@ export const LsoFlightReplay: React.FC<LsoFlightReplayProps> = React.memo(({ pas
           for (let i = 0; i < deckTrack.length; i++) {
             const pt = deckTrack[i];
             const sp = toScreen(pt.x, pt.y);
-            if (!isDrawing || Math.hypot(pt.x - deckTrack[i - 1].x, pt.y - deckTrack[i - 1].y) > 25.0) {
+            if (!isDrawing || Math.hypot(pt.x - deckTrack[i - 1].x, pt.y - deckTrack[i - 1].y) > 120.0) {
               offCtx.moveTo(sp.x, sp.y);
               isDrawing = true;
             } else {

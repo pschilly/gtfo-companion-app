@@ -121,6 +121,7 @@ export const GradingBoardTab: React.FC<GradingBoardTabProps> = ({
   const [activeView, setActiveView] = useState<BoardViewMode>('board');
   const [avgPeriod, setAvgPeriod] = useState<GradingAveragePeriod>('month');
   const [dateRange, setDateRange] = useState<DateRangeValue>(() => getDefaultGradingBoardDateRange());
+  const [useRangeAverage, setUseRangeAverage] = useState(false);
   const [trapsLimit, setTrapsLimit] = useState<GradingBoardLimit>(10);
   const [searchInput, setSearchInput] = useState('');
   const [debouncedSearch, setDebouncedSearch] = useState('');
@@ -558,17 +559,48 @@ export const GradingBoardTab: React.FC<GradingBoardTabProps> = ({
     return `Up to ${dateRange.to}`;
   }, [dateRange.from, dateRange.to, gradingPresets]);
 
+  const handleDateRangeChange = useCallback(
+    (nextRange: DateRangeValue) => {
+      setDateRange(nextRange);
+      const match = gradingPresets.find(
+        (preset) => preset.from === nextRange.from && preset.to === nextRange.to
+      );
+      if (match?.id === 'this_month') {
+        setAvgPeriod('month');
+        setUseRangeAverage(false);
+      } else if (match?.id === 'this_quarter') {
+        setAvgPeriod('quarter');
+        setUseRangeAverage(false);
+      } else if (match?.id === 'this_year') {
+        setAvgPeriod('year');
+        setUseRangeAverage(false);
+      } else if (match?.id === 'all_time') {
+        setAvgPeriod('all_time');
+        setUseRangeAverage(false);
+      } else {
+        setUseRangeAverage(true);
+      }
+    },
+    [gradingPresets]
+  );
+
   const activeAvgPeriodOption =
     AVG_PERIOD_OPTIONS.find((opt) => opt.value === avgPeriod) ?? AVG_PERIOD_OPTIONS[0];
-  const hasSummaryCurrentAvg = (summary.avg_passes_count ?? summary.total_landings) > 0;
+  const displayAvgLabel = useRangeAverage ? activeDatePresetLabel : activeAvgPeriodOption.shortLabel;
+  const displaySummaryAvg = useRangeAverage
+    ? (summary.range_avg_score ?? summary.avg_score)
+    : summary.avg_score;
+  const hasSummaryCurrentAvg = useRangeAverage
+    ? summary.total_landings > 0
+    : (summary.avg_passes_count ?? summary.total_landings) > 0;
   const summaryDelta = formatDeltaDisplay(summary.avg_delta);
   const topEntryName = summary.top_label ?? summary.top_pilot;
 
   const avgColorClass = !hasSummaryCurrentAvg
     ? 'text-stone-400'
-    : summary.avg_score >= 4.0
+    : displaySummaryAvg >= 4.0
       ? 'text-emerald-400'
-      : summary.avg_score >= 3.0
+      : displaySummaryAvg >= 3.0
         ? 'text-amber-400'
         : 'text-red-400';
 
@@ -579,7 +611,7 @@ export const GradingBoardTab: React.FC<GradingBoardTabProps> = ({
         ? `${memberLabel}'s Avg Score`
         : 'TF Avg Score';
 
-  const showAvgComparison = avgPeriod !== 'all_time';
+  const showAvgComparison = !useRangeAverage && avgPeriod !== 'all_time';
   const avgColumnWidth = showAvgComparison ? 96 : 70;
 
   const matrixPilotRows = useMemo(() => {
@@ -601,16 +633,22 @@ export const GradingBoardTab: React.FC<GradingBoardTabProps> = ({
     return pilots.map((pilot) => {
       const rowDisplayLabel = pilot.row_label || pilot.pilot_name;
       const rowKey = pilot.row_key || pilot.pilot_name;
-      const hasRowCurrentAvg = (pilot.avg_passes_count ?? pilot.total_passes) > 0;
+      const rowAvgScore = useRangeAverage
+        ? (pilot.range_avg_score ?? pilot.avg_score)
+        : pilot.avg_score;
+      const hasRowCurrentAvg = useRangeAverage
+        ? pilot.total_passes > 0
+        : (pilot.avg_passes_count ?? pilot.total_passes) > 0;
       const avgBadge = hasRowCurrentAvg
-        ? getScoreBadgeClass(pilot.avg_score)
+        ? getScoreBadgeClass(rowAvgScore)
         : 'bg-stone-800/70 border-stone-700 text-stone-400';
       const rowDelta = formatDeltaDisplay(pilot.avg_delta);
-      const avgTooltip =
-        avgPeriod === 'all_time'
-          ? `All-time avg: ${pilot.avg_score.toFixed(2)} (${pilot.avg_passes_count ?? pilot.total_passes} passes)`
+      const avgTooltip = useRangeAverage
+        ? `${activeDatePresetLabel} avg: ${hasRowCurrentAvg ? rowAvgScore.toFixed(2) : '—'} (${pilot.total_passes} passes)`
+        : avgPeriod === 'all_time'
+          ? `All-time avg: ${rowAvgScore.toFixed(2)} (${pilot.avg_passes_count ?? pilot.total_passes} passes)`
           : `${activeAvgPeriodOption.shortLabel}: ${
-              hasRowCurrentAvg ? pilot.avg_score.toFixed(2) : '—'
+              hasRowCurrentAvg ? rowAvgScore.toFixed(2) : '—'
             } (${pilot.avg_passes_count ?? 0}) · Prior: ${
               pilot.previous_avg_score !== null && pilot.previous_avg_score !== undefined
                 ? `${pilot.previous_avg_score.toFixed(2)} (${pilot.previous_passes_count ?? 0})`
@@ -639,7 +677,7 @@ export const GradingBoardTab: React.FC<GradingBoardTabProps> = ({
             <span
               className={`px-2 py-0.5 rounded-md text-xs font-mono font-black border tabular-nums ${avgBadge}`}
             >
-              {hasRowCurrentAvg ? pilot.avg_score.toFixed(2) : '—'}
+              {hasRowCurrentAvg ? rowAvgScore.toFixed(2) : '—'}
             </span>
             {showAvgComparison && pilot.avg_delta !== null && pilot.avg_delta !== undefined && (
               <span
@@ -679,7 +717,7 @@ export const GradingBoardTab: React.FC<GradingBoardTabProps> = ({
         </React.Fragment>
       );
     });
-  }, [activeAvgPeriodOption.shortLabel, avgPeriod, board, isLso, openPassModal, pilots, showAvgComparison]);
+  }, [activeAvgPeriodOption.shortLabel, activeDatePresetLabel, avgPeriod, board, isLso, openPassModal, pilots, showAvgComparison, useRangeAverage]);
 
   const statsTableRows = useMemo(() => {
     if (pilots.length === 0) {
@@ -700,9 +738,14 @@ export const GradingBoardTab: React.FC<GradingBoardTabProps> = ({
     return pilots.map((pilot, index) => {
       const rowDisplayLabel = pilot.row_label || pilot.pilot_name;
       const rowKey = pilot.row_key || pilot.pilot_name;
-      const hasRowCurrentAvg = (pilot.avg_passes_count ?? pilot.total_passes) > 0;
+      const rowAvgScore = useRangeAverage
+        ? (pilot.range_avg_score ?? pilot.avg_score)
+        : pilot.avg_score;
+      const hasRowCurrentAvg = useRangeAverage
+        ? pilot.total_passes > 0
+        : (pilot.avg_passes_count ?? pilot.total_passes) > 0;
       const avgBadge = hasRowCurrentAvg
-        ? getScoreBadgeClass(pilot.avg_score)
+        ? getScoreBadgeClass(rowAvgScore)
         : 'bg-stone-800/70 border-stone-700 text-stone-400';
       const rowDelta = formatDeltaDisplay(pilot.avg_delta);
       return (
@@ -719,7 +762,7 @@ export const GradingBoardTab: React.FC<GradingBoardTabProps> = ({
               <span
                 className={`px-2.5 py-1 rounded-lg text-xs font-black border tabular-nums ${avgBadge}`}
               >
-                {hasRowCurrentAvg ? pilot.avg_score.toFixed(2) : '—'}
+                {hasRowCurrentAvg ? rowAvgScore.toFixed(2) : '—'}
               </span>
               {showAvgComparison &&
                 pilot.avg_delta !== null &&
@@ -760,10 +803,23 @@ export const GradingBoardTab: React.FC<GradingBoardTabProps> = ({
         </tr>
       );
     });
-  }, [isLso, pilots, showAvgComparison]);
+  }, [isLso, pilots, showAvgComparison, useRangeAverage]);
 
   return (
     <div className={compact ? 'space-y-4' : 'space-y-5'}>
+      {/* Task Force Scope Banner (Task Force boards only) */}
+      {!isDossierScope && (
+        <div className="flex flex-wrap items-center justify-between gap-2 px-3 py-1.5 rounded-lg bg-amber-500/10 border border-amber-500/25">
+          <div className="flex items-center gap-2 text-[11px] font-bold uppercase tracking-wider text-amber-300">
+            <span className="w-2 h-2 rounded-full bg-amber-400 shrink-0" />
+            <span>Task Force-Wide Statistics</span>
+          </div>
+          <span className="text-[11px] text-stone-400">
+            Aggregated across all active pilots for <strong className="text-stone-200">{activeDatePresetLabel}</strong>
+          </span>
+        </div>
+      )}
+
       {/* 4 KPI Summary Cards */}
       <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3.5">
         <div
@@ -773,7 +829,13 @@ export const GradingBoardTab: React.FC<GradingBoardTabProps> = ({
         >
           <div>
             <div className="text-xs font-semibold text-stone-400">
-              {isLso ? 'Total Recoveries' : 'Total Landings'}
+              {!isDossierScope
+                ? isLso
+                  ? 'TF Total Recoveries'
+                  : 'TF Total Landings'
+                : isLso
+                  ? 'Total Recoveries'
+                  : 'Total Landings'}
             </div>
             <div className="text-2xl font-display font-bold text-stone-100 mt-1 tabular-nums">
               {summary.total_landings.toLocaleString()}
@@ -799,11 +861,11 @@ export const GradingBoardTab: React.FC<GradingBoardTabProps> = ({
           <div className="min-w-0">
             <div className="text-xs font-semibold text-stone-400">
               {avgCardTitle}{' '}
-              <span className="text-stone-500 font-normal">({activeAvgPeriodOption.shortLabel})</span>
+              <span className="text-stone-500 font-normal">({displayAvgLabel})</span>
             </div>
             <div className="flex flex-wrap items-baseline gap-2 mt-1">
               <span className={`text-2xl font-display font-bold tabular-nums ${avgColorClass}`}>
-                {hasSummaryCurrentAvg ? `${summary.avg_score.toFixed(2)} / 5.00` : '—'}
+                {hasSummaryCurrentAvg ? `${displaySummaryAvg.toFixed(2)} / 5.00` : '—'}
               </span>
               {showAvgComparison && summary.avg_delta !== null && summary.avg_delta !== undefined && (
                 <span
@@ -814,11 +876,13 @@ export const GradingBoardTab: React.FC<GradingBoardTabProps> = ({
               )}
             </div>
             <div className="text-[11px] text-stone-500 mt-1 truncate">
-              {avgPeriod === 'all_time'
-                ? 'All-time cumulative average'
-                : summary.previous_avg_score !== null && summary.previous_avg_score !== undefined
-                  ? `${summary.avg_comparison_label || 'vs Prior'}: ${summary.previous_avg_score.toFixed(2)} (${summary.previous_passes_count ?? 0})`
-                  : `${summary.avg_comparison_label || 'vs Prior'}: No prior records`}
+              {useRangeAverage
+                ? `${activeDatePresetLabel} average (${summary.total_landings} passes)`
+                : avgPeriod === 'all_time'
+                  ? 'All-time cumulative average'
+                  : summary.previous_avg_score !== null && summary.previous_avg_score !== undefined
+                    ? `${summary.avg_comparison_label || 'vs Prior'}: ${summary.previous_avg_score.toFixed(2)} (${summary.previous_passes_count ?? 0})`
+                    : `${summary.avg_comparison_label || 'vs Prior'}: No prior records`}
             </div>
           </div>
           <div className="p-2 rounded-lg bg-amber-500/10 border border-amber-500/20 text-amber-400 shrink-0">
@@ -832,7 +896,9 @@ export const GradingBoardTab: React.FC<GradingBoardTabProps> = ({
           } flex items-start justify-between`}
         >
           <div>
-            <div className="text-xs font-semibold text-stone-400">_OK_ Perfect Rate</div>
+            <div className="text-xs font-semibold text-stone-400">
+              {!isDossierScope ? 'TF _OK_ Perfect Rate' : '_OK_ Perfect Rate'}
+            </div>
             <div className="text-2xl font-display font-bold text-emerald-400 mt-1 tabular-nums">
               {summary.perfect_percentage.toFixed(1)}%
             </div>
@@ -852,7 +918,7 @@ export const GradingBoardTab: React.FC<GradingBoardTabProps> = ({
         >
           <div className="min-w-0">
             <div className="text-xs font-semibold text-stone-400">
-              {isAirframeGrouped ? 'Top Airframe' : 'Top Rated Pilot'}
+              {isAirframeGrouped ? 'Top Airframe' : !isDossierScope ? 'Top TF Pilot' : 'Top Rated Pilot'}
             </div>
             <div className="text-xl font-display font-bold text-amber-300 mt-1 truncate">
               {topEntryName}
@@ -924,6 +990,7 @@ export const GradingBoardTab: React.FC<GradingBoardTabProps> = ({
                 type="button"
                 onClick={() => {
                   setAvgPeriod('month');
+                  setUseRangeAverage(false);
                   setDateRange(getDefaultGradingBoardDateRange());
                   setTrapsLimit(10);
                   setSearchInput('');
@@ -964,7 +1031,10 @@ export const GradingBoardTab: React.FC<GradingBoardTabProps> = ({
             </span>
             <select
               value={avgPeriod}
-              onChange={(e) => setAvgPeriod(e.target.value as GradingAveragePeriod)}
+              onChange={(e) => {
+                setAvgPeriod(e.target.value as GradingAveragePeriod);
+                setUseRangeAverage(false);
+              }}
               className="w-full h-9 px-2.5 rounded-lg bg-stone-900 border border-stone-800 text-xs text-stone-200 focus:outline-none focus:border-amber-500/60"
             >
               {AVG_PERIOD_OPTIONS.map((opt) => (
@@ -982,7 +1052,7 @@ export const GradingBoardTab: React.FC<GradingBoardTabProps> = ({
             </span>
             <DateRangePicker
               value={dateRange}
-              onChange={setDateRange}
+              onChange={handleDateRangeChange}
               presets={gradingPresets}
               placeholder="All Time"
               ariaLabel={isLso ? 'Select Board Traps Date Range' : 'Select Board Landings Date Range'}
