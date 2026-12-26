@@ -45,10 +45,12 @@ export type NavigationTab =
   | 'replays'
   | 'hero_images'
   | 'awards_manage'
+  | 'admin_dashboard'
   | 'admin_campaign_assets'
   | 'admin_airframes'
   | 'admin_ranks'
   | 'admin_dcs_servers'
+  | 'admin_notification_templates'
   | 'admin_adoption'
   | 'admin_roles';
 
@@ -286,6 +288,7 @@ export type CompanionSectionKey =
   | 'admin_airframes'
   | 'admin_ranks'
   | 'admin_dcs_servers'
+  | 'admin_notification_templates'
   | 'admin_squadrons'
   | 'admin_adoption'
   | 'admin_roles';
@@ -648,6 +651,7 @@ export interface CompanionPermissions {
       can_manage_airframes: boolean;
       can_manage_ranks: boolean;
       can_manage_dcs_servers?: boolean;
+      can_manage_notification_templates?: boolean;
       can_manage_squadrons?: boolean;
       can_view_adoption?: boolean;
       can_manage_roles?: boolean;

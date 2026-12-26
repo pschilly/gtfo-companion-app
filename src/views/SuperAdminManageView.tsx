@@ -652,6 +652,7 @@ export const SuperAdminManageView: React.FC<SuperAdminManageViewProps> = ({ sect
     airframes: 'Airframe',
     ranks: 'Rank',
     'dcs-servers': 'DCS Server',
+    'notification-templates': 'Notification Template',
   };
 
   return (

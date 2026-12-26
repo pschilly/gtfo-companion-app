@@ -15,6 +15,7 @@ import {
   Certificate,
   ChalkboardTeacher,
   ChartBar,
+  ChatTeardropText,
   Check,
   Compass,
   Crosshair,
@@ -166,6 +167,19 @@ export const Sidebar: React.FC<SidebarProps> = ({ mobileOpen = false, onCloseMob
     if (
       itemId === 'library' &&
       (currentTab === 'library' || currentTab === 'liveries' || currentTab === 'mods')
+    ) {
+      return true;
+    }
+    if (
+      itemId === 'admin_dashboard' &&
+      (currentTab === 'admin_dashboard' ||
+        currentTab === 'admin_campaign_assets' ||
+        currentTab === 'admin_airframes' ||
+        currentTab === 'admin_ranks' ||
+        currentTab === 'admin_dcs_servers' ||
+        currentTab === 'admin_notification_templates' ||
+        currentTab === 'admin_adoption' ||
+        currentTab === 'admin_roles')
     ) {
       return true;
     }
@@ -523,40 +537,10 @@ export const Sidebar: React.FC<SidebarProps> = ({ mobileOpen = false, onCloseMob
           icon: <Path className="w-[18px] h-[18px]" />,
         },
         {
-          id: 'admin_campaign_assets',
+          id: 'admin_dashboard',
           sectionKey: 'admin_campaign_assets',
-          label: 'Campaign Assets',
-          icon: <Crosshair className="w-[18px] h-[18px]" />,
-        },
-        {
-          id: 'admin_airframes',
-          sectionKey: 'admin_airframes',
-          label: 'Airframes',
-          icon: <AirplaneTilt className="w-[18px] h-[18px]" />,
-        },
-        {
-          id: 'admin_ranks',
-          sectionKey: 'admin_ranks',
-          label: 'Ranks',
-          icon: <Shield className="w-[18px] h-[18px]" />,
-        },
-        {
-          id: 'admin_dcs_servers',
-          sectionKey: 'admin_dcs_servers',
-          label: 'DCS Servers',
-          icon: <HardDrives className="w-[18px] h-[18px]" />,
-        },
-        {
-          id: 'admin_adoption',
-          sectionKey: 'admin_adoption',
-          label: 'App Adoption',
-          icon: <Desktop className="w-[18px] h-[18px]" />,
-        },
-        {
-          id: 'admin_roles',
-          sectionKey: 'admin_roles',
-          label: 'Roles & Permissions',
-          icon: <LockKey className="w-[18px] h-[18px]" />,
+          label: 'Super Admin Dashboard',
+          icon: <ShieldCheck className="w-[18px] h-[18px]" />,
         },
       ],
     },

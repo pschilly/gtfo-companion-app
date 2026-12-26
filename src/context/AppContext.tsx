@@ -1441,6 +1441,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       next.views.admin_airframes = false;
       next.views.admin_ranks = false;
       next.views.admin_dcs_servers = false;
+      next.views.admin_notification_templates = false;
       next.views.admin_squadrons = false;
       next.views.admin_adoption = false;
       next.views.admin_roles = false;
@@ -1633,6 +1634,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         next.views.admin_airframes = true;
         next.views.admin_ranks = true;
         next.views.admin_dcs_servers = true;
+        next.views.admin_notification_templates = true;
         next.views.admin_squadrons = true;
         next.views.admin_adoption = true;
         next.views.admin_roles = true;
@@ -1641,6 +1643,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
           can_manage_airframes: true,
           can_manage_ranks: true,
           can_manage_dcs_servers: true,
+          can_manage_notification_templates: true,
           can_manage_squadrons: true,
           can_view_adoption: true,
           can_manage_roles: true,
@@ -1650,6 +1653,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         next.views.admin_airframes = false;
         next.views.admin_ranks = false;
         next.views.admin_dcs_servers = false;
+        next.views.admin_notification_templates = false;
         next.views.admin_squadrons = false;
         next.views.admin_adoption = false;
         next.views.admin_roles = false;
@@ -1658,6 +1662,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
           can_manage_airframes: false,
           can_manage_ranks: false,
           can_manage_dcs_servers: false,
+          can_manage_notification_templates: false,
           can_manage_squadrons: false,
           can_view_adoption: false,
           can_manage_roles: false,

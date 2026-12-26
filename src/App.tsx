@@ -20,9 +20,7 @@ import { CompanionSectionKey, NavigationTab } from './types';
 import { AirframesView } from './views/AirframesView';
 import { AssetManagerView } from './views/AssetManagerView';
 import { AwardsManageView } from './views/AwardsManageView';
-import { ClientAdoptionView } from './views/ClientAdoptionView';
-import { RolesManageView } from './views/RolesManageView';
-import { SuperAdminManageView } from './views/SuperAdminManageView';
+import { SuperAdminDashboardView } from './views/SuperAdminDashboardView';
 import { AwardsView } from './views/AwardsView';
 import { ChecklistView } from './views/ChecklistView';
 import { DashboardView } from './views/DashboardView';
@@ -70,10 +68,12 @@ const TAB_SECTION_MAP: Partial<Record<NavigationTab, CompanionSectionKey>> = {
   liveries: 'assets',
   mods: 'assets',
   awards_manage: 'awards_manage',
+  admin_dashboard: 'admin_campaign_assets',
   admin_campaign_assets: 'admin_campaign_assets',
   admin_airframes: 'admin_airframes',
   admin_ranks: 'admin_ranks',
   admin_dcs_servers: 'admin_dcs_servers',
+  admin_notification_templates: 'admin_notification_templates',
   admin_adoption: 'admin_adoption',
   admin_roles: 'admin_roles',
 };
@@ -283,16 +283,16 @@ const MainShell: React.FC = () => {
                 (isDesktop ? <AssetManagerView searchQuery={searchQuery} /> : <HomeView />)}
               {activeTab === 'hero_images' && <HeroGalleryManageView />}
               {activeTab === 'awards_manage' && <AwardsManageView />}
-              {activeTab === 'admin_campaign_assets' && (
-                <SuperAdminManageView section="campaign_assets" />
+              {(activeTab === 'admin_dashboard' ||
+                activeTab === 'admin_campaign_assets' ||
+                activeTab === 'admin_airframes' ||
+                activeTab === 'admin_ranks' ||
+                activeTab === 'admin_dcs_servers' ||
+                activeTab === 'admin_notification_templates' ||
+                activeTab === 'admin_adoption' ||
+                activeTab === 'admin_roles') && (
+                <SuperAdminDashboardView activeSubTab={activeTab} />
               )}
-              {activeTab === 'admin_airframes' && <SuperAdminManageView section="airframes" />}
-              {activeTab === 'admin_ranks' && <SuperAdminManageView section="ranks" />}
-              {activeTab === 'admin_dcs_servers' && (
-                <SuperAdminManageView section="dcs_servers" />
-              )}
-              {activeTab === 'admin_adoption' && <ClientAdoptionView />}
-              {activeTab === 'admin_roles' && <RolesManageView />}
               {activeTab === 'settings' && <SettingsView />}
             </>
           )}

@@ -108,6 +108,29 @@ export interface AdminBotServerCandidate {
   mission?: string | null;
 }
 
+export interface AdminNotificationTemplate {
+  id: number;
+  name: string;
+  slug: string;
+  description?: string | null;
+  is_dm: boolean;
+  discord_channel_id?: string | null;
+  discord_channel_label?: string | null;
+  webhook_url?: string | null;
+  embed_title?: string | null;
+  embed_color?: string | null;
+  thumbnail_url?: string | null;
+  message_body: string;
+  is_enabled: boolean;
+  updated_at?: string | null;
+}
+
+export interface AdminNotificationTemplateOptions {
+  channels: Array<{ value: string; label: string; group: string }>;
+  placeholders: Array<{ tag: string; description: string }>;
+  colors: Array<{ value: string; label: string }>;
+}
+
 export type AdminResourceSlug =
   | 'sam-systems'
   | 'warehouse-items'
@@ -115,7 +138,22 @@ export type AdminResourceSlug =
   | 'taskings'
   | 'airframes'
   | 'ranks'
-  | 'dcs-servers';
+  | 'dcs-servers'
+  | 'notification-templates';
+
+export async function previewAdminNotificationTemplate(
+  portalBaseUrl: string,
+  id: number,
+  token?: string
+): Promise<{ success: boolean; message?: string }> {
+  const base = normalizeCompanionBaseUrl(portalBaseUrl);
+  return await sendPortalApiRequest(
+    `${base}/admin/notification-templates/${id}/preview`,
+    'POST',
+    undefined,
+    token
+  );
+}
 
 export async function fetchAdminList<T, Extra = Record<string, unknown>>(
   portalBaseUrl: string,
