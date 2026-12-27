@@ -1824,6 +1824,8 @@ export interface CalendarEventItem {
   opfor_count?: number;
   is_opfor_eligible: boolean;
   has_available_opfor_slots: boolean;
+  observations?: IntelObservationItem[];
+  munitions?: SortieMunitionItem[];
   is_core_member?: boolean;
   is_opfor_squadron_member?: boolean;
   is_squadron_777?: boolean;
@@ -1908,6 +1910,199 @@ export interface CalendarAugmenteeSubmission {
   notes?: string | null;
 }
 
+export type IntelAffiliation = 'hostile' | 'friendly' | 'neutral' | 'unknown';
+export type IntelObservationCategory =
+  | 'air'
+  | 'rotary'
+  | 'air_defense'
+  | 'ground'
+  | 'naval'
+  | 'infrastructure';
+export type IntelObservationStatus =
+  | 'observed'
+  | 'engaged'
+  | 'damaged'
+  | 'destroyed'
+  | 'relocated'
+  | 'inactive';
+export type IntelObservationConfidence =
+  | 'confirmed'
+  | 'probable'
+  | 'possible'
+  | 'unverified';
+export type IntelQuantityQualifier = 'exact' | 'estimated' | 'at_least';
+
+export type IntelFreshnessTier = 'fresh' | 'aging' | 'stale' | 'faded' | 'permanent';
+
+export interface IntelObservationItem {
+  id?: number;
+  campaignId?: number;
+  missionId?: number | null;
+  missionIntelId?: number | null;
+  sortieId?: number | null;
+  reportedByUserId?: number | null;
+  reportedByName?: string | null;
+  affiliation: IntelAffiliation;
+  category: IntelObservationCategory;
+  unitName: string;
+  dcsEntity?: string | null;
+  callsignOrDesignation?: string | null;
+  status: IntelObservationStatus;
+  quantity: number;
+  quantityQualifier?: IntelQuantityQualifier;
+  confidence: IntelObservationConfidence;
+  weapon?: string | null;
+  sectorLabel?: string | null;
+  lat?: number | null;
+  lng?: number | null;
+  observedAt?: string | null;
+  ageDays?: number;
+  freshnessScore?: number;
+  freshnessTier?: IntelFreshnessTier;
+  source?: 'manual' | 'dcs_bot' | 'ai_draft' | string;
+  externalEventId?: string | null;
+  isPvp?: boolean;
+  isTeamkill?: boolean;
+  notes?: string | null;
+}
+
+export interface IntelObservationInput {
+  id?: number;
+  unit_name: string;
+  dcs_entity?: string | null;
+  affiliation: IntelAffiliation;
+  category: IntelObservationCategory;
+  status: IntelObservationStatus;
+  quantity: number;
+  quantity_qualifier?: IntelQuantityQualifier;
+  confidence: IntelObservationConfidence;
+  weapon?: string | null;
+  sector_label?: string | null;
+  lat?: number | null;
+  lng?: number | null;
+  observed_at?: string | null;
+  source?: 'manual' | 'dcs_bot' | 'ai_draft';
+  external_event_id?: string | null;
+  reported_by_user_id?: number | null;
+  is_pvp?: boolean;
+  is_teamkill?: boolean;
+  notes?: string | null;
+}
+
+export interface SortieMunitionItem {
+  id?: number;
+  campaignId?: number;
+  missionId?: number | null;
+  sortieId?: number;
+  userId?: number | null;
+  pilotName?: string | null;
+  airframe?: string | null;
+  weaponName: string;
+  shots: number;
+  hits: number;
+  kills: number;
+  hitRate?: number | null;
+  pkRate?: number | null;
+  source?: 'manual' | 'dcs_bot' | string;
+}
+
+export interface SortieMunitionInput {
+  user_id?: number | null;
+  airframe?: string | null;
+  weapon_name: string;
+  shots: number;
+  hits: number;
+  kills: number;
+  source?: 'manual' | 'dcs_bot';
+}
+
+export interface DcsUnitCatalogItem {
+  id: number;
+  dcsType: string;
+  displayName: string;
+  category: IntelObservationCategory;
+  defaultAffiliation: IntelAffiliation;
+  samSystemId?: number | null;
+  maxRangeNm?: number | null;
+  source: string;
+  isVerified: boolean;
+}
+
+export interface CampaignOrbatUnitGroup {
+  unitName: string;
+  dcsEntity?: string | null;
+  category: IntelObservationCategory;
+  observed: number;
+  engaged: number;
+  damaged: number;
+  destroyed: number;
+  inactive: number;
+  relocated: number;
+  confirmedCount: number;
+  dcsVerifiedCount: number;
+  lastSeenAt?: string | null;
+  lastSector?: string | null;
+  weaponsUsed: string[];
+  ageDays?: number;
+  freshnessScore?: number;
+  freshnessTier?: IntelFreshnessTier;
+}
+
+export interface CampaignOrbatSummary {
+  success: boolean;
+  campaignId: number;
+  summary: {
+    activeHostileAir: number;
+    activeHostileIads: number;
+    activeHostileGround: number;
+    activeHostileNaval: number;
+    activeHostileInfra: number;
+    confirmedEnemyKillsAir: number;
+    confirmedEnemyKillsIads: number;
+    confirmedEnemyKillsGround: number;
+    confirmedEnemyKillsTotal: number;
+    damagedEnemyTotal: number;
+    friendlyLossesTotal: number;
+    friendlyLossesAir: number;
+    dcsVerifiedCount: number;
+    manualCount: number;
+    totalObservations: number;
+    totalMunitionsFired: number;
+    totalMunitionsHits: number;
+    totalMunitionsKills: number;
+    staleHostileCount?: number;
+    exchangeRatio?: number | null;
+    airExchangeRatio?: number | null;
+  };
+  hostileUnits: CampaignOrbatUnitGroup[];
+  friendlyLosses: CampaignOrbatUnitGroup[];
+  munitionsExpended: Array<{
+    weaponName: string;
+    shots: number;
+    hits: number;
+    kills: number;
+    hitRate?: number | null;
+    pkRate?: number | null;
+  }>;
+}
+
+export interface TelemetryPreviewResponse {
+  success: boolean;
+  dcsAvailable: boolean;
+  serverName?: string;
+  windowStart?: string;
+  windowEnd?: string;
+  pilotsScanned?: number;
+  sortiesMatched?: number;
+  missingUcidCount?: number;
+  teamkillsExcluded?: number;
+  newUnitsRegistered?: string[];
+  observations?: Array<IntelObservationItem & { selected?: boolean }>;
+  munitions?: SortieMunitionItem[];
+  warnings?: string[];
+  error?: string;
+}
+
 export interface SubmitCalendarCompletePayload {
   discord_id?: string;
   notes?: string | null;
@@ -1916,6 +2111,8 @@ export interface SubmitCalendarCompletePayload {
   enemy_losses?: string | null;
   attendance?: Record<number, boolean>;
   augmentees?: CalendarAugmenteeSubmission[];
+  observations?: IntelObservationInput[];
+  munitions?: SortieMunitionInput[];
 }
 
 export interface CalendarEventsResponse {
@@ -2193,6 +2390,8 @@ export interface CampaignMissionSortieBrief {
   attendeesCount: number;
   attendedCount: number;
   absentCount: number;
+  observations?: IntelObservationItem[];
+  munitions?: SortieMunitionItem[];
   attendees: CampaignSortieAttendeeItem[];
   ourLosses?: string | null;
   ourLossesHtml?: string | null;
@@ -2367,6 +2566,7 @@ export interface CampaignIntelReportItem {
   videoUrl?: string | null;
   discordMessageUrl?: string | null;
   portalUrl?: string | null;
+  observations?: IntelObservationItem[];
   createdAt?: string | null;
 }
 

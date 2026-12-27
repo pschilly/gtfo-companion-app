@@ -278,6 +278,7 @@ export const FloatingWindowHost: React.FC = () => {
             notes: payload.notes,
             mission_id: payload.mission_id,
             video_url: payload.video_url,
+            observations: payload.observations,
           },
           authToken
         );
@@ -436,6 +437,7 @@ export const FloatingWindowHost: React.FC = () => {
         <CampaignIntelSubmitModal
           key={slots.campaignIntel.instanceKey}
           isOpen
+          campaignId={slots.campaignIntel.request.campaignId}
           editingReport={slots.campaignIntel.request.editingReport}
           missions={slots.campaignIntel.request.missions}
           isSaving={isSavingIntel}

@@ -251,7 +251,7 @@ export const Sidebar: React.FC<SidebarProps> = ({ mobileOpen = false, onCloseMob
     },
     {
       subTab: 'intel',
-      label: 'Intel Reports',
+      label: 'Campaign Intel',
       icon: <Binoculars className="w-4 h-4" />,
       badge: getCampaignTotalIntelCount(activeSidebarCampaign) || undefined,
     },

@@ -220,6 +220,8 @@ function normalizeSortie(raw: unknown): CampaignMissionSortieBrief {
       s.aarDiscordMessageUrl ?? s.aar_discord_message_url
         ? String(s.aarDiscordMessageUrl ?? s.aar_discord_message_url)
         : null,
+    observations: Array.isArray(s.observations) ? (s.observations as CampaignMissionSortieBrief['observations']) : [],
+    munitions: Array.isArray(s.munitions) ? (s.munitions as CampaignMissionSortieBrief['munitions']) : [],
   };
 }
 
@@ -622,6 +624,7 @@ function normalizeIntelReport(raw: unknown): CampaignIntelReportItem {
         ? String(r.discordMessageUrl || r.discord_message_url)
         : null,
     portalUrl: r.portalUrl || r.portal_url ? String(r.portalUrl || r.portal_url) : null,
+    observations: Array.isArray(r.observations) ? (r.observations as CampaignIntelReportItem['observations']) : [],
     createdAt: r.createdAt || r.created_at ? String(r.createdAt || r.created_at) : null,
   };
 }

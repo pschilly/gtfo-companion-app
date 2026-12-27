@@ -1,3 +1,9 @@
+import {
+  CampaignOrbatSummary,
+  DcsUnitCatalogItem,
+  IntelObservationInput,
+  TelemetryPreviewResponse,
+} from '../types';
 import { normalizeCompanionBaseUrl } from './flightPlanService';
 import { sendPortalApiRequest } from './tauriBridge';
 
@@ -104,6 +110,7 @@ export interface IntelMutationPayload {
   video_url?: string | null;
   type?: 'note' | 'image' | 'video' | 'audio' | 'document' | null;
   attachments?: IntelAttachmentInput[];
+  observations?: IntelObservationInput[];
 }
 
 export async function fetchCampaignMissionOptions(
@@ -312,6 +319,87 @@ export async function revalidateCampaignIntelReport(
     `${base}/campaigns/${campaignId}/intel/${intelId}/revalidate`,
     'POST',
     undefined,
+    token
+  );
+}
+
+export async function fetchCampaignUnitCatalog(
+  portalBaseUrl: string,
+  campaignId: number,
+  search?: string,
+  token?: string
+): Promise<{ success: boolean; units: DcsUnitCatalogItem[] }> {
+  const base = normalizeCompanionBaseUrl(portalBaseUrl);
+  const qs = search && search.trim() ? `?q=${encodeURIComponent(search.trim())}` : '';
+  return await sendPortalApiRequest(
+    `${base}/campaigns/${campaignId}/intel/units${qs}`,
+    'GET',
+    undefined,
+    token
+  );
+}
+
+export async function fetchCampaignOrbat(
+  portalBaseUrl: string,
+  campaignId: number,
+  params: {
+    window?: 'current' | '14d' | 'all';
+    missionId?: string | number | null;
+    category?: string;
+    confidence?: string;
+  } = {},
+  token?: string
+): Promise<CampaignOrbatSummary> {
+  const base = normalizeCompanionBaseUrl(portalBaseUrl);
+  const query = new URLSearchParams();
+  if (params.window) query.set('window', params.window);
+  if (params.missionId && params.missionId !== 'all' && params.missionId !== 'campaign_wide') {
+    query.set('mission_id', String(params.missionId));
+  }
+  if (params.category && params.category !== 'all') query.set('category', params.category);
+  if (params.confidence && params.confidence !== 'all') query.set('confidence', params.confidence);
+  const qs = query.toString() ? `?${query.toString()}` : '';
+  return await sendPortalApiRequest<CampaignOrbatSummary>(
+    `${base}/campaigns/${campaignId}/intel/orbat${qs}`,
+    'GET',
+    undefined,
+    token
+  );
+}
+
+export async function previewSortieTelemetry(
+  portalBaseUrl: string,
+  campaignId: number,
+  sortieId: number,
+  params: { beforeMinutes?: number; afterMinutes?: number; includeOpfor?: boolean } = {},
+  token?: string
+): Promise<TelemetryPreviewResponse> {
+  const base = normalizeCompanionBaseUrl(portalBaseUrl);
+  const query = new URLSearchParams();
+  if (params.beforeMinutes !== undefined) query.set('before_minutes', String(params.beforeMinutes));
+  if (params.afterMinutes !== undefined) query.set('after_minutes', String(params.afterMinutes));
+  if (params.includeOpfor) query.set('include_opfor', '1');
+  const qs = query.toString() ? `?${query.toString()}` : '';
+  return await sendPortalApiRequest<TelemetryPreviewResponse>(
+    `${base}/campaigns/${campaignId}/sorties/${sortieId}/telemetry-preview${qs}`,
+    'GET',
+    undefined,
+    token
+  );
+}
+
+export async function updateCampaignIntelObservation(
+  portalBaseUrl: string,
+  campaignId: number,
+  observationId: number,
+  payload: Partial<IntelObservationInput>,
+  token?: string
+): Promise<{ success: boolean; observation: Record<string, unknown> }> {
+  const base = normalizeCompanionBaseUrl(portalBaseUrl);
+  return await sendPortalApiRequest(
+    `${base}/campaigns/${campaignId}/intel/observations/${observationId}`,
+    'PUT',
+    payload,
     token
   );
 }

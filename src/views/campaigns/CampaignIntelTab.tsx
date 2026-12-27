@@ -22,6 +22,7 @@ import {
   Scroll,
   SpeakerHigh,
   Target,
+  Trash,
   VideoCamera,
   X,
 } from '@phosphor-icons/react';
@@ -29,15 +30,25 @@ import { STATIC_CONFIG } from '../../config/constants';
 import { useApp } from '../../context/AppContext';
 import { useFloatingWindows } from '../../context/FloatingWindowsContext';
 import {
+  deleteCampaignIntelReport,
+  fetchCampaignOrbat,
   invalidateCampaignIntelReport,
   revalidateCampaignIntelReport,
+  updateCampaignIntelObservation,
 } from '../../services/campaignCrudService';
 import {
   CampaignIntelReportItem,
   CampaignItem,
   CampaignMissionItem,
   CampaignMissionSortieBrief,
+  CampaignOrbatSummary,
+  IntelObservationItem,
 } from '../../types';
+import { CampaignOrbatBoard } from './components/CampaignOrbatBoard';
+import {
+  getFreshnessFadeClass,
+  getObservationStatusBadgeClass,
+} from './components/intelBadges';
 import { MissionModalSection } from './CampaignMissionModal';
 import { formatDateTimeShort, getMissionStatusBadgeClasses } from './utils';
 
@@ -196,6 +207,226 @@ function renderFreshnessBadge(entry: UnifiedCampaignIntelEntry) {
   );
 }
 
+interface ObservationBdaSummaryProps {
+  observations?: IntelObservationItem[];
+  canConfirm?: boolean;
+  onConfirmKill?: (obs: IntelObservationItem) => void;
+  confirmingId?: number | null;
+}
+
+const ObservationBdaSummary: React.FC<ObservationBdaSummaryProps> = ({
+  observations,
+  canConfirm = false,
+  onConfirmKill,
+  confirmingId,
+}) => {
+  const [expanded, setExpanded] = useState(false);
+
+  const visible = useMemo(
+    () =>
+      (observations || []).filter(
+        (o) => !o.unitName.toLowerCase().includes('scenery object')
+      ),
+    [observations]
+  );
+
+  const { friendlyLost, enemyDestroyed, enemyDamaged, activeSpotted, totals } = useMemo(() => {
+    type Group = {
+      key: string;
+      unitName: string;
+      qty: number;
+      status: string;
+      sample: IntelObservationItem;
+    };
+
+    const addToMap = (map: Map<string, Group>, obs: IntelObservationItem) => {
+      const k = `${obs.unitName.toLowerCase()}|${obs.status}`;
+      const existing = map.get(k);
+      if (existing) {
+        existing.qty += obs.quantity || 1;
+      } else {
+        map.set(k, {
+          key: k,
+          unitName: obs.unitName,
+          qty: obs.quantity || 1,
+          status: obs.status,
+          sample: obs,
+        });
+      }
+    };
+
+    const fMap = new Map<string, Group>();
+    const dMap = new Map<string, Group>();
+    const dmgMap = new Map<string, Group>();
+    const actMap = new Map<string, Group>();
+
+    let fTotal = 0;
+    let dTotal = 0;
+    let dmgTotal = 0;
+    let actTotal = 0;
+
+    for (const obs of visible) {
+      const q = obs.quantity || 1;
+      if (obs.affiliation === 'friendly') {
+        if (obs.status === 'destroyed' || obs.status === 'damaged') {
+          addToMap(fMap, obs);
+          if (obs.status === 'destroyed') fTotal += q;
+        }
+        continue;
+      }
+      if (obs.affiliation !== 'hostile') continue;
+      if (obs.status === 'destroyed') {
+        addToMap(dMap, obs);
+        dTotal += q;
+      } else if (obs.status === 'damaged' || obs.status === 'engaged') {
+        addToMap(dmgMap, obs);
+        dmgTotal += q;
+      } else {
+        addToMap(actMap, obs);
+        actTotal += q;
+      }
+    }
+
+    const byQty = (a: Group, b: Group) => b.qty - a.qty;
+    return {
+      friendlyLost: Array.from(fMap.values()).sort(byQty),
+      enemyDestroyed: Array.from(dMap.values()).sort(byQty),
+      enemyDamaged: Array.from(dmgMap.values()).sort(byQty),
+      activeSpotted: Array.from(actMap.values()).sort(byQty),
+      totals: { fTotal, dTotal, dmgTotal, actTotal },
+    };
+  }, [visible]);
+
+  if (visible.length === 0) return null;
+
+  return (
+    <div className="rounded-xl border border-stone-800/90 bg-stone-950/60 overflow-hidden">
+      <button
+        type="button"
+        onClick={() => setExpanded((v) => !v)}
+        className="w-full px-3 py-2 flex flex-wrap items-center justify-between gap-2 text-left hover:bg-stone-900/60 transition-colors cursor-pointer"
+      >
+        <div className="flex flex-wrap items-center gap-1.5 text-[11px]">
+          <span className="font-bold uppercase tracking-wider text-stone-400 mr-1">
+            BDA
+          </span>
+          {totals.dTotal > 0 && (
+            <span className="px-2 py-0.5 rounded-md bg-rose-500/15 border border-rose-500/35 text-rose-200 font-semibold tabular-nums">
+              {totals.dTotal} Destroyed
+            </span>
+          )}
+          {totals.dmgTotal > 0 && (
+            <span className="px-2 py-0.5 rounded-md bg-amber-500/15 border border-amber-500/30 text-amber-200 font-semibold tabular-nums">
+              {totals.dmgTotal} Damaged
+            </span>
+          )}
+          {totals.actTotal > 0 && (
+            <span className="px-2 py-0.5 rounded-md bg-sky-500/15 border border-sky-500/30 text-sky-200 font-semibold tabular-nums">
+              {totals.actTotal} Spotted
+            </span>
+          )}
+          {totals.fTotal > 0 && (
+            <span className="px-2 py-0.5 rounded-md bg-stone-800 border border-stone-600 text-rose-300 font-semibold tabular-nums">
+              {totals.fTotal} Friendly Lost
+            </span>
+          )}
+        </div>
+        <span className="text-[11px] font-semibold text-amber-400 hover:text-amber-300">
+          {expanded ? 'Hide Breakdown ▲' : 'View Breakdown ▼'}
+        </span>
+      </button>
+
+      {expanded && (
+        <div className="px-3 pb-3 pt-2 border-t border-stone-800/80 space-y-2.5 text-[11px]">
+          {friendlyLost.length > 0 && (
+            <div className="space-y-1">
+              <div className="text-[10px] font-bold uppercase tracking-wider text-stone-400">
+                Friendly
+              </div>
+              <div className="flex flex-wrap gap-1.5">
+                {friendlyLost.map((g) => (
+                  <span
+                    key={g.key}
+                    className={`px-2 py-0.5 rounded-md border ${getObservationStatusBadgeClass(g.status)}`}
+                  >
+                    <strong className="tabular-nums">{g.qty}×</strong> {g.unitName}
+                    {g.status === 'damaged' ? ' (dmg)' : ''}
+                  </span>
+                ))}
+              </div>
+            </div>
+          )}
+
+          {enemyDestroyed.length > 0 && (
+            <div className="space-y-1">
+              <div className="text-[10px] font-bold uppercase tracking-wider text-rose-400">
+                Enemy Destroyed
+              </div>
+              <div className="flex flex-wrap gap-1.5">
+                {enemyDestroyed.map((g) => (
+                  <span
+                    key={g.key}
+                    className="px-2 py-0.5 rounded-md bg-rose-500/15 border border-rose-500/35 text-rose-100"
+                  >
+                    <strong className="tabular-nums">{g.qty}×</strong> {g.unitName}
+                  </span>
+                ))}
+              </div>
+            </div>
+          )}
+
+          {enemyDamaged.length > 0 && (
+            <div className="space-y-1">
+              <div className="text-[10px] font-bold uppercase tracking-wider text-amber-400">
+                Damaged / Unconfirmed
+              </div>
+              <div className="flex flex-wrap gap-1.5">
+                {enemyDamaged.map((g) => (
+                  <span
+                    key={g.key}
+                    className={`inline-flex items-center gap-1 px-2 py-0.5 rounded-md bg-amber-500/15 border border-amber-500/30 text-amber-100 ${getFreshnessFadeClass(g.sample.freshnessTier)}`}
+                  >
+                    <strong className="tabular-nums">{g.qty}×</strong> {g.unitName}
+                    {canConfirm && onConfirmKill && g.sample.id && (
+                      <button
+                        type="button"
+                        disabled={confirmingId === g.sample.id}
+                        onClick={() => onConfirmKill(g.sample)}
+                        title="Confirm kill (upgrades 1 unit to Destroyed)"
+                        className="ml-0.5 px-1 rounded bg-emerald-500/25 hover:bg-emerald-500/40 border border-emerald-400/40 text-emerald-200 text-[9px] font-bold uppercase cursor-pointer disabled:opacity-50"
+                      >
+                        {confirmingId === g.sample.id ? '...' : '✓ Kill'}
+                      </button>
+                    )}
+                  </span>
+                ))}
+              </div>
+            </div>
+          )}
+
+          {activeSpotted.length > 0 && (
+            <div className="space-y-1">
+              <div className="text-[10px] font-bold uppercase tracking-wider text-sky-400">
+                Spotted / Active
+              </div>
+              <div className="flex flex-wrap gap-1.5">
+                {activeSpotted.map((g) => (
+                  <span
+                    key={g.key}
+                    className={`px-2 py-0.5 rounded-md bg-sky-500/15 border border-sky-500/30 text-sky-100 ${getFreshnessFadeClass(g.sample.freshnessTier)}`}
+                  >
+                    <strong className="tabular-nums">{g.qty}×</strong> {g.unitName}
+                  </span>
+                ))}
+              </div>
+            </div>
+          )}
+        </div>
+      )}
+    </div>
+  );
+};
+
 export const CampaignIntelTab: React.FC<CampaignIntelTabProps> = ({
   campaign,
   onOpenExternal,
@@ -243,6 +474,53 @@ export const CampaignIntelTab: React.FC<CampaignIntelTabProps> = ({
     }
   };
 
+  const handleDeleteIntel = async (report: CampaignIntelReportItem) => {
+    const confirmed = window.confirm(
+      `Delete intel report "${report.title}"? (It will be soft-deleted and excluded from the ORBAT board.)`
+    );
+    if (!confirmed) return;
+    const baseUrl = settings.memberPortalApiUrl || STATIC_CONFIG.portalBaseUrl;
+    try {
+      await deleteCampaignIntelReport(baseUrl, campaign.id, report.id, userSession?.accessToken);
+      await refreshCampaigns();
+      setOrbatReloadTick((t) => t + 1);
+    } catch (err) {
+      window.alert(err instanceof Error ? err.message : 'Unable to delete intel report.');
+    }
+  };
+
+  const [confirmingObsId, setConfirmingObsId] = useState<number | null>(null);
+
+  const handleConfirmKill = async (obs: IntelObservationItem) => {
+    if (!obs.id) return;
+    setConfirmingObsId(obs.id);
+    const baseUrl = settings.memberPortalApiUrl || STATIC_CONFIG.portalBaseUrl;
+    try {
+      await updateCampaignIntelObservation(
+        baseUrl,
+        campaign.id,
+        obs.id,
+        {
+          status: 'destroyed',
+          confidence: 'confirmed',
+        },
+        userSession?.accessToken
+      );
+      await refreshCampaigns();
+      setOrbatReloadTick((t) => t + 1);
+    } catch (err) {
+      window.alert(err instanceof Error ? err.message : 'Unable to confirm kill.');
+    } finally {
+      setConfirmingObsId(null);
+    }
+  };
+
+  const [viewMode, setViewMode] = useState<'feed' | 'orbat'>('orbat');
+  const [orbat, setOrbat] = useState<CampaignOrbatSummary | null>(null);
+  const [isLoadingOrbat, setIsLoadingOrbat] = useState(false);
+  const [orbatError, setOrbatError] = useState<string | null>(null);
+  const [orbatReloadTick, setOrbatReloadTick] = useState(0);
+
   const [recencyWindow, setRecencyWindow] = useState<IntelRecencyWindow>('current');
   const [typeFilter, setTypeFilter] = useState<string>('all');
   const [missionScope, setMissionScope] = useState<string>('all');
@@ -251,6 +529,35 @@ export const CampaignIntelTab: React.FC<CampaignIntelTabProps> = ({
   const [pageSize, setPageSize] = useState<number>(6);
   const [expandedImagesByUid, setExpandedImagesByUid] = useState<Record<string, boolean>>({});
   const [lightboxImageUrl, setLightboxImageUrl] = useState<string | null>(null);
+
+  useEffect(() => {
+    if (viewMode !== 'orbat') return;
+    let active = true;
+    setIsLoadingOrbat(true);
+    setOrbatError(null);
+    const baseUrl = settings.memberPortalApiUrl || STATIC_CONFIG.portalBaseUrl;
+    fetchCampaignOrbat(
+      baseUrl,
+      campaign.id,
+      {
+        window: recencyWindow,
+        missionId: missionScope,
+      },
+      userSession?.accessToken
+    )
+      .then((res) => {
+        if (active) setOrbat(res);
+      })
+      .catch((err) => {
+        if (active) setOrbatError(err instanceof Error ? err.message : 'Unable to load ORBAT board.');
+      })
+      .finally(() => {
+        if (active) setIsLoadingOrbat(false);
+      });
+    return () => {
+      active = false;
+    };
+  }, [viewMode, campaign.id, recencyWindow, missionScope, orbatReloadTick, settings.memberPortalApiUrl, userSession?.accessToken]);
 
   useEffect(() => {
     setRecencyWindow('current');
@@ -494,23 +801,50 @@ export const CampaignIntelTab: React.FC<CampaignIntelTabProps> = ({
             </div>
           </div>
 
-          {canSubmitIntel && (
-            <button
-              type="button"
-              onClick={() => {
-                openCampaignIntelWindow({
-                  campaignId: campaign.id,
-                  campaignName: campaign.name,
-                  editingReport: null,
-                  missions: campaign.missions || [],
-                });
-              }}
-              className="h-9 px-3.5 rounded-xl bg-emerald-500 hover:bg-emerald-400 text-stone-950 text-xs font-bold inline-flex items-center gap-1.5 transition-colors shadow-sm cursor-pointer self-start md:self-auto"
-            >
-              <Plus className="w-3.5 h-3.5" weight="bold" />
-              <span>Submit Intel Report</span>
-            </button>
-          )}
+          <div className="flex items-center gap-2 flex-wrap self-start md:self-auto">
+            <div className="inline-flex rounded-xl bg-stone-950 border border-stone-800 p-0.5">
+              <button
+                type="button"
+                onClick={() => setViewMode('orbat')}
+                className={`px-3 py-1.5 rounded-lg text-xs font-semibold transition-colors cursor-pointer ${
+                  viewMode === 'orbat'
+                    ? 'bg-emerald-500/20 text-emerald-200 border border-emerald-500/35'
+                    : 'text-stone-400 hover:text-stone-200'
+                }`}
+              >
+                ORBAT &amp; Attrition
+              </button>
+              <button
+                type="button"
+                onClick={() => setViewMode('feed')}
+                className={`px-3 py-1.5 rounded-lg text-xs font-semibold transition-colors cursor-pointer ${
+                  viewMode === 'feed'
+                    ? 'bg-amber-500/20 text-amber-200 border border-amber-500/35'
+                    : 'text-stone-400 hover:text-stone-200'
+                }`}
+              >
+                Reports &amp; AARs
+              </button>
+            </div>
+
+            {canSubmitIntel && (
+              <button
+                type="button"
+                onClick={() => {
+                  openCampaignIntelWindow({
+                    campaignId: campaign.id,
+                    campaignName: campaign.name,
+                    editingReport: null,
+                    missions: campaign.missions || [],
+                  });
+                }}
+                className="h-9 px-3.5 rounded-xl bg-emerald-500 hover:bg-emerald-400 text-stone-950 text-xs font-bold inline-flex items-center gap-1.5 transition-colors shadow-sm cursor-pointer"
+              >
+                <Plus className="w-3.5 h-3.5" weight="bold" />
+                <span>Submit Intel Report</span>
+              </button>
+            )}
+          </div>
         </div>
 
         {/* Relevance / Recency Window Selector */}
@@ -539,7 +873,7 @@ export const CampaignIntelTab: React.FC<CampaignIntelTabProps> = ({
             </div>
           </div>
 
-          {agedOutCount > 0 && recencyWindow !== 'all' ? (
+          {viewMode === 'feed' && (agedOutCount > 0 && recencyWindow !== 'all' ? (
             <button
               type="button"
               onClick={() => setRecencyWindow('all')}
@@ -558,10 +892,11 @@ export const CampaignIntelTab: React.FC<CampaignIntelTabProps> = ({
                   }`
                 : `Showing ${startIndex + 1}–${endIndex} of ${filteredEntries.length} matching (${allUnifiedEntries.length} total)`}
             </span>
-          )}
+          ))}
         </div>
 
-        {/* Type, Scope & Search Filters */}
+        {/* Type, Scope & Search Filters (Reports & AARs view only) */}
+        {viewMode === 'feed' && (
         <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-3 pt-2 border-t border-stone-800/60">
           <div className="flex items-center gap-2 flex-wrap">
             <div className="flex items-center bg-stone-950 rounded-xl border border-stone-800 p-1 text-xs font-medium flex-wrap">
@@ -608,10 +943,18 @@ export const CampaignIntelTab: React.FC<CampaignIntelTabProps> = ({
             />
           </div>
         </div>
+        )}
       </div>
 
-      {/* Intel & AAR Feed Grid */}
-      {filteredEntries.length === 0 ? (
+      {/* Intel & AAR Feed Grid or ORBAT Board */}
+      {viewMode === 'orbat' ? (
+        <CampaignOrbatBoard
+          orbat={orbat}
+          isLoading={isLoadingOrbat}
+          error={orbatError}
+          onRefresh={() => setOrbatReloadTick((t) => t + 1)}
+        />
+      ) : filteredEntries.length === 0 ? (
         <div className="rounded-3xl border border-dashed border-stone-800 bg-stone-900/60 p-12 text-center space-y-3">
           <Binoculars className="w-10 h-10 text-stone-600 mx-auto" />
           <p className="text-sm font-semibold text-stone-300">
@@ -694,11 +1037,12 @@ export const CampaignIntelTab: React.FC<CampaignIntelTabProps> = ({
                       </div>
                     </div>
 
-                    {/* Friendly vs Enemy Losses Grid */}
-                    {(sortie.ourLossesHtml ||
-                      sortie.ourLosses ||
-                      sortie.enemyLossesHtml ||
-                      sortie.enemyLosses) && (
+                    {/* Legacy Friendly vs Enemy Losses Grid (only shown when no structured BDA exists) */}
+                    {(!sortie.observations || sortie.observations.length === 0) &&
+                      (sortie.ourLossesHtml ||
+                        sortie.ourLosses ||
+                        sortie.enemyLossesHtml ||
+                        sortie.enemyLosses) && (
                       <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
                         <div className="rounded-2xl border border-rose-500/25 bg-rose-950/15 p-3">
                           <div className="text-[11px] uppercase tracking-wider text-rose-300 font-bold mb-1.5">
@@ -733,6 +1077,14 @@ export const CampaignIntelTab: React.FC<CampaignIntelTabProps> = ({
                         </div>
                       </div>
                     )}
+
+                    {/* Collapsible Grouped BDA Summary */}
+                    <ObservationBdaSummary
+                      observations={sortie.observations}
+                      canConfirm={canManageIntel || canSubmitIntel}
+                      onConfirmKill={(obs) => void handleConfirmKill(obs)}
+                      confirmingId={confirmingObsId}
+                    />
 
                     {/* AAR Narrative Notes */}
                     {(sortie.aarNotesHtml || sortie.aarNotes) && (
@@ -930,6 +1282,13 @@ export const CampaignIntelTab: React.FC<CampaignIntelTabProps> = ({
                     </div>
                   </div>
 
+                  <ObservationBdaSummary
+                    observations={report.observations}
+                    canConfirm={canManageIntel || canSubmitIntel}
+                    onConfirmKill={(obs) => void handleConfirmKill(obs)}
+                    confirmingId={confirmingObsId}
+                  />
+
                   {report.notes && (
                     <p className="text-xs text-stone-300 leading-relaxed whitespace-pre-line">
                       {report.notes}
@@ -1103,6 +1462,17 @@ export const CampaignIntelTab: React.FC<CampaignIntelTabProps> = ({
                           >
                             <Prohibit className="w-3.5 h-3.5" />
                             <span>Invalidate</span>
+                          </button>
+                        )}
+                        {(canManageIntel || permissions.is_council || permissions.is_super_admin) && (
+                          <button
+                            type="button"
+                            onClick={() => void handleDeleteIntel(report)}
+                            className="px-2.5 py-1 rounded-lg bg-rose-500/15 hover:bg-rose-500/25 border border-rose-500/35 text-rose-300 inline-flex items-center gap-1 transition-colors cursor-pointer"
+                            title="Soft-delete intel report"
+                          >
+                            <Trash className="w-3.5 h-3.5" />
+                            <span>Delete</span>
                           </button>
                         )}
                       </>

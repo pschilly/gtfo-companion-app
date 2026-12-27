@@ -176,8 +176,8 @@ export const CampaignsView: React.FC = () => {
       badge: selectedCampaign?.missions.length,
     },
     intel: {
-      label: 'Intel Reports',
-      title: `${campaignPrefix}Intel Reports`,
+      label: 'Campaign Intel',
+      title: `${campaignPrefix}Campaign Intel`,
       subtitle:
         'Field intelligence dispatches, reconnaissance imagery, sortie After Action Reports, and BDA.',
       icon: <Binoculars className="w-3.5 h-3.5" />,

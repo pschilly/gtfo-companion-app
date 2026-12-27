@@ -2,14 +2,27 @@ import React, { useEffect, useRef, useState } from 'react';
 import { Binoculars, CircleNotch, Trash, UploadSimple } from '@phosphor-icons/react';
 import { FloatingModalWindow } from '../../components/FloatingModalWindow';
 import { MarkdownEditor } from '../../components/MarkdownEditor';
+import { STATIC_CONFIG } from '../../config/constants';
+import { useApp } from '../../context/AppContext';
 import {
+  fetchCampaignUnitCatalog,
   IntelAttachmentInput,
   IntelMutationPayload,
 } from '../../services/campaignCrudService';
-import { CampaignIntelReportItem, CampaignMissionItem } from '../../types';
+import {
+  CampaignIntelReportItem,
+  CampaignMissionItem,
+  DcsUnitCatalogItem,
+  IntelObservationInput,
+} from '../../types';
+import {
+  IntelObservationEditor,
+  IntelObservationEditorHandle,
+} from './components/IntelObservationEditor';
 
 interface CampaignIntelSubmitModalProps {
   isOpen: boolean;
+  campaignId: number;
   editingReport?: CampaignIntelReportItem | null;
   missions: CampaignMissionItem[];
   isSaving: boolean;
@@ -30,6 +43,7 @@ function readFileAsDataUrl(file: File): Promise<string> {
 
 export const CampaignIntelSubmitModal: React.FC<CampaignIntelSubmitModalProps> = ({
   isOpen,
+  campaignId,
   editingReport = null,
   missions,
   isSaving,
@@ -38,13 +52,33 @@ export const CampaignIntelSubmitModal: React.FC<CampaignIntelSubmitModalProps> =
   onClose,
   onSubmit,
 }) => {
+  const { settings, userSession } = useApp();
   const [title, setTitle] = useState('');
   const [missionId, setMissionId] = useState('');
   const [notes, setNotes] = useState('');
   const [videoUrl, setVideoUrl] = useState('');
   const [attachments, setAttachments] = useState<IntelAttachmentInput[]>([]);
+  const [observations, setObservations] = useState<IntelObservationInput[]>([]);
+  const [unitCatalog, setUnitCatalog] = useState<DcsUnitCatalogItem[]>([]);
+  const obsEditorRef = useRef<IntelObservationEditorHandle | null>(null);
   const [fileError, setFileError] = useState<string | null>(null);
   const initializedKeyRef = useRef<string | null>(null);
+
+  useEffect(() => {
+    if (!isOpen || !campaignId) return;
+    let active = true;
+    const baseUrl = settings.memberPortalApiUrl || STATIC_CONFIG.portalBaseUrl;
+    fetchCampaignUnitCatalog(baseUrl, campaignId, undefined, userSession?.accessToken)
+      .then((res) => {
+        if (active && res.units) setUnitCatalog(res.units);
+      })
+      .catch(() => {
+        // Non-fatal: users can still type free-text unit names
+      });
+    return () => {
+      active = false;
+    };
+  }, [isOpen, campaignId, settings.memberPortalApiUrl, userSession?.accessToken]);
 
   useEffect(() => {
     if (!isOpen) {
@@ -62,12 +96,33 @@ export const CampaignIntelSubmitModal: React.FC<CampaignIntelSubmitModalProps> =
       setNotes(editingReport.notes || '');
       setVideoUrl(editingReport.videoUrl || '');
       setAttachments([]);
+      setObservations(
+        (editingReport.observations || []).map((o) => ({
+          id: o.id,
+          unit_name: o.unitName,
+          dcs_entity: o.dcsEntity ?? null,
+          affiliation: o.affiliation,
+          category: o.category,
+          status: o.status,
+          quantity: o.quantity,
+          quantity_qualifier: o.quantityQualifier || 'exact',
+          confidence: o.confidence,
+          weapon: o.weapon ?? null,
+          sector_label: o.sectorLabel ?? null,
+          lat: o.lat ?? null,
+          lng: o.lng ?? null,
+          source: (o.source === 'dcs_bot' || o.source === 'ai_draft' ? o.source : 'manual'),
+          external_event_id: o.externalEventId ?? null,
+          notes: o.notes ?? null,
+        }))
+      );
     } else {
       setTitle('');
       setMissionId('');
       setNotes('');
       setVideoUrl('');
       setAttachments([]);
+      setObservations([]);
     }
     setFileError(null);
   }, [isOpen, editingReport]);
@@ -100,12 +155,16 @@ export const CampaignIntelSubmitModal: React.FC<CampaignIntelSubmitModalProps> =
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
+    const finalObservations = obsEditorRef.current
+      ? obsEditorRef.current.flushDraft()
+      : observations;
     await onSubmit({
       title: title.trim(),
       notes: notes.trim() || null,
       mission_id: missionId ? Number(missionId) : null,
       video_url: videoUrl.trim() || null,
       attachments: attachments.length > 0 ? attachments : undefined,
+      observations: finalObservations,
     });
   };
 
@@ -178,6 +237,14 @@ export const CampaignIntelSubmitModal: React.FC<CampaignIntelSubmitModalProps> =
               minHeightClass="min-h-[130px]"
             />
           </div>
+
+          <IntelObservationEditor
+            ref={obsEditorRef}
+            rows={observations}
+            onChange={setObservations}
+            unitCatalog={unitCatalog}
+            datalistId="intel-modal-unit-catalog"
+          />
 
           <div>
             <label className="block text-[11px] font-semibold uppercase tracking-wider text-stone-400 mb-1">

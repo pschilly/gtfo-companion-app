@@ -20,12 +20,23 @@ import { useApp } from '../context/AppContext';
 import { AirframeCatalogItem, fetchAirframesCatalog } from '../services/airframeService';
 import { submitCalendarEventComplete } from '../services/calendarService';
 import {
+  fetchCampaignUnitCatalog,
+  previewSortieTelemetry,
+} from '../services/campaignCrudService';
+import {
   CalendarAugmenteeSubmission,
   CalendarEventAttendee,
   CalendarEventItem,
+  DcsUnitCatalogItem,
+  IntelObservationInput,
+  SortieMunitionInput,
   SubmitCalendarCompletePayload,
   TaskForceMember,
 } from '../types';
+import {
+  IntelObservationEditor,
+  IntelObservationEditorHandle,
+} from '../views/campaigns/components/IntelObservationEditor';
 
 const SUPPORT_ROLE_VALUES = new Set(['game_master', 'gm', 'jtac', 'atc', 'gci']);
 
@@ -180,14 +191,73 @@ export const SortieAarWorkbench: React.FC<SortieAarWorkbenchProps> = ({
   const memberPickerRef = useRef<HTMLDivElement | null>(null);
 
   const [isSubmitting, setIsSubmitting] = useState(false);
+  const [observations, setObservations] = useState<IntelObservationInput[]>([]);
+  const [munitions, setMunitions] = useState<SortieMunitionInput[]>([]);
+  const [unitCatalog, setUnitCatalog] = useState<DcsUnitCatalogItem[]>([]);
+  const obsEditorRef = useRef<IntelObservationEditorHandle | null>(null);
+  const [isSyncingTelemetry, setIsSyncingTelemetry] = useState(false);
+  const [telemetrySummary, setTelemetrySummary] = useState<string | null>(null);
+  const [telemetryWarnings, setTelemetryWarnings] = useState<string[]>([]);
   const [feedback, setFeedback] = useState<{
     type: 'success' | 'error';
     message: string;
   } | null>(null);
 
-  // Reset transient feedback & staged augmentees when switching to a different event
+  useEffect(() => {
+    if (!isCampaign || !event.campaign_id) return;
+    let active = true;
+    fetchCampaignUnitCatalog(baseUrl, event.campaign_id, undefined, authToken)
+      .then((res) => {
+        if (active && res.units) setUnitCatalog(res.units);
+      })
+      .catch(() => {
+        // Non-fatal
+      });
+    return () => {
+      active = false;
+    };
+  }, [isCampaign, event.campaign_id, baseUrl, authToken]);
+
+  // Reset transient feedback & hydrate existing observations/munitions when switching events
   useEffect(() => {
     setFeedback(null);
+    setObservations(
+      (event.observations || []).map((o) => ({
+        id: o.id,
+        unit_name: o.unitName,
+        dcs_entity: o.dcsEntity ?? null,
+        affiliation: o.affiliation,
+        category: o.category,
+        status: o.status,
+        quantity: o.quantity,
+        quantity_qualifier: o.quantityQualifier || 'exact',
+        confidence: o.confidence,
+        weapon: o.weapon ?? null,
+        sector_label: o.sectorLabel ?? null,
+        lat: o.lat ?? null,
+        lng: o.lng ?? null,
+        observed_at: o.observedAt ?? null,
+        source: (o.source === 'dcs_bot' || o.source === 'ai_draft' ? o.source : 'manual'),
+        external_event_id: o.externalEventId ?? null,
+        reported_by_user_id: o.reportedByUserId ?? null,
+        is_pvp: Boolean(o.isPvp),
+        is_teamkill: Boolean(o.isTeamkill),
+        notes: o.notes ?? null,
+      }))
+    );
+    setMunitions(
+      (event.munitions || []).map((m) => ({
+        user_id: m.userId ?? null,
+        airframe: m.airframe ?? null,
+        weapon_name: m.weaponName,
+        shots: m.shots,
+        hits: m.hits,
+        kills: m.kills,
+        source: m.source === 'dcs_bot' ? 'dcs_bot' : 'manual',
+      }))
+    );
+    setTelemetrySummary(null);
+    setTelemetryWarnings([]);
     setPendingAugmentees([]);
     setSelectedMember(null);
     setMemberSearchQuery('');
@@ -350,6 +420,91 @@ export const SortieAarWorkbench: React.FC<SortieAarWorkbenchProps> = ({
     setPendingAugmentees((prev) => prev.filter((item) => item.localId !== localId));
   };
 
+  const handleSyncDcsTelemetry = async () => {
+    if (!event.campaign_id) {
+      setFeedback({ type: 'error', message: 'This sortie is not linked to a campaign.' });
+      return;
+    }
+    setIsSyncingTelemetry(true);
+    setTelemetrySummary(null);
+    setTelemetryWarnings([]);
+    setFeedback(null);
+    try {
+      const preview = await previewSortieTelemetry(
+        baseUrl,
+        event.campaign_id,
+        event.id,
+        { beforeMinutes: 60, afterMinutes: 300 },
+        authToken
+      );
+      if (!preview.success) {
+        setFeedback({
+          type: 'error',
+          message: preview.error || 'Unable to pull DCS Server Bot telemetry.',
+        });
+        return;
+      }
+
+      const incomingObs: IntelObservationInput[] = (preview.observations || [])
+        .filter((o) => o.selected !== false)
+        .map((o) => ({
+          unit_name: o.unitName,
+          dcs_entity: o.dcsEntity ?? null,
+          affiliation: o.affiliation,
+          category: o.category,
+          status: o.status,
+          quantity: o.quantity,
+          quantity_qualifier: o.quantityQualifier || 'exact',
+          confidence: o.confidence,
+          weapon: o.weapon ?? null,
+          sector_label: o.sectorLabel ?? null,
+          observed_at: o.observedAt ?? null,
+          source: 'dcs_bot',
+          external_event_id: o.externalEventId ?? null,
+          reported_by_user_id: o.reportedByUserId ?? null,
+          is_pvp: Boolean(o.isPvp),
+          is_teamkill: Boolean(o.isTeamkill),
+          notes: o.notes ?? null,
+        }));
+
+      setObservations((prev) => {
+        const existingExtIds = new Set(
+          prev.map((r) => r.external_event_id).filter(Boolean) as string[]
+        );
+        const deduped = incomingObs.filter(
+          (r) => !r.external_event_id || !existingExtIds.has(r.external_event_id)
+        );
+        return [...prev, ...deduped];
+      });
+
+      const incomingMun: SortieMunitionInput[] = (preview.munitions || []).map((m) => ({
+        user_id: m.userId ?? null,
+        airframe: m.airframe ?? null,
+        weapon_name: m.weaponName,
+        shots: m.shots,
+        hits: m.hits,
+        kills: m.kills,
+        source: 'dcs_bot',
+      }));
+      setMunitions(incomingMun);
+
+      setTelemetryWarnings(preview.warnings || []);
+      setTelemetrySummary(
+        `Scanned ${preview.pilotsScanned || 0} pilot(s), matched ${preview.sortiesMatched || 0} DCS sortie(s), staged ${incomingObs.length} kill/loss event(s) and ${incomingMun.length} munition record(s).` +
+          (preview.newUnitsRegistered && preview.newUnitsRegistered.length > 0
+            ? ` Newly cataloged units: ${preview.newUnitsRegistered.join(', ')}.`
+            : '')
+      );
+    } catch (err) {
+      setFeedback({
+        type: 'error',
+        message: err instanceof Error ? err.message : 'Failed to sync DCS telemetry.',
+      });
+    } finally {
+      setIsSyncingTelemetry(false);
+    }
+  };
+
   const handleSubmit = async () => {
     setIsSubmitting(true);
     setFeedback(null);
@@ -366,6 +521,11 @@ export const SortieAarWorkbench: React.FC<SortieAarWorkbenchProps> = ({
       })
     );
 
+    const finalObservations =
+      isCampaign && obsEditorRef.current
+        ? obsEditorRef.current.flushDraft()
+        : observations;
+
     const payload: SubmitCalendarCompletePayload = {
       discord_id: discordId,
       notes: aarNotes.trim() || null,
@@ -375,6 +535,8 @@ export const SortieAarWorkbench: React.FC<SortieAarWorkbenchProps> = ({
         ? {
             our_losses: ourLosses.trim() || null,
             enemy_losses: enemyLosses.trim() || null,
+            observations: finalObservations,
+            munitions,
           }
         : {}),
       ...(augmenteesPayload.length > 0 ? { augmentees: augmenteesPayload } : {}),
@@ -461,9 +623,70 @@ export const SortieAarWorkbench: React.FC<SortieAarWorkbenchProps> = ({
         </div>
       )}
 
-      {/* Campaign Friendly / Enemy Losses */}
+      {/* Campaign Friendly / Enemy Losses & DCS Telemetry */}
       {isCampaign && (
-        <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+        <div className="space-y-3">
+          <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-emerald-500/25 bg-emerald-500/5 px-3 py-2">
+            <div className="text-[11px] text-emerald-200/90">
+              Pull confirmed enemy kills, friendly airframe losses, and munitions expended from{' '}
+              <span className="font-semibold">DCS Server Bot</span> logs.
+            </div>
+            <button
+              type="button"
+              disabled={isSyncingTelemetry || !event.campaign_id}
+              onClick={() => void handleSyncDcsTelemetry()}
+              className="h-7 px-3 rounded-lg bg-emerald-500 hover:bg-emerald-400 text-stone-950 text-[11px] font-bold inline-flex items-center gap-1.5 cursor-pointer disabled:opacity-50"
+            >
+              <ArrowClockwise className={`w-3.5 h-3.5 ${isSyncingTelemetry ? 'animate-spin' : ''}`} />
+              <span>{isSyncingTelemetry ? 'Scanning DCS...' : 'Sync DCS Telemetry'}</span>
+            </button>
+          </div>
+
+          {telemetrySummary && (
+            <div className="p-2.5 rounded-xl bg-emerald-500/10 border border-emerald-500/30 text-[11px] text-emerald-200">
+              {telemetrySummary}
+            </div>
+          )}
+
+          {telemetryWarnings.length > 0 && (
+            <div className="p-2.5 rounded-xl bg-amber-500/10 border border-amber-500/30 text-[11px] text-amber-200 space-y-0.5">
+              {telemetryWarnings.map((w, i) => (
+                <div key={i}>• {w}</div>
+              ))}
+            </div>
+          )}
+
+          <IntelObservationEditor
+            ref={obsEditorRef}
+            rows={observations}
+            onChange={setObservations}
+            unitCatalog={unitCatalog}
+            defaultAffiliation="hostile"
+            defaultStatus="destroyed"
+            title="Structured BDA & Friendly Losses"
+            subtitle="Auto-populated from DCS Server Bot or entered manually for the Campaign ORBAT ledger"
+            datalistId={`aar-unit-catalog-${event.id}`}
+          />
+
+          {munitions.length > 0 && (
+            <div className="rounded-xl border border-stone-800 bg-stone-950/70 p-3 space-y-1.5">
+              <div className="text-[11px] font-bold uppercase tracking-wider text-stone-300">
+                Friendly Munitions Expended ({munitions.length})
+              </div>
+              <div className="flex flex-wrap gap-1.5">
+                {munitions.map((m, idx) => (
+                  <span
+                    key={`${m.weapon_name}-${idx}`}
+                    className="px-2 py-0.5 rounded-lg bg-stone-900 border border-stone-700 text-[11px] text-stone-200 font-mono"
+                  >
+                    {m.weapon_name}: {m.shots} fired / {m.hits} hit / {m.kills} kill
+                  </span>
+                ))}
+              </div>
+            </div>
+          )}
+
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
           <div className="space-y-1.5">
             <label className="text-[11px] font-semibold uppercase tracking-wider text-rose-300 flex items-center justify-between">
               <span>Friendly Losses</span>
@@ -493,6 +716,7 @@ export const SortieAarWorkbench: React.FC<SortieAarWorkbenchProps> = ({
               minHeightClass="min-h-[85px]"
               compactPreview
             />
+          </div>
           </div>
         </div>
       )}
