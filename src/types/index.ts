@@ -51,6 +51,7 @@ export type NavigationTab =
   | 'admin_ranks'
   | 'admin_dcs_servers'
   | 'admin_notification_templates'
+  | 'admin_companion_assets'
   | 'admin_adoption'
   | 'admin_roles';
 
@@ -289,6 +290,7 @@ export type CompanionSectionKey =
   | 'admin_ranks'
   | 'admin_dcs_servers'
   | 'admin_notification_templates'
+  | 'admin_companion_assets'
   | 'admin_squadrons'
   | 'admin_adoption'
   | 'admin_roles';
@@ -652,6 +654,7 @@ export interface CompanionPermissions {
       can_manage_ranks: boolean;
       can_manage_dcs_servers?: boolean;
       can_manage_notification_templates?: boolean;
+      can_manage_companion_assets?: boolean;
       can_manage_squadrons?: boolean;
       can_view_adoption?: boolean;
       can_manage_roles?: boolean;

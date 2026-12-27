@@ -1442,6 +1442,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       next.views.admin_ranks = false;
       next.views.admin_dcs_servers = false;
       next.views.admin_notification_templates = false;
+      next.views.admin_companion_assets = false;
       next.views.admin_squadrons = false;
       next.views.admin_adoption = false;
       next.views.admin_roles = false;
@@ -1635,6 +1636,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         next.views.admin_ranks = true;
         next.views.admin_dcs_servers = true;
         next.views.admin_notification_templates = true;
+        next.views.admin_companion_assets = true;
         next.views.admin_squadrons = true;
         next.views.admin_adoption = true;
         next.views.admin_roles = true;
@@ -1644,6 +1646,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
           can_manage_ranks: true,
           can_manage_dcs_servers: true,
           can_manage_notification_templates: true,
+          can_manage_companion_assets: true,
           can_manage_squadrons: true,
           can_view_adoption: true,
           can_manage_roles: true,
@@ -1654,6 +1657,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         next.views.admin_ranks = false;
         next.views.admin_dcs_servers = false;
         next.views.admin_notification_templates = false;
+        next.views.admin_companion_assets = false;
         next.views.admin_squadrons = false;
         next.views.admin_adoption = false;
         next.views.admin_roles = false;
@@ -1663,6 +1667,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
           can_manage_ranks: false,
           can_manage_dcs_servers: false,
           can_manage_notification_templates: false,
+          can_manage_companion_assets: false,
           can_manage_squadrons: false,
           can_view_adoption: false,
           can_manage_roles: false,
@@ -1772,9 +1777,12 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
 
   const canViewSection = useCallback(
     (section: CompanionSectionKey): boolean => {
+      if (permissions.is_super_admin) {
+        return true;
+      }
       return Boolean(permissions.views?.[section]);
     },
-    [permissions.views]
+    [permissions.is_super_admin, permissions.views]
   );
 
   const addLog = useCallback(

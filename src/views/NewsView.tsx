@@ -24,6 +24,7 @@ import {
 } from '@phosphor-icons/react';
 import { DiscordTimestampText } from '../components/DiscordTimestampBadge';
 import { MarkdownViewer } from '../components/MarkdownViewer';
+import { MonthlyRecapPanel } from '../components/MonthlyRecapPanel';
 import { PageHeader } from '../components/PageHeader';
 import { ShareLinkButton } from '../components/ShareLinkButton';
 import { STATIC_CONFIG } from '../config/constants';
@@ -159,6 +160,7 @@ export const NewsView: React.FC = () => {
   const [colorOptions, setColorOptions] = useState<AnnouncementColorOption[]>(DEFAULT_COLORS);
 
   const [page, setPage] = useState(1);
+  const [newsTab, setNewsTab] = useState<'announcements' | 'recap'>('announcements');
   const [searchInput, setSearchInput] = useState('');
   const [debouncedSearch, setDebouncedSearch] = useState('');
   const [statusFilter, setStatusFilter] = useState<'all' | 'published' | 'scheduled' | 'draft'>('published');
@@ -657,7 +659,48 @@ export const NewsView: React.FC = () => {
         }
       />
 
-      {selectedAnnouncementId !== null ? (
+      {!isDevNewsRestricted &&
+        (effectivePermissions.canManage || effectivePermissions.canPublish) &&
+        selectedAnnouncementId === null && (
+          <div className="inline-flex items-center gap-1 p-1 rounded-xl bg-stone-900/80 border border-stone-800">
+            <button
+              type="button"
+              onClick={() => setNewsTab('announcements')}
+              className={`px-3.5 py-1.5 rounded-lg text-xs font-semibold transition-colors cursor-pointer inline-flex items-center gap-1.5 ${
+                newsTab === 'announcements'
+                  ? 'bg-amber-500/15 text-amber-300 border border-amber-500/40'
+                  : 'text-stone-400 hover:text-stone-200 border border-transparent'
+              }`}
+            >
+              <Newspaper className="w-3.5 h-3.5" />
+              Announcements
+            </button>
+            <button
+              type="button"
+              onClick={() => setNewsTab('recap')}
+              className={`px-3.5 py-1.5 rounded-lg text-xs font-semibold transition-colors cursor-pointer inline-flex items-center gap-1.5 ${
+                newsTab === 'recap'
+                  ? 'bg-amber-500/15 text-amber-300 border border-amber-500/40'
+                  : 'text-stone-400 hover:text-stone-200 border border-transparent'
+              }`}
+            >
+              <Calendar className="w-3.5 h-3.5" />
+              Monthly Recap
+            </button>
+          </div>
+        )}
+
+      {selectedAnnouncementId === null && newsTab === 'recap' ? (
+        <MonthlyRecapPanel
+          baseUrl={baseUrl}
+          token={authToken}
+          onPublished={(announcementId) => {
+            void loadFeed();
+            setNewsTab('announcements');
+            openArticle(announcementId);
+          }}
+        />
+      ) : selectedAnnouncementId !== null ? (
         /* ==================== FULL-PAGE ARTICLE READER ==================== */
         <div className="space-y-6 animate-fadeIn">
           {/* Navigation Toolbar Bar */}

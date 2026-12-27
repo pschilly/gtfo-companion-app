@@ -172,7 +172,7 @@ export const MemberManagementControls: React.FC<MemberManagementControlsProps> =
   const [awardIssuedAt, setAwardIssuedAt] = useState(todayIsoDate);
   const [awardCitation, setAwardCitation] = useState('');
   const [awardCitationDirty, setAwardCitationDirty] = useState(false);
-  const [announceAwardDiscord, setAnnounceAwardDiscord] = useState(true);
+  const [announceAwardDiscord, setAnnounceAwardDiscord] = useState(false);
 
   // Certificate state
   const [selectedCertificateId, setSelectedCertificateId] = useState('');
@@ -346,7 +346,7 @@ export const MemberManagementControls: React.FC<MemberManagementControlsProps> =
       setAwardIssuedAt(todayIsoDate());
       setAwardCitation('');
       setAwardCitationDirty(false);
-      setAnnounceAwardDiscord(true);
+      setAnnounceAwardDiscord(false);
     }
     if (externalModal === 'airframes') {
       setSelectedAirframeId('');
@@ -400,7 +400,7 @@ export const MemberManagementControls: React.FC<MemberManagementControlsProps> =
       setAwardIssuedAt(todayIsoDate());
       setAwardCitation('');
       setAwardCitationDirty(false);
-      setAnnounceAwardDiscord(true);
+      setAnnounceAwardDiscord(false);
     } else if (type === 'certificate') {
       setSelectedCertificateId('');
       const today = todayIsoDate();
@@ -1886,7 +1886,7 @@ export const MemberManagementControls: React.FC<MemberManagementControlsProps> =
                             Post to Discord Announcements
                           </span>
                           <span className="block text-[11px] text-stone-400">
-                            Publishes an award announcement with citation to the Discord announcements channel. Uncheck when backdating historical awards.
+                            Off by default so awards are collected into the Monthly Recap brief. Check to immediately publish this award to Discord announcements.
                           </span>
                         </span>
                       </label>

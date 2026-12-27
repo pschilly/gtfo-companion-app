@@ -972,6 +972,7 @@ export function buildDefaultCompanionPermissions(
       admin_ranks: false,
       admin_dcs_servers: false,
       admin_notification_templates: false,
+      admin_companion_assets: false,
       admin_squadrons: false,
       admin_adoption: false,
       admin_roles: false,

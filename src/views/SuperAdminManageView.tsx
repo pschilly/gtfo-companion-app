@@ -20,6 +20,7 @@ import {
   Warning,
 } from '@phosphor-icons/react';
 import { FloatingModalWindow } from '../components/FloatingModalWindow';
+import { SuperAdminDcsUnitsTab } from './SuperAdminDcsUnitsTab';
 import { PageHeader } from '../components/PageHeader';
 import { MarkdownEditor } from '../components/MarkdownEditor';
 import { htmlToSimpleMarkdown } from '../utils/markdown';
@@ -48,7 +49,12 @@ interface SuperAdminManageViewProps {
   subNav?: React.ReactNode;
 }
 
-type CampaignAssetSubTab = 'sam-systems' | 'warehouse-items' | 'theatres' | 'taskings';
+type CampaignAssetSubTab =
+  | 'sam-systems'
+  | 'warehouse-items'
+  | 'theatres'
+  | 'taskings'
+  | 'dcs-units';
 
 const SAM_GUIDANCE_FALLBACK = [
   'Radar Command Guidance',
@@ -76,9 +82,12 @@ export const SuperAdminManageView: React.FC<SuperAdminManageViewProps> = ({ sect
   const baseUrl = settings.memberPortalApiUrl || STATIC_CONFIG.portalBaseUrl;
 
   const [assetTab, setAssetTab] = useState<CampaignAssetSubTab>('sam-systems');
+  const isDcsUnitsTab = section === 'campaign_assets' && assetTab === 'dcs-units';
   const activeResource: AdminResourceSlug =
     section === 'campaign_assets'
-      ? assetTab
+      ? assetTab === 'dcs-units'
+        ? 'sam-systems'
+        : assetTab
       : section === 'airframes'
         ? 'airframes'
         : section === 'dcs_servers'
@@ -704,6 +713,7 @@ export const SuperAdminManageView: React.FC<SuperAdminManageViewProps> = ({ sect
               { id: 'warehouse-items', label: 'Warehouse Items', icon: <Package className="w-4 h-4" /> },
               { id: 'theatres', label: 'Theatres', icon: <GlobeHemisphereWest className="w-4 h-4" /> },
               { id: 'taskings', label: 'Task Types', icon: <ListChecks className="w-4 h-4" /> },
+              { id: 'dcs-units', label: 'DCS Units', icon: <Crosshair className="w-4 h-4" /> },
             ] as const
           ).map((tab) => {
             const active = assetTab === tab.id;
@@ -751,6 +761,10 @@ export const SuperAdminManageView: React.FC<SuperAdminManageViewProps> = ({ sect
         </div>
       )}
 
+      {isDcsUnitsTab ? (
+        <SuperAdminDcsUnitsTab portalBaseUrl={baseUrl} authToken={userSession?.accessToken} />
+      ) : (
+        <>
       {/* Search Bar */}
       <div className="flex items-center justify-between gap-3 rounded-2xl border border-stone-800 bg-stone-900/75 px-4 py-3">
         <div className="relative flex-1 max-w-md">
@@ -1599,6 +1613,8 @@ export const SuperAdminManageView: React.FC<SuperAdminManageViewProps> = ({ sect
                 </div>
         </div>
       </FloatingModalWindow>
+        </>
+      )}
     </div>
   );
 };

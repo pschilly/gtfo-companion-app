@@ -178,6 +178,7 @@ export const Sidebar: React.FC<SidebarProps> = ({ mobileOpen = false, onCloseMob
         currentTab === 'admin_ranks' ||
         currentTab === 'admin_dcs_servers' ||
         currentTab === 'admin_notification_templates' ||
+        currentTab === 'admin_companion_assets' ||
         currentTab === 'admin_adoption' ||
         currentTab === 'admin_roles')
     ) {

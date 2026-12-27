@@ -74,6 +74,7 @@ const TAB_SECTION_MAP: Partial<Record<NavigationTab, CompanionSectionKey>> = {
   admin_ranks: 'admin_ranks',
   admin_dcs_servers: 'admin_dcs_servers',
   admin_notification_templates: 'admin_notification_templates',
+  admin_companion_assets: 'admin_companion_assets',
   admin_adoption: 'admin_adoption',
   admin_roles: 'admin_roles',
 };
@@ -289,6 +290,7 @@ const MainShell: React.FC = () => {
                 activeTab === 'admin_ranks' ||
                 activeTab === 'admin_dcs_servers' ||
                 activeTab === 'admin_notification_templates' ||
+                activeTab === 'admin_companion_assets' ||
                 activeTab === 'admin_adoption' ||
                 activeTab === 'admin_roles') && (
                 <SuperAdminDashboardView activeSubTab={activeTab} />

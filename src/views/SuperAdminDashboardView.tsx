@@ -6,18 +6,21 @@ import {
   Desktop,
   HardDrives,
   LockKey,
+  Package,
   Shield,
   Warning,
 } from '@phosphor-icons/react';
 import { useApp } from '../context/AppContext';
 import { NavigationTab } from '../types';
 import { ClientAdoptionView } from './ClientAdoptionView';
+import { CompanionAssetsManageView } from './CompanionAssetsManageView';
 import { NotificationTemplatesManageView } from './NotificationTemplatesManageView';
 import { RolesManageView } from './RolesManageView';
 import { SuperAdminManageView } from './SuperAdminManageView';
 
 export type SuperAdminTabId =
   | 'admin_adoption'
+  | 'admin_companion_assets'
   | 'admin_campaign_assets'
   | 'admin_airframes'
   | 'admin_ranks'
@@ -36,6 +39,11 @@ const SUPER_ADMIN_TABS: SuperAdminTabDef[] = [
     id: 'admin_adoption',
     label: 'App Adoption',
     icon: <Desktop className="w-4 h-4 shrink-0" />,
+  },
+  {
+    id: 'admin_companion_assets',
+    label: 'Companion Assets',
+    icon: <Package className="w-4 h-4 shrink-0" />,
   },
   {
     id: 'admin_campaign_assets',
@@ -132,6 +140,9 @@ export const SuperAdminDashboardView: React.FC<SuperAdminDashboardViewProps> = (
     <div className="space-y-4 w-full max-w-[2400px] mx-auto">
       {/* Active Super Admin Section */}
       <div>
+        {resolvedTab === 'admin_companion_assets' && (
+          <CompanionAssetsManageView subNav={subNav} />
+        )}
         {resolvedTab === 'admin_campaign_assets' && (
           <SuperAdminManageView section="campaign_assets" subNav={subNav} />
         )}
