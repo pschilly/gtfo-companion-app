@@ -133,7 +133,7 @@ function loadPersistedState(): PersistedSrsState {
       masterVolume: 1,
       masterMuted: false,
       radioFxEnabled: true,
-      radioFxIntensity: 0.35,
+      radioFxIntensity: 0.65,
     },
   };
   if (typeof window === 'undefined') return fallback;

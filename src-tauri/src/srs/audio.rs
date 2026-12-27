@@ -40,25 +40,44 @@ impl Default for SrsAudioConfig {
             master_volume: 1.0,
             master_muted: false,
             radio_fx_enabled: true,
-            radio_fx_intensity: 0.35,
+            radio_fx_intensity: 0.65,
         }
     }
 }
 
-/// Lightweight aviation radio bandpass filter (300 Hz – 3.4 kHz) + subtle noise state.
+/// Aviation VHF/UHF radio DSP: 2-stage bandpass (440 Hz – 2.75 kHz), mid-band
+/// presence resonance, soft compression/drive, and subtle band-limited carrier hiss.
 struct VoiceFxState {
-    hp_prev_in: f32,
-    hp_prev_out: f32,
-    lp_prev_out: f32,
+    hp1_prev_in: f32,
+    hp1_prev_out: f32,
+    hp2_prev_in: f32,
+    hp2_prev_out: f32,
+    lp1_prev_out: f32,
+    lp2_prev_out: f32,
+    // Simple state-variable-like mid-band emphasis around ~1.4 kHz
+    mid_lp: f32,
+    mid_bp: f32,
+    // Band-limited noise filter state
+    noise_hp_in: f32,
+    noise_hp_out: f32,
+    noise_lp_out: f32,
     rng: u32,
 }
 
 impl VoiceFxState {
     fn new(seed: u32) -> Self {
         Self {
-            hp_prev_in: 0.0,
-            hp_prev_out: 0.0,
-            lp_prev_out: 0.0,
+            hp1_prev_in: 0.0,
+            hp1_prev_out: 0.0,
+            hp2_prev_in: 0.0,
+            hp2_prev_out: 0.0,
+            lp1_prev_out: 0.0,
+            lp2_prev_out: 0.0,
+            mid_lp: 0.0,
+            mid_bp: 0.0,
+            noise_hp_in: 0.0,
+            noise_hp_out: 0.0,
+            noise_lp_out: 0.0,
             rng: seed.max(0x9E37_79B9),
         }
     }
@@ -73,32 +92,65 @@ impl VoiceFxState {
         ((x as f32) / (u32::MAX as f32)) * 2.0 - 1.0
     }
 
-    /// Apply subtle VHF/UHF radio tone shaping, gentle warmth, and quiet carrier hiss.
+    /// Apply authentic VHF/UHF radio tone shaping, gentle compression/drive, and band-limited hiss.
     fn process(&mut self, samples: &mut [f32], intensity: f32) {
         let amt = intensity.clamp(0.0, 1.0);
         if amt <= 0.001 {
             return;
         }
-        // ~300 Hz HP and ~3400 Hz LP coefficients at 48 kHz
-        let hp_alpha = 0.961f32;
-        let lp_alpha = 0.308f32;
-        let hiss_amp = 0.011 * amt;
-        let drive = 1.0 + 0.55 * amt;
+        // Cascaded 1st-order sections (~12 dB/oct total) at 48 kHz:
+        // HP ~440 Hz (cuts chesty low end), LP ~2.75 kHz (cuts hi-fi air/sibilance).
+        let hp_alpha = 0.9455f32;
+        let lp_alpha = 0.2647f32;
+        // Chamberlin SVF coefficient for ~1.4 kHz presence peak at 48 kHz
+        let f_mid = 0.183f32;
+        let q_damp = 0.65f32;
+
+        // Reach 100% band-limited wet voice by 0.50 intensity so saved low defaults still sound like radio.
+        let wet_mix = (amt * 2.0).clamp(0.0, 1.0);
+        let drive = 1.15 + 2.1 * amt;
+        let drive_norm = drive.tanh().max(0.75);
+        let mid_boost = 0.35 + 0.55 * amt;
+        let hiss_amp = 0.012 * amt;
 
         for s in samples.iter_mut() {
             let dry = *s;
-            // High-pass
-            let hp = hp_alpha * (self.hp_prev_out + dry - self.hp_prev_in);
-            self.hp_prev_in = dry;
-            self.hp_prev_out = hp;
-            // Low-pass
-            let lp = self.lp_prev_out + lp_alpha * (hp - self.lp_prev_out);
-            self.lp_prev_out = lp;
 
-            // Blend dry/filtered so speech stays natural and never sounds harsh
-            let wet = (lp * drive).tanh();
-            let blended = dry * (1.0 - 0.65 * amt) + wet * (0.65 * amt);
-            *s = soft_clip(blended + self.next_noise() * hiss_amp);
+            // Two-stage high-pass (~440 Hz)
+            let hp1 = hp_alpha * (self.hp1_prev_out + dry - self.hp1_prev_in);
+            self.hp1_prev_in = dry;
+            self.hp1_prev_out = hp1;
+
+            let hp2 = hp_alpha * (self.hp2_prev_out + hp1 - self.hp2_prev_in);
+            self.hp2_prev_in = hp1;
+            self.hp2_prev_out = hp2;
+
+            // Two-stage low-pass (~2.75 kHz)
+            let lp1 = self.lp1_prev_out + lp_alpha * (hp2 - self.lp1_prev_out);
+            self.lp1_prev_out = lp1;
+
+            let lp2 = self.lp2_prev_out + lp_alpha * (lp1 - self.lp2_prev_out);
+            self.lp2_prev_out = lp2;
+
+            // Mid-range presence emphasis (~1.4 kHz cockpit headset/speaker character)
+            let mid_hp = lp2 - self.mid_lp - q_damp * self.mid_bp;
+            self.mid_bp += f_mid * mid_hp;
+            self.mid_lp += f_mid * self.mid_bp;
+            let shaped = lp2 + self.mid_bp * mid_boost;
+
+            // Soft AGC-style saturation/drive typical of AM/VHF transceivers
+            let wet = ((shaped * drive).tanh() / drive_norm) * 0.92;
+
+            // Band-limited radio carrier hiss
+            let raw_noise = self.next_noise();
+            let n_hp = 0.93 * (self.noise_hp_out + raw_noise - self.noise_hp_in);
+            self.noise_hp_in = raw_noise;
+            self.noise_hp_out = n_hp;
+            let n_lp = self.noise_lp_out + 0.25 * (n_hp - self.noise_lp_out);
+            self.noise_lp_out = n_lp;
+
+            let blended = dry * (1.0 - wet_mix) + wet * wet_mix;
+            *s = soft_clip(blended + n_lp * hiss_amp);
         }
     }
 }
@@ -510,5 +562,28 @@ mod tests {
         assert_eq!(resample_linear(&src, 48_000, 48_000), src);
         let down = resample_linear(&src, 48_000, 24_000);
         assert_eq!(down.len(), 2);
+    }
+
+    #[test]
+    fn voice_fx_attenuates_bass_and_treble_relative_to_midband() {
+        fn sine_rms_after_fx(freq_hz: f32, intensity: f32) -> f32 {
+            let mut fx = VoiceFxState::new(0x1234_5678);
+            let mut buf: Vec<f32> = (0..4800)
+                .map(|i| {
+                    (2.0 * std::f32::consts::PI * freq_hz * (i as f32) / (OPUS_SAMPLE_RATE as f32))
+                        .sin()
+                        * 0.5
+                })
+                .collect();
+            fx.process(&mut buf, intensity);
+            let tail = &buf[2400..];
+            (tail.iter().map(|s| s * s).sum::<f32>() / (tail.len() as f32)).sqrt()
+        }
+
+        let bass = sine_rms_after_fx(100.0, 0.65);
+        let mid = sine_rms_after_fx(1400.0, 0.65);
+        let treble = sine_rms_after_fx(10_000.0, 0.65);
+        assert!(mid > bass * 4.0, "expected mid ({mid}) >> bass ({bass})");
+        assert!(mid > treble * 4.0, "expected mid ({mid}) >> treble ({treble})");
     }
 }

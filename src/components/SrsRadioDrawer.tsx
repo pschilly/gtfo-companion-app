@@ -1,10 +1,14 @@
 import React, { useMemo, useState } from 'react';
 import {
   ArrowsClockwise,
+  CheckCircle,
+  CircleNotch,
+  Clock,
   Key,
   Play,
   Plus,
   Radio,
+  ShieldCheck,
   SpeakerHigh,
   SpeakerSlash,
   Stop,
@@ -365,26 +369,50 @@ export const SrsRadioDrawer: React.FC = () => {
 
                     <div className="mt-1 pl-5 flex items-center justify-between gap-2 text-[10px] font-mono text-stone-500">
                       <span className="truncate">{srv.address}</span>
-                      {st?.error && (
-                        <span className="text-red-400 truncate max-w-[170px]" title={st.error}>
-                          {st.error}
+                      {st?.error ? (
+                        <span
+                          className="text-red-400 shrink-0 inline-flex items-center"
+                          title={`Error: ${st.error}`}
+                          aria-label={`Error: ${st.error}`}
+                        >
+                          <WarningCircle className="w-3.5 h-3.5" weight="fill" />
                         </span>
-                      )}
-                      {!st?.error && st?.state === 'connected' && (
-                        <span className="text-emerald-400">
-                          {st.eamAuthenticated === true
-                            ? 'EAM OK'
-                            : st.eamAuthenticated === false
-                            ? 'EAM WAIT'
-                            : 'Connected'}
+                      ) : st?.state === 'connecting' ? (
+                        <span
+                          className="text-amber-400 shrink-0 inline-flex items-center"
+                          title="Connecting..."
+                          aria-label="Connecting"
+                        >
+                          <CircleNotch className="w-3.5 h-3.5 animate-spin" />
                         </span>
-                      )}
+                      ) : st?.state === 'connected' ? (
+                        st.eamAuthenticated === true ? (
+                          <span
+                            className="text-emerald-400 shrink-0 inline-flex items-center"
+                            title="Connected · EAM Authenticated"
+                            aria-label="Connected, EAM Authenticated"
+                          >
+                            <ShieldCheck className="w-3.5 h-3.5" weight="fill" />
+                          </span>
+                        ) : st.eamAuthenticated === false ? (
+                          <span
+                            className="text-amber-400 shrink-0 inline-flex items-center"
+                            title="Connected · Waiting for EAM Auth"
+                            aria-label="Connected, waiting for EAM authentication"
+                          >
+                            <Clock className="w-3.5 h-3.5" weight="fill" />
+                          </span>
+                        ) : (
+                          <span
+                            className="text-emerald-400 shrink-0 inline-flex items-center"
+                            title="Connected"
+                            aria-label="Connected"
+                          >
+                            <CheckCircle className="w-3.5 h-3.5" weight="fill" />
+                          </span>
+                        )
+                      ) : null}
                     </div>
-                    {st?.diag && (
-                      <div className="mt-0.5 pl-5 text-[9px] font-mono text-stone-500 truncate" title={st.diag}>
-                        {st.diag}
-                      </div>
-                    )}
 
                     {editingPwServerKey === srv.serverKey && (
                       <div className="mt-2 pl-5 flex items-center gap-1.5">
