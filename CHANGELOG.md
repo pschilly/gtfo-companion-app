@@ -2,6 +2,16 @@
 
 All notable changes to the GTFO Companion App are documented in this file.
 
+## [1.0.2] - 2026-12-27
+- **Monthly Recap Campaign Updates**:
+  - Added a **Campaign Update** section to **Monthly Recap** (`MonthlyRecapPanel` / `monthlyRecapService`) displaying the active operational campaign's theatre, era, progress bar, and completed vs. total missions.
+  - Added toggleable **Recent Missions Completed** (with mission type, objective completion counts, and monthly sortie counts) and **Current & Upcoming Operations** (with status, type, and next sortie date).
+  - Added a **Sorties Flown** list for the period showing AAR badges and excerpts.
+  - Added **Campaign Update** to the section toggles and Council custom note section options.
+- **Desktop SRS Radio Scanner**:
+  - Added a desktop-only, listen-only **SRS Radio Scanner** (`SrsRadioContext`, `SrsRadioDrawer`, `SrsMiniDock`) with EAM authentication, radio FX, and a native Rust SRS client (`src-tauri/src/srs`).
+  - Integrated SRS scanner controls into `TopBar`, `ServersView`, and `SuperAdminManageView`, along with audio and drawer styling refinements.
+
 ## [1.0.1] - 2026-12-26
 - **Monthly Recap Briefs & Award Alert Default**:
   - Added a **Monthly Recap** tab inside **Task Force News** (`NewsView` / `MonthlyRecapPanel`) for Council members and Super Admins to curate a running monthly draft and publish it as a standard Announcement (with Discord embed).
