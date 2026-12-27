@@ -46,11 +46,13 @@ const SECTION_LABELS: Record<MonthlyRecapSectionKey, string> = {
   callsign_changes: 'Callsign Changes',
   elections: 'Elections',
   ops_snapshot: 'Ops Snapshot',
+  campaign_update: 'Campaign Update',
   hero_image: 'Hero Image',
 };
 
 const CUSTOM_SECTION_OPTIONS: Array<{ value: MonthlyRecapCustomSection; label: string }> = [
   { value: 'general', label: 'Additional Notes' },
+  { value: 'campaign_update', label: 'Campaign Update' },
   { value: 'awards', label: 'Awards Issued' },
   { value: 'promotions', label: 'Promotions' },
   { value: 'transfers', label: 'Transfers' },
@@ -664,6 +666,160 @@ export const MonthlyRecapPanel: React.FC<MonthlyRecapPanelProps> = ({
 
             {/* Auto-pulled sections */}
             <div className="space-y-4">
+              {recap.section_settings.campaign_update && (
+                <section className="p-4 rounded-2xl bg-stone-900/70 border border-stone-800 space-y-3">
+                  <div className="flex flex-wrap items-center justify-between gap-2">
+                    <h4 className="text-xs font-bold uppercase tracking-wider text-amber-300">
+                      Campaign Update
+                      {recap.data.campaign_update?.campaign?.name
+                        ? ` — ${recap.data.campaign_update.campaign.name}`
+                        : ''}
+                    </h4>
+                    {recap.data.campaign_update?.campaign && (
+                      <span className="text-[11px] text-stone-400">
+                        {[
+                          recap.data.campaign_update.campaign.theatre_name,
+                          recap.data.campaign_update.campaign.era
+                            ? `${recap.data.campaign_update.campaign.era} Era`
+                            : null,
+                        ]
+                          .filter(Boolean)
+                          .join(' · ')}
+                      </span>
+                    )}
+                  </div>
+
+                  {!recap.data.campaign_update ? (
+                    <p className="text-xs text-stone-500">No active operational campaign found.</p>
+                  ) : (
+                    <div className="space-y-3">
+                      {/* Campaign progress bar */}
+                      <div className="p-3 rounded-xl bg-stone-950/70 border border-stone-800/80 space-y-1.5">
+                        <div className="flex items-center justify-between text-xs">
+                          <span className="text-stone-300 font-semibold">
+                            Campaign Progress
+                          </span>
+                          <span className="text-amber-300 font-bold">
+                            {recap.data.campaign_update.campaign.progress_percentage}%
+                            {recap.data.campaign_update.campaign.total_missions > 0
+                              ? ` (${recap.data.campaign_update.campaign.completed_missions_total}/${recap.data.campaign_update.campaign.total_missions} missions)`
+                              : ''}
+                          </span>
+                        </div>
+                        <div className="w-full h-2 rounded-full bg-stone-800 overflow-hidden">
+                          <div
+                            className="h-full bg-amber-400 rounded-full transition-all"
+                            style={{
+                              width: `${Math.min(100, Math.max(0, recap.data.campaign_update.campaign.progress_percentage))}%`,
+                            }}
+                          />
+                        </div>
+                      </div>
+
+                      {/* Completed missions this month */}
+                      <div className="space-y-1.5">
+                        <div className="text-[11px] font-semibold uppercase tracking-wider text-emerald-300/90">
+                          Recent Missions Completed (
+                          {recap.data.campaign_update.completed_missions.length})
+                        </div>
+                        {recap.data.campaign_update.completed_missions.length === 0 ? (
+                          <p className="text-xs text-stone-500">
+                            No missions completed during this period.
+                          </p>
+                        ) : (
+                          recap.data.campaign_update.completed_missions.map((m) =>
+                            renderToggleRow(
+                              m.key,
+                              m.excluded,
+                              <>
+                                <strong>{m.name}</strong>
+                                {m.type ? ` (${m.type})` : ''}
+                              </>,
+                              [
+                                m.objectives_total > 0
+                                  ? `${m.objectives_completed}/${m.objectives_total} objectives`
+                                  : null,
+                                m.sorties_in_period > 0
+                                  ? `${m.sorties_in_period} sortie${m.sorties_in_period === 1 ? '' : 's'} this month`
+                                  : null,
+                              ]
+                                .filter(Boolean)
+                                .join(' · ') || undefined,
+                              m.occurred_at
+                            )
+                          )
+                        )}
+                      </div>
+
+                      {/* Sorties flown in period */}
+                      {recap.data.campaign_update.sorties_flown.length > 0 && (
+                        <div className="space-y-1.5">
+                          <div className="text-[11px] font-semibold uppercase tracking-wider text-sky-300/90">
+                            Sorties Flown ({recap.data.campaign_update.sorties_flown.length})
+                          </div>
+                          <div className="space-y-1.5">
+                            {recap.data.campaign_update.sorties_flown.map((s) => (
+                              <div
+                                key={s.id}
+                                className="flex items-start justify-between gap-3 px-3 py-2 rounded-lg border bg-stone-950/70 border-stone-800/80"
+                              >
+                                <div className="min-w-0 flex-1 space-y-0.5">
+                                  <div className="text-xs text-stone-200 flex flex-wrap items-center gap-1.5">
+                                    <strong>{s.mission_name}</strong>
+                                    <span className="text-stone-400">— {s.name}</span>
+                                    {s.has_aar && (
+                                      <span className="px-1.5 py-0.5 rounded text-[9px] font-bold uppercase tracking-wider bg-emerald-500/15 border border-emerald-500/30 text-emerald-300">
+                                        AAR
+                                      </span>
+                                    )}
+                                  </div>
+                                  {s.aar_excerpt && (
+                                    <div className="text-[11px] text-stone-400 break-words">
+                                      {s.aar_excerpt}
+                                    </div>
+                                  )}
+                                </div>
+                                {s.scheduled_at && (
+                                  <span className="text-[10px] text-stone-500 shrink-0">
+                                    {formatShortDate(s.scheduled_at)}
+                                  </span>
+                                )}
+                              </div>
+                            ))}
+                          </div>
+                        </div>
+                      )}
+
+                      {/* Active & Upcoming missions */}
+                      {recap.data.campaign_update.active_missions.length > 0 && (
+                        <div className="space-y-1.5">
+                          <div className="text-[11px] font-semibold uppercase tracking-wider text-stone-300">
+                            Current &amp; Upcoming Operations (
+                            {recap.data.campaign_update.active_missions.length})
+                          </div>
+                          {recap.data.campaign_update.active_missions.map((m) =>
+                            renderToggleRow(
+                              m.key,
+                              m.excluded,
+                              <>
+                                <strong>{m.name}</strong>
+                                <span className="ml-1.5 text-[10px] uppercase tracking-wider text-amber-300/90">
+                                  {m.status}
+                                </span>
+                                {m.type ? ` · ${m.type}` : ''}
+                              </>,
+                              m.next_sortie_at
+                                ? `Next sortie: ${formatShortDate(m.next_sortie_at)}`
+                                : undefined
+                            )
+                          )}
+                        </div>
+                      )}
+                    </div>
+                  )}
+                </section>
+              )}
+
               {recap.section_settings.awards && (
                 <section className="p-4 rounded-2xl bg-stone-900/70 border border-stone-800 space-y-2">
                   <h4 className="text-xs font-bold uppercase tracking-wider text-amber-300">

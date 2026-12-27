@@ -11,6 +11,7 @@ export type MonthlyRecapSectionKey =
   | 'callsign_changes'
   | 'elections'
   | 'ops_snapshot'
+  | 'campaign_update'
   | 'hero_image';
 
 export type MonthlyRecapCustomSection =
@@ -22,6 +23,7 @@ export type MonthlyRecapCustomSection =
   | 'certificates'
   | 'callsign_changes'
   | 'elections'
+  | 'campaign_update'
   | 'general';
 
 export interface MonthlyRecapSummary {
@@ -66,6 +68,52 @@ export interface MonthlyRecapOpsSnapshot {
   augmentee_sorties: number;
   calendar_events: number;
   active_members: number;
+}
+
+export interface MonthlyRecapCampaignUpdate {
+  campaign: {
+    id: number;
+    name: string;
+    theatre_name: string | null;
+    era: string | null;
+    status: string;
+    progress_percentage: number;
+    earned_points: number;
+    total_missions: number;
+    completed_missions_total: number;
+    started_at: string | null;
+  };
+  completed_missions: Array<{
+    key: string;
+    id: number;
+    excluded: boolean;
+    name: string;
+    type: string | null;
+    objectives_completed: number;
+    objectives_total: number;
+    sorties_in_period: number;
+    total_sorties: number;
+    occurred_at: string | null;
+  }>;
+  active_missions: Array<{
+    key: string;
+    id: number;
+    excluded: boolean;
+    name: string;
+    status: string;
+    type: string | null;
+    next_sortie_at: string | null;
+    occurred_at: string | null;
+  }>;
+  sorties_flown: Array<{
+    id: number;
+    mission_id: number;
+    mission_name: string;
+    name: string;
+    has_aar: boolean;
+    aar_excerpt: string | null;
+    scheduled_at: string | null;
+  }>;
 }
 
 export interface MonthlyRecapPeriodData {
@@ -156,6 +204,7 @@ export interface MonthlyRecapPeriodData {
     occurred_at: string | null;
   }>;
   ops_snapshot: MonthlyRecapOpsSnapshot;
+  campaign_update: MonthlyRecapCampaignUpdate | null;
   hero_images: MonthlyRecapHeroImage[];
 }
 
