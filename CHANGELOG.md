@@ -2,6 +2,25 @@
 
 All notable changes to the GTFO Companion App are documented in this file.
 
+## [1.0.1] - 2026-12-26
+- **Monthly Recap Briefs & Award Alert Default**:
+  - Added a **Monthly Recap** tab inside **Task Force News** (`NewsView` / `MonthlyRecapPanel`) for Council members and Super Admins to curate a running monthly draft and publish it as a standard Announcement (with Discord embed).
+  - Auto-aggregates **Awards Issued** (grouped by award as space-separated Discord mentions without citations), **Promotions** (grouped by grade), **Transfers**, **Bravo Zulus**, **Welcome Aboard** (deduplicated recruits line), **Qualifications & Certifications** (mention with blockquote), **Callsign Changes**, **Leadership & Elections**, **Operations Snapshot**, and **Photo of the Month**.
+  - Added per-section toggles, per-item include/exclude controls, Council custom notes, intro/outro Markdown fields, and live preview.
+  - Changed **Post to Discord Announcements** to default **off** when issuing awards so recognitions are collected into the Monthly Recap instead of flooding announcements.
+- **Companion Asset Manager & DCS Units**:
+  - Added the **Companion Assets Manager** (`CompanionAssetsManageView`) for managing mods and liveries directly from the app.
+  - Added the **DCS Units** management tab (`SuperAdminDcsUnitsTab`) in Super Admin settings.
+- **Enemy Asset ORBAT & Campaign Intel**:
+  - Added the **Campaign ORBAT Board** (`CampaignOrbatBoard`) and **Intel Observation Editor** (`IntelObservationEditor`) with updated **Campaign Intel** submission and review flows (`CampaignIntelTab`, `CampaignIntelSubmitModal`, `SortieAarWorkbench`).
+- **LSO / RSO Grading Boards & Flight Replays**:
+  - Fixed **LSO** landings displaying off-axis from their actual touchdown location.
+  - Unified **LSO** and **RSO** replay styling and added a zoomed **RSO touchdown zone** view (`LsoFlightReplay`, `RsoFlightReplay`).
+  - Updated **GradingBoardTab** and **PassDetailModal** with additional pass details.
+- **Map Layers & Super Admin Tools**:
+  - Added **GTFO map layers** across **Campaign Maps**, **AOR Map Draw**, and **Airbase Operations**.
+  - Added the **Notification Templates Manager** (`NotificationTemplatesManageView`) and cleaned up Super Admin navigation and page ordering.
+
 ## [1.0.0] - 2026-12-24
 - **GTFO Companion App 1.0 Release**:
   - Official v1.0.0 milestone release of the GTFO Companion Desktop App and Web Portal.
