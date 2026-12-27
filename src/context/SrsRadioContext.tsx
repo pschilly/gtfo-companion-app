@@ -133,7 +133,7 @@ function loadPersistedState(): PersistedSrsState {
       masterVolume: 1,
       masterMuted: false,
       radioFxEnabled: true,
-      radioFxIntensity: 0.65,
+      radioFxIntensity: 1,
     },
   };
   if (typeof window === 'undefined') return fallback;
@@ -158,10 +158,7 @@ function loadPersistedState(): PersistedSrsState {
           typeof parsed.audio?.radioFxEnabled === 'boolean'
             ? parsed.audio.radioFxEnabled
             : true,
-        radioFxIntensity:
-          typeof parsed.audio?.radioFxIntensity === 'number'
-            ? Math.max(0, Math.min(1, parsed.audio.radioFxIntensity))
-            : 0.35,
+        radioFxIntensity: 1,
       },
     };
   } catch {

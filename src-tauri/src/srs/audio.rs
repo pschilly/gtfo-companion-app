@@ -40,7 +40,7 @@ impl Default for SrsAudioConfig {
             master_volume: 1.0,
             master_muted: false,
             radio_fx_enabled: true,
-            radio_fx_intensity: 0.65,
+            radio_fx_intensity: 1.0,
         }
     }
 }
@@ -194,7 +194,7 @@ impl AudioMixer {
                 master_volume: config.master_volume.clamp(0.0, 2.0),
                 master_muted: config.master_muted,
                 radio_fx_enabled: config.radio_fx_enabled,
-                radio_fx_intensity: config.radio_fx_intensity.clamp(0.0, 1.0),
+                radio_fx_intensity: 1.0,
             };
             changed
         };
