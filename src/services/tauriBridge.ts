@@ -20,6 +20,11 @@ import {
   DcsLaunchResult,
   DcsLaunchStatusEvent,
   DcsNicknameInfo,
+  SrsAudioConfig,
+  SrsAudioDevice,
+  SrsRuntimeSnapshot,
+  SrsRxActivityEvent,
+  SrsServerStatusEvent,
   ClearKneeboardExportsResult,
   ClearReplayCacheResult,
   DetectedPdfViewer,
@@ -1657,6 +1662,117 @@ export async function onDcsLaunchStatus(
     return () => {};
   }
   return await listen<DcsLaunchStatusEvent>('dcs-launch-status', (event) => {
+    handler(event.payload);
+  });
+}
+
+// =========================================================================
+// SRS RADIO SCANNER (DESKTOP-ONLY)
+// =========================================================================
+
+export async function srsListOutputDevicesCommand(): Promise<SrsAudioDevice[]> {
+  if (!isTauriRuntime()) return [];
+  return await invoke<SrsAudioDevice[]>('srs_list_output_devices');
+}
+
+export async function srsStartMonitoringCommand(config: {
+  servers: Array<{
+    serverKey: string;
+    label: string;
+    address: string;
+    enabled: boolean;
+    coalition: 'spectator' | 'blue' | 'red';
+    useEam: boolean;
+    eamPassword?: string | null;
+  }>;
+  presets: Array<{
+    id: string;
+    label: string;
+    freqHz: number;
+    modulation: 'AM' | 'FM';
+    enabled: boolean;
+    volume: number;
+    muted: boolean;
+    solo: boolean;
+  }>;
+  audio: SrsAudioConfig;
+}): Promise<void> {
+  if (!isTauriRuntime()) return;
+  await invoke('srs_start_monitoring', { config });
+}
+
+export async function srsStopMonitoringCommand(): Promise<void> {
+  if (!isTauriRuntime()) return;
+  await invoke('srs_stop_monitoring');
+}
+
+export async function srsUpdateServersCommand(
+  servers: Array<{
+    serverKey: string;
+    label: string;
+    address: string;
+    enabled: boolean;
+    coalition: 'spectator' | 'blue' | 'red';
+    useEam: boolean;
+    eamPassword?: string | null;
+  }>
+): Promise<void> {
+  if (!isTauriRuntime()) return;
+  await invoke('srs_update_servers', { servers });
+}
+
+export async function srsUpdatePresetsCommand(
+  presets: Array<{
+    id: string;
+    label: string;
+    freqHz: number;
+    modulation: 'AM' | 'FM';
+    enabled: boolean;
+    volume: number;
+    muted: boolean;
+    solo: boolean;
+  }>
+): Promise<void> {
+  if (!isTauriRuntime()) return;
+  await invoke('srs_update_presets', { presets });
+}
+
+export async function srsSetAudioConfigCommand(config: SrsAudioConfig): Promise<void> {
+  if (!isTauriRuntime()) return;
+  await invoke('srs_set_audio_config', { config });
+}
+
+export async function srsSetEamPasswordCommand(serverKey: string, password: string): Promise<void> {
+  if (!isTauriRuntime()) return;
+  await invoke('srs_set_eam_password', { serverKey, password });
+}
+
+export async function srsHasEamPasswordCommand(serverKey: string): Promise<boolean> {
+  if (!isTauriRuntime()) return false;
+  return await invoke<boolean>('srs_has_eam_password', { serverKey });
+}
+
+export async function srsGetStateCommand(): Promise<SrsRuntimeSnapshot> {
+  if (!isTauriRuntime()) {
+    return { isMonitoring: false, activeServerKeys: [] };
+  }
+  return await invoke<SrsRuntimeSnapshot>('srs_get_state');
+}
+
+export async function onSrsServerStatus(
+  handler: (event: SrsServerStatusEvent) => void
+): Promise<UnlistenFn> {
+  if (!isTauriRuntime()) return () => {};
+  return await listen<SrsServerStatusEvent>('srs:server-status', (event) => {
+    handler(event.payload);
+  });
+}
+
+export async function onSrsRxActivity(
+  handler: (event: SrsRxActivityEvent) => void
+): Promise<UnlistenFn> {
+  if (!isTauriRuntime()) return () => {};
+  return await listen<SrsRxActivityEvent>('srs:rx-activity', (event) => {
     handler(event.payload);
   });
 }

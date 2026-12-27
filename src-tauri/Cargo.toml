@@ -28,6 +28,8 @@ rand = "0.10"
 chrono = { version = "0.4", features = ["serde"] }
 urlencoding = "2.1"
 keyring = { version = "3", features = ["windows-native"] }
+cpal = "0.15"
+opus-decoder = "0.1"
 tauri-plugin-updater = "2"
 tauri-plugin-process = "2"
 tauri-plugin-notification = "2"

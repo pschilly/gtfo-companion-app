@@ -22,12 +22,14 @@ import {
   Medal,
   Package,
   PaintBrush,
+  Radio,
   Sparkle,
   Users,
   UsersFour,
   X,
 } from '@phosphor-icons/react';
 import { useApp } from '../context/AppContext';
+import { useSrsRadio } from '../context/SrsRadioContext';
 import { searchFlightPlans } from '../services/flightPlanService';
 import { isTauriRuntime } from '../services/tauriBridge';
 import { partitionMemberCertificates } from '../utils/qualifications';
@@ -124,6 +126,12 @@ export const TopBar: React.FC<TopBarProps> = ({
     releaseChannel,
     currentAppVersion,
   } = useApp();
+  const {
+    isMonitoring: isSrsMonitoring,
+    isDrawerOpen: isSrsDrawerOpen,
+    activeRxCount: srsActiveRxCount,
+    toggleDrawer: toggleSrsDrawer,
+  } = useSrsRadio();
 
   const [isSearchOpen, setIsSearchOpen] = useState(false);
   const [categoryFilter, setCategoryFilter] = useState<SearchCategoryFilter>('all');
@@ -1614,6 +1622,36 @@ export const TopBar: React.FC<TopBarProps> = ({
 
         {/* Dev-Only Permission Switcher */}
         {import.meta.env.DEV && <DevPermissionsDropdown />}
+
+        {/* Desktop-Only SRS Radio Scanner Trigger */}
+        {isDesktop && (
+          <button
+            type="button"
+            onClick={toggleSrsDrawer}
+            className={`relative flex items-center gap-1.5 px-2.5 py-2 rounded-xl border transition-all cursor-pointer ${
+              isSrsDrawerOpen
+                ? 'bg-amber-500/20 border-amber-500/50 text-amber-300'
+                : isSrsMonitoring
+                ? 'bg-emerald-500/15 hover:bg-emerald-500/25 border-emerald-500/40 text-emerald-300'
+                : 'bg-stone-900/90 hover:bg-stone-800 border-stone-800 text-stone-300 hover:text-amber-400'
+            }`}
+            title="SRS Radio Scanner (Listen-Only)"
+            aria-label="Open SRS Radio Scanner"
+          >
+            <Radio
+              className="w-4 h-4"
+              weight={isSrsMonitoring ? 'fill' : 'regular'}
+            />
+            {isSrsMonitoring && (
+              <span className="hidden sm:inline text-[10px] font-bold uppercase tracking-wider font-mono">
+                {srsActiveRxCount > 0 ? `RX ${srsActiveRxCount}` : 'ON'}
+              </span>
+            )}
+            {isSrsMonitoring && srsActiveRxCount > 0 && (
+              <span className="absolute -top-1 -right-1 w-2.5 h-2.5 rounded-full bg-emerald-400 animate-pulse shadow-[0_0_8px_#34d399]" />
+            )}
+          </button>
+        )}
 
         {/* Member Readiness Shortcut Button */}
         <button

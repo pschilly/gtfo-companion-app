@@ -7,6 +7,8 @@ import { BugReportModal } from './components/BugReportModal';
 import { CampaignMissionBriefingHost } from './components/CampaignMissionBriefingHost';
 import { FloatingWindowHost } from './components/FloatingWindowHost';
 import { InstallProgressDock } from './components/InstallProgressDock';
+import { SrsMiniDock } from './components/SrsMiniDock';
+import { SrsRadioDrawer } from './components/SrsRadioDrawer';
 import { LoginModal } from './components/LoginModal';
 import { ManualDownloadModal } from './components/ManualDownloadModal';
 import { PathOnboardingModal } from './components/PathOnboardingModal';
@@ -15,6 +17,7 @@ import { Sidebar } from './components/Sidebar';
 import { TopBar } from './components/TopBar';
 import { AppProvider, useApp } from './context/AppContext';
 import { FloatingWindowsProvider } from './context/FloatingWindowsContext';
+import { SrsRadioProvider } from './context/SrsRadioContext';
 import { isTauriRuntime, openExternalUrl } from './services/tauriBridge';
 import { CompanionSectionKey, NavigationTab } from './types';
 import { AirframesView } from './views/AirframesView';
@@ -301,6 +304,8 @@ const MainShell: React.FC = () => {
         </main>
 
         {isDesktop && <InstallProgressDock />}
+        {isDesktop && <SrsMiniDock />}
+        {isDesktop && <SrsRadioDrawer />}
       </div>
 
       {isDesktop && <AssetDetailsModal />}
@@ -321,7 +326,9 @@ export function App() {
   return (
     <AppProvider>
       <FloatingWindowsProvider>
-        <MainShell />
+        <SrsRadioProvider>
+          <MainShell />
+        </SrsRadioProvider>
       </FloatingWindowsProvider>
     </AppProvider>
   );

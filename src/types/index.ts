@@ -4452,6 +4452,8 @@ export interface DcsServerEntry {
   has_password: boolean;
   password?: string | null;
   srs_address?: string | null;
+  has_srs_eam_password?: boolean;
+  srs_eam_password?: string | null;
   access_tier: 'community' | 'core';
   access_locked: boolean;
   can_connect: boolean;
@@ -4776,4 +4778,95 @@ export interface AdminDcsUcidSyncResponse {
   updated?: number;
   message?: string;
   error?: string;
+}
+
+export type SrsModulation = 'AM' | 'FM';
+export type SrsCoalition = 'spectator' | 'blue' | 'red';
+
+export interface SrsServerTarget {
+  serverKey: string;
+  label: string;
+  address: string;
+  enabled: boolean;
+  coalition: SrsCoalition;
+  useEam: boolean;
+  eamPassword?: string | null;
+  isCustom?: boolean;
+  hasApiEamPassword?: boolean;
+  hasKeyringEamPassword?: boolean;
+  accessLocked?: boolean;
+}
+
+export interface SrsFreqPreset {
+  id: string;
+  label: string;
+  frequencyMhz: string;
+  freqHz: number;
+  modulation: SrsModulation;
+  enabled: boolean;
+  volume: number;
+  muted: boolean;
+  solo: boolean;
+  source: 'default' | 'custom' | 'portal';
+}
+
+export interface SrsAudioDevice {
+  id: string;
+  name: string;
+  isDefault: boolean;
+}
+
+export interface SrsAudioConfig {
+  outputDeviceId: string | null;
+  masterVolume: number;
+  masterMuted: boolean;
+  radioFxEnabled: boolean;
+  radioFxIntensity: number;
+}
+
+export interface SrsServerStatusEvent {
+  serverKey: string;
+  label: string;
+  address: string;
+  state: 'connecting' | 'connected' | 'error' | 'stopped';
+  error?: string | null;
+  eamAuthenticated?: boolean | null;
+  diag?: string | null;
+}
+
+export interface SrsRxActivityEvent {
+  serverKey: string;
+  serverLabel: string;
+  presetId?: string | null;
+  freqHz: number;
+  modulation: string;
+  senderGuid: string;
+  senderName: string;
+  isActive: boolean;
+  timestampMs: number;
+}
+
+export interface SrsLogEntry {
+  id: string;
+  serverKey: string;
+  serverLabel: string;
+  freqMhz: string;
+  modulation: string;
+  senderName: string;
+  timestampMs: number;
+}
+
+export interface SrsRuntimeSnapshot {
+  isMonitoring: boolean;
+  activeServerKeys: string[];
+}
+
+export interface TaskforceFrequencyItem {
+  id: number;
+  name: string;
+  frequency: string;
+  modulation: string;
+  band: string;
+  notes?: string | null;
+  sort_order: number;
 }

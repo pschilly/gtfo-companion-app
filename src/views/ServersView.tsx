@@ -24,6 +24,7 @@ import {
   MapTrifold,
   PauseCircle,
   Play,
+  Radio,
   RocketLaunch,
   ShieldCheck,
   Tag,
@@ -36,6 +37,7 @@ import { PageHeader } from '../components/PageHeader';
 import { ShareLinkButton } from '../components/ShareLinkButton';
 import { STATIC_CONFIG } from '../config/constants';
 import { useApp } from '../context/AppContext';
+import { useSrsRadio } from '../context/SrsRadioContext';
 import {
   fetchTaskForceServerDetails,
   fetchTaskForceServers,
@@ -170,6 +172,13 @@ function getStatusPresentation(status: string): {
 export const ServersView: React.FC = () => {
   const isDesktop = isTauriRuntime();
   const {
+    servers: srsServers,
+    isMonitoring: isSrsMonitoring,
+    toggleServerEnabled: toggleSrsServer,
+    setDrawerOpen: setSrsDrawerOpen,
+    syncPortalServers,
+  } = useSrsRadio();
+  const {
     settings,
     userSession,
     effectiveTier,
@@ -259,7 +268,9 @@ export const ServersView: React.FC = () => {
           { refresh: options.forceRefresh },
           userSession?.accessToken
         );
-        setServers(Array.isArray(res.servers) ? res.servers : []);
+        const loadedServers = Array.isArray(res.servers) ? res.servers : [];
+        setServers(loadedServers);
+        syncPortalServers(loadedServers);
         setSummary(res.summary || null);
       } catch (err) {
         setErrorMsg(
@@ -270,7 +281,7 @@ export const ServersView: React.FC = () => {
         setIsRefreshing(false);
       }
     },
-    [portalBaseUrl, userSession?.accessToken]
+    [portalBaseUrl, userSession?.accessToken, syncPortalServers]
   );
 
   const checkLocalDcsExecutable = useCallback(async () => {
@@ -1159,6 +1170,34 @@ export const ServersView: React.FC = () => {
                             <Copy className="w-3.5 h-3.5 text-stone-500" />
                           )}
                         </button>
+                        {isDesktop && (() => {
+                          const srsKey = srv.server_name.trim().toLowerCase();
+                          const srsTarget = srsServers.find((s) => s.serverKey === srsKey);
+                          const isChecked = Boolean(srsTarget?.enabled);
+                          return (
+                            <button
+                              type="button"
+                              onClick={() => {
+                                toggleSrsServer(srv.server_name, {
+                                  label: srv.display_name || srv.server_name,
+                                  address: srv.srs_address!,
+                                });
+                                setSrsDrawerOpen(true);
+                              }}
+                              className={`inline-flex items-center gap-1 px-1.5 py-0.5 rounded-md border text-[10px] font-bold uppercase tracking-wider cursor-pointer transition-colors ${
+                                isChecked && isSrsMonitoring
+                                  ? 'bg-emerald-500/20 border-emerald-500/50 text-emerald-300'
+                                  : isChecked
+                                  ? 'bg-amber-500/15 border-amber-500/40 text-amber-300'
+                                  : 'bg-stone-900 border-stone-700 text-stone-400 hover:text-amber-300 hover:border-amber-500/40'
+                              }`}
+                              title={isChecked ? 'Included in SRS Radio Scanner' : 'Listen to this server in SRS Radio Scanner'}
+                            >
+                              <Radio className="w-3 h-3" weight={isChecked ? 'fill' : 'regular'} />
+                              <span>{isChecked ? 'Queued' : 'Listen'}</span>
+                            </button>
+                          );
+                        })()}
                       </div>
                     )}
                   </div>

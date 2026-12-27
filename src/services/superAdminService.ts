@@ -92,6 +92,7 @@ export interface AdminDcsServer {
   port: number;
   password?: string | null;
   srs_address?: string | null;
+  srs_eam_password?: string | null;
   access_tier: 'community' | 'core';
   category?: string | null;
   description?: string | null;

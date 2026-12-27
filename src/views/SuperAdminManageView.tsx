@@ -290,6 +290,7 @@ export const SuperAdminManageView: React.FC<SuperAdminManageViewProps> = ({ sect
         port: '10308',
         password: '',
         srs_address: '',
+        srs_eam_password: '',
         access_tier: 'community',
         category: 'training',
         max_players: '',
@@ -446,6 +447,7 @@ export const SuperAdminManageView: React.FC<SuperAdminManageViewProps> = ({ sect
         port: Math.max(1, Math.min(65535, Number(formState.port || 10308))),
         password: formState.password?.trim() ? formState.password : null,
         srs_address: formState.srs_address?.trim() || null,
+        srs_eam_password: formState.srs_eam_password?.trim() ? formState.srs_eam_password : null,
         access_tier: formState.access_tier === 'core' ? 'core' : 'community',
         category: formState.category?.trim() || null,
         max_players: numOrNull(formState.max_players),
@@ -1515,6 +1517,18 @@ export const SuperAdminManageView: React.FC<SuperAdminManageViewProps> = ({ sect
                           value={formState.srs_address || ''}
                           onChange={(e) => setField('srs_address', e.target.value)}
                           placeholder="srs.globaltaskforceoverlord.org:5002"
+                          className="w-full h-9 px-3 rounded-xl bg-stone-950 border border-stone-800 text-xs text-stone-100 font-mono"
+                        />
+                      </div>
+                      <div>
+                        <label className="block text-[11px] font-semibold uppercase text-stone-400 mb-1">
+                          SRS EAM Password
+                        </label>
+                        <input
+                          type={showDcsPassword ? 'text' : 'password'}
+                          value={formState.srs_eam_password || ''}
+                          onChange={(e) => setField('srs_eam_password', e.target.value)}
+                          placeholder="External AWACS Mode coalition password"
                           className="w-full h-9 px-3 rounded-xl bg-stone-950 border border-stone-800 text-xs text-stone-100 font-mono"
                         />
                       </div>

@@ -19,6 +19,8 @@ use tauri_plugin_deep_link::DeepLinkExt;
 use tokio::io::{AsyncReadExt, AsyncWriteExt};
 use tokio::net::TcpListener;
 
+mod srs;
+
 #[derive(Debug, Serialize, Deserialize, Clone, Default)]
 #[serde(rename_all = "camelCase", default)]
 pub struct PreviewImage {
@@ -8437,6 +8439,7 @@ pub fn run() {
     let builder = tauri::Builder::default();
 
     builder
+        .manage(srs::SrsManager::new())
         .plugin(tauri_plugin_deep_link::init())
         .plugin(tauri_plugin_notification::init())
         .plugin(tauri_plugin_updater::Builder::new().build())
@@ -8632,7 +8635,16 @@ pub fn run() {
             update_tray_notification_badge,
             append_app_log,
             get_app_logs_dir,
-            read_app_log
+            read_app_log,
+            srs::srs_list_output_devices,
+            srs::srs_start_monitoring,
+            srs::srs_stop_monitoring,
+            srs::srs_update_servers,
+            srs::srs_update_presets,
+            srs::srs_set_audio_config,
+            srs::srs_set_eam_password,
+            srs::srs_has_eam_password,
+            srs::srs_get_state
         ])
         .run(tauri::generate_context!())
         .expect("error while running GTFO Companion App");
