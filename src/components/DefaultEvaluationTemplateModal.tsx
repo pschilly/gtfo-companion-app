@@ -132,7 +132,7 @@ export const DefaultEvaluationTemplateModal: React.FC<DefaultEvaluationTemplateM
         {metrics.length === 0 ? (
           <div className="p-6 rounded-xl border border-dashed border-stone-800 bg-stone-950/40 text-center text-xs text-stone-500">
             No default metrics configured. Qualifications without custom metrics will fall back to
-            their syllabus hops.
+            their required skills.
           </div>
         ) : (
           <div className="space-y-2">

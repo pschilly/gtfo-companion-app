@@ -574,7 +574,7 @@ export const QualificationsView: React.FC = () => {
                 No Qualifications Pinned or In Training
               </h3>
               <p className="text-xs text-stone-400 max-w-md mx-auto">
-                Sign up for training on a qualification in the Qualifications Zone to track syllabus hops you are practicing before your checkride.
+                Sign up for training on a qualification in the Qualifications Zone to track the required skills you are practicing before your checkride.
               </p>
             </div>
             <div>
@@ -701,7 +701,7 @@ export const QualificationsView: React.FC = () => {
                   {isExpanded && hasRequirements && (
                     <div className="pt-3 border-t border-sky-500/20 space-y-3">
                       <p className="text-xs uppercase tracking-wider text-sky-300/90 font-semibold">
-                        Required Syllabus Hops &amp; Benchmarks:
+                        Required Skills &amp; Benchmarks:
                       </p>
                       <div className="grid grid-cols-1 gap-2.5">
                         {item.requirements.map((req, rIdx) => (

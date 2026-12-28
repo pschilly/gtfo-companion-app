@@ -200,7 +200,7 @@ export const QualificationCrudModal: React.FC<QualificationCrudModalProps> = ({
       minWidth={560}
       minHeight={420}
       title={editingCourse ? `Edit Qualification — ${editingCourse.code}` : 'Create Qualification'}
-      subtitle="Define airframe / specialty track, XP reward, and syllabus hops"
+      subtitle="Define airframe / specialty track, XP reward, and required skills"
       icon={
         <div className="w-9 h-9 rounded-xl bg-amber-500/15 border border-amber-500/35 flex items-center justify-center text-amber-400">
           <GraduationCap className="w-5 h-5" weight="duotone" />
@@ -423,7 +423,7 @@ export const QualificationCrudModal: React.FC<QualificationCrudModalProps> = ({
           <div className="space-y-2.5">
             <div className="flex items-center justify-between">
               <label className="text-[11px] font-semibold uppercase tracking-wider text-stone-400">
-                Syllabus Requirements / Hops *
+                Required Skills &amp; Benchmarks *
               </label>
               <button
                 type="button"
@@ -431,7 +431,7 @@ export const QualificationCrudModal: React.FC<QualificationCrudModalProps> = ({
                 className="px-2.5 py-1 rounded-lg bg-stone-800 hover:bg-stone-700 text-amber-300 text-[11px] font-semibold inline-flex items-center gap-1 cursor-pointer"
               >
                 <Plus className="w-3 h-3" />
-                <span>Add Hop / Skill</span>
+                <span>Add Skill Requirement</span>
               </button>
             </div>
 
@@ -450,7 +450,7 @@ export const QualificationCrudModal: React.FC<QualificationCrudModalProps> = ({
                         prev.map((item, i) => (i === idx ? { ...item, skill: e.target.value } : item))
                       )
                     }
-                    placeholder={`Skill / Hop #${idx + 1} title`}
+                    placeholder={`Required skill #${idx + 1} title`}
                     className="flex-1 h-8 px-2.5 rounded-lg bg-stone-900 border border-stone-800 text-xs text-stone-100 focus:outline-none focus:border-amber-500/50"
                   />
                   {requirements.length > 1 && (
@@ -517,7 +517,7 @@ export const QualificationCrudModal: React.FC<QualificationCrudModalProps> = ({
             {evaluationTemplate.length === 0 ? (
               <div className="p-3 rounded-xl border border-dashed border-stone-800 bg-stone-950/40 text-[11px] text-stone-500">
                 No custom evaluation metrics yet. When empty, evaluations fall back to this
-                qualification&apos;s syllabus hops.
+                qualification&apos;s required skills.
               </div>
             ) : (
               <div className="space-y-2">

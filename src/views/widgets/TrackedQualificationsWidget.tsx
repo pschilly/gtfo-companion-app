@@ -134,7 +134,7 @@ export const TrackedQualificationsWidget: React.FC<HomeWidgetProps> = ({ colSpan
                   <span className="truncate">{goal.airframeOrCategory}</span>
                   <span className="tabular-nums shrink-0 font-mono text-stone-300">
                     Target: +{goal.xpValue.toLocaleString()} XP
-                    {goal.hopsCount > 0 ? ` · ${goal.hopsCount} ${goal.hopsCount === 1 ? 'Hop' : 'Hops'}` : ''}
+                    {goal.hopsCount > 0 ? ` · ${goal.hopsCount} ${goal.hopsCount === 1 ? 'Skill' : 'Skills'}` : ''}
                   </span>
                 </div>
               </div>

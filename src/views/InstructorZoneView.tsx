@@ -1057,7 +1057,7 @@ export const InstructorZoneView: React.FC = () => {
                 S3 Qualifications &amp; Syllabi
               </h3>
               <p className="text-xs text-stone-400 leading-relaxed">
-                Review check-ride requirements, HOP benchmarks, and topic instructors across all Task Force platforms and support specialties.
+                Review check-ride requirements, skill benchmarks, and topic instructors across all Task Force platforms and support specialties.
               </p>
             </button>
 

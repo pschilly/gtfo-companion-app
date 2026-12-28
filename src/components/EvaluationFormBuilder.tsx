@@ -396,7 +396,7 @@ export const EvaluationFormBuilder: React.FC<EvaluationFormBuilderProps> = ({
                   ? `${q.evaluationTemplate?.length} custom metrics`
                   : defaultTemplate.length > 0
                     ? `Uses default template (${defaultTemplate.length} metrics)`
-                    : 'Uses syllabus hops',
+                    : 'Uses required skills',
               };
             })}
           />

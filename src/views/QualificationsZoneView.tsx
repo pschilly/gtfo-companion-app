@@ -771,7 +771,8 @@ export const QualificationsZoneView: React.FC = () => {
                           </span>
                         </span>
                         <span className="text-stone-500 tabular-nums">
-                          {course.requirements.length} Syllabus Modules
+                          {course.requirements.length} Required{' '}
+                          {course.requirements.length === 1 ? 'Skill' : 'Skills'}
                         </span>
                       </div>
                     </div>
@@ -888,7 +889,7 @@ export const QualificationsZoneView: React.FC = () => {
                           avionics, startup checklist, and flight profiles.
                         </li>
                         <li>
-                          <strong>Syllabus Practice:</strong> Review and practice all required syllabus hops and skills outlined below in single-player or on the GTFO training server.
+                          <strong>Syllabus Practice:</strong> Review and practice all required skills and benchmarks outlined below in single-player or on the GTFO training server.
                         </li>
                         <li>
                           <strong>Schedule Check Flight:</strong> When confident, coordinate with a designated Squadron Instructor or Flight Leader in Discord to schedule your evaluation check flight.
@@ -934,18 +935,19 @@ export const QualificationsZoneView: React.FC = () => {
                       </div>
                     )}
 
-                    {/* Syllabus Hops Accordion / Grid */}
+                    {/* Required Skills & Benchmarks */}
                     <div className="space-y-3">
                       <h4 className="text-xs uppercase text-stone-400 font-bold tracking-wider flex items-center gap-2">
-                        <span>Required Training Syllabi &amp; Flight Hops</span>
+                        <span>Required Skills &amp; Competency Benchmarks</span>
                         <span className="px-2 py-0.5 rounded bg-stone-950 border border-stone-800 text-[11px] text-amber-400 tabular-nums">
-                          {course.requirements.length} Hops
+                          {course.requirements.length}{' '}
+                          {course.requirements.length === 1 ? 'Skill' : 'Skills'}
                         </span>
                       </h4>
 
                       {course.requirements.length === 0 ? (
                         <p className="text-xs text-stone-500 italic p-3 rounded-xl bg-stone-950 border border-stone-800">
-                          No structured hops recorded for this syllabus yet. Check the Knowledge Base for guidelines.
+                          No structured skill requirements recorded for this syllabus yet. Check the Knowledge Base for guidelines.
                         </p>
                       ) : (
                         <div className="space-y-3">

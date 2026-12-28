@@ -474,7 +474,7 @@ export const AirframesView: React.FC = () => {
               No Qualified Airframes Yet
             </h3>
             <p className="text-xs text-stone-400 max-w-md mx-auto">
-              Complete your initial Check Flight (HOP 1) with an instructor or squadron lead to earn full campaign airframe qualification.
+              Complete your initial Check Flight with an instructor or squadron lead to earn full campaign airframe qualification.
             </p>
           </div>
         ) : (
