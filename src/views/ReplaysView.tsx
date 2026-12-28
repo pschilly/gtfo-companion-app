@@ -1,8 +1,11 @@
 import React, { useCallback, useEffect, useMemo, useState } from 'react';
 import {
   AirplaneInFlight,
+  AirplaneLanding,
+  Anchor,
   ArrowsClockwise,
   CalendarBlank,
+  ChartBar,
   CheckCircle,
   Clock,
   DownloadSimple,
@@ -93,7 +96,15 @@ function getParentDirectory(filePath: string): string {
 }
 
 export const ReplaysView: React.FC<ReplaysViewProps> = ({ mode }) => {
-  const { settings, userSession, memberProfile, setActiveTab, addLog } = useApp();
+  const {
+    settings,
+    userSession,
+    memberProfile,
+    setActiveTab,
+    setActiveStatisticsSubTab,
+    canViewSection,
+    addLog,
+  } = useApp();
 
   const isDossier = mode === 'dossier';
 
@@ -406,6 +417,14 @@ export const ReplaysView: React.FC<ReplaysViewProps> = ({ mode }) => {
                   icon: <GraduationCap className="w-3.5 h-3.5" />,
                 },
                 {
+                  label: 'Statistical Analysis Centre',
+                  icon: <ChartBar className="w-3.5 h-3.5" />,
+                  onClick: () => {
+                    setActiveStatisticsSubTab('overview');
+                    setActiveTab('statistics');
+                  },
+                },
+                {
                   label: 'Tacview Replays',
                   icon: <FilmStrip className="w-3.5 h-3.5" />,
                   badge: total > 0 ? String(total) : undefined,
@@ -420,6 +439,58 @@ export const ReplaysView: React.FC<ReplaysViewProps> = ({ mode }) => {
         }
         actions={
           <>
+            {!isDossier && (
+              <div className="flex items-center gap-1 bg-stone-950/90 border border-stone-800 p-1 rounded-2xl shadow-lg">
+                {canViewSection('statistics') && (
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setActiveStatisticsSubTab('overview');
+                      setActiveTab('statistics');
+                    }}
+                    className="flex items-center gap-2 px-3.5 py-2 rounded-xl text-xs font-medium transition-all cursor-pointer text-stone-400 hover:text-stone-200 hover:bg-stone-800/80"
+                  >
+                    <span className="text-amber-400"><ChartBar className="w-4 h-4" /></span>
+                    <span>Overview</span>
+                  </button>
+                )}
+                {canViewSection('statistics_lso') && (
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setActiveStatisticsSubTab('lso_board');
+                      setActiveTab('statistics');
+                    }}
+                    className="flex items-center gap-2 px-3.5 py-2 rounded-xl text-xs font-medium transition-all cursor-pointer text-stone-400 hover:text-stone-200 hover:bg-stone-800/80"
+                  >
+                    <span className="text-amber-400"><Anchor className="w-4 h-4" /></span>
+                    <span>LSO Board</span>
+                  </button>
+                )}
+                {canViewSection('statistics_rso') && (
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setActiveStatisticsSubTab('rso_board');
+                      setActiveTab('statistics');
+                    }}
+                    className="flex items-center gap-2 px-3.5 py-2 rounded-xl text-xs font-medium transition-all cursor-pointer text-stone-400 hover:text-stone-200 hover:bg-stone-800/80"
+                  >
+                    <span className="text-amber-400"><AirplaneLanding className="w-4 h-4" /></span>
+                    <span>RSO Board</span>
+                  </button>
+                )}
+                <button
+                  type="button"
+                  onClick={() => setActiveTab('replays')}
+                  className="flex items-center gap-2 px-3.5 py-2 rounded-xl text-xs transition-all cursor-pointer bg-amber-500 text-stone-950 font-bold shadow-md shadow-amber-500/20"
+                >
+                  <span className="text-stone-950"><FilmStrip className="w-4 h-4" /></span>
+                  <span>Tacview Replays</span>
+                </button>
+              </div>
+            )}
+
             <button
               type="button"
               onClick={() => setActiveTab(isDossier ? 'replays' : 'dossier_replays')}

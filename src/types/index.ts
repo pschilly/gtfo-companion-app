@@ -37,7 +37,10 @@ export type NavigationTab =
   | 'squadrons'
   | 'roster'
   | 'elections'
+  | 'training_overview'
   | 'qualifications_zone'
+  | 'lesson_library'
+  | 'instructors'
   | 'training_missions'
   | 'training_maps'
   | 'instructor_zone'
@@ -4584,7 +4587,9 @@ export interface DcsServerDetailResponse {
   fetched_at: string;
 }
 
-export type InstructorZoneSubTab = 'report' | 'tracked' | 'resources';
+export type LearningZoneSubTab = 'home' | 'all' | 'tracked' | 'issued' | 'lessons' | 'instructors';
+
+export type InstructorZoneSubTab = 'report' | 'tracked' | 'lessons' | 'resources';
 
 export interface InstructorZoneViewerContext {
   user_id: number;

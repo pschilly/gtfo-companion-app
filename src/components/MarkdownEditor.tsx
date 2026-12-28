@@ -5,11 +5,14 @@ import {
   ArrowsClockwise,
   At,
   CaretDown,
+  ChatText,
   Clock,
   Code,
   CodeBlock,
   Eye,
+  FilmStrip,
   GraduationCap,
+  Image as ImageIcon,
   LinkSimple,
   ListBullets,
   ListNumbers,
@@ -28,6 +31,7 @@ import {
   User,
   UsersThree,
   WarningCircle,
+  YoutubeLogo,
 } from '@phosphor-icons/react';
 import { STATIC_CONFIG } from '../config/constants';
 import { useApp } from '../context/AppContext';
@@ -41,11 +45,24 @@ import {
   MentionOption,
 } from '../utils/discordMentions';
 import { DiscordTimestampPickerModal } from './DiscordTimestampPickerModal';
-import { MarkdownViewer } from './MarkdownViewer';
+import { MarkdownImageMeta, MarkdownViewer } from './MarkdownViewer';
 import {
   DiscordTimestampStyle,
   findDiscordTimestampAtSelection,
 } from '../utils/discordTimestamps';
+
+export interface MarkdownEditorMediaConfig {
+  onUploadImage?: (file: File) => Promise<{ url: string; original_name?: string }>;
+  onUploadVideo?: (file: File) => Promise<{ url: string; original_name?: string }>;
+  allowYouTubeEmbed?: boolean;
+}
+
+export interface MarkdownEditorSelectionAnchor {
+  quote: string;
+  start: number;
+  end: number;
+  line: number;
+}
 
 export interface MarkdownEditorProps {
   value: string;
@@ -56,6 +73,8 @@ export interface MarkdownEditorProps {
   required?: boolean;
   maxLength?: number;
   compactPreview?: boolean;
+  media?: MarkdownEditorMediaConfig;
+  onCommentSelection?: (anchor: MarkdownEditorSelectionAnchor) => void;
 }
 
 interface CodeLanguageOption {
@@ -150,6 +169,8 @@ export const MarkdownEditor: React.FC<MarkdownEditorProps> = ({
   required = false,
   maxLength,
   compactPreview = false,
+  media,
+  onCommentSelection,
 }) => {
   const { settings, userSession } = useApp();
   const {
@@ -171,8 +192,12 @@ export const MarkdownEditor: React.FC<MarkdownEditorProps> = ({
   const mentionRowRefs = useRef<Array<HTMLButtonElement | null>>([]);
   const toolbarSelectionRef = useRef<{ start: number; end: number }>({ start: 0, end: 0 });
   const dismissedMentionOffsetRef = useRef<number | null>(null);
+  const imageInputRef = useRef<HTMLInputElement | null>(null);
+  const videoInputRef = useRef<HTMLInputElement | null>(null);
+  const [mediaUploading, setMediaUploading] = useState<'image' | 'video' | null>(null);
+  const [mediaError, setMediaError] = useState<string | null>(null);
 
-  const [tab, setTab] = useState<'write' | 'preview'>('write');
+  const [tab, setTab] = useState<'write' | 'split' | 'preview'>('write');
   const [codeMenuOpen, setCodeMenuOpen] = useState(false);
   const [codeMenuPos, setCodeMenuPos] = useState<{
     top: number;
@@ -767,7 +792,7 @@ export const MarkdownEditor: React.FC<MarkdownEditorProps> = ({
     <div className="rounded-xl bg-stone-950 border border-stone-800 focus-within:border-emerald-500/50 overflow-hidden">
       <div className="flex flex-wrap items-center justify-between gap-1 px-2 py-1.5 border-b border-stone-800/90 bg-stone-900/80">
         <div className="flex flex-wrap items-center gap-0.5">
-          {tab === 'write' ? (
+          {tab === 'write' || tab === 'split' ? (
             <>
               {/* Text Emphasis */}
               <button
@@ -953,6 +978,139 @@ export const MarkdownEditor: React.FC<MarkdownEditorProps> = ({
                 <At className="w-3.5 h-3.5" weight="bold" />
                 <span>Mention</span>
               </button>
+
+              {(media?.onUploadImage || media?.onUploadVideo || media?.allowYouTubeEmbed) && (
+                <>
+                  <span className="w-px h-4 bg-stone-800 mx-0.5" />
+                  {media.onUploadImage && (
+                    <button
+                      type="button"
+                      disabled={disabled || mediaUploading !== null}
+                      onClick={() => imageInputRef.current?.click()}
+                      title="Upload & embed image (or drag-and-drop / paste)"
+                      className="px-2 py-1 rounded-lg text-[11px] font-semibold text-emerald-300 bg-emerald-500/15 hover:bg-emerald-500/25 border border-emerald-500/35 inline-flex items-center gap-1 cursor-pointer transition-colors disabled:opacity-60 disabled:pointer-events-none"
+                    >
+                      {mediaUploading === 'image' ? (
+                        <ArrowsClockwise className="w-3.5 h-3.5 animate-spin" />
+                      ) : (
+                        <ImageIcon className="w-3.5 h-3.5" />
+                      )}
+                      <span>{mediaUploading === 'image' ? 'Uploading…' : 'Image'}</span>
+                    </button>
+                  )}
+                  {media.onUploadVideo && (
+                    <button
+                      type="button"
+                      disabled={disabled || mediaUploading !== null}
+                      onClick={() => videoInputRef.current?.click()}
+                      title="Upload & embed MP4/WebM video"
+                      className="px-2 py-1 rounded-lg text-[11px] font-semibold text-violet-300 bg-violet-500/15 hover:bg-violet-500/25 border border-violet-500/35 inline-flex items-center gap-1 cursor-pointer transition-colors disabled:opacity-60 disabled:pointer-events-none"
+                    >
+                      {mediaUploading === 'video' ? (
+                        <ArrowsClockwise className="w-3.5 h-3.5 animate-spin" />
+                      ) : (
+                        <FilmStrip className="w-3.5 h-3.5" />
+                      )}
+                      <span>{mediaUploading === 'video' ? 'Uploading…' : 'Video'}</span>
+                    </button>
+                  )}
+                  {media.allowYouTubeEmbed && (
+                    <button
+                      type="button"
+                      disabled={disabled}
+                      onClick={() => {
+                        const url = window.prompt('Paste YouTube URL to embed:');
+                        if (!url || !url.trim()) return;
+                        const caption = window.prompt('Optional caption (leave blank for none):') || '';
+                        const el = textareaRef.current;
+                        const start = el?.selectionStart ?? value.length;
+                        const end = el?.selectionEnd ?? value.length;
+                        const block = `\n::youtube[${caption.trim()}](${url.trim()})\n`;
+                        onChange(value.slice(0, start) + block + value.slice(end));
+                      }}
+                      title="Embed YouTube video"
+                      className="px-2 py-1 rounded-lg text-[11px] font-semibold text-rose-300 bg-rose-500/15 hover:bg-rose-500/25 border border-rose-500/35 inline-flex items-center gap-1 cursor-pointer transition-colors disabled:opacity-40 disabled:pointer-events-none"
+                    >
+                      <YoutubeLogo className="w-3.5 h-3.5" />
+                      <span>YouTube</span>
+                    </button>
+                  )}
+                </>
+              )}
+
+              {onCommentSelection && (
+                <>
+                  <span className="w-px h-4 bg-stone-800 mx-0.5" />
+                  <button
+                    type="button"
+                    disabled={disabled}
+                    onClick={() => {
+                      const el = textareaRef.current;
+                      const start = el?.selectionStart ?? 0;
+                      const end = el?.selectionEnd ?? 0;
+                      const quote = value.slice(start, end).trim();
+                      const line = value.slice(0, start).split('\n').length;
+                      onCommentSelection({ quote, start, end, line });
+                    }}
+                    title="Comment on selected text or current line"
+                    className="px-2 py-1 rounded-lg text-[11px] font-semibold text-amber-200 bg-amber-500/10 hover:bg-amber-500/20 border border-amber-500/30 inline-flex items-center gap-1 cursor-pointer transition-colors disabled:opacity-40 disabled:pointer-events-none"
+                  >
+                    <ChatText className="w-3.5 h-3.5" />
+                    <span>Comment</span>
+                  </button>
+                </>
+              )}
+
+              <input
+                ref={imageInputRef}
+                type="file"
+                accept="image/png,image/jpeg,image/webp,image/gif"
+                className="hidden"
+                onChange={async (e) => {
+                  const file = e.target.files?.[0];
+                  e.target.value = '';
+                  if (!file || !media?.onUploadImage) return;
+                  const start = textareaRef.current?.selectionStart ?? value.length;
+                  const end = textareaRef.current?.selectionEnd ?? value.length;
+                  const baseVal = value;
+                  setMediaError(null);
+                  setMediaUploading('image');
+                  try {
+                    const uploaded = await media.onUploadImage(file);
+                    const alt = (uploaded.original_name || file.name).replace(/\.[^.]+$/, '');
+                    onChange(baseVal.slice(0, start) + `\n![${alt}](${uploaded.url})\n` + baseVal.slice(end));
+                  } catch (err) {
+                    setMediaError(err instanceof Error ? err.message : 'Image upload failed.');
+                  } finally {
+                    setMediaUploading(null);
+                  }
+                }}
+              />
+              <input
+                ref={videoInputRef}
+                type="file"
+                accept="video/mp4,video/webm"
+                className="hidden"
+                onChange={async (e) => {
+                  const file = e.target.files?.[0];
+                  e.target.value = '';
+                  if (!file || !media?.onUploadVideo) return;
+                  const start = textareaRef.current?.selectionStart ?? value.length;
+                  const end = textareaRef.current?.selectionEnd ?? value.length;
+                  const baseVal = value;
+                  setMediaError(null);
+                  setMediaUploading('video');
+                  try {
+                    const uploaded = await media.onUploadVideo(file);
+                    const caption = (uploaded.original_name || file.name).replace(/\.[^.]+$/, '');
+                    onChange(baseVal.slice(0, start) + `\n::video[${caption}](${uploaded.url})\n` + baseVal.slice(end));
+                  } catch (err) {
+                    setMediaError(err instanceof Error ? err.message : 'Video upload failed.');
+                  } finally {
+                    setMediaUploading(null);
+                  }
+                }}
+              />
             </>
           ) : (
             <span className="px-2 text-[11px] font-semibold text-emerald-300">
@@ -983,6 +1141,21 @@ export const MarkdownEditor: React.FC<MarkdownEditorProps> = ({
             onClick={() => {
               setCodeMenuOpen(false);
               closeMentionMenu();
+              setTab('split');
+            }}
+            className={`px-2 py-0.5 rounded-md inline-flex items-center gap-1 cursor-pointer transition-colors ${
+              tab === 'split'
+                ? 'bg-emerald-500 text-stone-950 font-bold'
+                : 'text-stone-400 hover:text-stone-200'
+            }`}
+          >
+            <span>Split</span>
+          </button>
+          <button
+            type="button"
+            onClick={() => {
+              setCodeMenuOpen(false);
+              closeMentionMenu();
               setTab('preview');
             }}
             className={`px-2 py-0.5 rounded-md inline-flex items-center gap-1 cursor-pointer transition-colors ${
@@ -997,10 +1170,79 @@ export const MarkdownEditor: React.FC<MarkdownEditorProps> = ({
         </div>
       </div>
 
-      {tab === 'write' ? (
+      {mediaUploading && (
+        <div className="px-3 py-1.5 bg-amber-950/40 border-b border-amber-500/30 text-[11px] text-amber-200 flex items-center gap-2">
+          <ArrowsClockwise className="w-3.5 h-3.5 animate-spin shrink-0" />
+          <span>Uploading {mediaUploading}… please wait.</span>
+        </div>
+      )}
+
+      {mediaError && (
+        <div className="px-3 py-1.5 bg-rose-950/60 border-b border-rose-500/30 text-[11px] text-rose-300 flex items-center justify-between gap-2">
+          <span>{mediaError}</span>
+          <button type="button" onClick={() => setMediaError(null)} className="text-rose-200 hover:text-white cursor-pointer">
+            Dismiss
+          </button>
+        </div>
+      )}
+
+          {tab === 'write' || tab === 'split' ? (
+            <div className={tab === 'split' ? 'grid grid-cols-1 lg:grid-cols-2 divide-y lg:divide-y-0 lg:divide-x divide-stone-800' : ''}>
         <textarea
           ref={textareaRef}
           value={value}
+          onPaste={async (e) => {
+            if (!media?.onUploadImage) return;
+            const imgItem = Array.from(e.clipboardData.items).find((item) => item.type.startsWith('image/'));
+            if (!imgItem) return;
+            const file = imgItem.getAsFile();
+            if (!file) return;
+            e.preventDefault();
+            const start = e.currentTarget.selectionStart ?? value.length;
+            const end = e.currentTarget.selectionEnd ?? value.length;
+            const baseVal = value;
+            setMediaError(null);
+            setMediaUploading('image');
+            try {
+              const uploaded = await media.onUploadImage(file);
+              onChange(baseVal.slice(0, start) + `\n![Screenshot](${uploaded.url})\n` + baseVal.slice(end));
+            } catch (err) {
+              setMediaError(err instanceof Error ? err.message : 'Image upload failed.');
+            } finally {
+              setMediaUploading(null);
+            }
+          }}
+          onDragOver={(e) => {
+            if (media?.onUploadImage || media?.onUploadVideo) {
+              e.preventDefault();
+            }
+          }}
+          onDrop={async (e) => {
+            const file = e.dataTransfer.files?.[0];
+            if (!file) return;
+            const isImage = file.type.startsWith('image/');
+            const isVideo = file.type.startsWith('video/');
+            if ((isImage && !media?.onUploadImage) || (isVideo && !media?.onUploadVideo) || (!isImage && !isVideo)) {
+              return;
+            }
+            e.preventDefault();
+            const start = e.currentTarget.selectionStart ?? value.length;
+            const end = e.currentTarget.selectionEnd ?? value.length;
+            const baseVal = value;
+            setMediaError(null);
+            setMediaUploading(isImage ? 'image' : 'video');
+            try {
+              const uploader = isImage ? media!.onUploadImage! : media!.onUploadVideo!;
+              const uploaded = await uploader(file);
+              const label = (uploaded.original_name || file.name).replace(/\.[^.]+$/, '');
+              const snippet = isImage ? `\n![${label}](${uploaded.url})\n` : `\n::video[${label}](${uploaded.url})\n`;
+              onChange(baseVal.slice(0, start) + snippet + baseVal.slice(end));
+            } catch (err) {
+              setMediaError(err instanceof Error ? err.message : 'Upload failed.');
+            } finally {
+              setMediaUploading(null);
+            }
+          }}
           onChange={(e) => {
             const nextVal = e.target.value;
             const selStart = e.target.selectionStart ?? nextVal.length;
@@ -1041,15 +1283,51 @@ export const MarkdownEditor: React.FC<MarkdownEditorProps> = ({
           maxLength={maxLength}
           className={`w-full ${minHeightClass} p-3 bg-stone-950 text-xs font-mono text-stone-100 placeholder:text-stone-500 focus:outline-none resize-y disabled:opacity-60`}
         />
-      ) : (
-        <div className={`${minHeightClass} p-3 bg-stone-950/70 max-h-72 overflow-y-auto text-xs`}>
+              {tab === 'split' && (
+                <div className={`${minHeightClass} p-3 bg-stone-950/70 max-h-[520px] overflow-y-auto text-xs`}>
+                  {value.trim() ? (
+                    <MarkdownViewer
+                      content={value}
+                      compact={compactPreview}
+                      onUpdateImage={(meta: MarkdownImageMeta, next) => {
+                        const parts = [next.alt.replace(/\|/g, ' ').trim()];
+                        if (next.widthPercent !== 100) parts.push(`w=${next.widthPercent}`);
+                        if (next.align !== 'center') parts.push(`align=${next.align}`);
+                        const nextToken = `![${parts.filter((p, idx) => idx === 0 || Boolean(p)).join('|')}](${meta.url})`;
+                        onChange(value.replace(meta.rawToken, nextToken));
+                      }}
+                      onDeleteImage={(rawToken: string) => {
+                        onChange(value.replace(rawToken, '').replace(/\n{3,}/g, '\n\n'));
+                      }}
+                    />
+                  ) : (
+                    <p className="text-stone-500 italic">Live preview appears here as you type.</p>
+                  )}
+                </div>
+              )}
+            </div>
+          ) : (
+        <div className={`${minHeightClass} p-3 bg-stone-950/70 max-h-[520px] overflow-y-auto text-xs`}>
           {value.trim() ? (
-            <MarkdownViewer content={value} compact={compactPreview} />
+            <MarkdownViewer
+              content={value}
+              compact={compactPreview}
+              onUpdateImage={(meta: MarkdownImageMeta, next) => {
+                const parts = [next.alt.replace(/\|/g, ' ').trim()];
+                if (next.widthPercent !== 100) parts.push(`w=${next.widthPercent}`);
+                if (next.align !== 'center') parts.push(`align=${next.align}`);
+                const nextToken = `![${parts.filter((p, idx) => idx === 0 || Boolean(p)).join('|')}](${meta.url})`;
+                onChange(value.replace(meta.rawToken, nextToken));
+              }}
+              onDeleteImage={(rawToken: string) => {
+                onChange(value.replace(rawToken, '').replace(/\n{3,}/g, '\n\n'));
+              }}
+            />
           ) : (
             <p className="text-stone-500 italic">Nothing to preview yet.</p>
           )}
         </div>
-      )}
+          )}
 
       {codeMenuOpen &&
         codeMenuPos &&

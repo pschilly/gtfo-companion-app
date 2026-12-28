@@ -38,6 +38,9 @@ import { SettingsView } from './views/SettingsView';
 import { AtcView } from './views/AtcView';
 import { CampaignsView } from './views/CampaignsView';
 import { EventCalendarView } from './views/EventCalendarView';
+import { TrainingOverviewView } from './views/TrainingOverviewView';
+import { LessonLibraryView } from './views/LessonLibraryView';
+import { InstructorsView } from './views/InstructorsView';
 import { QualificationsZoneView } from './views/QualificationsZoneView';
 import { InstructorZoneView } from './views/InstructorZoneView';
 import { SquadronsView } from './views/SquadronsView';
@@ -56,7 +59,10 @@ const TAB_SECTION_MAP: Partial<Record<NavigationTab, CompanionSectionKey>> = {
   news: 'news',
   servers: 'servers',
   calendar: 'calendar',
+  training_overview: 'qualifications',
   qualifications_zone: 'qualifications',
+  lesson_library: 'qualifications',
+  instructors: 'qualifications',
   training_missions: 'training_missions',
   training_maps: 'training_maps',
   instructor_zone: 'instructor_zone',
@@ -267,7 +273,10 @@ const MainShell: React.FC = () => {
               {activeTab === 'checklist' && <ChecklistView />}
               {activeTab === 'airframes' && <AirframesView />}
               {activeTab === 'qualifications' && <QualificationsView />}
+              {activeTab === 'training_overview' && <TrainingOverviewView />}
               {activeTab === 'qualifications_zone' && <QualificationsZoneView />}
+              {activeTab === 'lesson_library' && <LessonLibraryView />}
+              {activeTab === 'instructors' && <InstructorsView />}
               {activeTab === 'instructor_zone' && <InstructorZoneView />}
               {activeTab === 'training_missions' && <TrainingMissionsView />}
               {activeTab === 'training_maps' && <TrainingMapsView />}

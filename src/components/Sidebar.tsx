@@ -51,6 +51,7 @@ import {
   UserCheck,
   UserList,
   UsersFour,
+  UsersThree,
   Warehouse,
   X,
 } from '@phosphor-icons/react';
@@ -111,6 +112,8 @@ export const Sidebar: React.FC<SidebarProps> = ({ mobileOpen = false, onCloseMob
     trainingSortiesList,
     activeStatisticsSubTab,
     setActiveStatisticsSubTab,
+    activeLearningZoneSubTab,
+    setActiveLearningZoneSubTab,
     activeElectionSummary,
     currentAppVersion,
     setSelectedAnnouncementId,
@@ -268,7 +271,7 @@ export const Sidebar: React.FC<SidebarProps> = ({ mobileOpen = false, onCloseMob
   ];
 
   const statisticsSubItems: Array<{
-    subTab: StatisticsSubTab;
+    subTab: StatisticsSubTab | 'replays';
     label: string;
     icon: React.ReactNode;
   }> = [
@@ -299,6 +302,11 @@ export const Sidebar: React.FC<SidebarProps> = ({ mobileOpen = false, onCloseMob
           },
         ]
       : []),
+    {
+      subTab: 'replays',
+      label: 'Tacview Replays',
+      icon: <FilmStrip className="w-4 h-4" />,
+    },
   ];
 
   const rawNavSections: {
@@ -441,15 +449,32 @@ export const Sidebar: React.FC<SidebarProps> = ({ mobileOpen = false, onCloseMob
       icon: <GraduationCap className="w-4 h-4" />,
       items: [
         {
-          id: 'statistics',
-          sectionKey: 'statistics',
-          label: 'Statistical Analysis Centre',
-          icon: <ChartBar className="w-[18px] h-[18px]" />,
+          id: 'training_overview',
+          sectionKey: 'qualifications',
+          label: 'Overview',
+          icon: <SquaresFour className="w-[18px] h-[18px]" />,
         },
         {
-          id: 'replays',
-          label: 'Tacview Replays',
-          icon: <FilmStrip className="w-[18px] h-[18px]" />,
+          id: 'qualifications_zone',
+          sectionKey: 'qualifications',
+          label: 'Qualifications',
+          icon: <Certificate className="w-[18px] h-[18px]" />,
+          badge: (settings.trackedQualificationIds || []).length > 0
+            ? `${(settings.trackedQualificationIds || []).length}`
+            : undefined,
+          badgeColor: 'bg-amber-500/20 text-amber-300 border border-amber-500/40 font-bold',
+        },
+        {
+          id: 'lesson_library',
+          sectionKey: 'qualifications',
+          label: 'Lesson Library',
+          icon: <BookOpen className="w-[18px] h-[18px]" />,
+        },
+        {
+          id: 'instructors',
+          sectionKey: 'qualifications',
+          label: 'Instructors',
+          icon: <UsersThree className="w-[18px] h-[18px]" />,
         },
         {
           id: 'training_missions',
@@ -468,20 +493,16 @@ export const Sidebar: React.FC<SidebarProps> = ({ mobileOpen = false, onCloseMob
           badgeColor: 'bg-sky-500/20 text-sky-300 border border-sky-500/40',
         },
         {
-          id: 'qualifications_zone',
-          sectionKey: 'qualifications',
-          label: 'Qualifications',
-          icon: <GraduationCap className="w-[18px] h-[18px]" />,
-          badge: (settings.trackedQualificationIds || []).length > 0
-            ? `${(settings.trackedQualificationIds || []).length}`
-            : undefined,
-          badgeColor: 'bg-amber-500/20 text-amber-300 border border-amber-500/40 font-bold',
-        },
-        {
           id: 'instructor_zone',
           sectionKey: 'instructor_zone',
-          label: 'Instructor Zone',
+          label: 'Instructor Desk',
           icon: <ChalkboardTeacher className="w-[18px] h-[18px]" />,
+        },
+        {
+          id: 'statistics',
+          sectionKey: 'statistics',
+          label: 'Statistical Analysis Centre',
+          icon: <ChartBar className="w-[18px] h-[18px]" />,
         },
         {
           label: 'Knowledge Base',
@@ -941,15 +962,21 @@ export const Sidebar: React.FC<SidebarProps> = ({ mobileOpen = false, onCloseMob
                                       <div className="ml-3 pl-2.5 border-l border-stone-800/90 space-y-0.5">
                                         {statisticsSubItems.map((sub) => {
                                           const isSubActive =
-                                            activeTab === 'statistics' &&
-                                            activeStatisticsSubTab === sub.subTab;
+                                            sub.subTab === 'replays'
+                                              ? activeTab === 'replays'
+                                              : activeTab === 'statistics' &&
+                                                activeStatisticsSubTab === sub.subTab;
                                           return (
                                             <button
                                               key={sub.subTab}
                                               type="button"
                                               onClick={() => {
-                                                setActiveStatisticsSubTab(sub.subTab);
-                                                setActiveTab('statistics');
+                                                if (sub.subTab === 'replays') {
+                                                  setActiveTab('replays');
+                                                } else {
+                                                  setActiveStatisticsSubTab(sub.subTab);
+                                                  setActiveTab('statistics');
+                                                }
                                                 setPinnedSection(null);
                                                 setHoveredSection(null);
                                               }}
@@ -1236,17 +1263,25 @@ export const Sidebar: React.FC<SidebarProps> = ({ mobileOpen = false, onCloseMob
                                     })}
                                   </ul>
                                 )}
-                              {item.id === 'statistics' && activeTab === 'statistics' && (
+                              {item.id === 'statistics' && (activeTab === 'statistics' || activeTab === 'replays') && (
                                 <ul className="ml-3 pl-3 border-l border-stone-800 space-y-0.5 pt-0.5">
                                   {statisticsSubItems.map((sub) => {
-                                    const isSubActive = activeStatisticsSubTab === sub.subTab;
+                                    const isSubActive =
+                                      sub.subTab === 'replays'
+                                        ? activeTab === 'replays'
+                                        : activeTab === 'statistics' &&
+                                          activeStatisticsSubTab === sub.subTab;
                                     return (
                                       <li key={sub.subTab}>
                                         <button
                                           type="button"
                                           onClick={() => {
-                                            setActiveStatisticsSubTab(sub.subTab);
-                                            navigateToTab('statistics');
+                                            if (sub.subTab === 'replays') {
+                                              navigateToTab('replays');
+                                            } else {
+                                              setActiveStatisticsSubTab(sub.subTab);
+                                              navigateToTab('statistics');
+                                            }
                                           }}
                                           className={`w-full flex items-center justify-between px-2.5 py-1.5 rounded-lg text-sm transition-all ${
                                             isSubActive

@@ -1,5 +1,5 @@
 import React, { useEffect } from 'react';
-import { AirplaneLanding, Anchor, ChartBar, GraduationCap } from '@phosphor-icons/react';
+import { AirplaneLanding, Anchor, ChartBar, FilmStrip, GraduationCap } from '@phosphor-icons/react';
 import { PageBreadcrumbItem, PageHeader } from '../components/PageHeader';
 import { ShareLinkButton } from '../components/ShareLinkButton';
 import { useApp } from '../context/AppContext';
@@ -11,6 +11,7 @@ export const StatisticsCentreView: React.FC = () => {
   const {
     activeStatisticsSubTab,
     setActiveStatisticsSubTab,
+    setActiveTab,
     canViewSection,
     pendingStatisticsPass,
     clearPendingStatisticsPass,
@@ -122,6 +123,16 @@ export const StatisticsCentreView: React.FC = () => {
                     </button>
                   );
                 })}
+                <button
+                  type="button"
+                  onClick={() => setActiveTab('replays')}
+                  className="flex items-center gap-2 px-3.5 py-2 rounded-xl text-xs font-medium transition-all cursor-pointer text-stone-400 hover:text-stone-200 hover:bg-stone-800/80"
+                >
+                  <span className="text-amber-400">
+                    <FilmStrip className="w-4 h-4" />
+                  </span>
+                  <span>Tacview Replays</span>
+                </button>
               </div>
             )}
 

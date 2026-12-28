@@ -90,6 +90,7 @@ import {
   NavigationTab,
   QualificationCourse,
   SquadronDetail,
+  LearningZoneSubTab,
   StatisticsSubTab,
   TaskForceMember,
   TelemetryLogEntry,
@@ -437,6 +438,12 @@ interface AppContextValue {
   // S3 Training: Statistical Analysis Centre
   activeStatisticsSubTab: StatisticsSubTab;
   setActiveStatisticsSubTab: (tab: StatisticsSubTab) => void;
+  activeLearningZoneSubTab: LearningZoneSubTab;
+  setActiveLearningZoneSubTab: (tab: LearningZoneSubTab) => void;
+  pendingLessonPlanId: number | null;
+  setPendingLessonPlanId: (id: number | null) => void;
+  pendingLessonCertFilterId: number | null;
+  setPendingLessonCertFilterId: (id: number | null) => void;
   pendingStatisticsPass: { board: GradingBoardType; passId: number } | null;
   clearPendingStatisticsPass: () => void;
   openStatisticsPass: (board: GradingBoardType, passId: number) => void;
@@ -768,6 +775,10 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
   // S3 Training: Statistical Analysis Centre State
   const [activeStatisticsSubTab, setActiveStatisticsSubTab] =
     useState<StatisticsSubTab>('overview');
+  const [activeLearningZoneSubTab, setActiveLearningZoneSubTab] =
+    useState<LearningZoneSubTab>('all');
+  const [pendingLessonPlanId, setPendingLessonPlanId] = useState<number | null>(null);
+  const [pendingLessonCertFilterId, setPendingLessonCertFilterId] = useState<number | null>(null);
   const [pendingStatisticsPass, setPendingStatisticsPass] = useState<{
     board: GradingBoardType;
     passId: number;
@@ -5699,6 +5710,12 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         openTrainingMission,
         activeStatisticsSubTab,
         setActiveStatisticsSubTab,
+        activeLearningZoneSubTab,
+        setActiveLearningZoneSubTab,
+        pendingLessonPlanId,
+        setPendingLessonPlanId,
+        pendingLessonCertFilterId,
+        setPendingLessonCertFilterId,
         pendingStatisticsPass,
         clearPendingStatisticsPass,
         openStatisticsPass,

@@ -17,6 +17,8 @@
     "tauri:build": "node --env-file-if-exists=.env ./node_modules/@tauri-apps/cli/tauri.js build && node scripts/generate-updater-json.js"
   },
   "dependencies": {
+    "@bloklabs/core": "^3.0.2",
+    "@bloklabs/react": "^3.0.2",
     "@phosphor-icons/react": "^2.1.10",
     "@tauri-apps/api": "^2.2.0",
     "@tauri-apps/plugin-deep-link": "^2.6.3",

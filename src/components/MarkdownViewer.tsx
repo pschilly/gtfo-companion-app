@@ -12,10 +12,20 @@ import {
   parseDiscordTimestampToken,
 } from '../utils/discordTimestamps';
 
+export interface MarkdownImageMeta {
+  rawToken: string;
+  alt: string;
+  url: string;
+  widthPercent: number;
+  align: 'left' | 'center' | 'right';
+}
+
 interface MarkdownViewerProps {
   content: string;
   className?: string;
   compact?: boolean;
+  onUpdateImage?: (meta: MarkdownImageMeta, next: { alt: string; widthPercent: number; align: 'left' | 'center' | 'right' }) => void;
+  onDeleteImage?: (rawToken: string) => void;
 }
 
 const HIGHLIGHTABLE_LANGS = new Set([
@@ -399,6 +409,8 @@ export const MarkdownViewer: React.FC<MarkdownViewerProps> = ({
   content,
   className = '',
   compact = false,
+  onUpdateImage,
+  onDeleteImage,
 }) => {
   if (!content) return null;
 
@@ -482,6 +494,201 @@ export const MarkdownViewer: React.FC<MarkdownViewerProps> = ({
     // Empty line separates paragraphs / lists
     if (!trimmed) {
       flushList();
+      continue;
+    }
+
+    // Embedded uploaded video: ::video[caption](https://...)
+    const videoMatch = trimmed.match(/^::video\[([^\]]*)\]\(([^)\s]+)\)$/);
+    if (videoMatch && isSafeMarkdownUrl(videoMatch[2])) {
+      flushList();
+      const caption = videoMatch[1].trim();
+      const videoUrl = videoMatch[2].trim();
+      blocks.push(
+        <figure
+          key={`video-${blockKey++}`}
+          className="my-3 rounded-xl overflow-hidden border border-stone-800 bg-stone-950/90"
+        >
+          <video
+            src={videoUrl}
+            controls
+            preload="metadata"
+            className="w-full max-h-[520px] bg-black"
+          />
+          {caption && (
+            <figcaption className="px-3 py-2 text-[11px] text-stone-400 border-t border-stone-800/80">
+              {caption}
+            </figcaption>
+          )}
+        </figure>
+      );
+      continue;
+    }
+
+    // Embedded YouTube video: ::youtube[caption](https://youtube.com/...)
+    const ytDirectiveMatch = trimmed.match(/^::youtube\[([^\]]*)\]\(([^)\s]+)\)$/);
+    if (ytDirectiveMatch) {
+      const caption = ytDirectiveMatch[1].trim();
+      const rawUrl = ytDirectiveMatch[2].trim();
+      const embedUrl = extractYouTubeEmbedUrl(rawUrl);
+      if (embedUrl) {
+        flushList();
+        blocks.push(
+          <figure
+            key={`yt-${blockKey++}`}
+            className="my-3 rounded-xl overflow-hidden border border-stone-800 bg-stone-950/90"
+          >
+            <div className="relative w-full aspect-video bg-black">
+              <iframe
+                src={embedUrl}
+                title={caption || 'YouTube video'}
+                allow="accelerometer; autoplay; clipboard-write; encrypted-media; gyroscope; picture-in-picture; web-share"
+                allowFullScreen
+                className="w-full h-full border-0"
+              />
+            </div>
+            <figcaption className="px-3 py-2 text-[11px] text-stone-400 border-t border-stone-800/80 flex items-center justify-between gap-2">
+              <span className="truncate">{caption || 'Embedded YouTube Video'}</span>
+              <a
+                href={rawUrl}
+                target="_blank"
+                rel="noopener noreferrer"
+                onClick={(e) => {
+                  e.preventDefault();
+                  void openExternalUrl(rawUrl);
+                }}
+                className="text-amber-400 hover:text-amber-300 underline shrink-0 cursor-pointer"
+              >
+                Open on YouTube
+              </a>
+            </figcaption>
+          </figure>
+        );
+        continue;
+      }
+    }
+
+    // Standalone Markdown image: ![alt](https://...) or ![alt|w=50|align=center](https://...)
+    const imgMatch = trimmed.match(/^!\[([^\]]*)\]\(([^)\s]+)\)$/);
+    if (imgMatch && isSafeMarkdownUrl(imgMatch[2])) {
+      flushList();
+      const rawAlt = imgMatch[1].trim();
+      const imgUrl = imgMatch[2].trim();
+      const parts = rawAlt.split('|');
+      let alt = parts[0].trim();
+      let widthPercent = 100;
+      let align: 'left' | 'center' | 'right' = 'center';
+      for (let pIdx = 1; pIdx < parts.length; pIdx++) {
+        const part = parts[pIdx].trim();
+        const wMatch = part.match(/^w=(\d{1,3})$/i);
+        const aMatch = part.match(/^align=(left|center|right)$/i);
+        if (wMatch) {
+          widthPercent = Math.max(15, Math.min(100, Number(wMatch[1])));
+        } else if (aMatch) {
+          align = aMatch[1].toLowerCase() as 'left' | 'center' | 'right';
+        } else if (part) {
+          alt = alt ? `${alt} | ${part}` : part;
+        }
+      }
+      const meta: MarkdownImageMeta = {
+        rawToken: trimmed,
+        alt,
+        url: imgUrl,
+        widthPercent,
+        align,
+      };
+      const alignClass =
+        align === 'left' ? 'mr-auto' : align === 'right' ? 'ml-auto' : 'mx-auto';
+
+      blocks.push(
+        <figure
+          key={`img-${blockKey++}`}
+          style={{ width: `${widthPercent}%` }}
+          className={`my-3 ${alignClass} max-w-full rounded-xl overflow-hidden border border-stone-800 bg-stone-950/80 group relative`}
+        >
+          {(onUpdateImage || onDeleteImage) && (
+            <div className="px-2 py-1.5 bg-stone-900/95 border-b border-stone-800 flex flex-wrap items-center gap-1 text-[10px]">
+              {onUpdateImage && (
+                <>
+                  <span className="text-stone-500 font-bold uppercase mr-0.5">Width</span>
+                  {[25, 50, 75, 100].map((w) => (
+                    <button
+                      key={w}
+                      type="button"
+                      onClick={() => onUpdateImage(meta, { alt, widthPercent: w, align })}
+                      className={`px-1.5 py-0.5 rounded font-mono font-bold cursor-pointer ${
+                        widthPercent === w
+                          ? 'bg-amber-500 text-stone-950'
+                          : 'bg-stone-800 text-stone-300 hover:bg-stone-700'
+                      }`}
+                    >
+                      {w}%
+                    </button>
+                  ))}
+                  <span className="w-px h-3 bg-stone-700 mx-1" />
+                  {(['left', 'center', 'right'] as const).map((a) => (
+                    <button
+                      key={a}
+                      type="button"
+                      onClick={() => onUpdateImage(meta, { alt, widthPercent, align: a })}
+                      className={`px-1.5 py-0.5 rounded capitalize font-semibold cursor-pointer ${
+                        align === a
+                          ? 'bg-sky-500 text-stone-950'
+                          : 'bg-stone-800 text-stone-300 hover:bg-stone-700'
+                      }`}
+                    >
+                      {a}
+                    </button>
+                  ))}
+                  <span className="w-px h-3 bg-stone-700 mx-1" />
+                  <button
+                    type="button"
+                    onClick={() => {
+                      const nextAlt = window.prompt('Image caption:', alt);
+                      if (nextAlt === null) return;
+                      onUpdateImage(meta, { alt: nextAlt.trim(), widthPercent, align });
+                    }}
+                    className="px-1.5 py-0.5 rounded bg-stone-800 text-stone-200 hover:bg-stone-700 cursor-pointer"
+                  >
+                    Caption
+                  </button>
+                </>
+              )}
+              {onDeleteImage && (
+                <button
+                  type="button"
+                  onClick={() => onDeleteImage(trimmed)}
+                  className="px-1.5 py-0.5 rounded bg-rose-500/20 text-rose-300 hover:bg-rose-500/30 cursor-pointer ml-auto"
+                >
+                  Remove
+                </button>
+              )}
+            </div>
+          )}
+          <a
+            href={imgUrl}
+            target="_blank"
+            rel="noopener noreferrer"
+            onClick={(e) => {
+              e.preventDefault();
+              void openExternalUrl(imgUrl);
+            }}
+            className="block cursor-zoom-in"
+            title="Click to open full image"
+          >
+            <img
+              src={imgUrl}
+              alt={alt || 'Embedded image'}
+              loading="lazy"
+              className="w-full max-h-[600px] object-contain bg-stone-950"
+            />
+          </a>
+          {alt && (
+            <figcaption className="px-3 py-2 text-[11px] text-stone-400 border-t border-stone-800/80">
+              {alt}
+            </figcaption>
+          )}
+        </figure>
+      );
       continue;
     }
 
@@ -725,6 +932,14 @@ export const MarkdownViewer: React.FC<MarkdownViewerProps> = ({
     </div>
   );
 };
+
+function extractYouTubeEmbedUrl(url: string): string | null {
+  if (!isSafeMarkdownUrl(url)) return null;
+  const match = url.match(
+    /(?:youtube\.com\/(?:[^/]+\/.+\/|(?:v|e(?:mbed)?|shorts)\/|.*[?&]v=)|youtu\.be\/)([^"&?/ ]{11})/i
+  );
+  return match?.[1] ? `https://www.youtube-nocookie.com/embed/${match[1]}` : null;
+}
 
 function isSafeMarkdownUrl(url: string): boolean {
   const trimmed = url.trim().toLowerCase();

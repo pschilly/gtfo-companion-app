@@ -35,6 +35,7 @@ import {
   InstructorStudentNotesModal,
   InstructorStudentNotesTarget,
 } from '../components/InstructorStudentNotesModal';
+import { InstructorLessonPlansTab } from '../components/InstructorLessonPlansTab';
 import {
   QuickIssueMemberTarget,
   QuickIssueQualificationModal,
@@ -714,8 +715,8 @@ export const InstructorZoneView: React.FC = () => {
             badge: summary?.total_unique_trainees || undefined,
           },
         ]}
-        title="Instructor Zone"
-        subtitle="Central S3 workspace for Specialists, Squadron Leadership, and Council to track in-training airframe demand, qualification signups, and instructor training resources."
+        title="Instructor Desk"
+        subtitle="Central S3 workspace for Specialists, Squadron Leadership, and Council to manage lesson plans, track in-training demand, and review student notes."
         actions={
           <>
             <ShareLinkButton target={{ type: 'instructor_zone' }} label="Share" className="h-10" />
@@ -786,6 +787,19 @@ export const InstructorZoneView: React.FC = () => {
 
               <button
                 type="button"
+                onClick={() => setSubTab('lessons')}
+                className={`px-3.5 py-2 rounded-xl text-xs font-display font-bold flex items-center gap-2 transition-all cursor-pointer ${
+                  subTab === 'lessons'
+                    ? 'bg-amber-500 text-stone-950 shadow'
+                    : 'bg-stone-950/70 text-stone-400 hover:text-stone-200 border border-stone-800'
+                }`}
+              >
+                <FileText className="w-4 h-4" />
+                <span>Lesson Plans</span>
+              </button>
+
+              <button
+                type="button"
                 onClick={() => setSubTab('resources')}
                 className={`px-3.5 py-2 rounded-xl text-xs font-display font-bold flex items-center gap-2 transition-all cursor-pointer ${
                   subTab === 'resources'
@@ -824,7 +838,9 @@ export const InstructorZoneView: React.FC = () => {
         </div>
       )}
 
-      {subTab === 'tracked' ? (
+      {subTab === 'lessons' ? (
+        <InstructorLessonPlansTab />
+      ) : subTab === 'tracked' ? (
         isLoading ? (
           <div className="py-16 flex flex-col items-center justify-center gap-3 text-sm text-stone-400 rounded-2xl bg-stone-900/75 border border-stone-800">
             <ArrowsClockwise className="w-6 h-6 text-amber-400 animate-spin" />
@@ -1162,7 +1178,7 @@ export const InstructorZoneView: React.FC = () => {
                 </span>
               </div>
               <p className="text-xs text-stone-400 leading-relaxed max-w-3xl">
-                This space is reserved for instructor-only training materials, lesson plans, check-ride grading rubrics, standardized briefing templates, and kneeboard packs as S3 training workflows expand.
+                This space is reserved for additional instructor-only tools such as check-ride grading rubrics, standardized briefing templates, and kneeboard packs as S3 training workflows expand. Lesson plans now live in the Lesson Plans tab above.
               </p>
             </div>
           </div>

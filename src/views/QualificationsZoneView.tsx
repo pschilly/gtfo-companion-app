@@ -25,12 +25,18 @@ import {
 } from '@phosphor-icons/react';
 import { STATIC_CONFIG } from '../config/constants';
 import { DefaultEvaluationTemplateModal } from '../components/DefaultEvaluationTemplateModal';
+import { LearningZoneHomeTab } from '../components/LearningZoneHomeTab';
+import { LessonLibraryTab } from '../components/LessonLibraryTab';
 import { MarkdownViewer } from '../components/MarkdownViewer';
 import { PageHeader } from '../components/PageHeader';
 import { QuickIssueQualificationModal } from '../components/QuickIssueQualificationModal';
 import { ShareLinkButton } from '../components/ShareLinkButton';
 import { useApp } from '../context/AppContext';
 import { useFloatingWindows } from '../context/FloatingWindowsContext';
+import {
+  fetchPublishedLessonPlans,
+  LessonPlanPublicItem,
+} from '../services/lessonPlanService';
 import {
   deleteQualification,
   EvaluationTemplateMetric,
@@ -76,9 +82,15 @@ export const QualificationsZoneView: React.FC = () => {
     isQualificationTracked,
     selectedQualificationTarget,
     setSelectedQualificationTarget,
+    activeLearningZoneSubTab: activeTab,
+    setActiveLearningZoneSubTab: setActiveTab,
+    setPendingLessonPlanId,
+    setPendingLessonCertFilterId,
   } = useApp();
 
-  const [activeTab, setActiveTab] = useState<'all' | 'tracked' | 'issued' | 'instructors'>('all');
+  const [publishedLessons, setPublishedLessons] = useState<LessonPlanPublicItem[]>([]);
+  const [openLessonId, setOpenLessonId] = useState<number | null>(null);
+  const [lessonFilterCertId, setLessonFilterCertId] = useState<number | null>(null);
   const [selectedAirframe, setSelectedAirframe] = useState<string>('all');
   const [selectedCategory, setSelectedCategory] = useState<string>('all');
   const [searchQuery, setSearchQuery] = useState('');
@@ -128,6 +140,23 @@ export const QualificationsZoneView: React.FC = () => {
   useEffect(() => {
     void loadFullQualifications();
   }, [loadFullQualifications]);
+
+  useEffect(() => {
+    let cancelled = false;
+    fetchPublishedLessonPlans(
+      settings.memberPortalApiUrl || STATIC_CONFIG.portalBaseUrl,
+      userSession?.accessToken
+    )
+      .then((list) => {
+        if (!cancelled) setPublishedLessons(list);
+      })
+      .catch(() => {
+        // Non-blocking: qual zone still renders without lessons
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [settings.memberPortalApiUrl, userSession?.accessToken]);
 
   useEffect(() => {
     if (floatingRevisions.qualification === lastQualRevisionRef.current) {
@@ -421,7 +450,7 @@ export const QualificationsZoneView: React.FC = () => {
           },
         ]}
         title="Qualifications"
-        subtitle="Task Force check flights, tactical syllabus tracks, certification requirements, and topic instructors."
+        subtitle="Task Force check flights, tactical syllabus tracks, and certification requirements."
         actions={
           <>
             {canManageQualifications && (
@@ -452,16 +481,6 @@ export const QualificationsZoneView: React.FC = () => {
             )}
 
             <ShareLinkButton target={{ type: 'qualifications' }} label="Share" className="h-10" />
-
-            <a
-              href={STATIC_CONFIG.kbUrl}
-              target="_blank"
-              rel="noreferrer"
-              className="h-10 px-3.5 rounded-xl bg-stone-950 hover:bg-stone-800 border border-stone-800 hover:border-amber-500/40 text-stone-300 hover:text-amber-300 text-xs font-medium flex items-center gap-1.5 transition-colors"
-            >
-              <span>Knowledge Base Syllabus</span>
-              <ArrowSquareOut className="w-3.5 h-3.5 text-stone-400" />
-            </a>
 
             <button
               type="button"
@@ -531,7 +550,7 @@ export const QualificationsZoneView: React.FC = () => {
       {/* LMS Mode Navigation Tabs & Filters */}
       <div className="flex flex-col lg:flex-row items-stretch lg:items-center justify-between gap-3 p-3 rounded-2xl bg-stone-900/80 border border-stone-800">
         {/* Main Tab Switcher */}
-        <div className="flex items-center gap-1 bg-stone-950 p-1 rounded-xl border border-stone-800 text-xs font-medium self-start lg:self-auto">
+        <div className="flex flex-wrap items-center gap-1 bg-stone-950 p-1 rounded-xl border border-stone-800 text-xs font-medium self-start lg:self-auto">
           <button
             onClick={() => setActiveTab('all')}
             className={`px-3 py-1.5 rounded-lg flex items-center gap-1.5 transition-all ${
@@ -566,18 +585,6 @@ export const QualificationsZoneView: React.FC = () => {
           >
             <Certificate className="w-3.5 h-3.5" />
             <span>Qualified ({earnedCredentialsCount})</span>
-          </button>
-
-          <button
-            onClick={() => setActiveTab('instructors')}
-            className={`px-3 py-1.5 rounded-lg flex items-center gap-1.5 transition-all ${
-              activeTab === 'instructors'
-                ? 'bg-amber-500 text-stone-950 font-bold shadow'
-                : 'text-stone-400 hover:text-stone-200'
-            }`}
-          >
-            <UsersThree className="w-3.5 h-3.5" />
-            <span>Find Instructors ({totalInstructorsCount})</span>
           </button>
         </div>
 
@@ -652,7 +659,7 @@ export const QualificationsZoneView: React.FC = () => {
       </div>
 
       {/* Qualifications Course Catalog */}
-      {activeTab !== 'instructors' && (filteredCourses.length === 0 ? (
+      {activeTab !== 'home' && activeTab !== 'instructors' && activeTab !== 'lessons' && (filteredCourses.length === 0 ? (
         <div className="p-12 rounded-2xl bg-stone-900/60 border border-stone-800 text-center space-y-3">
           <Certificate className="w-10 h-10 text-stone-600 mx-auto" />
           <h3 className="font-display font-semibold text-stone-300">
@@ -988,6 +995,34 @@ export const QualificationsZoneView: React.FC = () => {
                           ))}
                         </div>
                       )}
+                      {publishedLessons.some((l) => l.certificates.some((c) => c.id === course.id)) && (
+                        <div className="pt-4 mt-4 border-t border-stone-800 space-y-2">
+                          <h5 className="text-[11px] font-bold uppercase tracking-wider text-amber-300">
+                            Linked Lesson Plans
+                          </h5>
+                          <div className="flex flex-wrap gap-2">
+                            {publishedLessons
+                              .filter((l) => l.certificates.some((c) => c.id === course.id))
+                              .map((lesson) => (
+                                <button
+                                  key={lesson.id}
+                                  type="button"
+                                  onClick={() => {
+                                    setPendingLessonPlanId(lesson.id);
+                                    setPendingLessonCertFilterId(course.id);
+                                    setAppActiveTab('lesson_library');
+                                  }}
+                                  className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-amber-500/10 hover:bg-amber-500/20 border border-amber-500/35 text-amber-200 text-xs font-semibold cursor-pointer"
+                                >
+                                  <span>{lesson.title}</span>
+                                  <span className="text-[10px] font-mono text-amber-300/80">
+                                    v{lesson.version_number}
+                                  </span>
+                                </button>
+                              ))}
+                          </div>
+                        </div>
+                      )}
                     </div>
                   </div>
                 )}
@@ -996,6 +1031,19 @@ export const QualificationsZoneView: React.FC = () => {
           })}
         </div>
       ))}
+
+      {/* Published Lesson Plans Library Tab */}
+      {activeTab === 'lessons' && (
+        <LessonLibraryTab
+          initialLessonId={openLessonId}
+          onClearInitialLesson={() => setOpenLessonId(null)}
+          filterCertificateId={lessonFilterCertId}
+          onClearCertificateFilter={() => setLessonFilterCertId(null)}
+          onOpenQualification={(codeOrId) => {
+            setSelectedQualificationTarget(codeOrId);
+          }}
+        />
+      )}
 
       {/* Dedicated Find Instructors Directory Tab */}
       {activeTab === 'instructors' && (
