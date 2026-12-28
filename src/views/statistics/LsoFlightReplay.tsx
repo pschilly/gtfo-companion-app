@@ -299,7 +299,12 @@ export const LsoFlightReplay: React.FC<LsoFlightReplayProps> = React.memo(({ pas
     const finalSpeed = Number(config.speeds?.final) || 135;
     const tdSpeed = Number(config.speeds?.touchdown) || 128;
 
-    const tdX = Number(config.touchdownDist) || 0.0;
+    const caughtWire = Number(config.wire) || 0;
+    const isTrap = (config.passType || 'TRAP').toUpperCase() === 'TRAP';
+    const tdX =
+      isTrap && caughtWire >= 1 && caughtWire <= CARRIER_EXTENT.wireStations.length
+        ? CARRIER_EXTENT.wireStations[caughtWire - 1]
+        : Number(config.touchdownDist) || 0.0;
     const tdY = -(Number(config.centerlineDev) || 0.0); // Invert to match telemetry (+Port Up / -Starboard Down)
     const isBolter = (config.passType || '').toUpperCase() === 'BOLTER';
 
@@ -527,7 +532,12 @@ export const LsoFlightReplay: React.FC<LsoFlightReplayProps> = React.memo(({ pas
       if (!ctx) return;
       const dpr = Math.max(1, window.devicePixelRatio || 1);
 
-      const tdX = Number(config.touchdownDist) || 0.0;
+      const caughtWire = Number(config.wire) || 0;
+      const isTrap = (config.passType || 'TRAP').toUpperCase() === 'TRAP';
+      const tdX =
+        isTrap && caughtWire >= 1 && caughtWire <= CARRIER_EXTENT.wireStations.length
+          ? CARRIER_EXTENT.wireStations[caughtWire - 1]
+          : Number(config.touchdownDist) || 0.0;
       const tdY = -(Number(config.centerlineDev) || 0.0); // Invert to match telemetry (+Port Up / -Starboard Down)
       const cacheKey = `${w}x${h}@${dpr}|g${geometryRevRef.current}|c${carrierTextureRevRef.current}|${tdX}|${tdY}`;
 
@@ -703,9 +713,12 @@ export const LsoFlightReplay: React.FC<LsoFlightReplayProps> = React.memo(({ pas
       const dpr = Math.max(1, window.devicePixelRatio || 1);
 
       const caughtWire = Number(config.wire) || 3;
-      const tdX = Number(config.touchdownDist) || 0.0;
-      const tdY = -(Number(config.centerlineDev) || 0.0); // Invert to match telemetry (+Port Up / -Starboard Down)
       const passType = (config.passType || 'TRAP').toUpperCase();
+      const tdX =
+        passType === 'TRAP' && caughtWire >= 1 && caughtWire <= CARRIER_EXTENT.wireStations.length
+          ? CARRIER_EXTENT.wireStations[caughtWire - 1]
+          : Number(config.touchdownDist) || 0.0;
+      const tdY = -(Number(config.centerlineDev) || 0.0); // Invert to match telemetry (+Port Up / -Starboard Down)
       const cacheKey = `${w}x${h}@${dpr}|g${geometryRevRef.current}|c${carrierTextureRevRef.current}|w${caughtWire}|${passType}|${tdX}|${tdY}`;
 
       let cache = deckCacheRef.current;
