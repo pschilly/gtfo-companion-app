@@ -2,6 +2,24 @@
 
 All notable changes to the GTFO Companion App are documented in this file.
 
+## [1.0.3] - 2026-12-28
+- **S3 - Training Reorganization & New Pages**:
+  - Reorganized **S3 - Training** with dedicated pages and clean breadcrumbs: **Overview** (`TrainingOverviewView`), **Qualifications** (`QualificationsZoneView`), **Lesson Library** (`LessonLibraryView`), **Instructors** (`InstructorsView`), and **Instructor Desk** (`InstructorZoneView`, renamed from *Instructor Zone*).
+  - Added the personalized **Training Overview** hub surfacing the logged-in member's **In-Training Airframes**, **Working On Qualifications**, relevant/recent **Lesson Plans**, and **Upcoming Training Missions**, plus quick-jump cards.
+  - Moved **Tacview Replays** under **Statistical Analysis Centre** in the sidebar and top tab bar, and updated the Taskforce **Tacview Replays** header (`ReplaysView`) to match the **LSO Board** and **RSO Board**.
+  - Updated Qualifications catalog wording (*Required Skills & Benchmarks*) and cleaned up redundant sub-tabs from **Qualifications** (keeping **Linked Lesson Plans** buttons inside expanded qualification cards).
+- **Lesson Plans, Draft Workflow & Blok Rich Editor**:
+  - Added full multi-page **Lesson Plans** authoring and review inside **Instructor Desk** (`InstructorLessonPlansTab` / `lessonPlanService`), linked to multiple airframes and qualifications.
+  - Implemented **Draft → Pending Review → Council Publish** workflow with immutable revision history, safe rollback (**Restore to new draft**), and private **Instructor Notes** never exposed publicly.
+  - Added **internal draft review comments** (threaded replies, resolve/reopen, and Google-Docs-style highlighted text / line / page anchors) that are automatically hidden once published.
+  - Added Council-only **Public Share Links** (off by default, copy/regenerate/revoke) pointing to a styled, read-only public webpage (`/lessons/shared/{token}`) with GTFO topo background, logo, **On This Page** table of contents, multi-page navigation, and floating **Back to Top** button.
+  - Added **Blok** (`@bloklabs/react` + `@bloklabs/core`) via a reusable full-width `BlokMarkdownEditor` exclusively for **Lesson Plans** with dual-format storage (`content_json` + derived `content_markdown`), native Callouts, Toggles, Columns, Tabs, Tables, Image crops/markup, Video uploads, Embeds, and full GTFO Discord **Mention**, **Timestamp**, and **Comment** controls.
+  - Upgraded `MarkdownEditor` and `MarkdownViewer` with reusable image/video upload support (R2 / public fallback via `sendPortalApiRequest()`), drag-and-drop/paste fixes, upload spinner & status banner, **Write | Split | Preview** mode, and inline image width/alignment/caption controls.
+- **LSO Grading Board Fix**:
+  - Fixed the **LSO Flight Replay** (`LsoFlightReplay` / `CompanionStatisticsService`) hook arrest `X` marker for `TRAP` passes to anchor to the actual caught arresting wire station (`W#1`–`W#4`) instead of the raw touchdown distance, matching the printout scorecard.
+- **Specialist & Airframe Instructor Sync**:
+  - Added bidirectional sync (`InstructorSyncService` + `airframes.specialist_tag_id`) keeping `airframe_user.is_instructor`, `Specialist: *` position tags, and the `Specialist` role aligned, plus the `training:sync-specialists` reconciliation command.
+
 ## [1.0.2] - 2026-12-27
 - **Monthly Recap Campaign Updates**:
   - Added a **Campaign Update** section to **Monthly Recap** (`MonthlyRecapPanel` / `monthlyRecapService`) displaying the active operational campaign's theatre, era, progress bar, and completed vs. total missions.
