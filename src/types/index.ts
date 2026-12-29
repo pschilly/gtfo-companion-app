@@ -252,6 +252,8 @@ export interface MemberPortalProfile {
   certificates: MemberCertificate[];
   awards: MemberAward[];
   awardsCount: number;
+  ribbonRackBadges?: RibbonRackBadge[];
+  ribbonRackUrl?: string | null;
   serviceRecords?: ServiceRecordEntry[];
   serviceRecordStats?: ServiceRecordStats;
   bravoZulu?: MemberNoteItem[];
@@ -1406,6 +1408,20 @@ export interface MapRouteTickConfig {
   interval: number;
 }
 
+export interface RibbonRackBadge {
+  id: number;
+  code: string;
+  name: string;
+  badgeUrl: string;
+  variant?: 'standard' | 'instructor' | 'xo' | 'co';
+  location: 'above' | 'below';
+  alignment: 'left' | 'center' | 'right';
+  precedence: number;
+  kind: 'flight' | 'support';
+  supportSpecialty?: string | null;
+  airframe?: string | null;
+}
+
 export interface TaskForceRibbon {
   id: number;
   name: string;
@@ -1445,6 +1461,7 @@ export interface TaskForceMember {
   isSquadronLeader?: boolean;
   isSpecialist?: boolean;
   ribbons?: TaskForceRibbon[];
+  ribbonRackBadges?: RibbonRackBadge[];
   ribbonRackUrl?: string | null;
   xp: number;
   enlistedAt?: string | null;
@@ -1659,6 +1676,13 @@ export interface QualificationCourse {
   awardedRole?: string | null;
   inTrainingDiscordRole?: string | null;
   in_training_discord_role?: string | null;
+  badgeUrl?: string | null;
+  instructorBadgeUrl?: string | null;
+  xoBadgeUrl?: string | null;
+  coBadgeUrl?: string | null;
+  badgeLocation?: 'above' | 'below';
+  badgeAlignment?: 'left' | 'center' | 'right';
+  badgePrecedence?: number;
   xpValue: number;
   requirements: CertificateRequirement[];
   evaluationTemplate?: Array<{

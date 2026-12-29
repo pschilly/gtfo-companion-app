@@ -2,6 +2,13 @@
 
 All notable changes to the GTFO Companion App are documented in this file.
 
+## [1.0.5] - 2026-12-29
+- **Qualification Ribbon Rack Badges (Idea by MARAUD)**:
+  - Added per-qualification badge artwork (**Standard**, **Instructor**, **XO**, and **CO** variations) with configurable **location** (`Above` / `Below`), **alignment** (`Left` / `Center` / `Right`), and **precedence** in both `QualificationCrudModal` and Filament `CertificateForm`.
+  - Implemented role & precedence resolution (`User::getRibbonRackBadges()`): enforces a single flight badge tied strictly to the member's qualified **primary airframe** (pilot or crew, including `F-14 RIO` and `F-4E WSO`), with **CO → XO → Primary Airframe Instructor → Standard** priority alongside support specialty badges (`ATC`, `GCI`, `JTAC`).
+  - Added the **Official Military Ribbon Rack** showcase card to **Member Dossier Overview** (`DashboardView`), scaled up **Task Force Roster** ribbon racks (`TaskForceRosterView`), differentiated flight vs. support badge sizing (`RibbonRack`), and replaced the flat black backdrop with a seamless dark military felt shadowbox texture.
+  - Updated **Discord `/awards` Ribbon Rack PNG** generation (`User::renderRibbonRackPng()` / `POST /api/getAwards`) with true alpha transparency and badge compositing, plus the `qualifications:sync-badges-to-r2` bulk WebP sync command (preserving existing non-null badges unless `--overwrite` is passed).
+
 ## [1.0.4] - 2026-12-29
 - **OpenKneeboard Live Web Dashboard Integration**:
   - Added per-member revocable private **OpenKneeboard Web Dashboard** links (`/kneeboard/k/<token>`) backed by new Laravel API endpoints (`GET /kneeboard`, `POST /kneeboard/regenerate`, `POST /kneeboard/active`, `GET /kneeboard/feed/{token}`, `GET /kneeboard/feed/{token}/pdf`) with `noindex, nofollow` and `no-referrer` headers.

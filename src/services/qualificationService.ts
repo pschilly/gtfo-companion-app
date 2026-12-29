@@ -39,6 +39,17 @@ export interface QualificationMutationPayload {
   awards_campaign_airframe: boolean;
   awarded_role?: 'pilot' | 'crew' | 'both' | null;
   in_training_discord_role?: string | null;
+  badge_data_url?: string | null;
+  remove_badge?: boolean;
+  instructor_badge_data_url?: string | null;
+  remove_instructor_badge?: boolean;
+  xo_badge_data_url?: string | null;
+  remove_xo_badge?: boolean;
+  co_badge_data_url?: string | null;
+  remove_co_badge?: boolean;
+  badge_location?: 'above' | 'below';
+  badge_alignment?: 'left' | 'center' | 'right';
+  badge_precedence?: number;
   sort_order?: number;
   requirements: Array<{ skill: string; benchmarks: string }>;
   evaluation_template?: EvaluationTemplateMetric[] | null;

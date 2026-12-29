@@ -49,7 +49,7 @@ import { PaginationBar } from '../../components/PaginationBar';
 import { PersonalFlightRecordSection } from '../../components/PersonalFlightRecordSection';
 import { PlayerSortiesSection } from '../../components/PlayerSortiesSection';
 import { GradingBoardTab } from '../statistics/GradingBoardTab';
-import { RibbonRack } from '../../components/RibbonRack';
+import { RIBBON_RACK_FELT_STYLE, RibbonRack } from '../../components/RibbonRack';
 import { ShareLinkButton } from '../../components/ShareLinkButton';
 import { AugmenteeBadge } from '../../components/SortieAarWorkbench';
 import { STATIC_CONFIG } from '../../config/constants';
@@ -1189,7 +1189,7 @@ export const RosterMemberDetailView: React.FC<RosterMemberDetailViewProps> = ({
           />
 
           {/* Official Ribbon Rack Showcase */}
-          {displayMember.ribbons && displayMember.ribbons.length > 0 && (
+          {((displayMember.ribbons?.length || 0) > 0 || (displayMember.ribbonRackBadges?.length || 0) > 0) && (
             <div className="rounded-2xl border border-stone-800 bg-stone-900/90 p-5 space-y-4 shadow-xl">
               <div className="flex flex-wrap items-center justify-between gap-2 pb-3 border-b border-stone-800/80">
                 <div className="flex items-center gap-2 text-xs font-display font-semibold uppercase tracking-wider text-amber-400">
@@ -1201,13 +1201,17 @@ export const RosterMemberDetailView: React.FC<RosterMemberDetailViewProps> = ({
                   onClick={() => setActiveSubTab('awards')}
                   className="text-xs font-semibold text-amber-400 hover:text-amber-300 flex items-center gap-1 transition-colors cursor-pointer"
                 >
-                  <span>All Awards ({awards.length || displayMember.ribbons.length})</span>
+                  <span>All Awards ({awards.length || displayMember.ribbons?.length || 0})</span>
                   <ArrowRight className="w-3.5 h-3.5" />
                 </button>
               </div>
-              <div className="p-4 rounded-xl bg-stone-950/80 border border-stone-800/80 flex items-center justify-center">
+              <div
+                className="p-4 rounded-xl bg-stone-900 border border-stone-800/90 shadow-[inset_0_2px_16px_rgba(0,0,0,0.65)] flex items-center justify-center"
+                style={RIBBON_RACK_FELT_STYLE}
+              >
                 <RibbonRack
-                  ribbons={displayMember.ribbons}
+                  ribbons={displayMember.ribbons || []}
+                  badges={displayMember.ribbonRackBadges}
                   rackUrl={displayMember.ribbonRackUrl}
                   size="lg"
                 />
@@ -2018,7 +2022,7 @@ export const RosterMemberDetailView: React.FC<RosterMemberDetailViewProps> = ({
 
       {activeSubTab === 'awards' && (
         <div className="space-y-6">
-          {displayMember.ribbons && displayMember.ribbons.length > 0 && (
+          {((displayMember.ribbons?.length || 0) > 0 || (displayMember.ribbonRackBadges?.length || 0) > 0) && (
             <div className="rounded-2xl border border-stone-800 bg-stone-900/90 p-6 space-y-4 shadow-xl">
               <div className="flex items-center justify-between pb-3 border-b border-stone-800/80">
                 <div className="flex items-center gap-2 text-xs font-display font-semibold uppercase tracking-wider text-amber-400">
@@ -2027,9 +2031,13 @@ export const RosterMemberDetailView: React.FC<RosterMemberDetailViewProps> = ({
                 </div>
                 <span className="text-xs text-stone-400">Order of Precedence</span>
               </div>
-              <div className="p-5 rounded-xl bg-stone-950/80 border border-stone-800/80 flex justify-center">
+              <div
+                className="p-5 rounded-xl bg-stone-900 border border-stone-800/90 shadow-[inset_0_2px_16px_rgba(0,0,0,0.65)] flex justify-center"
+                style={RIBBON_RACK_FELT_STYLE}
+              >
                 <RibbonRack
-                  ribbons={displayMember.ribbons}
+                  ribbons={displayMember.ribbons || []}
+                  badges={displayMember.ribbonRackBadges}
                   rackUrl={displayMember.ribbonRackUrl}
                   size="lg"
                 />

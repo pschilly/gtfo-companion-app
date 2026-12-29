@@ -9,6 +9,7 @@ import {
   AdminMemberUpdateResponse,
   EnlistmentApplicant,
   QualificationCourse,
+  RibbonRackBadge,
   RosterManagementOptions,
   RosterMemberDetail,
   RosterMemberDetailResponse,
@@ -31,6 +32,30 @@ export interface FetchRosterResponse {
   total: number;
   coreCount: number;
   communityCount: number;
+}
+
+function normalizeRibbonRackBadges(raw: unknown): RibbonRackBadge[] {
+  if (!Array.isArray(raw)) return [];
+  return raw
+    .map((b: any) => ({
+      id: Number(b?.id || 0),
+      code: String(b?.code || ''),
+      name: String(b?.name || ''),
+      badgeUrl: normalizePortalCdnUrl(b?.badgeUrl || b?.badge_url, ''),
+      variant: (b?.variant === 'co' || b?.variant === 'xo' || b?.variant === 'instructor'
+        ? b.variant
+        : 'standard') as 'standard' | 'instructor' | 'xo' | 'co',
+      location: (b?.location === 'below' ? 'below' : 'above') as 'above' | 'below',
+      alignment: (b?.alignment === 'left' || b?.alignment === 'right' ? b.alignment : 'center') as
+        | 'left'
+        | 'center'
+        | 'right',
+      precedence: Number(b?.precedence ?? 0),
+      kind: (b?.kind === 'support' ? 'support' : 'flight') as 'flight' | 'support',
+      supportSpecialty: b?.supportSpecialty || b?.support_specialty || null,
+      airframe: b?.airframe ? String(b.airframe) : null,
+    }))
+    .filter((b) => Boolean(b.badgeUrl));
 }
 
 /**
@@ -307,6 +332,7 @@ export async function fetchTaskForceRoster(
                 numeralUrl: r.numeralUrl || r.numeral_url ? normalizePortalCdnUrl(r.numeralUrl || r.numeral_url, '') : null,
               }))
             : [],
+          ribbonRackBadges: normalizeRibbonRackBadges(u.ribbonRackBadges ?? u.ribbon_rack_badges),
           ribbonRackUrl: u.ribbonRackUrl || u.ribbon_rack_url ? normalizePortalCdnUrl(String(u.ribbonRackUrl || u.ribbon_rack_url), '') : null,
           xp: Number(u.xp || 0),
           enlistedAt: u.enlistedAt ? String(u.enlistedAt) : null,
@@ -361,6 +387,30 @@ export async function fetchQualificationsCatalog(
           q.inTrainingDiscordRole || q.in_training_discord_role
             ? String(q.inTrainingDiscordRole || q.in_training_discord_role)
             : null,
+        badgeUrl:
+          q.badgeUrl || q.badge_url
+            ? normalizePortalCdnUrl(String(q.badgeUrl || q.badge_url), '')
+            : null,
+        instructorBadgeUrl:
+          q.instructorBadgeUrl || q.instructor_badge_url
+            ? normalizePortalCdnUrl(String(q.instructorBadgeUrl || q.instructor_badge_url), '')
+            : null,
+        xoBadgeUrl:
+          q.xoBadgeUrl || q.xo_badge_url
+            ? normalizePortalCdnUrl(String(q.xoBadgeUrl || q.xo_badge_url), '')
+            : null,
+        coBadgeUrl:
+          q.coBadgeUrl || q.co_badge_url
+            ? normalizePortalCdnUrl(String(q.coBadgeUrl || q.co_badge_url), '')
+            : null,
+        badgeLocation: (q.badgeLocation === 'below' || q.badge_location === 'below' ? 'below' : 'above') as
+          | 'above'
+          | 'below',
+        badgeAlignment: (() => {
+          const val = String(q.badgeAlignment ?? q.badge_alignment ?? 'center');
+          return val === 'left' || val === 'right' ? val : 'center';
+        })() as 'left' | 'center' | 'right',
+        badgePrecedence: Number(q.badgePrecedence ?? q.badge_precedence ?? 0),
         xpValue: Number(q.xpValue || q.xp_value || 0),
         requirements: Array.isArray(q.requirements)
           ? q.requirements.map((r: Record<string, unknown>) => ({
@@ -523,6 +573,7 @@ function normalizeRosterMemberDetail(raw: any): RosterMemberDetail {
               : null,
         }))
       : [],
+    ribbonRackBadges: normalizeRibbonRackBadges(raw.ribbonRackBadges ?? raw.ribbon_rack_badges),
     ribbonRackUrl:
       raw.ribbonRackUrl || raw.ribbon_rack_url
         ? normalizePortalCdnUrl(String(raw.ribbonRackUrl || raw.ribbon_rack_url), '')

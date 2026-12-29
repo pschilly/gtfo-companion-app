@@ -1,5 +1,5 @@
 import React, { useEffect, useRef, useState } from 'react';
-import { ArrowDown, ArrowUp, CircleNotch, GraduationCap, Plus, Trash } from '@phosphor-icons/react';
+import { ArrowDown, ArrowUp, CircleNotch, GraduationCap, Plus, Trash, UploadSimple } from '@phosphor-icons/react';
 import { FloatingModalWindow } from './FloatingModalWindow';
 import { MarkdownEditor } from './MarkdownEditor';
 import { htmlToSimpleMarkdown } from '../utils/markdown';
@@ -37,6 +37,25 @@ export const QualificationCrudModal: React.FC<QualificationCrudModalProps> = ({
   const [awardsCampaignAirframe, setAwardsCampaignAirframe] = useState(false);
   const [awardedRole, setAwardedRole] = useState<'pilot' | 'crew' | 'both'>('pilot');
   const [inTrainingDiscordRole, setInTrainingDiscordRole] = useState('');
+  const [badgePreviewUrl, setBadgePreviewUrl] = useState<string | null>(null);
+  const [badgeDataUrl, setBadgeDataUrl] = useState<string | null>(null);
+  const [removeBadge, setRemoveBadge] = useState(false);
+  const [instructorBadgePreviewUrl, setInstructorBadgePreviewUrl] = useState<string | null>(null);
+  const [instructorBadgeDataUrl, setInstructorBadgeDataUrl] = useState<string | null>(null);
+  const [removeInstructorBadge, setRemoveInstructorBadge] = useState(false);
+  const [xoBadgePreviewUrl, setXoBadgePreviewUrl] = useState<string | null>(null);
+  const [xoBadgeDataUrl, setXoBadgeDataUrl] = useState<string | null>(null);
+  const [removeXoBadge, setRemoveXoBadge] = useState(false);
+  const [coBadgePreviewUrl, setCoBadgePreviewUrl] = useState<string | null>(null);
+  const [coBadgeDataUrl, setCoBadgeDataUrl] = useState<string | null>(null);
+  const [removeCoBadge, setRemoveCoBadge] = useState(false);
+  const [badgeLocation, setBadgeLocation] = useState<'above' | 'below'>('above');
+  const [badgeAlignment, setBadgeAlignment] = useState<'left' | 'center' | 'right'>('center');
+  const [badgePrecedence, setBadgePrecedence] = useState('0');
+  const badgeInputRef = useRef<HTMLInputElement | null>(null);
+  const instructorBadgeInputRef = useRef<HTMLInputElement | null>(null);
+  const xoBadgeInputRef = useRef<HTMLInputElement | null>(null);
+  const coBadgeInputRef = useRef<HTMLInputElement | null>(null);
   const [localValidationError, setLocalValidationError] = useState<string | null>(null);
   const [description, setDescription] = useState('');
   const [requirements, setRequirements] = useState<Array<{ skill: string; benchmarks: string }>>([
@@ -86,6 +105,25 @@ export const QualificationCrudModal: React.FC<QualificationCrudModalProps> = ({
       setInTrainingDiscordRole(
         editingCourse.inTrainingDiscordRole || editingCourse.in_training_discord_role || ''
       );
+      setBadgePreviewUrl(editingCourse.badgeUrl || null);
+      setBadgeDataUrl(null);
+      setRemoveBadge(false);
+      setInstructorBadgePreviewUrl(editingCourse.instructorBadgeUrl || null);
+      setInstructorBadgeDataUrl(null);
+      setRemoveInstructorBadge(false);
+      setXoBadgePreviewUrl(editingCourse.xoBadgeUrl || null);
+      setXoBadgeDataUrl(null);
+      setRemoveXoBadge(false);
+      setCoBadgePreviewUrl(editingCourse.coBadgeUrl || null);
+      setCoBadgeDataUrl(null);
+      setRemoveCoBadge(false);
+      setBadgeLocation(editingCourse.badgeLocation === 'below' ? 'below' : 'above');
+      setBadgeAlignment(
+        editingCourse.badgeAlignment === 'left' || editingCourse.badgeAlignment === 'right'
+          ? editingCourse.badgeAlignment
+          : 'center'
+      );
+      setBadgePrecedence(String(editingCourse.badgePrecedence ?? 0));
       setLocalValidationError(null);
       setDescription(htmlToSimpleMarkdown(editingCourse.description));
       setRequirements(
@@ -116,6 +154,21 @@ export const QualificationCrudModal: React.FC<QualificationCrudModalProps> = ({
       setAwardsCampaignAirframe(false);
       setAwardedRole('pilot');
       setInTrainingDiscordRole('');
+      setBadgePreviewUrl(null);
+      setBadgeDataUrl(null);
+      setRemoveBadge(false);
+      setInstructorBadgePreviewUrl(null);
+      setInstructorBadgeDataUrl(null);
+      setRemoveInstructorBadge(false);
+      setXoBadgePreviewUrl(null);
+      setXoBadgeDataUrl(null);
+      setRemoveXoBadge(false);
+      setCoBadgePreviewUrl(null);
+      setCoBadgeDataUrl(null);
+      setRemoveCoBadge(false);
+      setBadgeLocation('above');
+      setBadgeAlignment('center');
+      setBadgePrecedence('0');
       setLocalValidationError(null);
       setDescription('');
       setRequirements([{ skill: '', benchmarks: '' }]);
@@ -140,6 +193,50 @@ export const QualificationCrudModal: React.FC<QualificationCrudModalProps> = ({
     setAirframeIds((prev) =>
       prev.includes(id) ? prev.filter((item) => item !== id) : [...prev, id]
     );
+  };
+
+  const handleBadgePick = (
+    file: File | undefined,
+    slot: 'standard' | 'instructor' | 'xo' | 'co'
+  ) => {
+    if (!file) return;
+    setLocalValidationError(null);
+    if (file.size > 8 * 1024 * 1024) {
+      setLocalValidationError('Badge artwork must be 8 MB or smaller.');
+      return;
+    }
+    const allowed = ['image/png', 'image/jpeg', 'image/jpg', 'image/webp'];
+    if (file.type && !allowed.includes(file.type.toLowerCase())) {
+      setLocalValidationError('Badge artwork must be a PNG, JPG, or WEBP image.');
+      return;
+    }
+    const reader = new FileReader();
+    reader.onload = () => {
+      const result = typeof reader.result === 'string' ? reader.result : null;
+      if (result) {
+        if (slot === 'instructor') {
+          setInstructorBadgeDataUrl(result);
+          setInstructorBadgePreviewUrl(result);
+          setRemoveInstructorBadge(false);
+        } else if (slot === 'xo') {
+          setXoBadgeDataUrl(result);
+          setXoBadgePreviewUrl(result);
+          setRemoveXoBadge(false);
+        } else if (slot === 'co') {
+          setCoBadgeDataUrl(result);
+          setCoBadgePreviewUrl(result);
+          setRemoveCoBadge(false);
+        } else {
+          setBadgeDataUrl(result);
+          setBadgePreviewUrl(result);
+          setRemoveBadge(false);
+        }
+      }
+    };
+    reader.onerror = () => {
+      setLocalValidationError('Unable to read selected badge image.');
+    };
+    reader.readAsDataURL(file);
   };
 
   const handleSubmit = async (e: React.FormEvent) => {
@@ -176,6 +273,19 @@ export const QualificationCrudModal: React.FC<QualificationCrudModalProps> = ({
       awards_campaign_airframe: trackKind === 'airframe' && awardsCampaignAirframe,
       awarded_role: trackKind === 'airframe' && awardsCampaignAirframe ? awardedRole : null,
       in_training_discord_role: trimmedRole || null,
+      badge_location: badgeLocation,
+      badge_alignment: badgeAlignment,
+      badge_precedence: Math.max(0, Math.floor(Number(badgePrecedence) || 0)),
+      ...(badgeDataUrl ? { badge_data_url: badgeDataUrl } : {}),
+      ...(editingCourse && removeBadge && !badgeDataUrl ? { remove_badge: true } : {}),
+      ...(instructorBadgeDataUrl ? { instructor_badge_data_url: instructorBadgeDataUrl } : {}),
+      ...(editingCourse && removeInstructorBadge && !instructorBadgeDataUrl
+        ? { remove_instructor_badge: true }
+        : {}),
+      ...(xoBadgeDataUrl ? { xo_badge_data_url: xoBadgeDataUrl } : {}),
+      ...(editingCourse && removeXoBadge && !xoBadgeDataUrl ? { remove_xo_badge: true } : {}),
+      ...(coBadgeDataUrl ? { co_badge_data_url: coBadgeDataUrl } : {}),
+      ...(editingCourse && removeCoBadge && !coBadgeDataUrl ? { remove_co_badge: true } : {}),
       requirements: cleanedReqs,
       evaluation_template: evaluationTemplate
         .map((m, idx) => ({
@@ -351,6 +461,168 @@ export const QualificationCrudModal: React.FC<QualificationCrudModalProps> = ({
                   Mention token: &lt;@&amp;{inTrainingDiscordRole.trim()}&gt;
                 </span>
               )}
+            </p>
+          </div>
+
+          {/* Ribbon Rack Badge */}
+          <div className="p-3.5 rounded-2xl bg-stone-950/80 border border-stone-800 space-y-3">
+            <div>
+              <h3 className="text-[11px] font-semibold uppercase tracking-wider text-amber-300">
+                Ribbon Rack Badges (Optional)
+              </h3>
+              <p className="text-[11px] text-stone-400">
+                Flight wings or support insignia displayed with the member&apos;s ribbon rack. Priority: CO &rarr; XO &rarr; Instructor &rarr; Standard.
+              </p>
+            </div>
+
+            <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3">
+              {[
+                {
+                  slot: 'standard' as const,
+                  label: 'Standard Badge',
+                  previewUrl: badgePreviewUrl,
+                  inputRef: badgeInputRef,
+                  onClear: () => {
+                    setBadgePreviewUrl(null);
+                    setBadgeDataUrl(null);
+                    setRemoveBadge(true);
+                  },
+                },
+                {
+                  slot: 'instructor' as const,
+                  label: 'Instructor Badge',
+                  previewUrl: instructorBadgePreviewUrl,
+                  inputRef: instructorBadgeInputRef,
+                  onClear: () => {
+                    setInstructorBadgePreviewUrl(null);
+                    setInstructorBadgeDataUrl(null);
+                    setRemoveInstructorBadge(true);
+                  },
+                },
+                {
+                  slot: 'xo' as const,
+                  label: 'XO Badge',
+                  previewUrl: xoBadgePreviewUrl,
+                  inputRef: xoBadgeInputRef,
+                  onClear: () => {
+                    setXoBadgePreviewUrl(null);
+                    setXoBadgeDataUrl(null);
+                    setRemoveXoBadge(true);
+                  },
+                },
+                {
+                  slot: 'co' as const,
+                  label: 'CO Badge',
+                  previewUrl: coBadgePreviewUrl,
+                  inputRef: coBadgeInputRef,
+                  onClear: () => {
+                    setCoBadgePreviewUrl(null);
+                    setCoBadgeDataUrl(null);
+                    setRemoveCoBadge(true);
+                  },
+                },
+              ].map((item) => (
+                <div
+                  key={item.slot}
+                  className="p-2.5 rounded-xl bg-stone-900/60 border border-stone-800 space-y-2"
+                >
+                  <div className="flex items-center justify-between gap-1.5">
+                    <span className="text-[11px] font-semibold text-stone-200 truncate">
+                      {item.label}
+                    </span>
+                    <div className="flex items-center gap-1 shrink-0">
+                      <input
+                        ref={item.inputRef}
+                        type="file"
+                        accept=".png,.jpg,.jpeg,.webp,image/png,image/jpeg,image/webp"
+                        onChange={(e) => {
+                          handleBadgePick(e.target.files?.[0], item.slot);
+                          e.target.value = '';
+                        }}
+                        className="hidden"
+                      />
+                      <button
+                        type="button"
+                        onClick={() => item.inputRef.current?.click()}
+                        className="px-2 py-0.5 rounded-md bg-stone-900 hover:bg-stone-800 border border-stone-700 text-[10px] font-semibold text-amber-300 inline-flex items-center gap-1 cursor-pointer"
+                      >
+                        <UploadSimple className="w-3 h-3" />
+                        <span>{item.previewUrl ? 'Replace' : 'Upload'}</span>
+                      </button>
+                      {item.previewUrl && (
+                        <button
+                          type="button"
+                          onClick={item.onClear}
+                          className="p-1 rounded-md bg-red-500/15 hover:bg-red-500/25 border border-red-500/35 text-red-300 cursor-pointer"
+                          title={`Remove ${item.label}`}
+                        >
+                          <Trash className="w-3 h-3" />
+                        </button>
+                      )}
+                    </div>
+                  </div>
+                  <div className="h-14 rounded-lg bg-stone-950/80 border border-stone-800/80 flex items-center justify-center p-1.5 overflow-hidden">
+                    {item.previewUrl ? (
+                      <img
+                        src={item.previewUrl}
+                        alt={`${item.label} preview`}
+                        className="max-h-full max-w-full object-contain filter drop-shadow"
+                      />
+                    ) : (
+                      <span className="text-[10px] text-stone-500">Not set</span>
+                    )}
+                  </div>
+                </div>
+              ))}
+            </div>
+
+            <div className="grid grid-cols-1 sm:grid-cols-3 gap-3 items-end">
+              <div>
+                <label className="block text-[11px] font-semibold uppercase tracking-wider text-stone-400 mb-1">
+                  Location
+                </label>
+                <select
+                  value={badgeLocation}
+                  onChange={(e) => setBadgeLocation(e.target.value as 'above' | 'below')}
+                  className="w-full h-9 px-3 rounded-xl bg-stone-950 border border-stone-800 text-xs text-stone-100 focus:outline-none focus:border-amber-500/50"
+                >
+                  <option value="above">Above Ribbon Stack</option>
+                  <option value="below">Below Ribbon Stack</option>
+                </select>
+              </div>
+
+              <div>
+                <label className="block text-[11px] font-semibold uppercase tracking-wider text-stone-400 mb-1">
+                  Alignment
+                </label>
+                <select
+                  value={badgeAlignment}
+                  onChange={(e) =>
+                    setBadgeAlignment(e.target.value as 'left' | 'center' | 'right')
+                  }
+                  className="w-full h-9 px-3 rounded-xl bg-stone-950 border border-stone-800 text-xs text-stone-100 focus:outline-none focus:border-amber-500/50"
+                >
+                  <option value="left">Left</option>
+                  <option value="center">Center</option>
+                  <option value="right">Right</option>
+                </select>
+              </div>
+
+              <div>
+                <label className="block text-[11px] font-semibold uppercase tracking-wider text-stone-400 mb-1">
+                  Precedence
+                </label>
+                <input
+                  type="number"
+                  min={0}
+                  value={badgePrecedence}
+                  onChange={(e) => setBadgePrecedence(e.target.value)}
+                  className="w-full h-9 px-3 rounded-xl bg-stone-950 border border-stone-800 text-xs text-stone-100 font-mono focus:outline-none focus:border-amber-500/50"
+                />
+              </div>
+            </div>
+            <p className="text-[11px] text-stone-500">
+              Higher precedence overrides lower badges for the same airframe or support specialty (e.g. FL = 20 overrides WM = 10). Only the member&apos;s primary airframe flight badge is displayed alongside support badges.
             </p>
           </div>
 

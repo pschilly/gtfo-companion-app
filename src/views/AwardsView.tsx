@@ -11,7 +11,7 @@ import {
 import { MarkdownViewer } from '../components/MarkdownViewer';
 import { PageHeader } from '../components/PageHeader';
 import { PaginationBar } from '../components/PaginationBar';
-import { RibbonRack } from '../components/RibbonRack';
+import { RIBBON_RACK_FELT_STYLE, RibbonRack } from '../components/RibbonRack';
 import { STATIC_CONFIG } from '../config/constants';
 import { useApp } from '../context/AppContext';
 import { MemberAward, TaskForceRibbon } from '../types';
@@ -124,7 +124,7 @@ export const AwardsView: React.FC = () => {
       />
 
       {/* Authorized Military Ribbon Rack Showcase */}
-      {awards.length > 0 && (
+      {(awards.length > 0 || (memberProfile.ribbonRackBadges?.length ?? 0) > 0) && (
         <div className="p-6 rounded-2xl bg-stone-900/90 border border-stone-800 shadow-xl space-y-4">
           <div className="flex items-center justify-between pb-3 border-b border-stone-800/80">
             <div className="flex items-center gap-2 text-xs font-display font-semibold uppercase tracking-wider text-amber-400">
@@ -136,8 +136,15 @@ export const AwardsView: React.FC = () => {
             </span>
           </div>
 
-          <div className="flex items-center justify-center p-5 rounded-xl bg-stone-950/80 border border-stone-800/80">
-            <RibbonRack ribbons={ribbonRackItems} size="2xl" />
+          <div
+            className="flex items-center justify-center p-5 rounded-xl bg-stone-900 border border-stone-800/90 shadow-[inset_0_2px_16px_rgba(0,0,0,0.65)]"
+            style={RIBBON_RACK_FELT_STYLE}
+          >
+            <RibbonRack
+              ribbons={ribbonRackItems}
+              badges={memberProfile.ribbonRackBadges}
+              size="2xl"
+            />
           </div>
         </div>
       )}

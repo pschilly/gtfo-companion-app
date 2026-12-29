@@ -25,7 +25,7 @@ import {
 } from '@phosphor-icons/react';
 import { AvatarImage } from '../components/AvatarImage';
 import { PageHeader } from '../components/PageHeader';
-import { RibbonRack } from '../components/RibbonRack';
+import { RIBBON_RACK_FELT_STYLE, RibbonRack } from '../components/RibbonRack';
 import { STATIC_CONFIG } from '../config/constants';
 import { useApp } from '../context/AppContext';
 import { fetchRosterApplicants } from '../services/taskforceService';
@@ -148,9 +148,17 @@ const CouncilLeaderCard: React.FC<CouncilLeaderCardProps> = ({
         </span>
       </div>
 
-      {member.ribbons && member.ribbons.length > 0 && (
-        <div className="mt-auto pt-2 border-t border-stone-800/50">
-          <RibbonRack ribbons={member.ribbons} rackUrl={member.ribbonRackUrl} size="sm" />
+      {((member.ribbons?.length || 0) > 0 || (member.ribbonRackBadges?.length || 0) > 0) && (
+        <div
+          className="mt-auto p-3 rounded-xl bg-stone-900 border border-stone-800/90 shadow-[inset_0_2px_16px_rgba(0,0,0,0.65)]"
+          style={RIBBON_RACK_FELT_STYLE}
+        >
+          <RibbonRack
+            ribbons={member.ribbons || []}
+            badges={member.ribbonRackBadges}
+            rackUrl={member.ribbonRackUrl}
+            size="md"
+          />
         </div>
       )}
     </button>
@@ -665,22 +673,28 @@ const RosterMemberCard: React.FC<RosterMemberCardProps> = ({
         )}
 
         {/* Ribbon Rack (if applicable) */}
-        {member.ribbons && member.ribbons.length > 0 && (
+        {((member.ribbons?.length || 0) > 0 || (member.ribbonRackBadges?.length || 0) > 0) && (
           <div className="pt-2 border-t border-stone-800/60 space-y-1.5">
             <div className="flex items-center justify-between">
               <span className="text-[11px] uppercase text-stone-400 font-semibold tracking-wider flex items-center gap-1">
                 <Medal className="w-3.5 h-3.5 text-amber-400" />
                 <span>Ribbon Rack</span>
               </span>
-              <span className="px-1.5 py-0.2 rounded bg-stone-950 border border-stone-800 text-[11px] tabular-nums text-amber-300 font-semibold">
-                {member.ribbons.length} {member.ribbons.length === 1 ? 'Award' : 'Awards'}
-              </span>
+              {(member.ribbons?.length || 0) > 0 && (
+                <span className="px-1.5 py-0.2 rounded bg-stone-950 border border-stone-800 text-[11px] tabular-nums text-amber-300 font-semibold">
+                  {member.ribbons!.length} {member.ribbons!.length === 1 ? 'Award' : 'Awards'}
+                </span>
+              )}
             </div>
-            <div className="p-2 rounded-xl bg-stone-950/90 border border-stone-800/90 shadow-inner flex items-center justify-center overflow-hidden">
+            <div
+              className="p-3 rounded-xl bg-stone-900 border border-stone-800/90 shadow-[inset_0_2px_16px_rgba(0,0,0,0.65)] flex items-center justify-center overflow-hidden"
+              style={RIBBON_RACK_FELT_STYLE}
+            >
               <RibbonRack
-                ribbons={member.ribbons}
+                ribbons={member.ribbons || []}
+                badges={member.ribbonRackBadges}
                 rackUrl={member.ribbonRackUrl}
-                size="sm"
+                size="md"
               />
             </div>
           </div>

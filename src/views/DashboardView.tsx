@@ -1,4 +1,4 @@
-import React, { useCallback, useEffect, useState } from 'react';
+import React, { useCallback, useEffect, useMemo, useState } from 'react';
 import {
   AirplaneInFlight,
   AirplaneTilt,
@@ -22,11 +22,12 @@ import {
 import { AvatarImage } from '../components/AvatarImage';
 import { PageHeader } from '../components/PageHeader';
 import { PersonalFlightRecordSection } from '../components/PersonalFlightRecordSection';
+import { RIBBON_RACK_FELT_STYLE, RibbonRack } from '../components/RibbonRack';
 import { STATIC_CONFIG } from '../config/constants';
 import { useApp } from '../context/AppContext';
 import { computeGradeTierPercentage, GTFO_GRADE_META } from '../data/portalData';
 import { fetchStatisticsOverview } from '../services/statisticsService';
-import { MemberGradeLevel, StatisticsOverviewResponse } from '../types';
+import { MemberGradeLevel, StatisticsOverviewResponse, TaskForceRibbon } from '../types';
 import { partitionMemberCertificates } from '../utils/qualifications';
 import { BravoZuluSection } from './roster/BravoZuluSection';
 
@@ -103,6 +104,20 @@ export const DashboardView: React.FC = () => {
     memberProfile.certificates
   );
   const awards = memberProfile.awards || [];
+  const ribbonRackBadges = memberProfile.ribbonRackBadges || [];
+  const ribbonRackItems = useMemo<TaskForceRibbon[]>(
+    () =>
+      awards.map((aw) => ({
+        id: aw.id,
+        name: aw.name,
+        description: aw.description || null,
+        ribbonUrl: aw.ribbonUrl || '',
+        medalUrl: aw.medalUrl || null,
+        issueCount: aw.issueCount || 1,
+        numeralUrl: aw.numeralUrl || null,
+      })),
+    [awards]
+  );
   const totalCertXp = certificates.reduce((sum, c) => sum + (c.xpValue || 0), 0);
   const totalAwardXp = awards.reduce((sum, a) => sum + (a.xpValue || 0), 0);
   const installedCount = Object.keys(installedAssets).length;
@@ -481,6 +496,37 @@ export const DashboardView: React.FC = () => {
           </div>
         </div>
       </div>
+
+      {/* OFFICIAL MILITARY RIBBON RACK */}
+      {(ribbonRackItems.length > 0 || ribbonRackBadges.length > 0) && (
+        <div className="p-6 rounded-2xl bg-stone-900/90 border border-stone-800 shadow-xl space-y-4">
+          <div className="flex flex-wrap items-center justify-between gap-2 pb-3 border-b border-stone-800/80">
+            <div className="flex items-center gap-2 text-xs font-display font-semibold uppercase tracking-wider text-amber-400">
+              <Medal className="w-4 h-4" />
+              <span>Official Military Ribbon Rack</span>
+            </div>
+            <button
+              type="button"
+              onClick={() => setActiveTab('awards')}
+              className="text-xs font-semibold text-amber-400 hover:text-amber-300 flex items-center gap-1 transition-colors cursor-pointer"
+            >
+              <span>All Awards ({awards.length})</span>
+              <ArrowRight className="w-3.5 h-3.5" />
+            </button>
+          </div>
+
+          <div
+            className="p-5 rounded-xl bg-stone-900 border border-stone-800/90 shadow-[inset_0_2px_16px_rgba(0,0,0,0.65)] flex items-center justify-center"
+            style={RIBBON_RACK_FELT_STYLE}
+          >
+            <RibbonRack
+              ribbons={ribbonRackItems}
+              badges={ribbonRackBadges}
+              size="xl"
+            />
+          </div>
+        </div>
+      )}
 
       {/* PERSONAL FLIGHT RECORD (DCSServerBot Telemetry) */}
       <PersonalFlightRecordSection

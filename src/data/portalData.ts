@@ -807,6 +807,32 @@ export function normalizeMemberPortalProfile(
         : Array.isArray(raw.awards)
         ? raw.awards.length
         : 0,
+    ribbonRackBadges: Array.isArray(raw.ribbonRackBadges ?? raw.ribbon_rack_badges)
+      ? ((raw.ribbonRackBadges ?? raw.ribbon_rack_badges) as any[])
+          .map((b: any) => ({
+            id: Number(b.id || 0),
+            code: String(b.code || ''),
+            name: String(b.name || ''),
+            badgeUrl: normalizePortalCdnUrl(b.badgeUrl || b.badge_url, ''),
+            variant: (b.variant === 'co' || b.variant === 'xo' || b.variant === 'instructor'
+              ? b.variant
+              : 'standard') as 'standard' | 'instructor' | 'xo' | 'co',
+            location: (b.location === 'below' ? 'below' : 'above') as 'above' | 'below',
+            alignment: (b.alignment === 'left' || b.alignment === 'right' ? b.alignment : 'center') as
+              | 'left'
+              | 'center'
+              | 'right',
+            precedence: Number(b.precedence ?? 0),
+            kind: (b.kind === 'support' ? 'support' : 'flight') as 'flight' | 'support',
+            supportSpecialty: b.supportSpecialty || b.support_specialty || null,
+            airframe: b.airframe ? String(b.airframe) : null,
+          }))
+          .filter((b) => Boolean(b.badgeUrl))
+      : [],
+    ribbonRackUrl:
+      raw.ribbonRackUrl || raw.ribbon_rack_url
+        ? normalizePortalCdnUrl(String(raw.ribbonRackUrl || raw.ribbon_rack_url), '')
+        : null,
     serviceRecords: Array.isArray(raw.serviceRecords ?? raw.service_records)
       ? ((raw.serviceRecords ?? raw.service_records) as any[]).map((sr: any, idx: number) => ({
           id: Number(sr.id || idx + 1),
@@ -905,6 +931,8 @@ export function buildFallbackMemberProfile(
     certificates: [],
     awards: [],
     awardsCount: 0,
+    ribbonRackBadges: [],
+    ribbonRackUrl: null,
     serviceRecords: [],
     serviceRecordStats: {
       totalRsvps: 0,
