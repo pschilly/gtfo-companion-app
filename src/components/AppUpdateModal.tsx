@@ -35,6 +35,9 @@ export const AppUpdateModal: React.FC<AppUpdateModalProps> = ({ blocking = false
     openSettingsSubTab,
     addLog,
     currentAppVersion,
+    releaseChannel,
+    setReleaseChannel,
+    commitChannelSwitchForInstall,
   } = useApp();
 
   const [isDownloading, setIsDownloading] = useState(false);
@@ -52,6 +55,10 @@ export const AppUpdateModal: React.FC<AppUpdateModalProps> = ({ blocking = false
   }
 
   const isReadyUpdate = Boolean(appUpdate?.available && appUpdate.rawUpdate);
+  const isBetaFallbackToLive = Boolean(appUpdate?.switchedFromChannel === 'beta');
+  const shouldSwitchToLiveOnInstall = Boolean(
+    isBetaFallbackToLive || (appUpdate?.channel === 'live' && releaseChannel === 'beta')
+  );
   const targetVersionLabel = appUpdate?.version || appUpdate?.minRequiredVersion || 'Latest';
   const defaultReleaseUrl = 'https://github.com/pschilly/gtfo-companion-app/releases/latest';
   const manualReleaseUrl = (() => {
@@ -96,6 +103,9 @@ export const AppUpdateModal: React.FC<AppUpdateModalProps> = ({ blocking = false
     setDownloadPercent(0);
 
     try {
+      if (shouldSwitchToLiveOnInstall) {
+        await commitChannelSwitchForInstall('live');
+      }
       addLog('info', 'SYSTEM', `Starting download for Companion App v${appUpdate.version}...`);
       await downloadAndInstallUpdate(appUpdate.rawUpdate, (percent, downloaded, total) => {
         setDownloadPercent(percent);
@@ -199,6 +209,37 @@ export const AppUpdateModal: React.FC<AppUpdateModalProps> = ({ blocking = false
                   'A mandatory GTFO Companion App update is required before continuing. Please install the update below to proceed.'}
               </p>
             </div>
+
+            {isBetaFallbackToLive && isReadyUpdate && (
+              <div className="p-3.5 rounded-xl bg-fuchsia-950/30 border border-fuchsia-500/35 space-y-1">
+                <div className="text-[11px] font-display font-bold uppercase tracking-wider text-fuchsia-300">
+                  Switching from Beta to Live
+                </div>
+                <p className="text-xs text-stone-200 leading-relaxed">
+                  The Beta channel does not currently have a build meeting{' '}
+                  <span className="font-mono text-fuchsia-200">
+                    v{appUpdate?.minRequiredVersion || targetVersionLabel}
+                  </span>
+                  . Installing <span className="font-mono text-fuchsia-200">v{targetVersionLabel}</span>{' '}
+                  will switch your client to the <strong>Live</strong> channel so you can update.
+                </p>
+              </div>
+            )}
+
+            {!isReadyUpdate && releaseChannel === 'beta' && (
+              <div className="p-3.5 rounded-xl bg-fuchsia-950/30 border border-fuchsia-500/35 space-y-1">
+                <div className="text-[11px] font-display font-bold uppercase tracking-wider text-fuchsia-300">
+                  Beta Channel Behind Required Version
+                </div>
+                <p className="text-xs text-stone-200 leading-relaxed">
+                  No eligible Beta build was found meeting{' '}
+                  <span className="font-mono text-fuchsia-200">
+                    v{appUpdate?.minRequiredVersion || targetVersionLabel}
+                  </span>
+                  . Switch to the <strong>Live</strong> channel to check for a compatible update.
+                </p>
+              </div>
+            )}
 
             {/* Release Notes */}
             {appUpdate?.body && (
@@ -315,24 +356,41 @@ export const AppUpdateModal: React.FC<AppUpdateModalProps> = ({ blocking = false
                     ) : (
                       <>
                         <DownloadSimple className="w-3.5 h-3.5" />
-                        <span>Install &amp; Update Now</span>
+                        <span>
+                          {shouldSwitchToLiveOnInstall
+                            ? 'Switch to Live & Update'
+                            : 'Install & Update Now'}
+                        </span>
                       </>
                     )}
                   </button>
                 ) : (
-                  <button
-                    type="button"
-                    onClick={() => {
-                      void checkForAppUpdateAction();
-                    }}
-                    disabled={isCheckingAppUpdate}
-                    className="px-5 py-2.5 rounded-xl bg-amber-500 hover:bg-amber-400 disabled:bg-stone-800 text-stone-950 font-bold text-xs flex items-center gap-2 transition-all shadow-lg shadow-amber-500/20 cursor-pointer"
-                  >
-                    <ArrowsClockwise
-                      className={`w-3.5 h-3.5 ${isCheckingAppUpdate ? 'animate-spin' : ''}`}
-                    />
-                    <span>{isCheckingAppUpdate ? 'Checking...' : 'Retry Update Check'}</span>
-                  </button>
+                  <div className="flex flex-wrap items-center justify-end gap-2">
+                    {releaseChannel === 'beta' && (
+                      <button
+                        type="button"
+                        onClick={() => setReleaseChannel('live')}
+                        disabled={isCheckingAppUpdate}
+                        className="px-4 py-2.5 rounded-xl bg-fuchsia-500 hover:bg-fuchsia-400 disabled:bg-stone-800 disabled:text-stone-400 text-stone-950 font-bold text-xs flex items-center gap-2 transition-all shadow-lg shadow-fuchsia-500/20 cursor-pointer"
+                      >
+                        <ArrowCircleUp className="w-3.5 h-3.5" />
+                        <span>Switch to Live Channel</span>
+                      </button>
+                    )}
+                    <button
+                      type="button"
+                      onClick={() => {
+                        void checkForAppUpdateAction({ force: true });
+                      }}
+                      disabled={isCheckingAppUpdate}
+                      className="px-5 py-2.5 rounded-xl bg-amber-500 hover:bg-amber-400 disabled:bg-stone-800 text-stone-950 font-bold text-xs flex items-center gap-2 transition-all shadow-lg shadow-amber-500/20 cursor-pointer"
+                    >
+                      <ArrowsClockwise
+                        className={`w-3.5 h-3.5 ${isCheckingAppUpdate ? 'animate-spin' : ''}`}
+                      />
+                      <span>{isCheckingAppUpdate ? 'Checking...' : 'Retry Update Check'}</span>
+                    </button>
+                  </div>
                 )}
               </div>
             </div>
@@ -576,7 +634,9 @@ export const AppUpdateModal: React.FC<AppUpdateModalProps> = ({ blocking = false
             </div>
 
             <div className="p-4 rounded-xl bg-stone-950/70 border border-stone-800/80 text-xs text-stone-300 leading-relaxed">
-              {appUpdate?.available && !appUpdate.rawUpdate
+              {appUpdate?.skippedIneligibleVersion
+                ? `The latest Beta build (v${appUpdate.skippedIneligibleVersion}) is older than the minimum required version (v${appUpdate.minRequiredVersion}). Staying on v${appUpdate.currentVersion || currentAppVersion} until a newer Beta build is published.`
+                : appUpdate?.available && !appUpdate.rawUpdate
                 ? `Update v${appUpdate.version} was reported, but no installable desktop package is currently attached for this runtime.`
                 : `You are running the latest version of GTFO Companion App (v${appUpdate?.currentVersion || currentAppVersion}).`}
             </div>
@@ -593,7 +653,7 @@ export const AppUpdateModal: React.FC<AppUpdateModalProps> = ({ blocking = false
               <div className="flex items-center gap-2">
                 <button
                   onClick={() => {
-                    checkForAppUpdateAction().catch(() => {});
+                    checkForAppUpdateAction({ force: true }).catch(() => {});
                   }}
                   className="px-3.5 py-2 rounded-xl bg-stone-800 hover:bg-stone-700 text-stone-200 text-xs font-medium flex items-center gap-1.5 transition-colors"
                 >

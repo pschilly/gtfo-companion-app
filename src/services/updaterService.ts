@@ -10,6 +10,9 @@ import { STATIC_CONFIG } from '../config/constants';
 export interface AppUpdateInfo {
   available: boolean;
   required?: boolean;
+  channel?: ReleaseChannel;
+  switchedFromChannel?: ReleaseChannel | null;
+  skippedIneligibleVersion?: string | null;
   minRequiredVersion?: string | null;
   requiredReason?: string | null;
   manualDownloadUrl?: string | null;
@@ -18,6 +21,68 @@ export interface AppUpdateInfo {
   body?: string;
   date?: string;
   rawUpdate?: Update | null;
+}
+
+interface ManifestUpdatePolicy {
+  minRequiredVersion: string | null;
+  requiredFlag: boolean;
+  requiredReason: string | null;
+  installerUrl: string | null;
+}
+
+export function extractManifestPolicy(update: Update | null): ManifestUpdatePolicy {
+  const rawJson = (update?.rawJson || {}) as Record<string, any>;
+  const manifestMinRaw =
+    typeof rawJson.min_required_version === 'string'
+      ? rawJson.min_required_version.trim().replace(/^v/i, '')
+      : '';
+  const manifestMinRequired = manifestMinRaw || null;
+  const manifestRequiredFlag = rawJson.required === true;
+  const manifestReason =
+    typeof rawJson.required_reason === 'string' && rawJson.required_reason.trim()
+      ? rawJson.required_reason.trim()
+      : null;
+  const manifestInstallerUrl =
+    typeof rawJson.platforms?.['windows-x86_64']?.url === 'string' &&
+    rawJson.platforms['windows-x86_64'].url.trim()
+      ? rawJson.platforms['windows-x86_64'].url.trim()
+      : null;
+
+  return {
+    minRequiredVersion: manifestMinRequired,
+    requiredFlag: manifestRequiredFlag,
+    requiredReason: manifestReason,
+    installerUrl: manifestInstallerUrl,
+  };
+}
+
+export function resolveEffectivePolicy(
+  manifestPolicy: ManifestUpdatePolicy,
+  portalPolicy: PortalVersionPolicy | null
+): { effectiveMinRequiredVersion: string | null; effectiveReason: string | null } {
+  const portalMinRequired = portalPolicy?.min_required_version || null;
+  const portalReason = portalPolicy?.required_reason || null;
+
+  let effectiveMinRequiredVersion: string | null = manifestPolicy.minRequiredVersion;
+  let portalIsStricterOrEqual = false;
+  if (portalMinRequired) {
+    if (!effectiveMinRequiredVersion) {
+      effectiveMinRequiredVersion = portalMinRequired;
+      portalIsStricterOrEqual = true;
+    } else {
+      const cmp = compareSemver(portalMinRequired, effectiveMinRequiredVersion);
+      if (cmp >= 0) {
+        effectiveMinRequiredVersion = portalMinRequired;
+        portalIsStricterOrEqual = true;
+      }
+    }
+  }
+
+  const effectiveReason = portalIsStricterOrEqual
+    ? portalReason || manifestPolicy.requiredReason
+    : manifestPolicy.requiredReason || portalReason;
+
+  return { effectiveMinRequiredVersion, effectiveReason };
 }
 
 export interface PortalVersionPolicy {
@@ -153,11 +218,13 @@ interface ChannelUpdateMetadata {
  */
 async function checkChannelUpdate(
   channel: ReleaseChannel,
-  currentVersion: string
+  currentVersion: string,
+  allowDowngradeOverride?: boolean
 ): Promise<Update | null> {
   const isBetaBuild = /-/.test(currentVersion);
   const allowDowngrade =
-    (channel === 'live' && isBetaBuild) || (channel === 'beta' && !isBetaBuild);
+    allowDowngradeOverride ??
+    ((channel === 'live' && isBetaBuild) || (channel === 'beta' && !isBetaBuild));
   const meta = await invoke<ChannelUpdateMetadata | null>('check_app_update_for_channel', {
     channel,
     allowDowngrade,
@@ -193,11 +260,13 @@ export async function checkForAppUpdate(
     return {
       available: false,
       required: false,
+      channel,
+      switchedFromChannel: null,
       currentVersion: runtimeVersion,
     };
   }
 
-  const [updateResult, portalPolicy] = await Promise.all([
+  const [primaryUpdate, portalPolicy] = await Promise.all([
     checkChannelUpdate(channel, runtimeVersion).catch((err) => {
       console.warn('Tauri update check notice:', err);
       return null;
@@ -205,70 +274,125 @@ export async function checkForAppUpdate(
     fetchPortalVersionPolicy(portalBaseUrl),
   ]);
 
-  const update = updateResult;
-  const currentVersion = update?.currentVersion || runtimeVersion;
-  const rawJson = (update?.rawJson || {}) as Record<string, any>;
-
-  const manifestMinRaw =
-    typeof rawJson.min_required_version === 'string'
-      ? rawJson.min_required_version.trim().replace(/^v/i, '')
-      : '';
-  const manifestMinRequired = manifestMinRaw || null;
-  const manifestRequiredFlag = rawJson.required === true;
-  const manifestReason =
-    typeof rawJson.required_reason === 'string' && rawJson.required_reason.trim()
-      ? rawJson.required_reason.trim()
-      : null;
-  const manifestInstallerUrl =
-    typeof rawJson.platforms?.['windows-x86_64']?.url === 'string' &&
-    rawJson.platforms['windows-x86_64'].url.trim()
-      ? rawJson.platforms['windows-x86_64'].url.trim()
-      : null;
-
-  const portalMinRequired = portalPolicy?.min_required_version || null;
-  const portalReason = portalPolicy?.required_reason || null;
-
-  let effectiveMinRequiredVersion: string | null = manifestMinRequired;
-  let portalIsStricterOrEqual = false;
-  if (portalMinRequired) {
-    if (!effectiveMinRequiredVersion) {
-      effectiveMinRequiredVersion = portalMinRequired;
-      portalIsStricterOrEqual = true;
-    } else {
-      const cmp = compareSemver(portalMinRequired, effectiveMinRequiredVersion);
-      if (cmp >= 0) {
-        effectiveMinRequiredVersion = portalMinRequired;
-        portalIsStricterOrEqual = true;
-      }
-    }
-  }
-
-  const effectiveReason = portalIsStricterOrEqual
-    ? portalReason || manifestReason
-    : manifestReason || portalReason;
+  const currentVersion = primaryUpdate?.currentVersion || runtimeVersion;
+  const primaryManifest = extractManifestPolicy(primaryUpdate);
+  const { effectiveMinRequiredVersion, effectiveReason } = resolveEffectivePolicy(
+    primaryManifest,
+    portalPolicy
+  );
 
   const isBelowMinRequired = Boolean(
     effectiveMinRequiredVersion && compareSemver(currentVersion, effectiveMinRequiredVersion) < 0
   );
+  const primarySatisfiesMin = Boolean(
+    primaryUpdate &&
+      (!effectiveMinRequiredVersion ||
+        compareSemver(primaryUpdate.version, effectiveMinRequiredVersion) >= 0)
+  );
+
+  if (channel === 'beta' && isBelowMinRequired && !primarySatisfiesMin) {
+    if (primaryUpdate) {
+      void primaryUpdate.close().catch(() => {});
+    }
+
+    const liveFallback = await checkChannelUpdate('live', runtimeVersion, true).catch((err) => {
+      console.warn('Tauri live fallback update check notice:', err);
+      return null;
+    });
+
+    if (liveFallback) {
+      const liveManifest = extractManifestPolicy(liveFallback);
+      const livePolicy = resolveEffectivePolicy(liveManifest, portalPolicy);
+
+      let liveMinRequired: string | null = effectiveMinRequiredVersion;
+      if (livePolicy.effectiveMinRequiredVersion) {
+        if (
+          !liveMinRequired ||
+          compareSemver(livePolicy.effectiveMinRequiredVersion, liveMinRequired) > 0
+        ) {
+          liveMinRequired = livePolicy.effectiveMinRequiredVersion;
+        }
+      }
+      const liveReason = livePolicy.effectiveReason || effectiveReason;
+
+      if (!liveMinRequired || compareSemver(liveFallback.version, liveMinRequired) >= 0) {
+        return {
+          available: true,
+          required: true,
+          channel: 'live',
+          switchedFromChannel: 'beta',
+          minRequiredVersion: liveMinRequired,
+          requiredReason: liveReason,
+          manualDownloadUrl:
+            liveManifest.installerUrl || portalPolicy?.release_url || DEFAULT_RELEASE_URL,
+          version: liveFallback.version,
+          currentVersion: liveFallback.currentVersion || currentVersion,
+          body: liveFallback.body || undefined,
+          date: liveFallback.date || undefined,
+          rawUpdate: liveFallback,
+        };
+      }
+
+      void liveFallback.close().catch(() => {});
+    }
+
+    return {
+      available: true,
+      required: true,
+      channel: 'beta',
+      switchedFromChannel: null,
+      minRequiredVersion: effectiveMinRequiredVersion,
+      requiredReason: effectiveReason,
+      manualDownloadUrl: portalPolicy?.release_url || DEFAULT_RELEASE_URL,
+      version: effectiveMinRequiredVersion || undefined,
+      currentVersion,
+      rawUpdate: null,
+    };
+  }
+
+  if (
+    channel === 'beta' &&
+    primaryUpdate &&
+    effectiveMinRequiredVersion &&
+    compareSemver(primaryUpdate.version, effectiveMinRequiredVersion) < 0
+  ) {
+    const skippedVersion = primaryUpdate.version;
+    void primaryUpdate.close().catch(() => {});
+    return {
+      available: false,
+      required: false,
+      channel: 'beta',
+      switchedFromChannel: null,
+      skippedIneligibleVersion: skippedVersion,
+      minRequiredVersion: effectiveMinRequiredVersion,
+      manualDownloadUrl: portalPolicy?.release_url || DEFAULT_RELEASE_URL,
+      currentVersion,
+    };
+  }
+
   const isUpdateMarkedRequired = Boolean(
-    update && manifestRequiredFlag && compareSemver(currentVersion, update.version) < 0
+    primaryUpdate &&
+      primaryManifest.requiredFlag &&
+      compareSemver(currentVersion, primaryUpdate.version) < 0
   );
   const isRequired = isBelowMinRequired || isUpdateMarkedRequired;
   const manualDownloadUrl =
-    manifestInstallerUrl || portalPolicy?.release_url || DEFAULT_RELEASE_URL;
+    primaryManifest.installerUrl || portalPolicy?.release_url || DEFAULT_RELEASE_URL;
 
-  if (update) {
+  if (primaryUpdate) {
     return {
       available: true,
       required: isRequired,
+      channel,
+      switchedFromChannel: null,
       minRequiredVersion: effectiveMinRequiredVersion,
       requiredReason: effectiveReason,
       manualDownloadUrl,
-      version: update.version,
+      version: primaryUpdate.version,
       currentVersion,
-      body: update.body || undefined,
-      date: update.date || undefined,
-      rawUpdate: update,
+      body: primaryUpdate.body || undefined,
+      date: primaryUpdate.date || undefined,
+      rawUpdate: primaryUpdate,
     };
   }
 
@@ -276,6 +400,8 @@ export async function checkForAppUpdate(
     return {
       available: true,
       required: true,
+      channel,
+      switchedFromChannel: null,
       minRequiredVersion: effectiveMinRequiredVersion,
       requiredReason: effectiveReason,
       manualDownloadUrl,
@@ -288,6 +414,8 @@ export async function checkForAppUpdate(
   return {
     available: false,
     required: false,
+    channel,
+    switchedFromChannel: null,
     minRequiredVersion: effectiveMinRequiredVersion,
     manualDownloadUrl,
     currentVersion,

@@ -452,9 +452,13 @@ export const SettingsView: React.FC = () => {
   const handleManualCheck = async () => {
     setManualCheckFeedback(null);
     try {
-      const info = await checkForAppUpdateAction();
+      const info = await checkForAppUpdateAction({ force: true });
       if (info.available) {
         setManualCheckFeedback(`Update found: v${info.version}`);
+      } else if (info.skippedIneligibleVersion) {
+        setManualCheckFeedback(
+          `Latest Beta build (v${info.skippedIneligibleVersion}) is below the minimum required version (v${info.minRequiredVersion}). Staying on v${info.currentVersion || currentAppVersion} until a newer Beta build is published.`
+        );
       } else {
         setManualCheckFeedback(`You are on the latest version (v${info.currentVersion || currentAppVersion}).`);
       }
@@ -2021,6 +2025,13 @@ export const SettingsView: React.FC = () => {
                     ))}
                   </div>
                 </div>
+                {releaseChannel === 'beta' && appUpdate?.skippedIneligibleVersion && (
+                  <p className="text-xs text-fuchsia-200/90 bg-fuchsia-500/10 border border-fuchsia-500/30 rounded-lg px-3 py-2">
+                    The current Beta build (v{appUpdate.skippedIneligibleVersion}) is older than the
+                    minimum required version (v{appUpdate.minRequiredVersion}). Staying on v
+                    {currentAppVersion} until a newer Beta build is published.
+                  </p>
+                )}
               </div>
             )}
 

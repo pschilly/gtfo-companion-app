@@ -285,6 +285,7 @@ interface AppContextValue {
   /** True when the signed-in Discord account holds the Beta Tester role (or in dev builds). */
   hasBetaAccess: boolean;
   setReleaseChannel: (channel: ReleaseChannel) => void;
+  commitChannelSwitchForInstall: (channel: ReleaseChannel) => Promise<void>;
   selectedFlightPlanId: string | number | null;
   setSelectedFlightPlanId: (id: string | number | null) => void;
   selectedCalendarEventUid: string | null;
@@ -330,7 +331,7 @@ interface AppContextValue {
   devUpdatePreview: AppUpdateInfo | null;
   setDevUpdatePreview: (preview: AppUpdateInfo | null) => void;
   isCheckingAppUpdate: boolean;
-  checkForAppUpdateAction: () => Promise<AppUpdateInfo>;
+  checkForAppUpdateAction: (options?: { force?: boolean }) => Promise<AppUpdateInfo>;
   // S1 & S3 Task Force extensions
   squadronsList: SquadronDetail[];
   taskForceRoster: TaskForceMember[];
@@ -2156,6 +2157,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
   const [isUpdateModalOpen, setIsUpdateModalOpenState] = useState(false);
   const [isBugReportModalOpen, setIsBugReportModalOpen] = useState(false);
   const isCheckingAppUpdateRef = useRef(false);
+  const updateCheckSeqRef = useRef(0);
   const effectiveAppUpdate = useMemo(
     () => (import.meta.env.DEV && devUpdatePreview ? devUpdatePreview : appUpdate),
     [appUpdate, devUpdatePreview]
@@ -2640,50 +2642,59 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     settings.kneeboardAutoCleanDays,
   ]);
 
-  const checkForAppUpdateAction = useCallback(async (): Promise<AppUpdateInfo> => {
-    if (isCheckingAppUpdateRef.current) {
-      return appUpdateRef.current ?? { available: false, currentVersion: currentAppVersion };
-    }
-    isCheckingAppUpdateRef.current = true;
-    lastAppUpdateCheckRef.current = Date.now();
-    setIsCheckingAppUpdate(true);
-    try {
-      const portalBaseUrl = settings.memberPortalApiUrl || STATIC_CONFIG.portalBaseUrl;
-      const info = await checkForAppUpdate(portalBaseUrl, settings.releaseChannel);
-      appUpdateRef.current = info;
-      setAppUpdate(info);
-      if (info.currentVersion) {
-        setCurrentAppVersion(info.currentVersion);
+  const checkForAppUpdateAction = useCallback(
+    async (options?: { force?: boolean }): Promise<AppUpdateInfo> => {
+      if (!options?.force && isCheckingAppUpdateRef.current) {
+        return appUpdateRef.current ?? { available: false, currentVersion: currentAppVersion };
       }
-      if (info.available) {
-        const versionLabel = info.version || info.minRequiredVersion || 'latest';
-        if (info.required) {
-          addLog(
-            'warn',
-            'SYSTEM',
-            `Required Companion App update v${versionLabel} must be installed to continue.`
-          );
-          setIsUpdateModalOpenState(true);
-        } else {
-          addLog('info', 'SYSTEM', `Companion App update v${versionLabel} available!`);
+      const seq = ++updateCheckSeqRef.current;
+      isCheckingAppUpdateRef.current = true;
+      lastAppUpdateCheckRef.current = Date.now();
+      setIsCheckingAppUpdate(true);
+      try {
+        const portalBaseUrl = settings.memberPortalApiUrl || STATIC_CONFIG.portalBaseUrl;
+        const info = await checkForAppUpdate(portalBaseUrl, settings.releaseChannel);
+        if (seq !== updateCheckSeqRef.current) {
+          return info;
         }
-        addNotification({
-          title: info.required
-            ? `Required App Update: v${versionLabel}`
-            : `App Update Available: v${versionLabel}`,
-          message:
-            info.requiredReason ||
-            `A new version of GTFO Companion App is available. Click to review release notes and install.`,
-          category: 'app',
-          fingerprint: `app_update:v${versionLabel}`,
-        });
+        appUpdateRef.current = info;
+        setAppUpdate(info);
+        if (info.currentVersion) {
+          setCurrentAppVersion(info.currentVersion);
+        }
+        if (info.available) {
+          const versionLabel = info.version || info.minRequiredVersion || 'latest';
+          if (info.required) {
+            addLog(
+              'warn',
+              'SYSTEM',
+              `Required Companion App update v${versionLabel} must be installed to continue.`
+            );
+            setIsUpdateModalOpenState(true);
+          } else {
+            addLog('info', 'SYSTEM', `Companion App update v${versionLabel} available!`);
+          }
+          addNotification({
+            title: info.required
+              ? `Required App Update: v${versionLabel}`
+              : `App Update Available: v${versionLabel}`,
+            message:
+              info.requiredReason ||
+              `A new version of GTFO Companion App is available. Click to review release notes and install.`,
+            category: 'app',
+            fingerprint: `app_update:v${versionLabel}`,
+          });
+        }
+        return info;
+      } finally {
+        if (seq === updateCheckSeqRef.current) {
+          isCheckingAppUpdateRef.current = false;
+          setIsCheckingAppUpdate(false);
+        }
       }
-      return info;
-    } finally {
-      isCheckingAppUpdateRef.current = false;
-      setIsCheckingAppUpdate(false);
-    }
-  }, [addLog, addNotification, currentAppVersion, settings.memberPortalApiUrl, settings.releaseChannel]);
+    },
+    [addLog, addNotification, currentAppVersion, settings.memberPortalApiUrl, settings.releaseChannel]
+  );
 
   // Listen for Tray "Check for Updates..." trigger
   useEffect(() => {
@@ -2691,7 +2702,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     let unlisten: (() => void) | undefined;
     if (isTauriRuntime()) {
       listen('trigger-check-updates', () => {
-        checkForAppUpdateAction().then(() => {
+        checkForAppUpdateAction({ force: true }).then(() => {
           setIsUpdateModalOpenState(true);
         });
       }).then((fn) => {
@@ -3495,7 +3506,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     refreshCampaigns: () => Promise<void>;
     refreshTrainingMaps: () => Promise<void>;
     refreshTrainingSorties: () => Promise<void>;
-    checkForAppUpdateAction: () => Promise<AppUpdateInfo>;
+    checkForAppUpdateAction: (options?: { force?: boolean }) => Promise<AppUpdateInfo>;
     isPortalAuthenticated: boolean;
     pollingIntervalMinutes: number;
     notifyAppUpdates: boolean;
@@ -5484,6 +5495,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
   const hasBetaAccess =
     import.meta.env.DEV ||
     Boolean(STATIC_CONFIG.betaRoleId && userSession?.roleIds?.includes(STATIC_CONFIG.betaRoleId));
+  const previousChannelRef = useRef<ReleaseChannel>(releaseChannel);
 
   const setReleaseChannel = useCallback(
     (channel: ReleaseChannel) => {
@@ -5500,12 +5512,47 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       const environmentChanged = targetUrl !== settings.memberPortalApiUrl;
       updateSettings({ releaseChannel: channel, memberPortalApiUrl: targetUrl });
       addLog('info', 'SYSTEM', `Switched to the ${channel === 'beta' ? 'BETA' : 'LIVE'} release channel.`);
-      if (environmentChanged && userSession) {
-        logoutDiscord();
-        addLog('info', 'AUTH', 'Channel uses a different API environment; please sign in again.');
+      if (environmentChanged) {
+        if (userSession) {
+          logoutDiscord();
+          addLog('info', 'AUTH', 'Channel uses a different API environment; please sign in again.');
+        } else {
+          void logoutPortalSessionCommand(settings.memberPortalApiUrl).catch(() => {});
+        }
       }
     },
     [addLog, hasBetaAccess, logoutDiscord, releaseChannel, settings.memberPortalApiUrl, updateSettings, userSession]
+  );
+
+  const commitChannelSwitchForInstall = useCallback(
+    async (channel: ReleaseChannel) => {
+      const liveUrl = import.meta.env.VITE_PORTAL_BASE_URL || DEFAULT_SETTINGS.memberPortalApiUrl;
+      const targetUrl =
+        channel === 'beta' && STATIC_CONFIG.betaPortalBaseUrl
+          ? STATIC_CONFIG.betaPortalBaseUrl
+          : liveUrl;
+      const environmentChanged = targetUrl !== settings.memberPortalApiUrl;
+
+      previousChannelRef.current = channel;
+      localStorage.setItem(
+        STORAGE_KEYS.SETTINGS,
+        JSON.stringify({ ...settings, releaseChannel: channel, memberPortalApiUrl: targetUrl })
+      );
+
+      if (environmentChanged) {
+        localStorage.removeItem(STORAGE_KEYS.SESSION);
+        localStorage.removeItem(STORAGE_KEYS.PORTAL_PROFILE);
+        await logoutPortalSessionCommand(settings.memberPortalApiUrl).catch(() => {});
+      }
+
+      updateSettings({ releaseChannel: channel, memberPortalApiUrl: targetUrl });
+      addLog(
+        'info',
+        'SYSTEM',
+        `Switched to the ${channel === 'beta' ? 'BETA' : 'LIVE'} release channel for update installation.`
+      );
+    },
+    [addLog, settings, updateSettings]
   );
 
   useEffect(() => {
@@ -5514,11 +5561,10 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     }
   }, [hasBetaAccess, releaseChannel, setReleaseChannel, userSession]);
 
-  const previousChannelRef = useRef<ReleaseChannel>(releaseChannel);
   useEffect(() => {
     if (previousChannelRef.current === releaseChannel) return;
     previousChannelRef.current = releaseChannel;
-    void checkForAppUpdateAction();
+    void checkForAppUpdateAction({ force: true });
   }, [checkForAppUpdateAction, releaseChannel]);
 
   return (
@@ -5634,6 +5680,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         releaseChannel,
         hasBetaAccess,
         setReleaseChannel,
+        commitChannelSwitchForInstall,
         hasConfirmedDcsPath,
         pathOnboardingOpen,
         setPathOnboardingOpen,
