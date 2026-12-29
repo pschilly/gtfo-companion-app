@@ -174,11 +174,12 @@ interface GtfoPmtilesConfig {
   folder: string;
   alt?: boolean;
   sat?: boolean;
+  hillshade?: boolean;
 }
 
 const GTFO_PMTILES_CONFIGS: Record<string, GtfoPmtilesConfig> = {
-  'Persian Gulf': { folder: 'PersianGulf', alt: true, sat: false },
-  PersianGulf: { folder: 'PersianGulf', alt: true, sat: false },
+  'Persian Gulf': { folder: 'PersianGulf', alt: true, sat: false, hillshade: true },
+  PersianGulf: { folder: 'PersianGulf', alt: true, sat: false, hillshade: true },
 };
 
 function resolveGtfoPmtilesConfig(theatreName?: string | null): GtfoPmtilesConfig | null {
@@ -491,11 +492,15 @@ export function createDcsTileLayers(
     layers['GTFO Satellite Map'] = L.layerGroup([createCartoDark(), gtfoSatLayer]);
   }
 
-  const defaultName = layers['DCS Tiles v2']
-    ? 'DCS Tiles v2'
-    : layers['DCS Terrain Map']
-      ? 'DCS Terrain Map'
-      : 'Carto Dark';
+  const defaultName = layers['GTFO Terrain Map']
+    ? 'GTFO Terrain Map'
+    : layers['GTFO Satellite Map']
+      ? 'GTFO Satellite Map'
+      : layers['DCS Terrain Map']
+        ? 'DCS Terrain Map'
+        : layers['DCS Tiles v2']
+          ? 'DCS Tiles v2'
+          : 'Carto Dark';
 
   const orderedNames = [
     ...(layers['GTFO Terrain Map'] ? ['GTFO Terrain Map'] : []),
@@ -509,6 +514,69 @@ export function createDcsTileLayers(
   ];
 
   return { layers, names: orderedNames, defaultName };
+}
+
+export function hasGtfoHillshade(
+  theatreName?: string | null,
+  theatreDcsName?: string | null
+): boolean {
+  const cfg =
+    resolveGtfoPmtilesConfig(theatreName) || resolveGtfoPmtilesConfig(theatreDcsName);
+  return Boolean(cfg?.hillshade);
+}
+
+export function createGtfoHillshadeLayer(
+  map: L.Map,
+  theatreName?: string | null,
+  theatreDcsName?: string | null,
+  bounds?: any
+): L.GridLayer | null {
+  const cfg =
+    resolveGtfoPmtilesConfig(theatreName) || resolveGtfoPmtilesConfig(theatreDcsName);
+  if (!cfg?.hillshade) return null;
+
+  if (!map.getPane('hillshadePane')) {
+    const pane = map.createPane('hillshadePane');
+    pane.style.zIndex = '250';
+    pane.style.pointerEvents = 'none';
+  }
+
+  let tileBounds: L.LatLngBounds | undefined;
+  if (Array.isArray(bounds) && bounds.length > 0) {
+    try {
+      tileBounds = L.latLngBounds(bounds as any);
+    } catch {
+      tileBounds = undefined;
+    }
+  } else if (bounds && typeof bounds === 'object') {
+    const swLat = Number(bounds.south ?? bounds.lat_min ?? bounds.minLat ?? bounds.min_lat);
+    const swLng = Number(bounds.west ?? bounds.lng_min ?? bounds.minLng ?? bounds.min_lng);
+    const neLat = Number(bounds.north ?? bounds.lat_max ?? bounds.maxLat ?? bounds.max_lat);
+    const neLng = Number(bounds.east ?? bounds.lng_max ?? bounds.maxLng ?? bounds.max_lng);
+    if (
+      Number.isFinite(swLat) &&
+      Number.isFinite(swLng) &&
+      Number.isFinite(neLat) &&
+      Number.isFinite(neLng)
+    ) {
+      tileBounds = L.latLngBounds([
+        [swLat, swLng],
+        [neLat, neLng],
+      ]);
+    }
+  }
+
+  return createGtfoPmtilesLayer(
+    `${GTFO_PMTILES_BASE_URL}/${cfg.folder}/hillshade.pmtiles`,
+    {
+      pane: 'hillshadePane',
+      minZoom: 6,
+      maxZoom: 18,
+      opacity: 1,
+      attribution: '&copy; GTFO',
+      bounds: tileBounds,
+    }
+  );
 }
 
 /* ============================================================================

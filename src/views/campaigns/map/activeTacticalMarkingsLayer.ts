@@ -656,27 +656,26 @@ export class TacticalMarkingsMapController {
       return true;
     }
     const vis = String(m.visibility || 'personal').toLowerCase();
-    if (vis === 'personal' || vis === 'campaign') return true;
+    const hasSortieLink = m.sortie_id != null && Number(m.sortie_id) > 0;
+
+    if (vis === 'sortie' || hasSortieLink) {
+      if (this.selectedSortieId != null) {
+        return hasSortieLink && Number(m.sortie_id) === Number(this.selectedSortieId);
+      }
+      if (this.selectedMissionId != null) {
+        return m.mission_id != null && Number(m.mission_id) === Number(this.selectedMissionId);
+      }
+      return false;
+    }
+
     if (vis === 'mission') {
-      if (this.selectedMissionId && m.mission_id && Number(m.mission_id) !== Number(this.selectedMissionId)) {
+      if (this.selectedMissionId != null && m.mission_id != null && Number(m.mission_id) !== Number(this.selectedMissionId)) {
         return false;
       }
       return true;
     }
-    if (vis === 'sortie') {
-      if (this.selectedSortieId && m.sortie_id && Number(m.sortie_id) !== Number(this.selectedSortieId)) {
-        return false;
-      }
-      if (
-        !this.selectedSortieId &&
-        this.selectedMissionId &&
-        m.mission_id &&
-        Number(m.mission_id) !== Number(this.selectedMissionId)
-      ) {
-        return false;
-      }
-      return true;
-    }
+
+    if (vis === 'personal' || vis === 'campaign') return true;
     return true;
   }
 

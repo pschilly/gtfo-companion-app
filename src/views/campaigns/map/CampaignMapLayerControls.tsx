@@ -36,6 +36,7 @@ export interface PortalLayerStates {
   airbaseProceduresApproach: boolean;
   airbaseProceduresPattern: boolean;
   tacticalMarkings: boolean;
+  contourShading: boolean;
   navaids: boolean;
   bullseye: boolean;
   frontline: boolean;
@@ -56,6 +57,7 @@ export const DEFAULT_PORTAL_LAYER_STATES: PortalLayerStates = {
   airbaseProceduresApproach: false,
   airbaseProceduresPattern: false,
   tacticalMarkings: true,
+  contourShading: true,
   navaids: false,
   bullseye: true,
   frontline: true,
@@ -80,6 +82,7 @@ interface CampaignMapLayerControlsProps {
   activeTileName: string;
   onSelectTile: (name: string) => void;
   layerStates: PortalLayerStates;
+  hasContourShading?: boolean;
   onToggleLayer: (key: keyof PortalLayerStates) => void;
   onToggleAllProcedures: (enabled: boolean) => void;
   isTraining: boolean;
@@ -106,6 +109,7 @@ export const CampaignMapLayerControls: React.FC<CampaignMapLayerControlsProps> =
   activeTileName,
   onSelectTile,
   layerStates,
+  hasContourShading = false,
   onToggleLayer,
   onToggleAllProcedures,
   isTraining,
@@ -536,6 +540,20 @@ export const CampaignMapLayerControls: React.FC<CampaignMapLayerControlsProps> =
               </button>
               {openTerrain && (
                 <div className="p-1.5 space-y-1">
+                  {hasContourShading && (
+                    <label className="flex items-center justify-between p-1.5 hover:bg-stone-800/60 rounded cursor-pointer">
+                      <span className="flex items-center gap-2 text-stone-300">
+                        <Mountains className="w-4 h-4 text-emerald-400" weight="duotone" />
+                        <span>Contour Shading</span>
+                      </span>
+                      <input
+                        type="checkbox"
+                        checked={layerStates.contourShading}
+                        onChange={() => onToggleLayer('contourShading')}
+                        className="accent-amber-500 rounded cursor-pointer"
+                      />
+                    </label>
+                  )}
                   <label className="flex items-center justify-between p-1.5 hover:bg-stone-800/60 rounded cursor-pointer">
                     <span className="flex items-center gap-2 text-stone-300">
                       <PencilSimple className="w-4 h-4 text-amber-400" weight="duotone" />

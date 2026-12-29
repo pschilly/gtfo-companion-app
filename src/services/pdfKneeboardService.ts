@@ -244,6 +244,58 @@ export async function fetchPdfBytes(pdfUrl: string, token?: string): Promise<Uin
 export interface PdfPreviewPageThumbnail {
   pageNum: number;
   dataUrl: string;
+  title?: string;
+  isChart?: boolean;
+}
+
+function inferPdfPageTitle(textItems: string[], pageNum: number): string {
+  const joined = textItems.join(' ').replace(/\s+/g, ' ').trim();
+  const upper = joined.toUpperCase();
+
+  // First detect explicit ICAO-prefixed airfield chart headers (e.g. "OMAM - Parking", "OMAA - ILS RWY 31R")
+  const icaoChartMatch = joined.match(
+    /\b([A-Z]{4})\s*[-–:]\s*(Parking|Ground|Aerodrome|Airport|Approach|Departure|Arrival|Taxi|ILS|TACAN|VOR|RNAV|SID|STAR|VFR|Pattern|Chart|[A-Za-z0-9 /&()-]{3,32})/i
+  );
+  if (
+    icaoChartMatch &&
+    !/\b(FLIGHT PLAN OVERVIEW|MISSION BRIEF|WAYPOINT|NAV LOG|LOADOUT)\b/.test(upper)
+  ) {
+    return `${icaoChartMatch[1].toUpperCase()} - ${icaoChartMatch[2].trim().slice(0, 28)}`;
+  }
+
+  // Word-boundary flight plan kneeboard headings (prevents substrings like "EW" matching "NEW"/"VIEW")
+  if (/\b(OVERVIEW|MISSION BRIEF|FLIGHT SUMMARY|SORTIE SUMMARY)\b/.test(upper)) return 'Overview';
+  if (/\b(WAYPOINTS?|ROUTE PLAN|NAV LOG|NAVIGATION LOG|STEERPOINTS?)\b/.test(upper)) return 'Route';
+  if (/\b(COMMS|RADIOS?|FREQUENC(?:Y|IES)|PRESETS?|UHF|VHF)\b/.test(upper)) return 'Comms';
+  if (/\b(LOADOUT|ORDNANCE|STORES|MUNITIONS|WEAPONS)\b/.test(upper)) return 'Loadout';
+  if (/\b(TARGETS?|DMPI|STRIKE|OBJECTIVES?)\b/.test(upper)) return 'Targets';
+  if (/\b(MIDS|DATALINK|LINK[\s-]?16|STN)\b/.test(upper)) return 'MIDS / Datalink';
+  if (/\b(COUNTERMEASURES?|CMDS|CHAFF|FLARES?)\b/.test(upper)) return 'CMDS';
+  if (/\b(SUPPORT ASSETS?|TANKERS?|AWACS|RECON|CSAR)\b/.test(upper)) return 'Support';
+  if (/\b(THREATS?|SAMS?|ORDER OF BATTLE|ORBAT)\b/.test(upper)) return 'Threats';
+  if (/\b(FUEL|WEIGHT|ENDURANCE|BINGO)\b/.test(upper)) return 'Fuel / Weight';
+  if (/\b(WEATHER|METAR|ATMOS|ALTIMETER|WINDS?)\b/.test(upper)) return 'Weather';
+  if (/\b(REMARKS|BRIEFING NOTES)\b/.test(upper)) return 'Remarks';
+
+  if (
+    /\b(AIRFIELD CHART|APPROACH|DEPARTURE|ARRIVAL|SID|STAR|ILS|TACAN RWY|VOR RWY|RNAV|AERODROME|GROUND CHART|PARKING)\b/.test(
+      upper
+    )
+  ) {
+    const chartMatch = joined.match(
+      /([A-Z0-9]{3,4}\s*[-–]\s*[A-Za-z0-9 /&()-]{3,32}|(?:SID|STAR|ILS|TACAN|VOR|RNAV|APPROACH|DEPARTURE|ARRIVAL|GROUND|PARKING)[^|•\n]{0,28})/i
+    );
+    return chartMatch ? chartMatch[0].trim().slice(0, 32) : 'Airfield Chart';
+  }
+
+  // Fallback: first short clean line from the top of the page
+  for (const raw of textItems) {
+    const clean = raw.replace(/\s+/g, ' ').trim();
+    if (clean.length >= 3 && clean.length <= 28 && !/^[\d\s:./-]+$/.test(clean)) {
+      return clean;
+    }
+  }
+  return `Page ${pageNum}`;
 }
 
 /**
@@ -269,6 +321,23 @@ export async function loadPdfPreviewPages(
       const page = await pdfDoc.getPage(pageNum);
       const viewport = page.getViewport({ scale: previewScale });
 
+      let title = `Page ${pageNum}`;
+      let isChart = false;
+      try {
+        const textContent = await page.getTextContent();
+        const items = (textContent.items as Array<{ str?: string }>)
+          .map((it) => (typeof it.str === 'string' ? it.str : ''))
+          .filter(Boolean)
+          .slice(0, 60);
+        title = inferPdfPageTitle(items, pageNum);
+        isChart =
+          title.startsWith('Chart:') ||
+          title === 'Airfield Chart' ||
+          /^[A-Z]{4}\s*-\s*/.test(title);
+      } catch {
+        // leave default title if text extraction fails
+      }
+
       const canvas = document.createElement('canvas');
       canvas.width = Math.max(1, Math.floor(viewport.width));
       canvas.height = Math.max(1, Math.floor(viewport.height));
@@ -278,7 +347,7 @@ export async function loadPdfPreviewPages(
         throw new Error(`Could not create 2D canvas context for preview page ${pageNum}`);
       }
 
-      ctx.fillStyle = theme === 'dark' ? '#0b1120' : '#ffffff';
+      ctx.fillStyle = theme === 'dark' ? '#0c0a09' : '#ffffff';
       ctx.fillRect(0, 0, canvas.width, canvas.height);
 
       await page.render({
@@ -290,6 +359,8 @@ export async function loadPdfPreviewPages(
       thumbnails.push({
         pageNum,
         dataUrl: canvas.toDataURL('image/png'),
+        title,
+        isChart,
       });
 
       canvas.width = 0;
@@ -366,7 +437,7 @@ export async function renderPdfPagesToPngBase64(
       }
 
       // Fill opaque theme backdrop to prevent transparent DCS kneeboard rendering artifacts
-      ctx.fillStyle = theme === 'dark' ? '#0b1120' : '#ffffff';
+      ctx.fillStyle = theme === 'dark' ? '#0c0a09' : '#ffffff';
       ctx.fillRect(0, 0, canvas.width, canvas.height);
 
       await page.render({
@@ -411,18 +482,18 @@ export function generateSyntheticKneeboardPage(
   const isDark = theme === 'dark';
   const palette = isDark
     ? {
-        bg: '#0b1120',
+        bg: '#0c0a09',
         border: '#f59e0b',
-        headerBg: '#f59e0b',
-        headerText: '#0c0a09',
-        panelBg: '#131c2e',
+        headerBg: '#181614',
+        headerText: '#fbbf24',
+        panelBg: '#181614',
         accentText: '#fbbf24',
-        mutedText: '#94a3b8',
+        mutedText: '#a8a29e',
         headingText: '#f59e0b',
-        tableHeader: '#cbd5e1',
-        divider: '#334155',
-        rowText: '#e2e8f0',
-        footerText: '#64748b',
+        tableHeader: '#fbbf24',
+        divider: '#3a3530',
+        rowText: '#e7e5e4',
+        footerText: '#78716c',
       }
     : {
         bg: '#ffffff',
@@ -555,6 +626,8 @@ export interface ExportKneeboardOptions {
   includeCharts?: boolean;
   chartIds?: number[] | null;
   selectedPages?: number[];
+  routeMapPages?: Array<{ label: string; base64: string }>;
+  firstChartPageNum?: number | null;
   preloadedPdfBytes?: Uint8Array | null;
   clearExistingFolderExports?: boolean;
   token?: string;
@@ -577,6 +650,8 @@ export async function exportFlightPlanKneeboardPages(
     includeCharts,
     chartIds,
     selectedPages,
+    routeMapPages,
+    firstChartPageNum = null,
     preloadedPdfBytes,
     clearExistingFolderExports = false,
     token,
@@ -651,16 +726,50 @@ export async function exportFlightPlanKneeboardPages(
     }
   }
 
-  onProgress?.(`Saving ${renderedPages.length} kneeboard image(s) to folder...`);
+  const finalPagesToSave: Array<{ base64: string; fileName: string }> = [];
+  const mapsToInsert = Array.isArray(routeMapPages) ? routeMapPages : [];
+
+  if (mapsToInsert.length > 0) {
+    const beforeCharts: Array<{ base64: string }> = [];
+    const chartAndAfter: Array<{ base64: string }> = [];
+
+    for (const page of renderedPages) {
+      if (firstChartPageNum != null && page.pageNum >= firstChartPageNum) {
+        chartAndAfter.push(page);
+      } else {
+        beforeCharts.push(page);
+      }
+    }
+
+    const ordered = [...beforeCharts, ...mapsToInsert, ...chartAndAfter];
+    const padWidth = ordered.length >= 10 ? 2 : 1;
+    ordered.forEach((entry, idx) => {
+      const numLabel = String(idx + 1).padStart(padWidth, '0');
+      finalPagesToSave.push({
+        base64: entry.base64,
+        fileName: `${prefix} - Page ${numLabel}.png`,
+      });
+    });
+  } else {
+    const padWidth = renderedPages.length >= 10 ? 2 : 1;
+    for (const page of renderedPages) {
+      const numLabel = String(page.pageNum).padStart(padWidth, '0');
+      finalPagesToSave.push({
+        base64: page.base64,
+        fileName: `${prefix} - Page ${numLabel}.png`,
+      });
+    }
+  }
+
+  onProgress?.(`Saving ${finalPagesToSave.length} kneeboard image(s) to folder...`);
 
   const installedFilePaths: string[] = [];
   const installedFileNames: string[] = [];
 
-  for (const page of renderedPages) {
-    const fileName = `${prefix} - Page ${page.pageNum}.png`;
+  for (const page of finalPagesToSave) {
     const savedPath = await installAircraftKneeboardPageCommand(
       aircraftFolder,
-      fileName,
+      page.fileName,
       page.base64,
       true,
       customDcsPath,
@@ -668,7 +777,7 @@ export async function exportFlightPlanKneeboardPages(
     );
 
     installedFilePaths.push(savedPath);
-    installedFileNames.push(fileName);
+    installedFileNames.push(page.fileName);
   }
 
   const firstPath = installedFilePaths[0] || '';

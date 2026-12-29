@@ -1,8 +1,10 @@
 import React, { useMemo, useRef, useState } from 'react';
 import {
   ArrowRight,
+  ArrowsClockwise,
   ArrowsLeftRight,
   Broadcast,
+  Camera,
   MagnifyingGlass,
   Path,
   PencilSimple,
@@ -26,6 +28,8 @@ interface CampaignMapToolbarProps {
   openWindows: Record<MapToolKey, boolean>;
   onToggleWindow: (tool: MapToolKey) => void;
   onSelectSearchPlan: (planId: number) => void;
+  onCaptureScreenshot?: () => void;
+  isCapturingScreenshot?: boolean;
   isTraining?: boolean;
 }
 
@@ -39,6 +43,8 @@ export const CampaignMapToolbar: React.FC<CampaignMapToolbarProps> = ({
   openWindows,
   onToggleWindow,
   onSelectSearchPlan,
+  onCaptureScreenshot,
+  isCapturingScreenshot = false,
   isTraining = false,
 }) => {
   const [searchQuery, setSearchQuery] = useState('');
@@ -256,6 +262,24 @@ export const CampaignMapToolbar: React.FC<CampaignMapToolbarProps> = ({
         <ArrowsLeftRight className="w-4 h-4 text-stone-300" weight="duotone" />
         <span>Converter</span>
       </button>
+
+      {/* Map Screenshot */}
+      {onCaptureScreenshot && (
+        <button
+          type="button"
+          onClick={onCaptureScreenshot}
+          disabled={isCapturingScreenshot}
+          title="Capture Map Screenshot (PNG)"
+          className="h-9 px-3 rounded-lg border text-xs font-semibold flex items-center gap-1.5 backdrop-blur-md shadow-lg transition cursor-pointer bg-stone-900/90 border-stone-700 text-stone-200 hover:bg-stone-800 disabled:opacity-60"
+        >
+          {isCapturingScreenshot ? (
+            <ArrowsClockwise className="w-4 h-4 text-amber-400 animate-spin" />
+          ) : (
+            <Camera className="w-4 h-4 text-amber-400" weight="duotone" />
+          )}
+          <span>{isCapturingScreenshot ? 'Capturing...' : 'Screenshot'}</span>
+        </button>
+      )}
     </div>
   );
 };

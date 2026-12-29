@@ -284,7 +284,17 @@ export const NotificationCenterDropdown: React.FC<NotificationCenterDropdownProp
       return;
     }
 
-    if (item.category === 'flight_plan' || item.actionFlightPlanId !== undefined) {
+    const hasFlightPlanAction =
+      item.actionFlightPlanId !== undefined ||
+      Boolean(item.actionTab) ||
+      Boolean(
+        item.fingerprint?.startsWith('flight_plan:') || item.fingerprint?.startsWith('atc_pkg:')
+      );
+
+    if (
+      item.actionFlightPlanId !== undefined ||
+      (item.category === 'flight_plan' && hasFlightPlanAction)
+    ) {
       let resolvedFpId: string | number | undefined = item.actionFlightPlanId;
       if (
         resolvedFpId === undefined &&

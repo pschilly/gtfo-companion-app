@@ -5,6 +5,7 @@ import {
   AirplaneTakeoff,
   ArrowsClockwise,
   BookOpen,
+  Camera,
   Check,
   CheckCircle,
   Eye,
@@ -21,6 +22,7 @@ import {
 } from '@phosphor-icons/react';
 import { useApp } from '../context/AppContext';
 import { fetchFlightPlanAirfieldCharts } from '../services/airbaseProcedureService';
+import { fetchCampaignMapPayload } from '../services/campaignMapService';
 import {
   appendPdfChartParams,
   appendPdfThemeParam,
@@ -52,6 +54,12 @@ import {
   trackKneeboardExportFileCommand,
 } from '../services/tauriBridge';
 import { subsetPdfPages } from '../utils/pdfPageSubset';
+import { insertPngPagesIntoPdf } from '../utils/pdfInsertImages';
+import {
+  captureKneeboardRoutePages,
+  RouteScreenshotChunk,
+  saveRouteChunkPng,
+} from '../views/campaigns/map/mapScreenshot';
 import {
   AirbaseChartType,
   FlightPlanAirfieldChartsResponse,
@@ -66,6 +74,11 @@ export interface FlightPlanExportModalProps {
   initialTheme?: PdfExportTheme;
   onThemeChange?: (theme: PdfExportTheme) => void;
   onExportComplete?: (result: ExportKneeboardResult) => void;
+  onCaptureRouteScreenshots?: (
+    plan: FlightPlanDetail,
+    theme: 'light' | 'dark',
+    onProgress?: (current: number, total: number, label: string) => void
+  ) => Promise<RouteScreenshotChunk[]>;
 }
 
 export const FlightPlanExportModal: React.FC<FlightPlanExportModalProps> = ({
@@ -75,6 +88,7 @@ export const FlightPlanExportModal: React.FC<FlightPlanExportModalProps> = ({
   initialTheme,
   onThemeChange,
   onExportComplete,
+  onCaptureRouteScreenshots,
 }) => {
   const { settings, dcsEnv, userSession, addLog, addNotification } = useApp();
 
@@ -121,6 +135,16 @@ export const FlightPlanExportModal: React.FC<FlightPlanExportModalProps> = ({
   const [chartsLoaded, setChartsLoaded] = useState(false);
   const [selectedChartIds, setSelectedChartIds] = useState<Set<number>>(() => new Set());
 
+  // Chunked route map screenshots state
+  const [routeChunks, setRouteChunks] = useState<RouteScreenshotChunk[]>([]);
+  const [selectedChunkIds, setSelectedChunkIds] = useState<Set<string>>(() => new Set());
+  const [isCapturingRouteChunks, setIsCapturingRouteChunks] = useState(false);
+  const [routeChunkProgress, setRouteChunkProgress] = useState<string | null>(null);
+  const [includeChunksOnExport, setIncludeChunksOnExport] = useState(true);
+  const [isSavingChunks, setIsSavingChunks] = useState(false);
+  const [savedChunkFiles, setSavedChunkFiles] = useState<string[]>([]);
+  const autoCaptureKeyRef = useRef<string>('');
+
   // Cache downloaded PDF bytes by theme + selected chart key while modal is open for the current plan
   const pdfCacheRef = useRef<{
     planKey: string;
@@ -143,6 +167,11 @@ export const FlightPlanExportModal: React.FC<FlightPlanExportModalProps> = ({
     setHasCustomTargetDir(false);
     setConfirmClearFolderExports(false);
     setCleanupNotice(null);
+    setRouteChunks([]);
+    setSelectedChunkIds(new Set());
+    setRouteChunkProgress(null);
+    setSavedChunkFiles([]);
+    autoCaptureKeyRef.current = '';
     setChartsLoaded(false);
     setIsLoadingCharts(true);
     setChartsInfo(plan?.airfield_charts ?? null);
@@ -427,6 +456,29 @@ export const FlightPlanExportModal: React.FC<FlightPlanExportModalProps> = ({
     }
   };
 
+  const resolveFirstChartPageNum = useCallback((): number | null => {
+    if (thumbnails.length === 0) return null;
+    // Scan backwards from the end because DomPDF always appends charts as a trailing block
+    let firstTrailingChart: number | null = null;
+    for (let i = thumbnails.length - 1; i >= 0; i--) {
+      if (thumbnails[i].isChart) {
+        firstTrailingChart = thumbnails[i].pageNum;
+      } else {
+        break;
+      }
+    }
+    if (firstTrailingChart !== null) {
+      return firstTrailingChart;
+    }
+    // Fallback when chart page text isn't extractable (e.g. raster-only chart PDFs):
+    // use the exact count of selected airfield charts appended at the end.
+    const selectedCount = availableCharts.length > 0 ? selectedChartIdsList.length : 0;
+    if (selectedCount > 0 && thumbnails.length > selectedCount) {
+      return thumbnails.length - selectedCount + 1;
+    }
+    return null;
+  }, [thumbnails, availableCharts.length, selectedChartIdsList.length]);
+
   const buildSelectedPdfPayload = async (): Promise<{
     bytes: Uint8Array;
     selectedPages: number[] | undefined;
@@ -461,8 +513,29 @@ export const FlightPlanExportModal: React.FC<FlightPlanExportModalProps> = ({
     const isSubset = Boolean(
       selectedPages && selectedPages.length > 0 && numPages > 0 && selectedPages.length < numPages
     );
-    const bytes = isSubset && selectedPages ? subsetPdfPages(fullBytes, selectedPages) : fullBytes;
-    const pageCount = isSubset && selectedPages ? selectedPages.length : numPages || undefined;
+    let bytes = isSubset && selectedPages ? subsetPdfPages(fullBytes, selectedPages) : fullBytes;
+    let pageCount = isSubset && selectedPages ? selectedPages.length : numPages || undefined;
+
+    if (includeChunksOnExport && selectedRouteChunks.length > 0) {
+      const detectedFirstChart = resolveFirstChartPageNum();
+      let insertBeforePageNum: number | null = null;
+      if (detectedFirstChart !== null) {
+        if (isSubset && selectedPages) {
+          const pos = selectedPages.findIndex((p) => p >= detectedFirstChart);
+          insertBeforePageNum = pos !== -1 ? pos + 1 : null;
+        } else {
+          insertBeforePageNum = detectedFirstChart;
+        }
+      }
+
+      const merged = await insertPngPagesIntoPdf({
+        pdfBytes: bytes,
+        pngPages: selectedRouteChunks.map((c) => c.bytes),
+        insertBeforePageNum,
+      });
+      bytes = merged.bytes;
+      pageCount = merged.totalPages;
+    }
 
     return { bytes, selectedPages, isSubset, pageCount };
   };
@@ -558,6 +631,144 @@ export const FlightPlanExportModal: React.FC<FlightPlanExportModalProps> = ({
     }
   };
 
+  const exportableRoutePoints = useMemo(() => {
+    const pts = (plan?.route_points || []).filter(
+      (p) => Number.isFinite(Number(p.lat)) && Number.isFinite(Number(p.lng))
+    );
+    return pts.map((p) => ({
+      lat: Number(p.lat),
+      lng: Number(p.lng),
+      name: p.name ?? null,
+    }));
+  }, [plan?.route_points]);
+
+  const selectedRouteChunks = useMemo(
+    () => routeChunks.filter((c) => selectedChunkIds.has(c.id)),
+    [routeChunks, selectedChunkIds]
+  );
+
+  const planCampaignId =
+    (plan as any)?.campaign_id ?? (plan as any)?.campaign?.id ?? null;
+  const canCaptureRouteChunks = Boolean(
+    onCaptureRouteScreenshots || (planCampaignId != null && String(planCampaignId).trim() !== '')
+  );
+
+  const handleCaptureRouteChunks = useCallback(async () => {
+    if (!plan || !canCaptureRouteChunks || isCapturingRouteChunks) return;
+    if (exportableRoutePoints.length < 2) {
+      setExportError('Add at least 2 route waypoints to capture route map screenshots.');
+      return;
+    }
+
+    setExportError(null);
+    setSavedChunkFiles([]);
+    setIsCapturingRouteChunks(true);
+    setRouteChunkProgress('Rendering offscreen kneeboard map...');
+
+    try {
+      let captured: RouteScreenshotChunk[];
+      if (onCaptureRouteScreenshots) {
+        captured = await onCaptureRouteScreenshots(
+          plan,
+          theme,
+          (current, total, label) => {
+            setRouteChunkProgress(`Rendering ${current}/${total}: ${label}`);
+          }
+        );
+      } else {
+        setRouteChunkProgress('Loading campaign map data...');
+        const fetchedMap = await fetchCampaignMapPayload(baseUrl, planCampaignId, {
+          discordId: userSession?.id || undefined,
+          token: token || undefined,
+        });
+        captured = await captureKneeboardRoutePages({
+          plan,
+          mapData: fetchedMap,
+          selectedMissionId: (plan as any)?.mission_id ?? null,
+          selectedSortieId: (plan as any)?.sortie_id ?? null,
+          theme,
+          pointsPerChunk: 4,
+          onProgress: (current, total, label) => {
+            setRouteChunkProgress(`Rendering ${current}/${total}: ${label}`);
+          },
+        });
+      }
+      setRouteChunks(captured);
+      setSelectedChunkIds(new Set(captured.map((c) => c.id)));
+      addLog(
+        'success',
+        'ATC',
+        `Captured ${captured.length} route map kneeboard page(s) for ${plan.identifier || 'flight plan'}`
+      );
+    } catch (err) {
+      setExportError(
+        err instanceof Error ? err.message : 'Failed to capture route map screenshots.'
+      );
+    } finally {
+      setIsCapturingRouteChunks(false);
+      setRouteChunkProgress(null);
+    }
+  }, [
+    plan,
+    canCaptureRouteChunks,
+    onCaptureRouteScreenshots,
+    isCapturingRouteChunks,
+    exportableRoutePoints.length,
+    theme,
+    baseUrl,
+    planCampaignId,
+    userSession?.id,
+    token,
+    addLog,
+  ]);
+
+  // Automatically capture route preview pages by default when the modal opens
+  useEffect(() => {
+    if (!isOpen || !plan || !canCaptureRouteChunks) return;
+    if (exportableRoutePoints.length < 2) return;
+    const key = `${planKey}:${theme}`;
+    if (autoCaptureKeyRef.current === key) return;
+    autoCaptureKeyRef.current = key;
+    void handleCaptureRouteChunks();
+  }, [
+    isOpen,
+    plan,
+    planKey,
+    theme,
+    canCaptureRouteChunks,
+    exportableRoutePoints.length,
+    handleCaptureRouteChunks,
+  ]);
+
+  const handleSaveRouteChunks = async () => {
+    if (!plan || selectedRouteChunks.length === 0 || isSavingChunks) return;
+    setIsSavingChunks(true);
+    setExportError(null);
+    try {
+      const prefix = getFlightPlanPrefix(plan);
+      const destDir = (targetDir || defaultAircraftDir).trim();
+      const written: string[] = [];
+      for (const chunk of selectedRouteChunks) {
+        const fname = `${prefix}-${chunk.fileNameSuffix}.png`;
+        await saveRouteChunkPng(chunk.bytes, destDir, fname);
+        written.push(fname);
+      }
+      setSavedChunkFiles(written);
+      void refreshFolderExportStats();
+      addLog(
+        'success',
+        'ATC',
+        `Saved ${written.length} route map screenshot(s) to ${destDir || 'Downloads'}`
+      );
+    } catch (err) {
+      setExportError(
+        err instanceof Error ? err.message : 'Failed to save route map screenshots.'
+      );
+    } finally {
+      setIsSavingChunks(false);
+    }
+  };
+
   const handleExportKneeboardImages = async () => {
     if (!plan || isExportingPngs) return;
     if (numPages > 0 && pageMode === 'range' && parsedRange.error) {
@@ -574,6 +785,15 @@ export const FlightPlanExportModal: React.FC<FlightPlanExportModalProps> = ({
       const selectedPages =
         numPages > 0 && pageMode === 'range' ? parsedRange.pages : undefined;
 
+      const firstChartPageNum = resolveFirstChartPageNum();
+      const routeMapPages =
+        includeChunksOnExport && selectedRouteChunks.length > 0
+          ? selectedRouteChunks.map((chunk) => ({
+              label: chunk.label,
+              base64: uint8ArrayToBase64(chunk.bytes),
+            }))
+          : undefined;
+
       const result = await exportFlightPlanKneeboardPages({
         plan,
         baseUrl,
@@ -583,6 +803,8 @@ export const FlightPlanExportModal: React.FC<FlightPlanExportModalProps> = ({
         includeCharts: includeChartsParam,
         chartIds: availableCharts.length > 0 ? selectedChartIdsList : undefined,
         selectedPages,
+        routeMapPages,
+        firstChartPageNum,
         preloadedPdfBytes: pdfCacheRef.current.bytesByKey[`${theme}:${chartCacheKey}`] || null,
         clearExistingFolderExports: clearOtherExportsBeforeExport,
         token,
@@ -1204,8 +1426,10 @@ export const FlightPlanExportModal: React.FC<FlightPlanExportModalProps> = ({
                           className="w-full h-full object-cover object-top"
                         />
                       </div>
-                      <div className="px-2 py-1.5 flex items-center justify-between text-[11px] font-mono bg-stone-950/90 border-t border-stone-800">
-                        <span className="text-stone-200 font-semibold">Page {thumb.pageNum}</span>
+                      <div className="px-2 py-1.5 flex items-center justify-between gap-1.5 text-[11px] font-mono bg-stone-950/90 border-t border-stone-800">
+                        <span className="text-stone-200 font-semibold truncate">
+                          P{thumb.pageNum} - {thumb.title || `Page ${thumb.pageNum}`}
+                        </span>
                         {isSelected ? (
                           <span className="w-4 h-4 rounded-full bg-amber-500 text-stone-950 flex items-center justify-center">
                             <Check className="w-2.5 h-2.5" weight="bold" />
@@ -1220,6 +1444,144 @@ export const FlightPlanExportModal: React.FC<FlightPlanExportModalProps> = ({
               </div>
             ) : null}
           </div>
+
+          {/* Chunked Route Map Screenshots (works from both Campaign Map and Flight Plans page) */}
+          {canCaptureRouteChunks && (
+            <div className="p-3.5 rounded-xl bg-stone-950/60 border border-stone-800 space-y-3">
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <div className="space-y-0.5">
+                  <div className="flex items-center gap-2 text-xs font-bold text-stone-200">
+                    <Camera className="w-4 h-4 text-amber-400" weight="duotone" />
+                    <span>Route Map Screenshots (Chunked)</span>
+                  </div>
+                  <p className="text-[11px] text-stone-400">
+                    Renders A4 portrait kneeboard pages offscreen (no map panning) with a route
+                    overview, broader leg segments, tactical markings, threats, and a leg summary.
+                  </p>
+                </div>
+
+                <div className="flex items-center gap-2">
+                  {routeChunks.length > 0 && (
+                    <button
+                      type="button"
+                      onClick={() => void handleSaveRouteChunks()}
+                      disabled={isSavingChunks || selectedRouteChunks.length === 0 || isCapturingRouteChunks}
+                      className="px-2.5 py-1.5 rounded-lg bg-emerald-600/20 hover:bg-emerald-600/30 border border-emerald-500/40 text-emerald-200 text-xs font-semibold cursor-pointer disabled:opacity-50"
+                    >
+                      {isSavingChunks
+                        ? 'Saving...'
+                        : `Save ${selectedRouteChunks.length} PNG${selectedRouteChunks.length === 1 ? '' : 's'}`}
+                    </button>
+                  )}
+
+                  <button
+                    type="button"
+                    onClick={() => void handleCaptureRouteChunks()}
+                    disabled={isCapturingRouteChunks || exportableRoutePoints.length < 2}
+                    className="px-3 py-1.5 rounded-lg bg-amber-500/20 hover:bg-amber-500/30 border border-amber-500/50 text-amber-200 text-xs font-semibold inline-flex items-center gap-1.5 cursor-pointer disabled:opacity-50"
+                  >
+                    {isCapturingRouteChunks ? (
+                      <>
+                        <ArrowsClockwise className="w-3.5 h-3.5 animate-spin" />
+                        <span>{routeChunkProgress || 'Capturing...'}</span>
+                      </>
+                    ) : (
+                      <>
+                        <Camera className="w-3.5 h-3.5" />
+                        <span>{routeChunks.length > 0 ? 'Re-capture Chunks' : 'Capture Route Chunks'}</span>
+                      </>
+                    )}
+                  </button>
+                </div>
+              </div>
+
+              {exportableRoutePoints.length < 2 && (
+                <p className="text-[11px] text-amber-300/80">
+                  Add at least 2 route waypoints to enable route screenshot capture.
+                </p>
+              )}
+
+              {routeChunks.length > 0 && (
+                <>
+                  <div className="flex flex-wrap items-center justify-between gap-2 text-[11px] text-stone-400">
+                    <label className="inline-flex items-center gap-2 cursor-pointer text-stone-300">
+                      <input
+                        type="checkbox"
+                        checked={includeChunksOnExport}
+                        onChange={(e) => setIncludeChunksOnExport(e.target.checked)}
+                        className="rounded border-stone-700 bg-stone-900 accent-amber-500"
+                      />
+                      <span>Include selected map chunks when exporting kneeboard PNGs</span>
+                    </label>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setRouteChunks([]);
+                        setSelectedChunkIds(new Set());
+                        setSavedChunkFiles([]);
+                      }}
+                      className="text-stone-400 hover:text-stone-200 cursor-pointer"
+                    >
+                      Clear
+                    </button>
+                  </div>
+
+                  <div className="grid grid-cols-3 sm:grid-cols-4 md:grid-cols-5 gap-2">
+                    {routeChunks.map((chunk) => {
+                      const isSelected = selectedChunkIds.has(chunk.id);
+                      return (
+                        <button
+                          key={chunk.id}
+                          type="button"
+                          onClick={() =>
+                            setSelectedChunkIds((prev) => {
+                              const next = new Set(prev);
+                              if (next.has(chunk.id)) next.delete(chunk.id);
+                              else next.add(chunk.id);
+                              return next;
+                            })
+                          }
+                          className={`group rounded-lg border overflow-hidden text-left transition cursor-pointer ${
+                            isSelected
+                              ? 'border-amber-500/80 bg-amber-500/10'
+                              : 'border-stone-800 bg-stone-900/60 opacity-65 hover:opacity-90'
+                          }`}
+                        >
+                          <div className="relative aspect-[210/297] bg-stone-950 overflow-hidden">
+                            <img
+                              src={chunk.dataUrl}
+                              alt={chunk.label}
+                              className="w-full h-full object-cover"
+                            />
+                            <span
+                              className={`absolute top-1.5 right-1.5 w-4 h-4 rounded-full flex items-center justify-center ${
+                                isSelected
+                                  ? 'bg-amber-500 text-stone-950'
+                                  : 'bg-stone-900/80 border border-stone-600'
+                              }`}
+                            >
+                              {isSelected && <Check className="w-2.5 h-2.5" weight="bold" />}
+                            </span>
+                          </div>
+                          <div className="px-2 py-1 text-[11px] font-medium text-stone-200 truncate">
+                            {chunk.label}
+                          </div>
+                        </button>
+                      );
+                    })}
+                  </div>
+                </>
+              )}
+
+              {savedChunkFiles.length > 0 && (
+                <div className="text-[11px] text-emerald-300 flex flex-wrap items-center gap-1.5">
+                  <CheckCircle className="w-3.5 h-3.5 text-emerald-400 shrink-0" weight="bold" />
+                  <span>Saved {savedChunkFiles.length} map PNG(s):</span>
+                  <span className="font-mono text-stone-300">{savedChunkFiles.join(', ')}</span>
+                </div>
+              )}
+            </div>
+          )}
 
           {exportError && (
             <div className="p-3 rounded-xl bg-rose-950/45 border border-rose-500/40 text-xs text-rose-200 flex items-start gap-2">

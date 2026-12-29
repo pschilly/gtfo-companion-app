@@ -66,6 +66,7 @@ import {
 } from '../../../types';
 import { useApp } from '../../../context/AppContext';
 import { FlightPlanExportModal } from '../../../components/FlightPlanExportModal';
+import { RouteScreenshotChunk } from './mapScreenshot';
 import { ShareLinkButton } from '../../../components/ShareLinkButton';
 import { FloatingToolWindow } from './FloatingToolWindow';
 import {
@@ -152,6 +153,11 @@ export interface FlightPlannerDrawerProps {
   onDeletePoint: (globalIdx: number) => void;
   onSetWaypointSequence: (globalIdx: number, seq: number) => void;
   onClearRoute: () => void;
+  onCaptureRouteScreenshots?: (
+    plan: FlightPlanDetail,
+    theme: 'light' | 'dark',
+    onProgress?: (current: number, total: number, label: string) => void
+  ) => Promise<RouteScreenshotChunk[]>;
   onNotify: (level: 'info' | 'success' | 'warning' | 'error', msg: string) => void;
 }
 
@@ -198,6 +204,7 @@ export const FlightPlannerDrawer: React.FC<FlightPlannerDrawerProps> = ({
   onDeletePoint,
   onSetWaypointSequence,
   onClearRoute,
+  onCaptureRouteScreenshots,
   onNotify,
 }) => {
   const { settings, syncFlightPlans } = useApp();
@@ -2295,6 +2302,7 @@ export const FlightPlannerDrawer: React.FC<FlightPlannerDrawerProps> = ({
         isOpen={isPdfExporterOpen}
         onClose={() => setIsPdfExporterOpen(false)}
         plan={activePlan}
+        onCaptureRouteScreenshots={onCaptureRouteScreenshots}
       />
     </FloatingToolWindow>
   );

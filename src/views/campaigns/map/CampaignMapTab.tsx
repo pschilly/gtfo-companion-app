@@ -104,6 +104,8 @@ import {
 } from './flightPlanner/helpers';
 import {
   createDcsTileLayers,
+  createGtfoHillshadeLayer,
+  hasGtfoHillshade,
   matchAirbaseRole,
   renderAirbaseProceduresLayer,
   renderAirbasesLayer,
@@ -118,6 +120,13 @@ import {
   renderThreatsLayer,
 } from './portalLayers';
 import { CampaignMapToolbar, MapToolKey } from './CampaignMapToolbar';
+import {
+  captureMapElement,
+  canvasToPngBytes,
+  captureKneeboardRoutePages,
+  RouteScreenshotChunk,
+  triggerBrowserPngDownload,
+} from './mapScreenshot';
 import {
   CampaignMapLayerControls,
   DEFAULT_PORTAL_LAYER_STATES,
@@ -259,7 +268,7 @@ export const CampaignMapTab: React.FC<CampaignMapTabProps> = ({
     'Esri NatGeo World Map',
     'OpenTopoMap',
   ]);
-  const [activeTileName, setActiveTileName] = useState<string>('Carto Dark');
+  const [activeTileName, setActiveTileName] = useState<string>('');
   const [layerStates, setLayerStates] = useState<PortalLayerStates>(DEFAULT_PORTAL_LAYER_STATES);
   const [polygonGroupStates, setPolygonGroupStates] = useState<Record<string, boolean>>({});
 
@@ -510,6 +519,7 @@ export const CampaignMapTab: React.FC<CampaignMapTabProps> = ({
 
   const layerGroupsRef = useRef<{
     theatreBounds: L.LayerGroup;
+    contourShading: L.LayerGroup;
     polygonGroups: L.LayerGroup;
     frontline: L.LayerGroup;
     bullseye: L.LayerGroup;
@@ -547,7 +557,7 @@ export const CampaignMapTab: React.FC<CampaignMapTabProps> = ({
     };
   }, []);
 
-  const handleNotify = useCallback(
+  const showMapToast = useCallback(
     (level: 'info' | 'success' | 'warning' | 'error', msg: string) => {
       setMapToast({ level, message: msg });
       if (mapToastTimerRef.current) {
@@ -556,6 +566,13 @@ export const CampaignMapTab: React.FC<CampaignMapTabProps> = ({
       mapToastTimerRef.current = window.setTimeout(() => {
         setMapToast(null);
       }, 3500);
+    },
+    []
+  );
+
+  const handleNotify = useCallback(
+    (level: 'info' | 'success' | 'warning' | 'error', msg: string) => {
+      showMapToast(level, msg);
 
       if (level === 'success' || level === 'error') {
         addNotification({
@@ -565,7 +582,7 @@ export const CampaignMapTab: React.FC<CampaignMapTabProps> = ({
         });
       }
     },
-    [addNotification, isTrainingMap]
+    [addNotification, isTrainingMap, showMapToast]
   );
 
   const handleCenterMap = useCallback((lat: number, lng: number, zoom?: number) => {
@@ -818,6 +835,7 @@ export const CampaignMapTab: React.FC<CampaignMapTabProps> = ({
 
     const groups = {
       theatreBounds: L.layerGroup().addTo(map),
+      contourShading: L.layerGroup(),
       polygonGroups: L.layerGroup().addTo(map),
       frontline: L.layerGroup(),
       bullseye: L.layerGroup(),
@@ -992,6 +1010,20 @@ export const CampaignMapTab: React.FC<CampaignMapTabProps> = ({
     if (nextLayer) {
       nextLayer.addTo(map);
       activeTileLayerRef.current = nextLayer;
+    }
+
+    const g = layerGroupsRef.current;
+    if (g) {
+      g.contourShading.clearLayers();
+      const hillshade = createGtfoHillshadeLayer(
+        map,
+        header.theatre,
+        header.theatreDcsName,
+        header.bounds
+      );
+      if (hillshade) {
+        hillshade.addTo(g.contourShading);
+      }
     }
 
     if (!initialFitDoneRef.current) {
@@ -1874,6 +1906,7 @@ export const CampaignMapTab: React.FC<CampaignMapTabProps> = ({
       ['airbaseProceduresApproach', g.airbaseProceduresApproach],
       ['airbaseProceduresPattern', g.airbaseProceduresPattern],
       ['tacticalMarkings', g.tacticalMarkings],
+      ['contourShading', g.contourShading],
       ['navaids', g.navaids],
       ['bullseye', g.bullseye],
       ['frontline', g.frontline],
@@ -3087,6 +3120,68 @@ export const CampaignMapTab: React.FC<CampaignMapTabProps> = ({
     }
   }, [mapData?.campaign]);
 
+  const [isCapturingScreenshot, setIsCapturingScreenshot] = useState(false);
+
+  const handleCaptureMapScreenshot = useCallback(async () => {
+    const mapEl = mapContainerRef.current;
+    if (!mapEl || isCapturingScreenshot) return;
+    setIsCapturingScreenshot(true);
+    try {
+      const canvas = await captureMapElement(mapEl);
+      const bytes = await canvasToPngBytes(canvas);
+      const rawName = (mapData?.campaign?.name || 'campaign-map')
+        .toLowerCase()
+        .replace(/[^a-z0-9]+/g, '-')
+        .replace(/^-+|-+$/g, '');
+      const stamp = new Date().toISOString().replace(/[:.]/g, '-').slice(0, 19);
+      const fileName = `${rawName || 'map'}-${stamp}.png`;
+      await triggerBrowserPngDownload(bytes, fileName);
+      showMapToast('success', `Map screenshot saved (${fileName}).`);
+    } catch (err) {
+      showMapToast(
+        'error',
+        err instanceof Error ? err.message : 'Failed to capture map screenshot.'
+      );
+    } finally {
+      setIsCapturingScreenshot(false);
+    }
+  }, [isCapturingScreenshot, mapData?.campaign?.name, showMapToast]);
+
+  const handleCaptureRouteScreenshots = useCallback(
+    async (
+      plan: FlightPlanDetail,
+      theme: 'light' | 'dark',
+      onProgress?: (current: number, total: number, label: string) => void
+    ): Promise<RouteScreenshotChunk[]> => {
+      if (!mapData) {
+        throw new Error('Map data is not ready yet.');
+      }
+      return captureKneeboardRoutePages({
+        plan,
+        mapData,
+        activeTileName,
+        selectedMissionId,
+        selectedSortieId,
+        polygonGroupStates,
+        unit,
+        theme,
+        pointsPerChunk: 4,
+        showAirbasesBlue: true,
+        showAirbasesRed: true,
+        showAirbasesNeutral: true,
+        showThreats: layerStates.threats,
+        showSupportAssets: layerStates.supportAssets,
+        showFrontLine: layerStates.frontline,
+        showMissions: layerStates.missions,
+        showBullseye: layerStates.bullseye,
+        showMarkings: layerStates.tacticalMarkings,
+        showContourShading: layerStates.contourShading,
+        onProgress,
+      });
+    },
+    [mapData, activeTileName, selectedMissionId, selectedSortieId, polygonGroupStates, unit, layerStates]
+  );
+
   const handleToggleLayer = useCallback((key: keyof PortalLayerStates) => {
     setLayerStates((prev) => ({ ...prev, [key]: !prev[key] }));
   }, []);
@@ -3191,6 +3286,8 @@ export const CampaignMapTab: React.FC<CampaignMapTabProps> = ({
               openWindows={openWindows}
               onToggleWindow={toggleWindow}
               onSelectSearchPlan={handleOpenFlightPlan}
+              onCaptureScreenshot={() => void handleCaptureMapScreenshot()}
+              isCapturingScreenshot={isCapturingScreenshot}
               isTraining={isTrainingMap}
             />
           </div>
@@ -3225,6 +3322,10 @@ export const CampaignMapTab: React.FC<CampaignMapTabProps> = ({
               activeTileName={activeTileName}
               onSelectTile={handleSelectTile}
               layerStates={layerStates}
+              hasContourShading={hasGtfoHillshade(
+                mapData.campaign.theatre,
+                mapData.campaign.theatreDcsName
+              )}
               onToggleLayer={handleToggleLayer}
               onToggleAllProcedures={handleToggleAllProcedures}
               isTraining={Boolean(mapData.campaign.isTraining)}
@@ -4211,6 +4312,7 @@ export const CampaignMapTab: React.FC<CampaignMapTabProps> = ({
               onDeletePoint={handleDeletePoint}
               onSetWaypointSequence={handleSetWaypointSequence}
               onClearRoute={handleClearRoute}
+              onCaptureRouteScreenshots={handleCaptureRouteScreenshots}
               onNotify={handleNotify}
             />
 

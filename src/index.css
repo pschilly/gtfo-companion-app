@@ -212,7 +212,13 @@
 }
 
 .campaign-map-canvas .leaflet-container:focus,
-.campaign-map-canvas .leaflet-container:focus-visible {
+.campaign-map-canvas .leaflet-container:focus-visible,
+.campaign-map-canvas .leaflet-interactive:focus,
+.campaign-map-canvas .leaflet-interactive:focus-visible,
+.campaign-map-canvas .leaflet-overlay-pane svg *:focus,
+.campaign-map-canvas .leaflet-overlay-pane svg *:focus-visible,
+.leaflet-container path.leaflet-interactive:focus,
+.leaflet-container path.leaflet-interactive:focus-visible {
   outline: none !important;
 }
 
