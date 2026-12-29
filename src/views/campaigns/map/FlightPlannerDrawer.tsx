@@ -19,6 +19,7 @@ import {
   FloppyDisk,
   FloppyDiskBack,
   Gauge,
+  LinkSimple,
   MagnifyingGlass,
   Notepad,
   PaperPlaneTilt,
@@ -66,6 +67,8 @@ import {
 } from '../../../types';
 import { useApp } from '../../../context/AppContext';
 import { FlightPlanExportModal } from '../../../components/FlightPlanExportModal';
+import { setActiveKneeboardFlightPlan } from '../../../services/openKneeboardService';
+import { getStoredPdfExportTheme } from '../../../services/pdfKneeboardService';
 import { RouteScreenshotChunk } from './mapScreenshot';
 import { ShareLinkButton } from '../../../components/ShareLinkButton';
 import { FloatingToolWindow } from './FloatingToolWindow';
@@ -214,6 +217,35 @@ export const FlightPlannerDrawer: React.FC<FlightPlannerDrawerProps> = ({
   const [activeTab, setActiveTab] = useState<PlannerTabId>('summary');
   const [searchQuery, setSearchQuery] = useState('');
   const [isBusy, setIsBusy] = useState(false);
+
+  const [isSendingToOkb, setIsSendingToOkb] = useState(false);
+  const [okbPinnedPlanId, setOkbPinnedPlanId] = useState<number | null>(null);
+
+  const handleSendPlanToOpenKneeboard = async () => {
+    if (!activePlan || isSendingToOkb) return;
+    setExportMenuOpen(false);
+    setIsSendingToOkb(true);
+    try {
+      const updated = await setActiveKneeboardFlightPlan(
+        baseUrl,
+        {
+          flight_plan_id: activePlan.id || activePlan.identifier,
+          theme: getStoredPdfExportTheme(),
+          include_charts: true,
+        },
+        authToken || undefined
+      );
+      setOkbPinnedPlanId(updated.active_flight_plan_id ?? Number(activePlan.id));
+      onNotify('success', 'Pinned to your OpenKneeboard live link.');
+    } catch (err) {
+      onNotify(
+        'error',
+        err instanceof Error ? err.message : 'Failed to send flight plan to OpenKneeboard.'
+      );
+    } finally {
+      setIsSendingToOkb(false);
+    }
+  };
 
   // Auto-save & Save state
   const [autoSaveStatus, setAutoSaveStatus] = useState<AutoSaveStatus>('idle');
@@ -2228,6 +2260,30 @@ export const FlightPlannerDrawer: React.FC<FlightPlannerDrawerProps> = ({
                         >
                           <span>PDF / Kneeboard Exporter</span>
                           <FilePdf className="size-4 text-rose-400 shrink-0" weight="duotone" />
+                        </button>
+
+                        <button
+                          type="button"
+                          disabled={isSendingToOkb}
+                          onClick={() => void handleSendPlanToOpenKneeboard()}
+                          className={`text-left px-3 py-1.5 text-xs hover:bg-stone-800 rounded transition-colors flex items-center justify-between gap-4 whitespace-nowrap cursor-pointer disabled:opacity-50 ${
+                            okbPinnedPlanId && Number(okbPinnedPlanId) === Number(activePlan.id)
+                              ? 'text-emerald-300 hover:text-emerald-200'
+                              : 'text-amber-300 hover:text-amber-200'
+                          }`}
+                        >
+                          <span>
+                            {isSendingToOkb
+                              ? 'Sending to OpenKneeboard...'
+                              : okbPinnedPlanId && Number(okbPinnedPlanId) === Number(activePlan.id)
+                                ? 'On OpenKneeboard (Refresh)'
+                                : 'Send to OpenKneeboard'}
+                          </span>
+                          {okbPinnedPlanId && Number(okbPinnedPlanId) === Number(activePlan.id) ? (
+                            <CheckCircle className="size-4 text-emerald-400 shrink-0" weight="bold" />
+                          ) : (
+                            <LinkSimple className="size-4 text-amber-400 shrink-0" weight="duotone" />
+                          )}
                         </button>
 
                         {isDtcCompat && (

@@ -1,5 +1,5 @@
-import * as pdfjsLib from 'pdfjs-dist';
-import pdfjsWorker from 'pdfjs-dist/build/pdf.worker.min.mjs?url';
+import * as pdfjsLib from 'pdfjs-dist/legacy/build/pdf.mjs';
+import pdfjsWorker from '../workers/pdfjsWorkerPolyfill?worker&url';
 import { invoke } from '@tauri-apps/api/core';
 import { isTrustedPortalAuthUrl } from '../utils/sanitizeHtml';
 import { FlightPlanDetail, FlightPlanSummary } from '../types';
@@ -676,7 +676,7 @@ export async function exportFlightPlanKneeboardPages(
 
     onProgress?.('Rendering selected PDF pages to images...');
     renderedPages = await renderPdfPagesToPngBase64(bytes, {
-      scale: 2.0,
+      scale: 2.5,
       selectedPages,
       theme,
       onProgress: (curr, total, pageNum) => {

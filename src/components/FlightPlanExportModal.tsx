@@ -8,11 +8,13 @@ import {
   Camera,
   Check,
   CheckCircle,
+  Copy,
   Eye,
   FilePdf,
   FolderOpen,
   FolderSimple,
   Images,
+  LinkSimple,
   Moon,
   RoadHorizon,
   Sun,
@@ -23,6 +25,13 @@ import {
 import { useApp } from '../context/AppContext';
 import { fetchFlightPlanAirfieldCharts } from '../services/airbaseProcedureService';
 import { fetchCampaignMapPayload } from '../services/campaignMapService';
+import {
+  buildPublicKneeboardUrl,
+  fetchMyKneeboardConfig,
+  MemberOpenKneeboardConfig,
+  regenerateMyKneeboardToken,
+  setActiveKneeboardFlightPlan,
+} from '../services/openKneeboardService';
 import {
   appendPdfChartParams,
   appendPdfThemeParam,
@@ -145,6 +154,13 @@ export const FlightPlanExportModal: React.FC<FlightPlanExportModalProps> = ({
   const [savedChunkFiles, setSavedChunkFiles] = useState<string[]>([]);
   const autoCaptureKeyRef = useRef<string>('');
 
+  // OpenKneeboard live personal link state
+  const [okbConfig, setOkbConfig] = useState<MemberOpenKneeboardConfig | null>(null);
+  const [isLoadingOkb, setIsLoadingOkb] = useState(false);
+  const [isUpdatingOkb, setIsUpdatingOkb] = useState(false);
+  const [okbCopied, setOkbCopied] = useState(false);
+  const [okbNotice, setOkbNotice] = useState<string | null>(null);
+
   // Cache downloaded PDF bytes by theme + selected chart key while modal is open for the current plan
   const pdfCacheRef = useRef<{
     planKey: string;
@@ -172,6 +188,8 @@ export const FlightPlanExportModal: React.FC<FlightPlanExportModalProps> = ({
     setRouteChunkProgress(null);
     setSavedChunkFiles([]);
     autoCaptureKeyRef.current = '';
+    setOkbNotice(null);
+    setOkbCopied(false);
     setChartsLoaded(false);
     setIsLoadingCharts(true);
     setChartsInfo(plan?.airfield_charts ?? null);
@@ -687,7 +705,7 @@ export const FlightPlanExportModal: React.FC<FlightPlanExportModalProps> = ({
           selectedMissionId: (plan as any)?.mission_id ?? null,
           selectedSortieId: (plan as any)?.sortie_id ?? null,
           theme,
-          pointsPerChunk: 4,
+          pointsPerChunk: 3,
           onProgress: (current, total, label) => {
             setRouteChunkProgress(`Rendering ${current}/${total}: ${label}`);
           },
@@ -766,6 +784,84 @@ export const FlightPlanExportModal: React.FC<FlightPlanExportModalProps> = ({
       );
     } finally {
       setIsSavingChunks(false);
+    }
+  };
+
+  const hasPortalAuth = Boolean(token || userSession?.hasPortalToken);
+
+  useEffect(() => {
+    if (!isOpen || !plan || !hasPortalAuth) return;
+    let cancelled = false;
+    setIsLoadingOkb(true);
+    fetchMyKneeboardConfig(baseUrl, token)
+      .then((cfg) => {
+        if (!cancelled) setOkbConfig(cfg);
+      })
+      .catch(() => {
+        // ignore if endpoint not deployed yet
+      })
+      .finally(() => {
+        if (!cancelled) setIsLoadingOkb(false);
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [baseUrl, hasPortalAuth, isOpen, plan, token]);
+
+  const okbUrl = okbConfig?.token ? buildPublicKneeboardUrl(okbConfig.token, baseUrl) : '';
+  const isPlanPinnedToOkb = Boolean(
+    plan && okbConfig?.active_flight_plan_id && Number(okbConfig.active_flight_plan_id) === Number(plan.id)
+  );
+
+  const handlePushToOpenKneeboard = async () => {
+    if (!plan || !hasPortalAuth || isUpdatingOkb) return;
+    setIsUpdatingOkb(true);
+    setOkbNotice(null);
+    setExportError(null);
+    try {
+      const updated = await setActiveKneeboardFlightPlan(
+        baseUrl,
+        {
+          flight_plan_id: plan.id || plan.identifier,
+          theme,
+          include_charts: availableCharts.length > 0 ? selectedChartIdsList.length > 0 : true,
+        },
+        token
+      );
+      setOkbConfig(updated);
+      setOkbNotice('Pinned to your OpenKneeboard live link. It will auto-refresh in VR within 30s.');
+      addLog('success', 'ATC', `Pinned ${plan.identifier || plan.callsign || 'flight plan'} to OpenKneeboard live link.`);
+    } catch (err) {
+      setExportError(err instanceof Error ? err.message : 'Failed to update OpenKneeboard active plan.');
+    } finally {
+      setIsUpdatingOkb(false);
+    }
+  };
+
+  const handleCopyOkbUrl = async () => {
+    if (!okbUrl) return;
+    try {
+      await navigator.clipboard.writeText(okbUrl);
+      setOkbCopied(true);
+      setTimeout(() => setOkbCopied(false), 2000);
+    } catch {
+      // ignore clipboard errors
+    }
+  };
+
+  const handleRegenerateOkbLink = async () => {
+    if (!hasPortalAuth || isUpdatingOkb) return;
+    setIsUpdatingOkb(true);
+    setOkbNotice(null);
+    setExportError(null);
+    try {
+      const updated = await regenerateMyKneeboardToken(baseUrl, token);
+      setOkbConfig(updated);
+      setOkbNotice('Generated a new private link. Previous OpenKneeboard links are now revoked.');
+    } catch (err) {
+      setExportError(err instanceof Error ? err.message : 'Failed to regenerate OpenKneeboard link.');
+    } finally {
+      setIsUpdatingOkb(false);
     }
   };
 
@@ -1578,6 +1674,93 @@ export const FlightPlanExportModal: React.FC<FlightPlanExportModalProps> = ({
                   <CheckCircle className="w-3.5 h-3.5 text-emerald-400 shrink-0" weight="bold" />
                   <span>Saved {savedChunkFiles.length} map PNG(s):</span>
                   <span className="font-mono text-stone-300">{savedChunkFiles.join(', ')}</span>
+                </div>
+              )}
+            </div>
+          )}
+
+          {/* OpenKneeboard Live Web Dashboard Link */}
+          {hasPortalAuth && (
+            <div className="p-3.5 rounded-xl bg-stone-950/60 border border-stone-800 space-y-2.5">
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <div className="space-y-0.5">
+                  <div className="flex items-center gap-2 text-xs font-bold text-stone-200">
+                    <LinkSimple className="w-4 h-4 text-amber-400" weight="duotone" />
+                    <span>OpenKneeboard Live Web Dashboard</span>
+                    {isPlanPinnedToOkb && (
+                      <span className="px-1.5 py-0.5 rounded bg-emerald-500/20 border border-emerald-500/40 text-[10px] font-mono font-bold text-emerald-300 uppercase">
+                        Active
+                      </span>
+                    )}
+                  </div>
+                  <p className="text-[11px] text-stone-400">
+                    Paste your private link once into OpenKneeboard (Tabs → Web Dashboard). Use{' '}
+                    <strong className="text-stone-300">Send to OpenKneeboard</strong> anytime to switch plans.
+                  </p>
+                </div>
+
+                <button
+                  type="button"
+                  onClick={() => void handlePushToOpenKneeboard()}
+                  disabled={isUpdatingOkb || isLoadingOkb}
+                  className="px-3 py-1.5 rounded-lg bg-amber-500/20 hover:bg-amber-500/30 border border-amber-500/50 text-amber-200 text-xs font-semibold inline-flex items-center gap-1.5 cursor-pointer disabled:opacity-50"
+                >
+                  {isUpdatingOkb ? (
+                    <>
+                      <ArrowsClockwise className="w-3.5 h-3.5 animate-spin" />
+                      <span>Updating...</span>
+                    </>
+                  ) : (
+                    <>
+                      <LinkSimple className="w-3.5 h-3.5" />
+                      <span>{isPlanPinnedToOkb ? 'Refresh on OpenKneeboard' : 'Send to OpenKneeboard'}</span>
+                    </>
+                  )}
+                </button>
+              </div>
+
+              {okbUrl && (
+                <div className="flex flex-wrap items-center gap-2">
+                  <input
+                    type="text"
+                    readOnly
+                    value={okbUrl}
+                    onFocus={(e) => e.currentTarget.select()}
+                    className="flex-1 min-w-[220px] px-2.5 py-1.5 rounded-lg bg-stone-900 border border-stone-800 text-[11px] font-mono text-stone-300 focus:outline-none focus:border-amber-500/60"
+                  />
+                  <button
+                    type="button"
+                    onClick={() => void handleCopyOkbUrl()}
+                    className="px-2.5 py-1.5 rounded-lg bg-stone-900 hover:bg-stone-800 border border-stone-700 text-xs font-semibold text-stone-200 inline-flex items-center gap-1.5 cursor-pointer"
+                  >
+                    {okbCopied ? (
+                      <>
+                        <Check className="w-3.5 h-3.5 text-emerald-400" weight="bold" />
+                        <span className="text-emerald-300">Copied</span>
+                      </>
+                    ) : (
+                      <>
+                        <Copy className="w-3.5 h-3.5 text-amber-400" />
+                        <span>Copy Link</span>
+                      </>
+                    )}
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => void handleRegenerateOkbLink()}
+                    disabled={isUpdatingOkb}
+                    title="Generate a new private token and immediately revoke the previous link"
+                    className="px-2.5 py-1.5 rounded-lg bg-stone-900 hover:bg-rose-950/60 border border-stone-700 hover:border-rose-500/40 text-xs font-semibold text-stone-400 hover:text-rose-200 cursor-pointer disabled:opacity-50"
+                  >
+                    Regenerate
+                  </button>
+                </div>
+              )}
+
+              {okbNotice && (
+                <div className="text-[11px] text-emerald-300 flex items-center gap-1.5">
+                  <CheckCircle className="w-3.5 h-3.5 text-emerald-400 shrink-0" weight="bold" />
+                  <span>{okbNotice}</span>
                 </div>
               )}
             </div>

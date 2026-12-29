@@ -21,6 +21,7 @@ import {
   Gauge,
   GlobeHemisphereWest,
   GlobeSimple,
+  LinkSimple,
   ListChecks,
   LockSimple,
   MagnifyingGlass,
@@ -45,6 +46,12 @@ import { FlightPlanExportModal } from '../components/FlightPlanExportModal';
 import { PageHeader } from '../components/PageHeader';
 import { useApp } from '../context/AppContext';
 import { ShareLinkButton } from '../components/ShareLinkButton';
+import {
+  buildPublicKneeboardUrl,
+  fetchMyKneeboardConfig,
+  MemberOpenKneeboardConfig,
+  setActiveKneeboardFlightPlan,
+} from '../services/openKneeboardService';
 import {
   appendPdfThemeParam,
   downloadFlightPlanDcsRoute,
@@ -469,6 +476,10 @@ export const AtcView: React.FC = () => {
   const [isOpeningPdf, setIsOpeningPdf] = useState(false);
   const [pdfTheme, setPdfTheme] = useState<PdfExportTheme>(() => getStoredPdfExportTheme());
   const [isPdfExportModalOpen, setIsPdfExportModalOpen] = useState(false);
+  const [okbConfig, setOkbConfig] = useState<MemberOpenKneeboardConfig | null>(null);
+  const [isUpdatingOkb, setIsUpdatingOkb] = useState(false);
+  const [okbLinkCopied, setOkbLinkCopied] = useState(false);
+  const [okbError, setOkbError] = useState<string | null>(null);
   const [kneeboardExportResult, setKneeboardExportResult] = useState<ExportKneeboardResult | null>(null);
   const [hasExportedKneeboard, setHasExportedKneeboard] = useState(false);
   const [routeSavedPath, setRouteSavedPath] = useState<string | null>(null);
@@ -1296,6 +1307,70 @@ export const AtcView: React.FC = () => {
   const handleOpenKneeboardExporter = () => {
     if (!selectedDetail) return;
     setIsPdfExportModalOpen(true);
+  };
+
+  const hasPortalAuth = Boolean(userSession?.accessToken || userSession?.hasPortalToken);
+
+  useEffect(() => {
+    if (!hasPortalAuth) return;
+    let cancelled = false;
+    fetchMyKneeboardConfig(settings.memberPortalApiUrl, userSession?.accessToken)
+      .then((cfg) => {
+        if (!cancelled) setOkbConfig(cfg);
+      })
+      .catch(() => {});
+    return () => {
+      cancelled = true;
+    };
+  }, [hasPortalAuth, settings.memberPortalApiUrl, userSession?.accessToken]);
+
+  const okbLiveUrl = okbConfig?.token
+    ? buildPublicKneeboardUrl(okbConfig.token, settings.memberPortalApiUrl)
+    : '';
+  const isSelectedPinnedToOkb = Boolean(
+    selectedDetail &&
+      okbConfig?.active_flight_plan_id &&
+      Number(okbConfig.active_flight_plan_id) === Number(selectedDetail.id)
+  );
+
+  const handleSendToOpenKneeboard = async () => {
+    if (!selectedDetail || !hasPortalAuth || isUpdatingOkb) return;
+    setIsUpdatingOkb(true);
+    setOkbError(null);
+    try {
+      const updated = await setActiveKneeboardFlightPlan(
+        settings.memberPortalApiUrl,
+        {
+          flight_plan_id: selectedDetail.id || selectedDetail.identifier,
+          theme: pdfTheme,
+          include_charts: true,
+        },
+        userSession?.accessToken
+      );
+      setOkbConfig(updated);
+      addLog(
+        'success',
+        'ATC',
+        `Pinned ${selectedDetail.identifier || selectedDetail.callsign || 'flight plan'} to OpenKneeboard live link.`
+      );
+    } catch (err) {
+      const msg = err instanceof Error ? err.message : 'Failed to pin flight plan to OpenKneeboard.';
+      setOkbError(msg);
+      addLog('error', 'ATC', msg);
+    } finally {
+      setIsUpdatingOkb(false);
+    }
+  };
+
+  const handleCopyOkbLiveLink = async () => {
+    if (!okbLiveUrl) return;
+    try {
+      await navigator.clipboard.writeText(okbLiveUrl);
+      setOkbLinkCopied(true);
+      setTimeout(() => setOkbLinkCopied(false), 2000);
+    } catch {
+      // ignore clipboard errors
+    }
   };
 
   // Copy Lua to clipboard
@@ -2294,6 +2369,61 @@ export const AtcView: React.FC = () => {
                           )}
                         </button>
                       </div>
+
+                      {hasPortalAuth && (
+                        <div className="flex items-center gap-1.5">
+                          <button
+                            type="button"
+                            onClick={() => void handleSendToOpenKneeboard()}
+                            disabled={isUpdatingOkb}
+                            className={`flex-1 py-1.5 px-2 rounded-lg text-xs font-semibold transition-all flex items-center justify-center gap-1 border cursor-pointer disabled:opacity-50 ${
+                              isSelectedPinnedToOkb
+                                ? 'bg-emerald-500/20 text-emerald-300 border-emerald-500/50 hover:bg-emerald-500/30'
+                                : 'bg-amber-500/15 hover:bg-amber-500/25 text-amber-200 border-amber-500/40'
+                            }`}
+                            title="Pin this flight plan to your personal OpenKneeboard Web Dashboard URL"
+                          >
+                            {isUpdatingOkb ? (
+                              <>
+                                <ArrowsClockwise className="w-3.5 h-3.5 animate-spin" />
+                                <span>Sending...</span>
+                              </>
+                            ) : isSelectedPinnedToOkb ? (
+                              <>
+                                <CheckCircle className="w-3.5 h-3.5 text-emerald-400" weight="bold" />
+                                <span>On OpenKneeboard</span>
+                              </>
+                            ) : (
+                              <>
+                                <LinkSimple className="w-3.5 h-3.5 text-amber-400" />
+                                <span>Send to OpenKneeboard</span>
+                              </>
+                            )}
+                          </button>
+
+                          {okbLiveUrl && (
+                            <button
+                              type="button"
+                              onClick={() => void handleCopyOkbLiveLink()}
+                              className="py-1.5 px-2 rounded-lg text-xs font-medium bg-stone-900 hover:bg-stone-800 text-stone-300 border border-stone-800 hover:text-amber-300 inline-flex items-center gap-1 cursor-pointer shrink-0"
+                              title="Copy your private OpenKneeboard Web Dashboard URL"
+                            >
+                              {okbLinkCopied ? (
+                                <Check className="w-3.5 h-3.5 text-emerald-400" weight="bold" />
+                              ) : (
+                                <Copy className="w-3.5 h-3.5 text-stone-400" />
+                              )}
+                            </button>
+                          )}
+                        </div>
+                      )}
+
+                      {okbError && (
+                        <div className="p-2 rounded-lg bg-rose-950/45 border border-rose-500/40 text-[11px] text-rose-200 flex items-start gap-1.5">
+                          <WarningCircle className="w-3.5 h-3.5 text-rose-400 shrink-0 mt-0.5" />
+                          <span>{okbError}</span>
+                        </div>
+                      )}
 
                       {kneeboardExportResult && (
                         <div className="p-2.5 rounded-lg bg-emerald-950/40 border border-emerald-500/40 space-y-1.5">

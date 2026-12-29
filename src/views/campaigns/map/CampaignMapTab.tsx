@@ -3165,7 +3165,7 @@ export const CampaignMapTab: React.FC<CampaignMapTabProps> = ({
         polygonGroupStates,
         unit,
         theme,
-        pointsPerChunk: 4,
+        pointsPerChunk: 3,
         showAirbasesBlue: true,
         showAirbasesRed: true,
         showAirbasesNeutral: true,

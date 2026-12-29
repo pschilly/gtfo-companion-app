@@ -54,6 +54,7 @@ import { ReplaysView } from './views/ReplaysView';
 import { HeroGalleryManageView } from './views/HeroGalleryManageView';
 import { ServersView } from './views/ServersView';
 import { AirbaseOperationsView } from './views/AirbaseOperationsView';
+import { OpenKneeboardView } from './views/OpenKneeboardView';
 
 const TAB_SECTION_MAP: Partial<Record<NavigationTab, CompanionSectionKey>> = {
   news: 'news',
@@ -331,7 +332,18 @@ const MainShell: React.FC = () => {
   );
 };
 
+function extractOpenKneeboardToken(): string | null {
+  if (typeof window === 'undefined') return null;
+  const match = window.location.pathname.match(/^\/kneeboard\/k\/([A-Za-z0-9_-]{32,128})\/?$/);
+  return match ? match[1] : null;
+}
+
 export function App() {
+  const openKneeboardToken = extractOpenKneeboardToken();
+  if (openKneeboardToken) {
+    return <OpenKneeboardView token={openKneeboardToken} />;
+  }
+
   return (
     <AppProvider>
       <FloatingWindowsProvider>

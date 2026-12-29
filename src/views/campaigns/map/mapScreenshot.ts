@@ -67,13 +67,15 @@ export interface KneeboardRouteCaptureOptions {
   onProgress?: (current: number, total: number, label: string) => void;
 }
 
-/** Exact A4 portrait kneeboard dimensions matching DomPDF output (210:297 ratio). */
+/** Exact A4 portrait kneeboard logical layout dimensions (210:297 ratio). */
 const KNEEBOARD_WIDTH = 960;
 const KNEEBOARD_HEIGHT = 1358;
 const KNEEBOARD_HEADER_HEIGHT = 82;
 const KNEEBOARD_FOOTER_HEIGHT = 236;
 const KNEEBOARD_MAP_HEIGHT =
   KNEEBOARD_HEIGHT - KNEEBOARD_HEADER_HEIGHT - KNEEBOARD_FOOTER_HEIGHT;
+/** Render kneeboard pages at 2x Retina HiDPI (1920 x 2716) for crisp VR/PDF clarity. */
+const KNEEBOARD_PIXEL_RATIO = 2;
 
 function nextFrames(count = 2): Promise<void> {
   return new Promise((resolve) => {
@@ -549,9 +551,12 @@ function composeKneeboardPageCanvas(params: {
   const accentText = isDark ? '#fbbf24' : '#b45309';
 
   const page = document.createElement('canvas');
-  page.width = KNEEBOARD_WIDTH;
-  page.height = KNEEBOARD_HEIGHT;
+  page.width = KNEEBOARD_WIDTH * KNEEBOARD_PIXEL_RATIO;
+  page.height = KNEEBOARD_HEIGHT * KNEEBOARD_PIXEL_RATIO;
   const ctx = page.getContext('2d')!;
+  ctx.scale(KNEEBOARD_PIXEL_RATIO, KNEEBOARD_PIXEL_RATIO);
+  ctx.imageSmoothingEnabled = true;
+  ctx.imageSmoothingQuality = 'high';
 
   // Background
   ctx.fillStyle = bg;
@@ -756,7 +761,7 @@ export async function captureKneeboardRoutePages(
     polygonGroupStates = {},
     unit = 'nm',
     theme = 'light',
-    pointsPerChunk = 4,
+    pointsPerChunk = 3,
     showAirbasesBlue = true,
     showAirbasesRed = true,
     showAirbasesNeutral = false,
@@ -794,7 +799,7 @@ export async function captureKneeboardRoutePages(
     );
   }
 
-  const chunkSize = Math.max(3, Math.min(pointsPerChunk, 6));
+  const chunkSize = Math.max(2, Math.min(pointsPerChunk, 5));
   const step = Math.max(1, chunkSize - 1);
 
   const chunks: PlannedChunk[] = [
@@ -811,8 +816,8 @@ export async function captureKneeboardRoutePages(
     },
   ];
 
-  // Add overlapping leg-group detail pages when the route has enough points
-  if (validPoints.length >= 4) {
+  // Add tighter overlapping leg-group detail pages only when segments actually split the route
+  if (validPoints.length > chunkSize) {
     let idx = 1;
     for (let start = 0; start < validPoints.length - 1; start += step) {
       const end = Math.min(validPoints.length - 1, start + chunkSize - 1);
@@ -832,8 +837,8 @@ export async function captureKneeboardRoutePages(
         startIndex: start,
         endIndex: end,
         points: slice,
-        padding: [65, 65],
-        maxZoom: 12,
+        padding: [50, 50],
+        maxZoom: 13,
       });
 
       idx += 1;
@@ -991,7 +996,7 @@ export async function captureKneeboardRoutePages(
       await nextFrames(2);
       await new Promise((r) => setTimeout(r, 150));
 
-      const mapCanvas = await captureMapElement(container, { scale: 1 });
+      const mapCanvas = await captureMapElement(container, { scale: KNEEBOARD_PIXEL_RATIO });
       const kneeboardCanvas = composeKneeboardPageCanvas({
         mapCanvas,
         plan,
