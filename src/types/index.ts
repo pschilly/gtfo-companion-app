@@ -463,6 +463,10 @@ export interface MemberNoteItem {
   is_pinned: boolean;
   created_at: string | null;
   updated_at: string | null;
+  edited_at?: string | null;
+  is_edited?: boolean;
+  edited_by?: number | null;
+  editor?: MemberNoteUserRef | null;
   deleted_at: string | null;
   is_deleted: boolean;
   subject: MemberNoteUserRef | null;
@@ -495,6 +499,11 @@ export interface MemberNoteComment {
   mentioned_user_ids: number[];
   author: MemberNoteUserRef | null;
   created_at: string | null;
+  edited_at?: string | null;
+  is_edited?: boolean;
+  edited_by?: number | null;
+  editor?: MemberNoteUserRef | null;
+  can_edit?: boolean;
   can_delete: boolean;
 }
 

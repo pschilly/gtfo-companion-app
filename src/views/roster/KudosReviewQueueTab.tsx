@@ -385,6 +385,19 @@ export const KudosReviewQueueTab: React.FC<KudosReviewQueueTabProps> = ({ onOpen
                           <span className="px-2 py-0.5 rounded bg-stone-900 border border-stone-800 text-[11px] text-stone-400">
                             {note.visibility_label}
                           </span>
+                          {(note.is_edited || note.edited_at) && (
+                            <span
+                              className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md bg-amber-500/10 border border-amber-500/35 text-amber-300 text-[11px] font-semibold"
+                              title={
+                                note.edited_at
+                                  ? `Edited ${formatShortDate(note.edited_at)}${note.editor && note.editor.id !== note.author_id ? ` by ${note.editor.callsign}` : ''}`
+                                  : 'Edited'
+                              }
+                            >
+                              <PencilSimple className="w-3 h-3" />
+                              <span>Edited</span>
+                            </span>
+                          )}
                         </div>
                         <div className="text-xs text-stone-400">
                           Submitted by{' '}

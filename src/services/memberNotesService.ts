@@ -242,6 +242,21 @@ export async function createMemberNoteComment(
   );
 }
 
+export async function updateMemberNoteComment(
+  baseUrl: string,
+  commentId: number,
+  payload: { body: string; mentioned_user_ids: number[] },
+  token?: string
+): Promise<{ success: boolean; comment: import('../types').MemberNoteComment }> {
+  const cleanBase = normalizeCompanionBaseUrl(baseUrl);
+  return await sendPortalApiRequest(
+    `${cleanBase}/member-note-comments/${commentId}`,
+    'PATCH',
+    payload,
+    token
+  );
+}
+
 export async function deleteMemberNoteComment(
   baseUrl: string,
   commentId: number,

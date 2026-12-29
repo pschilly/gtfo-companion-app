@@ -799,6 +799,20 @@ export const MemberNotesPanel: React.FC<MemberNotesPanelProps> = ({
                         </span>
                       )}
 
+                      {(note.is_edited || note.edited_at) && (
+                        <span
+                          className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md bg-amber-500/10 border border-amber-500/35 text-amber-300 text-[11px] font-semibold"
+                          title={
+                            note.edited_at
+                              ? `Edited ${formatShortDate(note.edited_at)}${note.editor && note.editor.id !== note.author_id ? ` by ${note.editor.callsign}` : ''}`
+                              : 'Edited'
+                          }
+                        >
+                          <PencilSimple className="w-3 h-3" />
+                          <span>Edited</span>
+                        </span>
+                      )}
+
                       {isPending && (
                         <span className="px-2 py-0.5 rounded-md bg-amber-500/15 border border-amber-500/35 text-amber-300 text-[11px] font-bold uppercase tracking-wider">
                           Pending Review
@@ -994,8 +1008,16 @@ export const MemberNotesPanel: React.FC<MemberNotesPanelProps> = ({
                       </span>
                     </div>
 
-                    <div className="flex items-center gap-3 font-mono text-[11px] text-stone-500">
+                    <div className="flex flex-wrap items-center gap-3 font-mono text-[11px] text-stone-500">
                       {note.created_at && <span>{formatShortDate(note.created_at)}</span>}
+                      {note.edited_at && (
+                        <span className="text-amber-400/80">
+                          Edited {formatShortDate(note.edited_at)}
+                          {note.editor && note.editor.id !== note.author_id
+                            ? ` by ${note.editor.callsign}`
+                            : ''}
+                        </span>
+                      )}
                       {note.notified_at && (
                         <span className="text-emerald-400/80">
                           Notified {formatShortDate(note.notified_at)}

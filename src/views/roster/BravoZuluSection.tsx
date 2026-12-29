@@ -1,6 +1,7 @@
 import React from 'react';
 import {
   Medal,
+  PencilSimple,
   PushPin,
   Sparkle,
   User,
@@ -113,6 +114,20 @@ export const BravoZuluSection: React.FC<BravoZuluSectionProps> = ({
                     <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md bg-amber-500/25 border border-amber-400/50 text-amber-200 text-[11px] font-bold uppercase tracking-wider">
                       <PushPin weight="fill" className="w-3 h-3" />
                       <span>Pinned</span>
+                    </span>
+                  )}
+
+                  {(item.is_edited || item.edited_at) && (
+                    <span
+                      className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md bg-amber-500/10 border border-amber-500/35 text-amber-300 text-[11px] font-semibold"
+                      title={
+                        item.edited_at
+                          ? `Edited ${formatShortDate(item.edited_at)}${item.editor && item.editor.id !== item.author_id ? ` by ${item.editor.callsign}` : ''}`
+                          : 'Edited'
+                      }
+                    >
+                      <PencilSimple className="w-3 h-3" />
+                      <span>Edited</span>
                     </span>
                   )}
                 </div>
