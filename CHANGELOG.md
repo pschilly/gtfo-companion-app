@@ -2,6 +2,28 @@
 
 All notable changes to the GTFO Companion App are documented in this file.
 
+## [1.0.4] - 2026-12-29
+- **OpenKneeboard Live Web Dashboard Integration**:
+  - Added per-member revocable private **OpenKneeboard Web Dashboard** links (`/kneeboard/k/<token>`) backed by new Laravel API endpoints (`GET /kneeboard`, `POST /kneeboard/regenerate`, `POST /kneeboard/active`, `GET /kneeboard/feed/{token}`, `GET /kneeboard/feed/{token}/pdf`) with `noindex, nofollow` and `no-referrer` headers.
+  - Built a standalone full-bleed `OpenKneeboardView` using OpenKneeboard's experimental **`PageBasedContent`** (`SetPages`/`GetPages`/`pageChanged`) and **`DoodlesOnly`** APIs for native HOTAS page flipping and stylus note-taking, with 30-second auto-refresh when switching or editing flight plans and a desktop preview bar when opened outside OpenKneeboard.
+  - Added **Send to OpenKneeboard**, **Copy Link**, and **Regenerate** controls across **Flight Plans** (`AtcView`), **Flight Planner** (`FlightPlannerDrawer` Export dropdown), and the **PDF / Kneeboard Exporter** (`FlightPlanExportModal`), pulling the share origin from existing app config (`STATIC_CONFIG.shareBaseUrl` / `getPortalOrigin`).
+  - Switched `pdfjs-dist` to its `legacy/build` bundle with `Uint8Array.prototype.toHex` and `Map`/`WeakMap.prototype.getOrInsertComputed` polyfills for full compatibility with OpenKneeboard's embedded WebView2 runtime.
+- **HiDPI Offscreen Kneeboard Route Maps & PDF Export**:
+  - Added a **Map Screenshot** button to the Campaign Map toolbar (`CampaignMapToolbar` / `mapScreenshot.ts`) using `html2canvas-pro`.
+  - Added automatic **offscreen A4 portrait (`2×` HiDPI, `1920 × 2716`) kneeboard route map generation** that captures a **Full Route Overview** plus closer overlapping **3-waypoint route segments** (`maxZoom: 13`, `padding: [50, 50]`) without panning or flickering the live map, including a theme-matched header and leg-by-leg route summary footer.
+  - Included full live map overlays on kneeboard route maps (FLOT, corridors & enemy territory polygon groups, mission AORs, CAP tracks & support assets, threats, bullseyes, sortie-filtered tactical markings, contour shading, and Blue/Red airbases with `DEP` / `DEST` / `DIVERT` badges).
+  - Automatically inserted route map pages **before any airfield charts** in both **Kneeboard PNG** exports (`2.5×` PDF render scale) and **PDF** exports (`Open PDF` / `Save PDF` / `Download PDF` via `pdf-lib`), now available from both the **Campaign Map** and **Flight Plans** page.
+  - Updated the PDF page previewer labels to **`P1 - <title>`** with word-boundary heading and ICAO chart header detection (e.g., `OMAM - Parking`).
+- **Dark Kneeboard Branding & PDF Cleanup**:
+  - Updated dark-mode flight plan PDFs (`flight-plan.blade.php`, `FlightPlanExportService`, `pdfKneeboardService`) from navy/cyan to the warm stone + tactical amber/gold GTFO branding (`#0c0a09`, `#181614`, `#3a3530`, `#f59e0b`, `#fbbf24`).
+  - Removed the redundant `"Open Flight Plan on Portal"` footer link from exported flight plan PDFs.
+- **Campaign Map Improvements & Fixes**:
+  - Updated default basemap tile priority to **GTFO Terrain Map** → **GTFO Satellite Map** → **DCS Terrain Map** → **DCS Tiles v2** → **Carto Dark**, and fixed initial `'Carto Dark'` state overriding `defaultName`.
+  - Added `hillshade.pmtiles` support (`minZoom: 6`, `opacity: 1`) as a toggleable **`Contour Shading`** layer under **Terrain** in the **Layers** dropdown (`CampaignMapLayerControls` / `portalLayers.ts`).
+  - Fixed **sortie-linked tactical markings** (`activeTacticalMarkingsLayer.ts`) so markings linked to a sortie match flight-plan visibility rules when selecting a sortie/mission.
+  - Fixed WebView2/Chromium rectangular focus outlines appearing around clicked/hovered SVG map polygon overlays (`index.css`).
+  - Fixed map screenshot notifications pushing bogus `FLIGHT PLAN` bell alerts that navigated to the ATC tab on click (`CampaignMapTab.tsx` / `NotificationCenterDropdown.tsx`).
+
 ## [1.0.3] - 2026-12-28
 - **S3 - Training Reorganization & New Pages**:
   - Reorganized **S3 - Training** with dedicated pages and clean breadcrumbs: **Overview** (`TrainingOverviewView`), **Qualifications** (`QualificationsZoneView`), **Lesson Library** (`LessonLibraryView`), **Instructors** (`InstructorsView`), and **Instructor Desk** (`InstructorZoneView`, renamed from *Instructor Zone*).
