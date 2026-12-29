@@ -8,6 +8,10 @@ All notable changes to the GTFO Companion App are documented in this file.
   - Implemented role & precedence resolution (`User::getRibbonRackBadges()`): enforces a single flight badge tied strictly to the member's qualified **primary airframe** (pilot or crew, including `F-14 RIO` and `F-4E WSO`), with **CO → XO → Primary Airframe Instructor → Standard** priority alongside support specialty badges (`ATC`, `GCI`, `JTAC`).
   - Added the **Official Military Ribbon Rack** showcase card to **Member Dossier Overview** (`DashboardView`), scaled up **Task Force Roster** ribbon racks (`TaskForceRosterView`), differentiated flight vs. support badge sizing (`RibbonRack`), and replaced the flat black backdrop with a seamless dark military felt shadowbox texture.
   - Updated **Discord `/awards` Ribbon Rack PNG** generation (`User::renderRibbonRackPng()` / `POST /api/getAwards`) with true alpha transparency and badge compositing, plus the `qualifications:sync-badges-to-r2` bulk WebP sync command (preserving existing non-null badges unless `--overwrite` is passed).
+- **Staff Notes & Comments Editing**:
+  - Enabled note authors and **Super Admins** to edit staff notes across both **Member Notes** (`MemberNotesPanel`) and **Instructor Desk** student notes (`InstructorStudentNotesModal`), restricting other staff (including non-Super Admin Council members) from editing another author's notes while preserving Council pinning and moderation controls.
+  - Added inline editing for staff note comments (`PATCH /api/v1/companion/member-note-comments/{comment}` / `MemberNoteCommentsSection`) with Markdown formatting and `@mention` autocomplete (notifying only newly added mentions) for comment authors and **Super Admins**.
+  - Added persistent edit tracking (`edited_at` / `edited_by` / `is_edited`) and visible **Edited** badges with timestamps (and editor callsign when edited by a Super Admin) on edited notes and comments across Staff Notes, Instructor Desk, Evaluation Reports, Bravo Zulu, and the Review Queue without flagging pin-only updates.
 
 ## [1.0.4] - 2026-12-29
 - **OpenKneeboard Live Web Dashboard Integration**:
