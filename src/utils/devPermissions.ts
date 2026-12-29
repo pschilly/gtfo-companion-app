@@ -2,6 +2,8 @@ import {
   CalendarEventItem,
   CampaignMapPayload,
   CampaignMapPermissions,
+  CompanionPermissions,
+  DevImpersonatedUser,
   DevPermissionOverrides,
   DevRosterPermissions,
   DevTrainingPermissions,
@@ -19,7 +21,74 @@ export const DEFAULT_DEV_PERMISSION_OVERRIDES: DevPermissionOverrides = {
   trainingPermissions: {},
   rosterPermissions: {},
   forceRecordsReadOnly: false,
+  impersonatedUser: null,
+  impersonatedPermissions: null,
 };
+
+/**
+ * Build DevPermissionOverrides from a real user's server-computed CompanionPermissions payload.
+ */
+export function buildImpersonatedDevOverrides(
+  user: DevImpersonatedUser,
+  tier: UserTier,
+  permissions: CompanionPermissions
+): DevPermissionOverrides {
+  const cm = permissions.crud.campaign_map;
+  const fp = permissions.crud.flight_plans;
+  const ts = permissions.crud.training_sorties;
+  const cal = permissions.crud.calendar;
+  const st = permissions.crud.statistics;
+  const ro = permissions.crud.roster;
+
+  return {
+    enabled: true,
+    presetId: `impersonate:${user.id}`,
+    tierOverride: tier,
+    isSquadronLeader: Boolean(permissions.is_squadron_leader),
+    mapPermissions: {
+      canViewMap: Boolean(permissions.views.campaign_map),
+      canCreateFlightPlan: Boolean(fp?.can_create),
+      canManageFlightPlans: Boolean(fp?.can_manage_any),
+      canManageBothCoalitions: Boolean(fp?.can_manage_both_coalitions),
+      canManageThreats: Boolean(cm?.can_manage_threats),
+      canManageSupportAssets: Boolean(cm?.can_manage_support_assets),
+      canCreateTacticalMarkings: Boolean(cm?.can_create_tactical_markings),
+      canManageCampaignTacticalMarkings: Boolean(cm?.can_manage_campaign_tactical_markings),
+      canManageMissionTacticalMarkings: Boolean(cm?.can_manage_mission_tactical_markings),
+      canManageSortieTacticalMarkings: Boolean(cm?.can_manage_sortie_tactical_markings),
+      canManageSharedTacticalMarkings: Boolean(cm?.can_manage_shared_tactical_markings),
+      canManageSharedCmdsPresets: Boolean(permissions.is_super_admin || permissions.is_council || permissions.is_specialist),
+      canViewIsr: Boolean(cm?.can_view_isr),
+      canRequestIsr: Boolean(cm?.can_request_isr),
+      canManageIsr: Boolean(cm?.can_manage_isr),
+      canMarkupIsr: Boolean(cm?.can_markup_isr),
+      canEditMissionAor: Boolean(cm?.can_edit_mission_aor),
+      canManageProcedures: Boolean(cm?.can_manage_procedures),
+      isSuperAdmin: Boolean(permissions.is_super_admin),
+      isCouncil: Boolean(permissions.is_council),
+    },
+    trainingPermissions: {
+      canCreateTrainingSortie: Boolean(ts?.can_create),
+      canCompleteTrainingSortie: Boolean(ts?.can_complete),
+      canCompleteCampaignSortie: Boolean(cal?.can_complete_campaign_sortie),
+      canManageSortieCallsigns: Boolean(ts?.can_manage_callsigns || cal?.can_manage_callsigns),
+      canEditTrainingSortie: Boolean(ts?.can_edit),
+      canDeleteTrainingSortie: Boolean(ts?.can_delete),
+      canInvalidateLsoPass: Boolean(st?.can_manage_lso),
+      canInvalidateRsoPass: Boolean(st?.can_manage_rso),
+    },
+    rosterPermissions: {
+      canManageMember: Boolean(ro?.can_manage_member),
+      canUpdateUser: Boolean(ro?.can_update_user),
+      canAssignSquadron: Boolean(ro?.can_assign_squadron),
+      canDismissSquadron: Boolean(ro?.can_dismiss_squadron),
+      canOverrideSquadronQualification: Boolean(ro?.can_override_squadron_qualification),
+    },
+    forceRecordsReadOnly: false,
+    impersonatedUser: user,
+    impersonatedPermissions: permissions,
+  };
+}
 
 export interface DevPermissionPreset {
   id: string;
@@ -404,6 +473,10 @@ export const DEV_MAP_PERMISSION_GROUPS: DevMapPermissionGroupDef[] = [
   },
 ];
 
+function isOverrideAllowed(overrides: DevPermissionOverrides): boolean {
+  return Boolean(import.meta.env.DEV || overrides.impersonatedUser);
+}
+
 /**
  * Load persisted dev-only permission overrides when running under Vite dev server (`tauri:dev`).
  */
@@ -440,6 +513,14 @@ export function loadDevPermissionOverrides(): DevPermissionOverrides {
           ? parsed.rosterPermissions
           : {},
       forceRecordsReadOnly: Boolean(parsed.forceRecordsReadOnly),
+      impersonatedUser:
+        parsed.impersonatedUser && typeof parsed.impersonatedUser === 'object'
+          ? parsed.impersonatedUser
+          : null,
+      impersonatedPermissions:
+        parsed.impersonatedPermissions && typeof parsed.impersonatedPermissions === 'object'
+          ? parsed.impersonatedPermissions
+          : null,
     };
   } catch {
     return DEFAULT_DEV_PERMISSION_OVERRIDES;
@@ -465,13 +546,13 @@ export function saveDevPermissionOverrides(overrides: DevPermissionOverrides): v
 }
 
 /**
- * Merge live server CampaignMapPermissions with active dev overrides (dev mode only).
+ * Merge live server CampaignMapPermissions with active dev/impersonation overrides.
  */
 export function applyDevMapPermissions(
   live: CampaignMapPermissions,
   overrides: DevPermissionOverrides
 ): CampaignMapPermissions {
-  if (!import.meta.env.DEV || !overrides.enabled) {
+  if (!isOverrideAllowed(overrides) || !overrides.enabled) {
     return live;
   }
   return {
@@ -481,14 +562,13 @@ export function applyDevMapPermissions(
 }
 
 /**
- * Return a copy of CampaignMapPayload with dev permission overrides and optional read-only marking
- * simulation applied (dev mode only).
+ * Return a copy of CampaignMapPayload with dev/impersonation permission overrides applied.
  */
 export function applyDevOverridesToMapPayload(
   payload: CampaignMapPayload,
   overrides: DevPermissionOverrides
 ): CampaignMapPayload {
-  if (!import.meta.env.DEV || !overrides.enabled) {
+  if (!isOverrideAllowed(overrides) || !overrides.enabled) {
     return payload;
   }
   const permissions = applyDevMapPermissions(payload.permissions, overrides);
@@ -516,7 +596,7 @@ export function applyDevOverridesToCalendarEvent(
   overrides: DevPermissionOverrides,
   effectiveTier: UserTier
 ): CalendarEventItem {
-  if (!import.meta.env.DEV || !overrides.enabled) {
+  if (!isOverrideAllowed(overrides) || !overrides.enabled) {
     return event;
   }
 
@@ -619,7 +699,7 @@ export function applyDevOverridesToTrainingPermissions(
   overrides: DevPermissionOverrides,
   effectiveTier: UserTier
 ): TrainingSortiesPermissions {
-  if (!import.meta.env.DEV || !overrides.enabled) {
+  if (!isOverrideAllowed(overrides) || !overrides.enabled) {
     return live;
   }
 

@@ -1,3 +1,4 @@
+import { CompanionPermissions, UserTier } from '../types';
 import { normalizeCompanionBaseUrl } from './flightPlanService';
 import { sendPortalApiRequest } from './tauriBridge';
 
@@ -105,6 +106,13 @@ export interface RoleAdminUsersResponse {
   users: RoleAdminUserRecord[];
 }
 
+export interface UserPermissionsPreviewResponse {
+  success: boolean;
+  user: RoleAdminUserRecord;
+  tier: UserTier;
+  permissions: CompanionPermissions;
+}
+
 export interface SyncUserRolesResponse {
   success: boolean;
   user: RoleAdminUserRecord;
@@ -210,6 +218,20 @@ export async function fetchRoleAdminUsers(
   const base = normalizeCompanionBaseUrl(portalBaseUrl);
   return await sendPortalApiRequest<RoleAdminUsersResponse>(
     `${base}/admin/roles/users`,
+    'GET',
+    undefined,
+    token
+  );
+}
+
+export async function fetchAdminUserPermissions(
+  portalBaseUrl: string,
+  userId: number,
+  token?: string
+): Promise<UserPermissionsPreviewResponse> {
+  const base = normalizeCompanionBaseUrl(portalBaseUrl);
+  return await sendPortalApiRequest<UserPermissionsPreviewResponse>(
+    `${base}/admin/roles/users/${userId}/permissions`,
     'GET',
     undefined,
     token

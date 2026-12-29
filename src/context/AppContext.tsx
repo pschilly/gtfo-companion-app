@@ -1219,17 +1219,33 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     );
   const [liveMapPermissions, setLiveMapPermissions] = useState<CampaignMapPermissions | null>(null);
 
-  const setDevPermissionOverrides = useCallback((next: DevPermissionOverrides) => {
-    if (!import.meta.env.DEV) return;
-    setDevPermissionOverridesState(next);
-    saveDevPermissionOverrides(next);
-  }, []);
+  const isLiveSuperAdmin = Boolean(memberProfile?.permissions?.is_super_admin);
+  const canUsePermissionPreview = import.meta.env.DEV || isLiveSuperAdmin;
+
+  const setDevPermissionOverrides = useCallback(
+    (next: DevPermissionOverrides) => {
+      if (!import.meta.env.DEV && !isLiveSuperAdmin) return;
+      setDevPermissionOverridesState(next);
+      if (import.meta.env.DEV) {
+        saveDevPermissionOverrides(next);
+      }
+    },
+    [isLiveSuperAdmin]
+  );
 
   const resetDevPermissionOverrides = useCallback(() => {
-    if (!import.meta.env.DEV) return;
+    if (!import.meta.env.DEV && !isLiveSuperAdmin) return;
     setDevPermissionOverridesState(DEFAULT_DEV_PERMISSION_OVERRIDES);
-    saveDevPermissionOverrides(DEFAULT_DEV_PERMISSION_OVERRIDES);
-  }, []);
+    if (import.meta.env.DEV) {
+      saveDevPermissionOverrides(DEFAULT_DEV_PERMISSION_OVERRIDES);
+    }
+  }, [isLiveSuperAdmin]);
+
+  useEffect(() => {
+    if (!import.meta.env.DEV && !isLiveSuperAdmin && devPermissionOverrides.enabled) {
+      setDevPermissionOverridesState(DEFAULT_DEV_PERMISSION_OVERRIDES);
+    }
+  }, [devPermissionOverrides.enabled, isLiveSuperAdmin]);
 
   const liveEffectiveTier: UserTier = useMemo(() => {
     if (!userSession || !userSession.isGuildMember || baseDiscordTier === 'guest') {
@@ -1246,14 +1262,14 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
 
   const effectiveTier: UserTier = useMemo(() => {
     if (
-      import.meta.env.DEV &&
+      canUsePermissionPreview &&
       devPermissionOverrides.enabled &&
       devPermissionOverrides.tierOverride !== 'default'
     ) {
       return devPermissionOverrides.tierOverride;
     }
     return liveEffectiveTier;
-  }, [devPermissionOverrides, liveEffectiveTier]);
+  }, [canUsePermissionPreview, devPermissionOverrides, liveEffectiveTier]);
 
   const permissions: CompanionPermissions = useMemo(() => {
     const base = normalizeCompanionPermissions(memberProfile.permissions, effectiveTier, {
@@ -1262,8 +1278,20 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       isSpecialist: Boolean(memberProfile.isSpecialist),
     });
 
-    if (!import.meta.env.DEV || !devPermissionOverrides.enabled) {
+    if (!canUsePermissionPreview || !devPermissionOverrides.enabled) {
       return base;
+    }
+
+    if (devPermissionOverrides.impersonatedPermissions) {
+      return normalizeCompanionPermissions(
+        devPermissionOverrides.impersonatedPermissions,
+        effectiveTier,
+        {
+          isCouncil: Boolean(devPermissionOverrides.impersonatedPermissions.is_council),
+          isSquadronLeader: Boolean(devPermissionOverrides.impersonatedPermissions.is_squadron_leader),
+          isSpecialist: Boolean(devPermissionOverrides.impersonatedPermissions.is_specialist),
+        }
+      );
     }
 
     const next: CompanionPermissions = {

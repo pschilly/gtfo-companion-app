@@ -4,9 +4,42 @@ import {
   CaretDown,
   Check,
   SlidersHorizontal,
+  UserSwitch,
+  X,
 } from '@phosphor-icons/react';
 import { useApp } from '../context/AppContext';
 import { DEV_PERMISSION_PRESETS } from '../utils/devPermissions';
+
+/**
+ * Persistent top-bar pill shown whenever a super admin is impersonating another member's permissions
+ * (both in development and production).
+ */
+export const ImpersonationBanner: React.FC = () => {
+  const { memberProfile, devPermissionOverrides, resetDevPermissionOverrides } = useApp();
+  const isLiveSuperAdmin = Boolean(memberProfile?.permissions?.is_super_admin);
+  const impersonatedUser = devPermissionOverrides.impersonatedUser ?? null;
+
+  if ((!import.meta.env.DEV && !isLiveSuperAdmin) || !devPermissionOverrides.enabled || !impersonatedUser) {
+    return null;
+  }
+
+  return (
+    <div className="h-8 pl-2.5 pr-1.5 rounded-xl border border-violet-500/70 bg-violet-500/20 text-violet-100 text-xs font-semibold flex items-center gap-1.5 shadow-lg shadow-violet-950/40">
+      <UserSwitch className="w-3.5 h-3.5 text-violet-300 shrink-0" weight="duotone" />
+      <span className="truncate max-w-[160px]" title={`Viewing permissions as ${impersonatedUser.name}`}>
+        As: {impersonatedUser.name}
+      </span>
+      <button
+        type="button"
+        onClick={resetDevPermissionOverrides}
+        title="Exit impersonation and return to your live permissions"
+        className="p-1 rounded-lg hover:bg-violet-500/30 text-violet-200 hover:text-white transition-colors cursor-pointer"
+      >
+        <X className="w-3 h-3" weight="bold" />
+      </button>
+    </div>
+  );
+};
 
 export const DevPermissionsDropdown: React.FC = () => {
   if (!import.meta.env.DEV) {
@@ -52,9 +85,12 @@ const DevPermissionsDropdownInner: React.FC = () => {
   }, [isOpen]);
 
   const activePreset = DEV_PERMISSION_PRESETS.find((p) => p.id === devPermissionOverrides.presetId);
+  const impersonatedUser = devPermissionOverrides.impersonatedUser ?? null;
   const triggerLabel = !devPermissionOverrides.enabled
     ? 'DEV: LIVE'
-    : `DEV: ${activePreset ? activePreset.label : 'Custom'}`;
+    : impersonatedUser
+      ? `DEV AS: ${impersonatedUser.name}`
+      : `DEV: ${activePreset ? activePreset.label : 'Custom'}`;
 
   const handleSelectPreset = (presetId: string) => {
     if (presetId === 'default') {
@@ -73,6 +109,8 @@ const DevPermissionsDropdownInner: React.FC = () => {
       trainingPermissions: { ...preset.trainingPermissions },
       rosterPermissions: { ...(preset.rosterPermissions || {}) },
       forceRecordsReadOnly: preset.forceRecordsReadOnly,
+      impersonatedUser: null,
+      impersonatedPermissions: null,
     });
     setIsOpen(false);
   };
@@ -162,6 +200,7 @@ const DevPermissionsDropdownInner: React.FC = () => {
                 preset.id === 'default'
                   ? !devPermissionOverrides.enabled
                   : devPermissionOverrides.enabled &&
+                    !impersonatedUser &&
                     devPermissionOverrides.presetId === preset.id;
 
               return (

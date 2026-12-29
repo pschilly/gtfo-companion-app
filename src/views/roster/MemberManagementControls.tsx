@@ -15,6 +15,7 @@ import {
   Trash,
   TrendDown,
   TrendUp,
+  UserSwitch,
   UsersFour,
   WarningCircle,
   X,
@@ -24,7 +25,8 @@ import { FloatingModalWindow } from '../../components/FloatingModalWindow';
 import { STATIC_CONFIG } from '../../config/constants';
 import { useApp } from '../../context/AppContext';
 import { createMemberNote } from '../../services/memberNotesService';
-import { syncAdminUserRoles } from '../../services/rolesAdminService';
+import { fetchAdminUserPermissions, syncAdminUserRoles } from '../../services/rolesAdminService';
+import { buildImpersonatedDevOverrides } from '../../utils/devPermissions';
 import {
   EvaluationTemplateMetric,
   fetchQualificationsFull,
@@ -116,8 +118,61 @@ export const MemberManagementControls: React.FC<MemberManagementControlsProps> =
   onCloseExternalModal,
   onActionSuccess,
 }) => {
-  const { settings, userSession, addLog, setActiveTab } = useApp();
+  const {
+    settings,
+    userSession,
+    memberProfile,
+    addLog,
+    setActiveTab,
+    devPermissionOverrides,
+    setDevPermissionOverrides,
+    resetDevPermissionOverrides,
+  } = useApp();
   const baseUrl = settings.memberPortalApiUrl || STATIC_CONFIG.portalBaseUrl;
+  const isLiveSuperAdmin = Boolean(memberProfile?.permissions?.is_super_admin);
+  const isImpersonatingThisMember = Boolean(
+    devPermissionOverrides.enabled && devPermissionOverrides.impersonatedUser?.id === member.id
+  );
+  const [isImpersonating, setIsImpersonating] = useState(false);
+
+  const handleToggleImpersonate = async () => {
+    if (isImpersonatingThisMember) {
+      resetDevPermissionOverrides();
+      setStatusBanner('Returned to your live permissions.');
+      return;
+    }
+
+    setIsImpersonating(true);
+    setErrorMsg(null);
+    setStatusBanner(null);
+    try {
+      const res = await fetchAdminUserPermissions(baseUrl, member.id, userSession?.accessToken);
+      setDevPermissionOverrides(
+        buildImpersonatedDevOverrides(
+          {
+            id: res.user.id,
+            name: res.user.name,
+            discord_id: res.user.discord_id,
+            avatar_url: res.user.avatar_url,
+            rank_abbr: res.user.rank_abbr,
+            group: res.user.group,
+            roles: res.user.roles,
+          },
+          res.tier,
+          res.permissions
+        )
+      );
+      setStatusBanner(
+        `Now previewing the app as ${res.user.name} (${res.tier.toUpperCase()} · ${res.user.roles.length} roles).`
+      );
+    } catch (err) {
+      const msg = err instanceof Error ? err.message : 'Unable to load member permissions.';
+      setErrorMsg(msg);
+      addLog('error', 'PORTAL', `Impersonation failed for ${member.callsign}: ${msg}`);
+    } finally {
+      setIsImpersonating(false);
+    }
+  };
 
   const [activeModal, setActiveModal] = useState<MemberManagementModalType>(null);
   const [options, setOptions] = useState<RosterManagementOptions | null>(null);
@@ -734,6 +789,28 @@ export const MemberManagementControls: React.FC<MemberManagementControlsProps> =
               >
                 <ShieldCheck className="w-3.5 h-3.5 text-red-400" />
                 <span>Admin Override</span>
+              </button>
+            )}
+
+            {isLiveSuperAdmin && (
+              <button
+                type="button"
+                onClick={handleToggleImpersonate}
+                disabled={isImpersonating}
+                className={`px-3 py-1.5 rounded-xl border text-xs font-semibold inline-flex items-center gap-1.5 transition-colors cursor-pointer disabled:opacity-50 ${
+                  isImpersonatingThisMember
+                    ? 'bg-violet-500/20 hover:bg-violet-500/30 border-violet-400/70 text-violet-200'
+                    : 'bg-stone-950 hover:bg-stone-800 border-violet-500/40 hover:border-violet-400/70 text-stone-200 hover:text-violet-300'
+                }`}
+              >
+                {isImpersonating ? (
+                  <CircleNotch className="w-3.5 h-3.5 text-violet-400 animate-spin" />
+                ) : (
+                  <UserSwitch className="w-3.5 h-3.5 text-violet-400" />
+                )}
+                <span>
+                  {isImpersonatingThisMember ? 'Stop Impersonating' : 'Impersonate'}
+                </span>
               </button>
             )}
 

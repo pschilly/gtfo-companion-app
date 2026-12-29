@@ -2774,6 +2774,16 @@ export interface DevRosterPermissions {
   canOverrideSquadronQualification: boolean;
 }
 
+export interface DevImpersonatedUser {
+  id: number;
+  name: string;
+  discord_id: string | null;
+  avatar_url: string | null;
+  rank_abbr: string | null;
+  group: string | null;
+  roles: string[];
+}
+
 export interface DevPermissionOverrides {
   enabled: boolean;
   presetId: string;
@@ -2783,6 +2793,8 @@ export interface DevPermissionOverrides {
   trainingPermissions: Partial<DevTrainingPermissions>;
   rosterPermissions?: Partial<DevRosterPermissions>;
   forceRecordsReadOnly: boolean;
+  impersonatedUser?: DevImpersonatedUser | null;
+  impersonatedPermissions?: CompanionPermissions | null;
 }
 
 export interface CampaignMapHeader {

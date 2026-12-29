@@ -34,7 +34,7 @@ import { searchFlightPlans } from '../services/flightPlanService';
 import { isTauriRuntime } from '../services/tauriBridge';
 import { partitionMemberCertificates } from '../utils/qualifications';
 import { AvatarImage } from './AvatarImage';
-import { DevPermissionsDropdown } from './DevPermissionsDropdown';
+import { DevPermissionsDropdown, ImpersonationBanner } from './DevPermissionsDropdown';
 import { NotificationCenterDropdown } from './NotificationCenterDropdown';
 import {
   AssetItem,
@@ -1619,6 +1619,9 @@ export const TopBar: React.FC<TopBarProps> = ({
             <span className="text-fuchsia-400/70">v{currentAppVersion}</span>
           </button>
         )}
+
+        {/* Active User Impersonation Indicator (Dev & Prod Super Admin) */}
+        <ImpersonationBanner />
 
         {/* Dev-Only Permission Switcher */}
         {import.meta.env.DEV && <DevPermissionsDropdown />}

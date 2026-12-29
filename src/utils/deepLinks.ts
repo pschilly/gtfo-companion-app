@@ -449,6 +449,25 @@ export function parseDeepLinkUrl(rawUrl: string): ShareLinkTarget | null {
     return { type: 'instructor_zone' };
   }
 
+  // Retroactive support for legacy Filament RSO/LSO board links
+  // e.g. /admin/statistics/lso-board?pass=269 or /member/statistics/rso-board?pass=881
+  if (
+    (root === 'admin' || root === 'member') &&
+    decoded[1]?.toLowerCase() === 'statistics' &&
+    (decoded[2]?.toLowerCase() === 'lso-board' || decoded[2]?.toLowerCase() === 'rso-board')
+  ) {
+    const subTab: StatisticsSubTab =
+      decoded[2].toLowerCase() === 'lso-board' ? 'lso_board' : 'rso_board';
+    const rawPassId = parsed.searchParams.get('pass');
+    const passId =
+      rawPassId && /^\d+$/.test(rawPassId) && Number(rawPassId) > 0 ? Number(rawPassId) : null;
+    return {
+      type: 'statistics',
+      subTab,
+      ...(passId ? { passId } : {}),
+    };
+  }
+
   if (root === 'atc') {
     const rawPlanId = decoded[1];
     if (rawPlanId && /^[A-Za-z0-9_-]{1,32}$/.test(rawPlanId)) {
