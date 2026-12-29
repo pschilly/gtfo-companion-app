@@ -18,8 +18,11 @@ import {
   LessonPlanPublicItem,
 } from '../services/lessonPlanService';
 import { formatShortDate } from '../utils/formatters';
-import { BlokMarkdownEditor } from './BlokMarkdownEditor';
 import { MarkdownViewer } from './MarkdownViewer';
+
+const BlokMarkdownEditor = React.lazy(() =>
+  import('./BlokMarkdownEditor').then((mod) => ({ default: mod.BlokMarkdownEditor }))
+);
 
 interface LessonLibraryTabProps {
   initialLessonId?: number | null;
@@ -249,15 +252,23 @@ export const LessonLibraryTab: React.FC<LessonLibraryTabProps> = ({
             Array.isArray((currentPage.content_json as { blocks?: unknown }).blocks) &&
             (currentPage.content_json as { blocks: unknown[] }).blocks.length > 0 ? (
               <div className="rounded-xl overflow-hidden border border-stone-800/80">
-                <BlokMarkdownEditor
-                  documentKey={`reader-${activeLesson.id}-p${safePageIndex}-${currentPage.id ?? 'x'}`}
-                  value={currentPage.content_markdown || ''}
-                  jsonValue={currentPage.content_json}
-                  onChange={() => undefined}
-                  readOnly
-                  allowRawToggle={false}
-                  minHeightClass="min-h-[120px]"
-                />
+                <React.Suspense
+                  fallback={
+                    <div className="min-h-[120px] bg-stone-950/60 flex items-center justify-center text-xs text-stone-400">
+                      Loading lesson content...
+                    </div>
+                  }
+                >
+                  <BlokMarkdownEditor
+                    documentKey={`reader-${activeLesson.id}-p${safePageIndex}-${currentPage.id ?? 'x'}`}
+                    value={currentPage.content_markdown || ''}
+                    jsonValue={currentPage.content_json}
+                    onChange={() => undefined}
+                    readOnly
+                    allowRawToggle={false}
+                    minHeightClass="min-h-[120px]"
+                  />
+                </React.Suspense>
               </div>
             ) : (
               <MarkdownViewer content={currentPage?.content_markdown || ''} />

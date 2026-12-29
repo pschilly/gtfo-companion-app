@@ -49,9 +49,18 @@ import {
   uploadCompanionMedia,
 } from '../services/lessonPlanService';
 import { formatShortDate } from '../utils/formatters';
-import { BlokMarkdownEditor } from './BlokMarkdownEditor';
 import { MarkdownEditorSelectionAnchor } from './MarkdownEditor';
 import { MarkdownViewer } from './MarkdownViewer';
+
+const BlokMarkdownEditor = React.lazy(() =>
+  import('./BlokMarkdownEditor').then((mod) => ({ default: mod.BlokMarkdownEditor }))
+);
+
+const EDITOR_FALLBACK = (
+  <div className="min-h-[200px] rounded-xl border border-stone-800 bg-stone-950/60 flex items-center justify-center text-xs text-stone-400">
+    Loading editor...
+  </div>
+);
 
 type StatusFilter = 'all' | 'pending_review' | 'draft' | 'has_draft' | 'published' | 'archived';
 
@@ -907,24 +916,26 @@ export const InstructorLessonPlansTab: React.FC = () => {
               <label className="block text-[11px] font-bold uppercase tracking-wider text-stone-400">
                 Page Content — {currentEditorPage?.title || 'Overview'} (supports images, MP4/WebM videos, and YouTube embeds)
               </label>
-              <BlokMarkdownEditor
-                documentKey={`${isCreating ? 'new' : activeDetail?.id ?? 'none'}-p${safePageIdx}-${currentEditorPage?.id ?? 'new'}`}
-                value={currentEditorPage?.content_markdown || ''}
-                jsonValue={currentEditorPage?.content_json ?? null}
-                onChange={(val) => updateCurrentPage({ content_markdown: val })}
-                onChangeJson={(json) => updateCurrentPage({ content_json: json })}
-                minHeightClass="min-h-[340px]"
-                media={mediaConfig}
-                onCommentSelection={
-                  activeDetail?.draft_revision
-                    ? (anchor) => {
-                        setPendingAnchor({ ...anchor, field: 'content' });
-                        setSideTab('comments');
-                      }
-                    : undefined
-                }
-                placeholder='Type "/" for blocks (Headings, Images, Videos, Tables, Callouts, YouTube)...'
-              />
+              <React.Suspense fallback={EDITOR_FALLBACK}>
+                <BlokMarkdownEditor
+                  documentKey={`${isCreating ? 'new' : activeDetail?.id ?? 'none'}-p${safePageIdx}-${currentEditorPage?.id ?? 'new'}`}
+                  value={currentEditorPage?.content_markdown || ''}
+                  jsonValue={currentEditorPage?.content_json ?? null}
+                  onChange={(val) => updateCurrentPage({ content_markdown: val })}
+                  onChangeJson={(json) => updateCurrentPage({ content_json: json })}
+                  minHeightClass="min-h-[340px]"
+                  media={mediaConfig}
+                  onCommentSelection={
+                    activeDetail?.draft_revision
+                      ? (anchor) => {
+                          setPendingAnchor({ ...anchor, field: 'content' });
+                          setSideTab('comments');
+                        }
+                      : undefined
+                  }
+                  placeholder='Type "/" for blocks (Headings, Images, Videos, Tables, Callouts, YouTube)...'
+                />
+              </React.Suspense>
             </div>
 
             <div className="border border-stone-800 rounded-xl overflow-hidden">
@@ -938,24 +949,26 @@ export const InstructorLessonPlansTab: React.FC = () => {
               </button>
               {showNotesEditor && (
                 <div className="p-3 bg-stone-950/40">
-                  <BlokMarkdownEditor
-                    documentKey={`${isCreating ? 'new' : activeDetail?.id ?? 'none'}-notes-p${safePageIdx}-${currentEditorPage?.id ?? 'new'}`}
-                    value={currentEditorPage?.instructor_notes_markdown || ''}
-                    jsonValue={currentEditorPage?.instructor_notes_json ?? null}
-                    onChange={(val) => updateCurrentPage({ instructor_notes_markdown: val })}
-                    onChangeJson={(json) => updateCurrentPage({ instructor_notes_json: json })}
-                    minHeightClass="min-h-[160px]"
-                    media={mediaConfig}
-                    onCommentSelection={
-                      activeDetail?.draft_revision
-                        ? (anchor) => {
-                            setPendingAnchor({ ...anchor, field: 'instructor_notes' });
-                            setSideTab('comments');
-                          }
-                        : undefined
-                    }
-                    placeholder="Private grading tips, briefing notes, and common student pitfalls..."
-                  />
+                  <React.Suspense fallback={EDITOR_FALLBACK}>
+                    <BlokMarkdownEditor
+                      documentKey={`${isCreating ? 'new' : activeDetail?.id ?? 'none'}-notes-p${safePageIdx}-${currentEditorPage?.id ?? 'new'}`}
+                      value={currentEditorPage?.instructor_notes_markdown || ''}
+                      jsonValue={currentEditorPage?.instructor_notes_json ?? null}
+                      onChange={(val) => updateCurrentPage({ instructor_notes_markdown: val })}
+                      onChangeJson={(json) => updateCurrentPage({ instructor_notes_json: json })}
+                      minHeightClass="min-h-[160px]"
+                      media={mediaConfig}
+                      onCommentSelection={
+                        activeDetail?.draft_revision
+                          ? (anchor) => {
+                              setPendingAnchor({ ...anchor, field: 'instructor_notes' });
+                              setSideTab('comments');
+                            }
+                          : undefined
+                      }
+                      placeholder="Private grading tips, briefing notes, and common student pitfalls..."
+                    />
+                  </React.Suspense>
                 </div>
               )}
             </div>
