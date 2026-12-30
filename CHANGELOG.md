@@ -2,6 +2,15 @@
 
 All notable changes to the GTFO Companion App are documented in this file.
 
+## [1.0.7] - 2026-12-30
+- **4-Tier Ribbon Rack Layout, Service Stripes & Council/Founder Insignia**:
+  - Reorganized `RibbonRack` into a clean 4-tier centered military hierarchy: (1) Flight Qualification Badge (max 1), (2) Award Ribbons (max 3 wide, top remainder centered), (3) Support Badges (`ATC`, `GCI`, `JTAC`, ordered earliest `issued_at` left-to-right) alongside Council / Founder / Special badges at a uniform ~20% larger scale (max 3 wide, with Founder superseding Council when a member holds both), and (4) Time Served Service Stripes (`6mo`, `1yr`–`10yr`) centered alone on the bottom row.
+  - Simplified qualification badge positioning in `QualificationCrudModal` by removing the legacy per-badge alignment controls now that all tiers center automatically.
+- **Super Admin Rack Badges Manager**:
+  - Added the **Rack Badges** management view (`SuperAdminRackBadgesView`, `superAdminService.ts`) under **S5 - Administration** (`SuperAdminDashboardView`, `Sidebar`, `App`, `AppContext`) with full CRUD, WebP/PNG/JPG badge artwork uploads, category filtering (`Service Stripes`, `Council`, `Special / Other`), rule configuration (`time_served`, `council`, `position_tag`, `role`, `manual` member assignment), and one-click **Sync Service Stripes** and **Sync Rack Badges** actions.
+- **Roman Numeral Ribbon Alignment & WebP Support**:
+  - Added `numeralAlignment` (`left` / `center` / `right`) support across `RibbonRack`, `TaskForceRibbon` (`types/index.ts`), `taskforceService.ts`, `AwardsView`, and `DashboardView` to render the updated flat `.webp` Roman numeral award overlays (`Gold-2`–`Gold-10`, `Silver-2`–`Silver-10`) with proper alignment and preserved aspect ratios.
+
 ## [1.0.6] - 2026-12-30
 - **Hero Spotlight Randomizer & Admin Shuffle**:
   - Randomized the **Home Spotlight** hero image rotation (`heroService` / `heroRandomizer.ts` / `HomeView`) so all approved & active gallery photos participate instead of repeating the same fixed 15 images in `sort_order`.

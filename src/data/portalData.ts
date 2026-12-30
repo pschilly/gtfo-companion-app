@@ -817,15 +817,22 @@ export function normalizeMemberPortalProfile(
             variant: (b.variant === 'co' || b.variant === 'xo' || b.variant === 'instructor'
               ? b.variant
               : 'standard') as 'standard' | 'instructor' | 'xo' | 'co',
-            location: (b.location === 'below' ? 'below' : 'above') as 'above' | 'below',
+            location: (b.location === 'bottom' || b.location === 'below' ? b.location : 'above') as
+              | 'above'
+              | 'below'
+              | 'bottom',
             alignment: (b.alignment === 'left' || b.alignment === 'right' ? b.alignment : 'center') as
               | 'left'
               | 'center'
               | 'right',
             precedence: Number(b.precedence ?? 0),
-            kind: (b.kind === 'support' ? 'support' : 'flight') as 'flight' | 'support',
+            kind: (b.kind === 'support' || b.kind === 'service' || b.kind === 'special'
+              ? b.kind
+              : 'flight') as 'flight' | 'support' | 'service' | 'special',
+            category: b.category ? String(b.category) : null,
             supportSpecialty: b.supportSpecialty || b.support_specialty || null,
             airframe: b.airframe ? String(b.airframe) : null,
+            issuedAt: b.issuedAt || b.issued_at || null,
           }))
           .filter((b) => Boolean(b.badgeUrl))
       : [],
@@ -998,6 +1005,7 @@ export function buildDefaultCompanionPermissions(
       admin_campaign_assets: false,
       admin_airframes: false,
       admin_ranks: false,
+      admin_rack_badges: false,
       admin_dcs_servers: false,
       admin_notification_templates: false,
       admin_companion_assets: false,

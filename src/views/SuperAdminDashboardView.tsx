@@ -7,6 +7,7 @@ import {
   DiscordLogo,
   HardDrives,
   LockKey,
+  Medal,
   Package,
   Shield,
   Sparkle,
@@ -20,6 +21,7 @@ import { DiscordSyncView } from './DiscordSyncView';
 import { NotificationTemplatesManageView } from './NotificationTemplatesManageView';
 import { RolesManageView } from './RolesManageView';
 import { SuperAdminManageView } from './SuperAdminManageView';
+import { SuperAdminRackBadgesView } from './SuperAdminRackBadgesView';
 import { YearInReviewManageView } from './YearInReviewManageView';
 
 export type SuperAdminTabId =
@@ -29,6 +31,7 @@ export type SuperAdminTabId =
   | 'admin_campaign_assets'
   | 'admin_airframes'
   | 'admin_ranks'
+  | 'admin_rack_badges'
   | 'admin_dcs_servers'
   | 'admin_notification_templates'
   | 'admin_roles'
@@ -70,6 +73,11 @@ const SUPER_ADMIN_TABS: SuperAdminTabDef[] = [
     id: 'admin_ranks',
     label: 'Ranks',
     icon: <Shield className="w-4 h-4 shrink-0" />,
+  },
+  {
+    id: 'admin_rack_badges',
+    label: 'Rack Badges',
+    icon: <Medal className="w-4 h-4 shrink-0" />,
   },
   {
     id: 'admin_dcs_servers',
@@ -167,6 +175,9 @@ export const SuperAdminDashboardView: React.FC<SuperAdminDashboardViewProps> = (
         )}
         {resolvedTab === 'admin_ranks' && (
           <SuperAdminManageView section="ranks" subNav={subNav} />
+        )}
+        {resolvedTab === 'admin_rack_badges' && (
+          <SuperAdminRackBadgesView subNav={subNav} />
         )}
         {resolvedTab === 'admin_dcs_servers' && (
           <SuperAdminManageView section="dcs_servers" subNav={subNav} />

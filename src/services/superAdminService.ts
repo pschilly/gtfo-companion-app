@@ -300,3 +300,135 @@ export async function fetchCompanionAdoption(
     token
   );
 }
+
+export type RackBadgeCategory = 'service_stripe' | 'council' | 'special';
+export type RackBadgeRuleType = 'time_served' | 'council' | 'position_tag' | 'role' | 'manual';
+
+export interface AdminRackBadge {
+  id: number;
+  slug: string;
+  name: string;
+  category: RackBadgeCategory;
+  rule_type: RackBadgeRuleType;
+  min_months: number | null;
+  rule_value: string | null;
+  image_path: string | null;
+  image_url: string | null;
+  sort_order: number;
+  is_active: boolean;
+  assigned_user_ids: number[];
+  assigned_users_count: number;
+  updated_at?: string | null;
+}
+
+export interface AdminRackBadgeOptions {
+  categories: RackBadgeCategory[];
+  rule_types: RackBadgeRuleType[];
+  position_tags: string[];
+  roles: string[];
+  members: Array<{ id: number; name: string }>;
+}
+
+export interface AdminRackBadgesResponse {
+  success: boolean;
+  items: AdminRackBadge[];
+  options: AdminRackBadgeOptions;
+}
+
+export interface AdminRackBadgePayload {
+  name: string;
+  slug?: string | null;
+  category: RackBadgeCategory;
+  rule_type: RackBadgeRuleType;
+  min_months?: number | null;
+  rule_value?: string | null;
+  sort_order?: number;
+  is_active?: boolean;
+  image_data_url?: string | null;
+  remove_image?: boolean;
+  assigned_user_ids?: number[];
+}
+
+export async function fetchAdminRackBadges(
+  portalBaseUrl: string,
+  token?: string
+): Promise<AdminRackBadgesResponse> {
+  const base = normalizeCompanionBaseUrl(portalBaseUrl);
+  return await sendPortalApiRequest<AdminRackBadgesResponse>(
+    `${base}/admin/rack-badges`,
+    'GET',
+    undefined,
+    token
+  );
+}
+
+export async function createAdminRackBadge(
+  portalBaseUrl: string,
+  payload: AdminRackBadgePayload,
+  token?: string
+): Promise<{ success: boolean; item: AdminRackBadge }> {
+  const base = normalizeCompanionBaseUrl(portalBaseUrl);
+  return await sendPortalApiRequest(
+    `${base}/admin/rack-badges`,
+    'POST',
+    payload,
+    token
+  );
+}
+
+export async function updateAdminRackBadge(
+  portalBaseUrl: string,
+  id: number,
+  payload: AdminRackBadgePayload,
+  token?: string
+): Promise<{ success: boolean; item: AdminRackBadge }> {
+  const base = normalizeCompanionBaseUrl(portalBaseUrl);
+  return await sendPortalApiRequest(
+    `${base}/admin/rack-badges/${id}`,
+    'PUT',
+    payload,
+    token
+  );
+}
+
+export async function deleteAdminRackBadge(
+  portalBaseUrl: string,
+  id: number,
+  token?: string
+): Promise<{ success: boolean; deleted_id: number }> {
+  const base = normalizeCompanionBaseUrl(portalBaseUrl);
+  return await sendPortalApiRequest(
+    `${base}/admin/rack-badges/${id}`,
+    'DELETE',
+    undefined,
+    token
+  );
+}
+
+export async function syncAdminServiceStripes(
+  portalBaseUrl: string,
+  overwrite = false,
+  token?: string
+): Promise<{ success: boolean; output: string; items: AdminRackBadge[] }> {
+  const base = normalizeCompanionBaseUrl(portalBaseUrl);
+  return await sendPortalApiRequest(
+    `${base}/admin/rack-badges/sync-service-stripes`,
+    'POST',
+    { overwrite },
+    token
+  );
+}
+
+export async function syncAdminRackBadges(
+  portalBaseUrl: string,
+  overwrite = false,
+  token?: string
+): Promise<{ success: boolean; output: string; items: AdminRackBadge[] }> {
+  const base = normalizeCompanionBaseUrl(portalBaseUrl);
+  return await sendPortalApiRequest(
+    `${base}/admin/rack-badges/sync-rack-badges`,
+    'POST',
+    { overwrite },
+    token
+  );
+}

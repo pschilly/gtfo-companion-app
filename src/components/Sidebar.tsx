@@ -181,6 +181,7 @@ export const Sidebar: React.FC<SidebarProps> = ({ mobileOpen = false, onCloseMob
         currentTab === 'admin_campaign_assets' ||
         currentTab === 'admin_airframes' ||
         currentTab === 'admin_ranks' ||
+        currentTab === 'admin_rack_badges' ||
         currentTab === 'admin_dcs_servers' ||
         currentTab === 'admin_notification_templates' ||
         currentTab === 'admin_companion_assets' ||

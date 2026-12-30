@@ -45,15 +45,22 @@ function normalizeRibbonRackBadges(raw: unknown): RibbonRackBadge[] {
       variant: (b?.variant === 'co' || b?.variant === 'xo' || b?.variant === 'instructor'
         ? b.variant
         : 'standard') as 'standard' | 'instructor' | 'xo' | 'co',
-      location: (b?.location === 'below' ? 'below' : 'above') as 'above' | 'below',
+      location: (b?.location === 'bottom' || b?.location === 'below' ? b.location : 'above') as
+        | 'above'
+        | 'below'
+        | 'bottom',
       alignment: (b?.alignment === 'left' || b?.alignment === 'right' ? b.alignment : 'center') as
         | 'left'
         | 'center'
         | 'right',
       precedence: Number(b?.precedence ?? 0),
-      kind: (b?.kind === 'support' ? 'support' : 'flight') as 'flight' | 'support',
+      kind: (b?.kind === 'support' || b?.kind === 'service' || b?.kind === 'special'
+        ? b.kind
+        : 'flight') as 'flight' | 'support' | 'service' | 'special',
+      category: b?.category ? String(b.category) : null,
       supportSpecialty: b?.supportSpecialty || b?.support_specialty || null,
       airframe: b?.airframe ? String(b.airframe) : null,
+      issuedAt: b?.issuedAt || b?.issued_at || null,
     }))
     .filter((b) => Boolean(b.badgeUrl));
 }
@@ -329,6 +336,7 @@ export async function fetchTaskForceRoster(
                 ribbonUrl: normalizePortalCdnUrl(r.ribbonUrl || r.ribbon_url, ''),
                 medalUrl: r.medalUrl || r.medal_url ? normalizePortalCdnUrl(r.medalUrl || r.medal_url, '') : null,
                 issueCount: Number(r.issueCount || r.issue_count || 1),
+                numeralAlignment: String(r.numeralAlignment || r.numeral_alignment || 'center'),
                 numeralUrl: r.numeralUrl || r.numeral_url ? normalizePortalCdnUrl(r.numeralUrl || r.numeral_url, '') : null,
               }))
             : [],
@@ -567,6 +575,7 @@ function normalizeRosterMemberDetail(raw: any): RosterMemberDetail {
           medalUrl:
             r.medalUrl || r.medal_url ? normalizePortalCdnUrl(r.medalUrl || r.medal_url, '') : null,
           issueCount: Number(r.issueCount || r.issue_count || 1),
+          numeralAlignment: String(r.numeralAlignment || r.numeral_alignment || 'center'),
           numeralUrl:
             r.numeralUrl || r.numeral_url
               ? normalizePortalCdnUrl(r.numeralUrl || r.numeral_url, '')
@@ -615,6 +624,7 @@ function normalizeRosterMemberDetail(raw: any): RosterMemberDetail {
           ...aw,
           ribbonUrl: aw.ribbonUrl || aw.ribbon_url ? normalizePortalCdnUrl(aw.ribbonUrl || aw.ribbon_url, '') : null,
           medalUrl: aw.medalUrl || aw.medal_url ? normalizePortalCdnUrl(aw.medalUrl || aw.medal_url, '') : null,
+          numeralAlignment: String(aw.numeralAlignment || aw.numeral_alignment || 'center'),
           numeralUrl:
             aw.numeralUrl || aw.numeral_url
               ? normalizePortalCdnUrl(aw.numeralUrl || aw.numeral_url, '')

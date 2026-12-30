@@ -59,6 +59,7 @@ export const AwardsView: React.FC = () => {
         ribbonUrl: aw.ribbonUrl || '',
         medalUrl: aw.medalUrl || null,
         issueCount: aw.issueCount || 1,
+        numeralAlignment: aw.numeralAlignment || 'center',
         numeralUrl: aw.numeralUrl || null,
       })),
     [awards]

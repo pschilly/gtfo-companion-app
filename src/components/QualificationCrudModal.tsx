@@ -49,8 +49,6 @@ export const QualificationCrudModal: React.FC<QualificationCrudModalProps> = ({
   const [coBadgePreviewUrl, setCoBadgePreviewUrl] = useState<string | null>(null);
   const [coBadgeDataUrl, setCoBadgeDataUrl] = useState<string | null>(null);
   const [removeCoBadge, setRemoveCoBadge] = useState(false);
-  const [badgeLocation, setBadgeLocation] = useState<'above' | 'below'>('above');
-  const [badgeAlignment, setBadgeAlignment] = useState<'left' | 'center' | 'right'>('center');
   const [badgePrecedence, setBadgePrecedence] = useState('0');
   const badgeInputRef = useRef<HTMLInputElement | null>(null);
   const instructorBadgeInputRef = useRef<HTMLInputElement | null>(null);
@@ -117,12 +115,6 @@ export const QualificationCrudModal: React.FC<QualificationCrudModalProps> = ({
       setCoBadgePreviewUrl(editingCourse.coBadgeUrl || null);
       setCoBadgeDataUrl(null);
       setRemoveCoBadge(false);
-      setBadgeLocation(editingCourse.badgeLocation === 'below' ? 'below' : 'above');
-      setBadgeAlignment(
-        editingCourse.badgeAlignment === 'left' || editingCourse.badgeAlignment === 'right'
-          ? editingCourse.badgeAlignment
-          : 'center'
-      );
       setBadgePrecedence(String(editingCourse.badgePrecedence ?? 0));
       setLocalValidationError(null);
       setDescription(htmlToSimpleMarkdown(editingCourse.description));
@@ -166,8 +158,6 @@ export const QualificationCrudModal: React.FC<QualificationCrudModalProps> = ({
       setCoBadgePreviewUrl(null);
       setCoBadgeDataUrl(null);
       setRemoveCoBadge(false);
-      setBadgeLocation('above');
-      setBadgeAlignment('center');
       setBadgePrecedence('0');
       setLocalValidationError(null);
       setDescription('');
@@ -273,8 +263,8 @@ export const QualificationCrudModal: React.FC<QualificationCrudModalProps> = ({
       awards_campaign_airframe: trackKind === 'airframe' && awardsCampaignAirframe,
       awarded_role: trackKind === 'airframe' && awardsCampaignAirframe ? awardedRole : null,
       in_training_discord_role: trimmedRole || null,
-      badge_location: badgeLocation,
-      badge_alignment: badgeAlignment,
+      badge_location: trackKind === 'support' ? 'below' : 'above',
+      badge_alignment: 'center',
       badge_precedence: Math.max(0, Math.floor(Number(badgePrecedence) || 0)),
       ...(badgeDataUrl ? { badge_data_url: badgeDataUrl } : {}),
       ...(editingCourse && removeBadge && !badgeDataUrl ? { remove_badge: true } : {}),
@@ -576,39 +566,12 @@ export const QualificationCrudModal: React.FC<QualificationCrudModalProps> = ({
               ))}
             </div>
 
-            <div className="grid grid-cols-1 sm:grid-cols-3 gap-3 items-end">
-              <div>
-                <label className="block text-[11px] font-semibold uppercase tracking-wider text-stone-400 mb-1">
-                  Location
-                </label>
-                <select
-                  value={badgeLocation}
-                  onChange={(e) => setBadgeLocation(e.target.value as 'above' | 'below')}
-                  className="w-full h-9 px-3 rounded-xl bg-stone-950 border border-stone-800 text-xs text-stone-100 focus:outline-none focus:border-amber-500/50"
-                >
-                  <option value="above">Above Ribbon Stack</option>
-                  <option value="below">Below Ribbon Stack</option>
-                </select>
-              </div>
+            <div className="flex flex-wrap items-end justify-between gap-3">
+              <p className="text-[11px] text-stone-400 flex-1 min-w-[220px]">
+                Flight qualification badges automatically appear centered above the ribbon stack (primary airframe only). Support badges appear centered below the ribbons in rows of 3, ordered left-to-right by issue date. Higher precedence overrides lower badges for the same airframe or support specialty (e.g. FL = 30 overrides SL = 20 and WM = 10).
+              </p>
 
-              <div>
-                <label className="block text-[11px] font-semibold uppercase tracking-wider text-stone-400 mb-1">
-                  Alignment
-                </label>
-                <select
-                  value={badgeAlignment}
-                  onChange={(e) =>
-                    setBadgeAlignment(e.target.value as 'left' | 'center' | 'right')
-                  }
-                  className="w-full h-9 px-3 rounded-xl bg-stone-950 border border-stone-800 text-xs text-stone-100 focus:outline-none focus:border-amber-500/50"
-                >
-                  <option value="left">Left</option>
-                  <option value="center">Center</option>
-                  <option value="right">Right</option>
-                </select>
-              </div>
-
-              <div>
+              <div className="w-32 shrink-0">
                 <label className="block text-[11px] font-semibold uppercase tracking-wider text-stone-400 mb-1">
                   Precedence
                 </label>
@@ -621,9 +584,6 @@ export const QualificationCrudModal: React.FC<QualificationCrudModalProps> = ({
                 />
               </div>
             </div>
-            <p className="text-[11px] text-stone-500">
-              Higher precedence overrides lower badges for the same airframe or support specialty (e.g. FL = 20 overrides WM = 10). Only the member&apos;s primary airframe flight badge is displayed alongside support badges.
-            </p>
           </div>
 
           {trackKind === 'airframe' && airframeOptions.length > 0 && (

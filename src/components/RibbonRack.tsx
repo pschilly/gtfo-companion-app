@@ -36,6 +36,14 @@ export function getMilitaryRibbonRows<T>(items: T[], maxColumns = 3): T[][] {
   return result;
 }
 
+function chunkRows<T>(items: T[], maxColumns: number): T[][] {
+  const rows: T[][] = [];
+  for (let i = 0; i < items.length; i += maxColumns) {
+    rows.push(items.slice(i, i + maxColumns));
+  }
+  return rows;
+}
+
 export const RIBBON_RACK_FELT_STYLE: React.CSSProperties = {
   backgroundColor: '#261e18',
   backgroundImage:
@@ -52,70 +60,54 @@ export interface RibbonRackProps {
   size?: 'sm' | 'md' | 'lg' | 'xl' | '2xl';
 }
 
-function renderBadgeBand(
+function getBadgeTooltip(badge: RibbonRackBadge): string {
+  if (badge.kind === 'service' || badge.kind === 'special') {
+    return badge.name;
+  }
+  const variantSuffix =
+    badge.variant === 'co'
+      ? ' [CO]'
+      : badge.variant === 'xo'
+      ? ' [XO]'
+      : badge.variant === 'instructor'
+      ? ' [Instructor]'
+      : '';
+  return `${badge.code} — ${badge.name}${variantSuffix}`;
+}
+
+function renderCenteredBadgeRows(
   bandBadges: RibbonRackBadge[],
-  size: 'sm' | 'md' | 'lg' | 'xl' | '2xl',
-  className: string
+  maxCols: number,
+  heightClass: string,
+  gapClass: string,
+  wrapperClassName: string
 ): React.ReactNode {
   if (!bandBadges || bandBadges.length === 0) return null;
 
-  const flightBadgeHeight =
-    size === '2xl'
-      ? 'h-56'
-      : size === 'xl'
-      ? 'h-48'
-      : size === 'lg'
-      ? 'h-36'
-      : size === 'md'
-      ? 'h-24'
-      : 'h-16';
-
-  const supportBadgeHeight =
-    size === '2xl'
-      ? 'h-24'
-      : size === 'xl'
-      ? 'h-20'
-      : size === 'lg'
-      ? 'h-16'
-      : size === 'md'
-      ? 'h-12'
-      : 'h-9';
-
-  const left = bandBadges.filter((b) => b.alignment === 'left');
-  const center = bandBadges.filter((b) => b.alignment === 'center');
-  const right = bandBadges.filter((b) => b.alignment === 'right');
-
-  const renderItem = (badge: RibbonRackBadge) => {
-    const variantSuffix =
-      badge.variant === 'co'
-        ? ' [CO]'
-        : badge.variant === 'xo'
-        ? ' [XO]'
-        : badge.variant === 'instructor'
-        ? ' [Instructor]'
-        : '';
-    const label = `${badge.code} — ${badge.name}${variantSuffix}`;
-    const heightClass = badge.kind === 'support' ? supportBadgeHeight : flightBadgeHeight;
-    return (
-      <img
-        key={`${badge.id}-${badge.code}`}
-        src={badge.badgeUrl}
-        alt={label}
-        title={label}
-        className={`${heightClass} w-auto max-w-full object-contain filter drop-shadow cursor-help`}
-        loading="lazy"
-        onError={(e) => {
-          e.currentTarget.style.display = 'none';
-        }}
-      />
-    );
-  };
+  const rows = chunkRows(bandBadges, maxCols);
 
   return (
-    <div className={`grid grid-cols-[1fr_auto_1fr] items-center gap-2 w-full ${className}`}>
-      <div className="flex items-center justify-start gap-1.5 flex-wrap">{left.map(renderItem)}</div>
-      <div className="flex items-center justify-center gap-1.5 flex-wrap">{center.map(renderItem)}</div>
-      <div className="flex items-center justify-end gap-1.5 flex-wrap">{right.map(renderItem)}</div>
+    <div className={`flex flex-col items-center justify-center ${gapClass} w-full ${wrapperClassName}`}>
+      {rows.map((row, rIdx) => (
+        <div key={rIdx} className={`flex items-center justify-center ${gapClass} flex-nowrap max-w-full`}>
+          {row.map((badge) => {
+            const label = getBadgeTooltip(badge);
+            return (
+              <img
+                key={`${badge.kind}-${badge.id}-${badge.code}`}
+                src={badge.badgeUrl}
+                alt={label}
+                title={label}
+                className={`${heightClass} w-auto max-w-full object-contain filter drop-shadow cursor-help shrink`}
+                loading="lazy"
+                onError={(e) => {
+                  e.currentTarget.style.display = 'none';
+                }}
+              />
+            );
+          })}
+        </div>
+      ))}
     </div>
   );
 }
@@ -123,17 +115,31 @@ function renderBadgeBand(
 export const RibbonRack: React.FC<RibbonRackProps> = ({ ribbons, badges, rackUrl, size = 'sm' }) => {
   const [imageFailed, setImageFailed] = useState(false);
   const rows = useMemo(() => getMilitaryRibbonRows(ribbons || [], 3), [ribbons]);
-  const aboveBadges = useMemo(
-    () => (badges || []).filter((b) => b.badgeUrl && b.location === 'above'),
+
+  const flightBadges = useMemo(
+    () => (badges || []).filter((b) => b.badgeUrl && b.kind === 'flight').slice(0, 1),
     [badges]
   );
-  const belowBadges = useMemo(
-    () => (badges || []).filter((b) => b.badgeUrl && b.location === 'below'),
+  const middleBadges = useMemo(() => {
+    const support = (badges || []).filter((b) => b.badgeUrl && b.kind === 'support');
+    let special = (badges || []).filter((b) => b.badgeUrl && b.kind === 'special');
+
+    const isFounder = (b: RibbonRackBadge) =>
+      /found(er|ing)/i.test(b.code || '') || /found(er|ing)/i.test(b.name || '');
+
+    if (special.some(isFounder)) {
+      special = special.filter((b) => isFounder(b) || b.category !== 'council');
+    }
+
+    return [...support, ...special];
+  }, [badges]);
+  const serviceBadges = useMemo(
+    () => (badges || []).filter((b) => b.badgeUrl && b.kind === 'service'),
     [badges]
   );
 
   const hasRibbons = Boolean(ribbons && ribbons.length > 0);
-  const hasBadges = aboveBadges.length > 0 || belowBadges.length > 0;
+  const hasBadges = flightBadges.length > 0 || middleBadges.length > 0 || serviceBadges.length > 0;
 
   if (!hasRibbons && !hasBadges) return null;
 
@@ -142,22 +148,22 @@ export const RibbonRack: React.FC<RibbonRackProps> = ({ ribbons, badges, rackUrl
     const heightStyle =
       size === '2xl'
         ? hasBadges
-          ? 'max-h-96'
+          ? 'max-h-[460px]'
           : 'h-28 sm:h-32'
         : size === 'xl'
         ? hasBadges
-          ? 'max-h-80'
+          ? 'max-h-96'
           : 'h-24 sm:h-28'
         : size === 'lg'
         ? hasBadges
-          ? 'max-h-56'
+          ? 'max-h-72'
           : 'h-14 sm:h-16'
         : size === 'md'
         ? hasBadges
-          ? 'max-h-40'
+          ? 'max-h-48'
           : 'h-10 sm:h-12'
         : hasBadges
-        ? 'max-h-28'
+        ? 'max-h-36'
         : 'h-8 sm:h-9';
     return (
       <div className="flex justify-center items-center py-0.5">
@@ -172,8 +178,11 @@ export const RibbonRack: React.FC<RibbonRackProps> = ({ ribbons, badges, rackUrl
     );
   }
 
-  // Fallback: stacked dynamic CSS ribbon tiles matching military order of precedence
-  // Aspect ratio is 220:56 (~3.93:1) with seamless 0px gap between tiles
+  // Fallback: stacked dynamic CSS 4-tier layout:
+  // 1) Flight Qualification Badge (centered, max 1)
+  // 2) Award Ribbons (centered, max 3 wide, top remainder centered)
+  // 3) Support Badges | Council / Founder / Special Badges (centered, max 3 wide, uniform size)
+  // 4) Time Served Service Stripe (centered alone on bottom row)
   const tileDims =
     size === '2xl'
       ? 'w-40 h-10 text-base'
@@ -196,6 +205,39 @@ export const RibbonRack: React.FC<RibbonRackProps> = ({ ribbons, badges, rackUrl
       ? 'h-3.5'
       : 'h-3';
 
+  const flightBadgeHeight =
+    size === '2xl'
+      ? 'h-56'
+      : size === 'xl'
+      ? 'h-48'
+      : size === 'lg'
+      ? 'h-36'
+      : size === 'md'
+      ? 'h-24'
+      : 'h-16';
+
+  const supportBadgeHeight =
+    size === '2xl'
+      ? 'h-[116px]'
+      : size === 'xl'
+      ? 'h-24'
+      : size === 'lg'
+      ? 'h-[78px]'
+      : size === 'md'
+      ? 'h-[58px]'
+      : 'h-11';
+
+  const bottomBadgeHeight =
+    size === '2xl'
+      ? 'h-20'
+      : size === 'xl'
+      ? 'h-16'
+      : size === 'lg'
+      ? 'h-14'
+      : size === 'md'
+      ? 'h-10'
+      : 'h-8';
+
   const stackMaxWidth =
     size === '2xl'
       ? 'max-w-[540px]'
@@ -207,14 +249,20 @@ export const RibbonRack: React.FC<RibbonRackProps> = ({ ribbons, badges, rackUrl
       ? 'max-w-[240px]'
       : 'max-w-[180px]';
 
-  const bandGapAbove = hasRibbons || belowBadges.length > 0 ? (size === '2xl' || size === 'xl' || size === 'lg' ? 'mb-2' : 'mb-1.5') : '';
-  const bandGapBelow = hasRibbons || aboveBadges.length > 0 ? (size === '2xl' || size === 'xl' || size === 'lg' ? 'mt-2' : 'mt-1.5') : '';
+  const isLarge = size === '2xl' || size === 'xl' || size === 'lg';
+  const flightGapClass = hasRibbons || middleBadges.length > 0 || serviceBadges.length > 0 ? (isLarge ? 'mb-2.5' : 'mb-1.5') : '';
+  const supportGapTopClass = hasRibbons ? (isLarge ? 'mt-2.5' : 'mt-1.5') : '';
+  const bottomGapTopClass = hasRibbons || middleBadges.length > 0 ? (isLarge ? 'mt-4' : 'mt-2') : '';
+  const itemGapClass = isLarge ? 'gap-3' : 'gap-2';
+  const bottomGapClass = isLarge ? 'gap-4' : 'gap-2.5';
 
   return (
     <div className="flex justify-center w-full py-0.5">
       <div className={`flex flex-col items-center justify-center gap-0 w-full ${stackMaxWidth}`}>
-        {renderBadgeBand(aboveBadges, size, bandGapAbove)}
+        {/* Tier 1: Flight Qualification Badge */}
+        {renderCenteredBadgeRows(flightBadges, 1, flightBadgeHeight, itemGapClass, flightGapClass)}
 
+        {/* Tier 2: Award Ribbons (max 3 wide) */}
         {hasRibbons &&
           rows.map((row, rIdx) => (
             <div key={rIdx} className="flex justify-center items-center gap-0">
@@ -236,7 +284,15 @@ export const RibbonRack: React.FC<RibbonRackProps> = ({ ribbons, badges, rackUrl
                     }}
                   />
                   {ribbon.issueCount && ribbon.issueCount > 1 && (
-                    <div className="absolute inset-0 flex items-center justify-center pointer-events-none">
+                    <div
+                      className={`absolute inset-0 flex items-center pointer-events-none ${
+                        ribbon.numeralAlignment === 'left'
+                          ? 'justify-start pl-[10%]'
+                          : ribbon.numeralAlignment === 'right'
+                          ? 'justify-end pr-[10%]'
+                          : 'justify-center'
+                      }`}
+                    >
                       {ribbon.numeralUrl ? (
                         <img
                           src={ribbon.numeralUrl}
@@ -255,7 +311,11 @@ export const RibbonRack: React.FC<RibbonRackProps> = ({ ribbons, badges, rackUrl
             </div>
           ))}
 
-        {renderBadgeBand(belowBadges, size, bandGapBelow)}
+        {/* Tier 3: Support Badges | Council / Founder / Special Badges (centered, max 3 wide, uniform size) */}
+        {renderCenteredBadgeRows(middleBadges, 3, supportBadgeHeight, itemGapClass, supportGapTopClass)}
+
+        {/* Tier 4: Time Served Service Stripe (centered alone on bottom row) */}
+        {renderCenteredBadgeRows(serviceBadges, 1, bottomBadgeHeight, bottomGapClass, bottomGapTopClass)}
       </div>
     </div>
   );

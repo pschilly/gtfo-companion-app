@@ -52,6 +52,7 @@ export type NavigationTab =
   | 'admin_campaign_assets'
   | 'admin_airframes'
   | 'admin_ranks'
+  | 'admin_rack_badges'
   | 'admin_dcs_servers'
   | 'admin_notification_templates'
   | 'admin_companion_assets'
@@ -296,6 +297,7 @@ export type CompanionSectionKey =
   | 'admin_campaign_assets'
   | 'admin_airframes'
   | 'admin_ranks'
+  | 'admin_rack_badges'
   | 'admin_dcs_servers'
   | 'admin_notification_templates'
   | 'admin_companion_assets'
@@ -1429,12 +1431,14 @@ export interface RibbonRackBadge {
   name: string;
   badgeUrl: string;
   variant?: 'standard' | 'instructor' | 'xo' | 'co';
-  location: 'above' | 'below';
+  location: 'above' | 'below' | 'bottom';
   alignment: 'left' | 'center' | 'right';
   precedence: number;
-  kind: 'flight' | 'support';
+  kind: 'flight' | 'support' | 'service' | 'special';
+  category?: string | null;
   supportSpecialty?: string | null;
   airframe?: string | null;
+  issuedAt?: string | null;
 }
 
 export interface TaskForceRibbon {
@@ -1444,6 +1448,7 @@ export interface TaskForceRibbon {
   ribbonUrl: string;
   medalUrl?: string | null;
   issueCount?: number;
+  numeralAlignment?: 'left' | 'center' | 'right' | string;
   numeralUrl?: string | null;
 }
 

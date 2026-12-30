@@ -83,6 +83,7 @@ const TAB_SECTION_MAP: Partial<Record<NavigationTab, CompanionSectionKey>> = {
   admin_campaign_assets: 'admin_campaign_assets',
   admin_airframes: 'admin_airframes',
   admin_ranks: 'admin_ranks',
+  admin_rack_badges: 'admin_rack_badges',
   admin_dcs_servers: 'admin_dcs_servers',
   admin_notification_templates: 'admin_notification_templates',
   admin_companion_assets: 'admin_companion_assets',
@@ -305,6 +306,7 @@ const MainShell: React.FC = () => {
                 activeTab === 'admin_campaign_assets' ||
                 activeTab === 'admin_airframes' ||
                 activeTab === 'admin_ranks' ||
+                activeTab === 'admin_rack_badges' ||
                 activeTab === 'admin_dcs_servers' ||
                 activeTab === 'admin_notification_templates' ||
                 activeTab === 'admin_companion_assets' ||
