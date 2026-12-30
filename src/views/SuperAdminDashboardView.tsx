@@ -4,6 +4,7 @@ import {
   ChatTeardropText,
   Crosshair,
   Desktop,
+  DiscordLogo,
   HardDrives,
   LockKey,
   Package,
@@ -14,12 +15,14 @@ import { useApp } from '../context/AppContext';
 import { NavigationTab } from '../types';
 import { ClientAdoptionView } from './ClientAdoptionView';
 import { CompanionAssetsManageView } from './CompanionAssetsManageView';
+import { DiscordSyncView } from './DiscordSyncView';
 import { NotificationTemplatesManageView } from './NotificationTemplatesManageView';
 import { RolesManageView } from './RolesManageView';
 import { SuperAdminManageView } from './SuperAdminManageView';
 
 export type SuperAdminTabId =
   | 'admin_adoption'
+  | 'admin_discord_sync'
   | 'admin_companion_assets'
   | 'admin_campaign_assets'
   | 'admin_airframes'
@@ -39,6 +42,11 @@ const SUPER_ADMIN_TABS: SuperAdminTabDef[] = [
     id: 'admin_adoption',
     label: 'App Adoption',
     icon: <Desktop className="w-4 h-4 shrink-0" />,
+  },
+  {
+    id: 'admin_discord_sync',
+    label: 'Discord Sync',
+    icon: <DiscordLogo className="w-4 h-4 shrink-0" />,
   },
   {
     id: 'admin_companion_assets',
@@ -159,6 +167,7 @@ export const SuperAdminDashboardView: React.FC<SuperAdminDashboardViewProps> = (
           <NotificationTemplatesManageView subNav={subNav} />
         )}
         {resolvedTab === 'admin_adoption' && <ClientAdoptionView subNav={subNav} />}
+        {resolvedTab === 'admin_discord_sync' && <DiscordSyncView subNav={subNav} />}
         {resolvedTab === 'admin_roles' && <RolesManageView subNav={subNav} />}
       </div>
     </div>

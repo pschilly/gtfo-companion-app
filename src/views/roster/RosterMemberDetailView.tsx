@@ -835,6 +835,10 @@ export const RosterMemberDetailView: React.FC<RosterMemberDetailViewProps> = ({
               await syncMemberPortal();
             }
           }}
+          onMemberDeleted={async () => {
+            await refreshTaskforceData();
+            onBack();
+          }}
         />
       )}
 

@@ -1347,6 +1347,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
               can_manage_airframes: Boolean(base.is_super_admin),
               can_manage_ranks: Boolean(base.is_super_admin),
               can_manage_roles: Boolean(base.is_super_admin),
+              can_manage_discord_sync: Boolean(base.is_super_admin),
             },
         transfer_requests: base.crud.transfer_requests
           ? { ...base.crud.transfer_requests }
@@ -1486,6 +1487,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       next.views.admin_squadrons = false;
       next.views.admin_adoption = false;
       next.views.admin_roles = false;
+      next.views.admin_discord_sync = false;
       next.crud.awards = {
         can_view: false,
         can_create: false,
@@ -1559,6 +1561,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         can_manage_squadrons: false,
         can_view_adoption: false,
         can_manage_roles: false,
+        can_manage_discord_sync: false,
       };
       next.crud.transfer_requests = {
         can_submit:
@@ -1680,6 +1683,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         next.views.admin_squadrons = true;
         next.views.admin_adoption = true;
         next.views.admin_roles = true;
+        next.views.admin_discord_sync = true;
         next.crud.super_admin = {
           can_manage_campaign_assets: true,
           can_manage_airframes: true,
@@ -1690,6 +1694,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
           can_manage_squadrons: true,
           can_view_adoption: true,
           can_manage_roles: true,
+          can_manage_discord_sync: true,
         };
       } else if (mp.isSuperAdmin === false) {
         next.views.admin_campaign_assets = false;
@@ -1701,6 +1706,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         next.views.admin_squadrons = false;
         next.views.admin_adoption = false;
         next.views.admin_roles = false;
+        next.views.admin_discord_sync = false;
         next.crud.super_admin = {
           can_manage_campaign_assets: false,
           can_manage_airframes: false,
@@ -1711,6 +1717,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
           can_manage_squadrons: false,
           can_view_adoption: false,
           can_manage_roles: false,
+          can_manage_discord_sync: false,
         };
       }
     }

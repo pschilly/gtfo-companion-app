@@ -874,6 +874,20 @@ export async function updateAdminMember(
   );
 }
 
+export async function deleteAdminMember(
+  baseUrl: string,
+  memberId: number,
+  token?: string
+): Promise<MemberActionApiResponse> {
+  const cleanBase = normalizeCompanionBaseUrl(baseUrl);
+  return await sendPortalApiRequest<MemberActionApiResponse>(
+    `${cleanBase}/admin/members/${memberId}`,
+    'DELETE',
+    undefined,
+    token
+  );
+}
+
 export async function syncAdminMemberUcid(
   baseUrl: string,
   memberId: number,

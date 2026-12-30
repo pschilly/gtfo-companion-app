@@ -1004,6 +1004,7 @@ export function buildDefaultCompanionPermissions(
       admin_squadrons: false,
       admin_adoption: false,
       admin_roles: false,
+      admin_discord_sync: false,
     },
     crud: {
       announcements: {
@@ -1125,6 +1126,7 @@ export function buildDefaultCompanionPermissions(
         can_manage_squadrons: false,
         can_view_adoption: false,
         can_manage_roles: false,
+        can_manage_discord_sync: false,
       },
       squadrons: {
         can_view_management: isCouncil || isSquadronLeader,

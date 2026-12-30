@@ -56,7 +56,8 @@ export type NavigationTab =
   | 'admin_notification_templates'
   | 'admin_companion_assets'
   | 'admin_adoption'
-  | 'admin_roles';
+  | 'admin_roles'
+  | 'admin_discord_sync';
 
 export type StatisticsSubTab = 'overview' | 'lso_board' | 'rso_board';
 
@@ -298,7 +299,8 @@ export type CompanionSectionKey =
   | 'admin_companion_assets'
   | 'admin_squadrons'
   | 'admin_adoption'
-  | 'admin_roles';
+  | 'admin_roles'
+  | 'admin_discord_sync';
 
 export type CompanionViewPermissions = Record<CompanionSectionKey, boolean>;
 
@@ -672,6 +674,7 @@ export interface CompanionPermissions {
       can_manage_squadrons?: boolean;
       can_view_adoption?: boolean;
       can_manage_roles?: boolean;
+      can_manage_discord_sync?: boolean;
     };
     squadrons?: SquadronManagementPermissions;
     transfer_requests: TransferRequestsPermissions;

@@ -87,6 +87,7 @@ const TAB_SECTION_MAP: Partial<Record<NavigationTab, CompanionSectionKey>> = {
   admin_companion_assets: 'admin_companion_assets',
   admin_adoption: 'admin_adoption',
   admin_roles: 'admin_roles',
+  admin_discord_sync: 'admin_discord_sync',
 };
 
 const MainShell: React.FC = () => {
@@ -305,7 +306,8 @@ const MainShell: React.FC = () => {
                 activeTab === 'admin_notification_templates' ||
                 activeTab === 'admin_companion_assets' ||
                 activeTab === 'admin_adoption' ||
-                activeTab === 'admin_roles') && (
+                activeTab === 'admin_roles' ||
+                activeTab === 'admin_discord_sync') && (
                 <SuperAdminDashboardView activeSubTab={activeTab} />
               )}
               {activeTab === 'settings' && <SettingsView />}

@@ -37,6 +37,7 @@ import {
   assignMemberAirframe,
   assignMemberSquadron,
   changeMemberCallsign,
+  deleteAdminMember,
   deleteMemberServiceRecord,
   dismissMemberSquadron,
   fetchAdminMember,
@@ -88,6 +89,7 @@ interface MemberManagementControlsProps {
   pendingRemoveCertificate?: MemberCertificate | null;
   onCloseExternalModal: () => void;
   onActionSuccess: (message: string, refreshRoster?: boolean) => Promise<void>;
+  onMemberDeleted?: () => Promise<void> | void;
 }
 
 const todayIsoDate = (): string => new Date().toISOString().slice(0, 10);
@@ -117,6 +119,7 @@ export const MemberManagementControls: React.FC<MemberManagementControlsProps> =
   pendingRemoveCertificate = null,
   onCloseExternalModal,
   onActionSuccess,
+  onMemberDeleted,
 }) => {
   const {
     settings,
@@ -205,6 +208,9 @@ export const MemberManagementControls: React.FC<MemberManagementControlsProps> =
   const [adminCustomPosition, setAdminCustomPosition] = useState('');
   const [isSyncingUcid, setIsSyncingUcid] = useState(false);
   const [roleQuickSearch, setRoleQuickSearch] = useState('');
+  const [showDeleteConfirm, setShowDeleteConfirm] = useState(false);
+  const [deleteConfirmText, setDeleteConfirmText] = useState('');
+  const [isDeletingMember, setIsDeletingMember] = useState(false);
 
   // Squadron state
   const [selectedSquadronId, setSelectedSquadronId] = useState<string>('');
@@ -290,6 +296,8 @@ export const MemberManagementControls: React.FC<MemberManagementControlsProps> =
     setAdminRoles(rec.roles ?? []);
     setAdminPositions(rec.positions ?? []);
     setAdminCustomPosition('');
+    setShowDeleteConfirm(false);
+    setDeleteConfirmText('');
   };
 
   const loadAdminMember = async () => {
@@ -416,13 +424,44 @@ export const MemberManagementControls: React.FC<MemberManagementControlsProps> =
   }, [effectiveModal, externalModal]);
 
   const closeModal = () => {
-    if (isSubmitting || airframeBusyId !== null) return;
+    if (isSubmitting || isDeletingMember || airframeBusyId !== null) return;
     setActiveModal(null);
     onCloseExternalModal();
     setErrorMsg(null);
     setRequiresOverridePrompt(false);
     setConfirmDismissSquadron(false);
     setConfirmRemoveAirframeId(null);
+    setShowDeleteConfirm(false);
+    setDeleteConfirmText('');
+  };
+
+  const handleConfirmDeleteMember = async () => {
+    if (!adminRecord || isDeletingMember) return;
+    if (deleteConfirmText.trim().toLowerCase() !== adminRecord.name.trim().toLowerCase()) {
+      return;
+    }
+
+    setIsDeletingMember(true);
+    setErrorMsg(null);
+    try {
+      const res = await deleteAdminMember(baseUrl, member.id, userSession?.accessToken);
+      if (!res.success) {
+        throw new Error(res.error || 'Failed to delete user.');
+      }
+      const msg = res.message || `Deleted member ${adminRecord.name}.`;
+      addLog('success', 'PORTAL', msg);
+      setShowDeleteConfirm(false);
+      setDeleteConfirmText('');
+      setActiveModal(null);
+      onCloseExternalModal();
+      await onMemberDeleted?.();
+    } catch (err) {
+      const msg = err instanceof Error ? err.message : String(err);
+      setErrorMsg(msg);
+      addLog('error', 'PORTAL', `Failed to delete ${adminRecord.name}: ${msg}`);
+    } finally {
+      setIsDeletingMember(false);
+    }
   };
 
   const openModal = (type: MemberManagementModalType) => {
@@ -1170,6 +1209,94 @@ export const MemberManagementControls: React.FC<MemberManagementControlsProps> =
                         />
                       </div>
                     )}
+
+                    {/* Danger Zone: Delete User */}
+                    {(() => {
+                      const isSelfTarget = Boolean(
+                        adminRecord.discord_id && adminRecord.discord_id === userSession?.id
+                      );
+                      const isTargetSuperAdmin = adminRecord.roles.includes('super_admin');
+                      const deleteBlockedReason = isSelfTarget
+                        ? 'You cannot delete your own account.'
+                        : isTargetSuperAdmin
+                          ? 'Remove the super_admin role before deleting this account.'
+                          : null;
+                      const confirmMatches =
+                        deleteConfirmText.trim().toLowerCase() ===
+                        adminRecord.name.trim().toLowerCase();
+
+                      return (
+                        <div className="mt-2 p-3.5 rounded-xl border border-rose-500/35 bg-rose-950/20 space-y-2.5">
+                          <div className="flex flex-wrap items-center justify-between gap-2">
+                            <div>
+                              <div className="text-[11px] font-bold uppercase tracking-wider text-rose-300">
+                                Danger Zone
+                              </div>
+                              <p className="text-[11px] text-rose-200/80 mt-0.5">
+                                {deleteBlockedReason ??
+                                  'Permanently delete this user account and associated database records.'}
+                              </p>
+                            </div>
+                            {!deleteBlockedReason && !showDeleteConfirm && (
+                              <button
+                                type="button"
+                                disabled={isSubmitting || isDeletingMember}
+                                onClick={() => {
+                                  setShowDeleteConfirm(true);
+                                  setDeleteConfirmText('');
+                                }}
+                                className="px-3 py-1.5 rounded-lg bg-rose-600/20 hover:bg-rose-600/30 border border-rose-500/40 text-rose-200 text-xs font-semibold inline-flex items-center gap-1.5 cursor-pointer disabled:opacity-40"
+                              >
+                                <Trash className="w-3.5 h-3.5" />
+                                <span>Delete User</span>
+                              </button>
+                            )}
+                          </div>
+
+                          {!deleteBlockedReason && showDeleteConfirm && (
+                            <div className="pt-2 border-t border-rose-500/25 space-y-2.5">
+                              <label className="block text-[11px] text-rose-200">
+                                Type <strong className="font-mono text-white">{adminRecord.name}</strong> to
+                                confirm permanent deletion:
+                              </label>
+                              <input
+                                type="text"
+                                value={deleteConfirmText}
+                                onChange={(e) => setDeleteConfirmText(e.target.value)}
+                                placeholder={adminRecord.name}
+                                className="w-full px-3 py-2 rounded-xl bg-stone-950 border border-rose-500/40 focus:border-rose-400 focus:outline-none text-xs text-stone-100"
+                              />
+                              <div className="flex items-center justify-end gap-2">
+                                <button
+                                  type="button"
+                                  disabled={isDeletingMember}
+                                  onClick={() => {
+                                    setShowDeleteConfirm(false);
+                                    setDeleteConfirmText('');
+                                  }}
+                                  className="px-3 py-1.5 rounded-lg bg-stone-800 hover:bg-stone-700 text-stone-200 text-xs font-semibold cursor-pointer disabled:opacity-50"
+                                >
+                                  Cancel
+                                </button>
+                                <button
+                                  type="button"
+                                  disabled={!confirmMatches || isDeletingMember || isSubmitting}
+                                  onClick={() => void handleConfirmDeleteMember()}
+                                  className="px-3 py-1.5 rounded-lg bg-rose-600 hover:bg-rose-500 text-white text-xs font-bold inline-flex items-center gap-1.5 cursor-pointer disabled:opacity-40 disabled:cursor-not-allowed"
+                                >
+                                  {isDeletingMember ? (
+                                    <CircleNotch className="w-3.5 h-3.5 animate-spin" />
+                                  ) : (
+                                    <Trash className="w-3.5 h-3.5" />
+                                  )}
+                                  <span>Permanently Delete User</span>
+                                </button>
+                              </div>
+                            </div>
+                          )}
+                        </div>
+                      );
+                    })()}
                   </div>
                 )}
 
