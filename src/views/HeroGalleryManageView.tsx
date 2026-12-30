@@ -20,6 +20,7 @@ import {
   NotePencil,
   PencilSimple,
   ShieldCheck,
+  Shuffle,
   Trash,
   UploadSimple,
   User as UserIcon,
@@ -64,6 +65,7 @@ import {
   PreparedHeroImage,
   renderCroppedOptimizedHeroImage,
 } from '../utils/heroImageProcessing';
+import { shuffleArray } from '../utils/heroRandomizer';
 
 type HeroGalleryTab = 'gallery' | 'mine' | 'vetting';
 type MySubmissionFilter = 'all' | 'pending' | 'approved' | 'rejected';
@@ -453,6 +455,126 @@ export const HeroGalleryManageView: React.FC = () => {
     },
     [canReorder]
   );
+
+  const randomizeTargetInfo = useMemo(() => {
+    if (statusFilter === 'pending') {
+      return {
+        label: 'Pending Review',
+        count: images.filter((item) => item.status === 'pending').length,
+      };
+    }
+    if (statusFilter === 'rejected') {
+      return {
+        label: 'Rejected',
+        count: images.filter((item) => item.status === 'rejected').length,
+      };
+    }
+    if (statusFilter === 'benched') {
+      return {
+        label: 'Benched',
+        count: images.filter((item) => item.status === 'approved' && !item.is_active).length,
+      };
+    }
+    if (statusFilter === 'approved') {
+      return {
+        label: 'Live in Rotation',
+        count: images.filter((item) => item.status === 'approved' && item.is_active).length,
+      };
+    }
+    return {
+      label: 'Approved',
+      count: images.filter((item) => item.status === 'approved').length,
+    };
+  }, [images, statusFilter]);
+
+  const handleRandomizeOrder = useCallback(async () => {
+    if (!canReorder) return;
+
+    const shuffleDistinct = (items: ManagedHeroImageItem[]): ManagedHeroImageItem[] => {
+      const next = shuffleArray(items);
+      if (
+        next.length >= 2 &&
+        next.every((item, idx) => item.id === items[idx].id)
+      ) {
+        const swapIdx = 1 + Math.floor(Math.random() * (next.length - 1));
+        [next[0], next[swapIdx]] = [next[swapIdx], next[0]];
+      }
+      return next;
+    };
+
+    const previousImages = imagesRef.current;
+    let targetStatus: 'pending' | 'approved' | 'rejected' = 'approved';
+    let reorderedGroup: ManagedHeroImageItem[] = [];
+
+    if (statusFilter === 'pending' || statusFilter === 'rejected') {
+      targetStatus = statusFilter;
+      const groupItems = previousImages.filter((item) => item.status === statusFilter);
+      if (groupItems.length < 2) return;
+      reorderedGroup = shuffleDistinct(groupItems);
+    } else {
+      targetStatus = 'approved';
+      const approvedItems = previousImages.filter((item) => item.status === 'approved');
+      const activeItems = approvedItems.filter((item) => item.is_active);
+      const benchedItems = approvedItems.filter((item) => !item.is_active);
+
+      if (statusFilter === 'approved') {
+        if (activeItems.length < 2) return;
+        reorderedGroup = [...shuffleDistinct(activeItems), ...benchedItems];
+      } else if (statusFilter === 'benched') {
+        if (benchedItems.length < 2) return;
+        reorderedGroup = [...activeItems, ...shuffleDistinct(benchedItems)];
+      } else {
+        if (approvedItems.length < 2) return;
+        if (activeItems.length < 2 && benchedItems.length < 2) {
+          reorderedGroup = shuffleDistinct(approvedItems);
+        } else {
+          reorderedGroup = [
+            ...(activeItems.length >= 2 ? shuffleDistinct(activeItems) : activeItems),
+            ...(benchedItems.length >= 2 ? shuffleDistinct(benchedItems) : benchedItems),
+          ];
+        }
+      }
+    }
+
+    const updatedGroup = reorderedGroup.map((item, idx) => ({
+      ...item,
+      sort_order: idx + 1,
+    }));
+    const reorderedQueue = [...updatedGroup];
+    const nextImages = previousImages.map((item) =>
+      item.status === targetStatus ? (reorderedQueue.shift() ?? item) : item
+    );
+
+    setImages(nextImages);
+    setIsSavingOrder(true);
+    setErrorMsg(null);
+
+    try {
+      await reorderHeroImages(
+        baseUrl,
+        updatedGroup.map((item) => item.id),
+        userSession?.accessToken
+      );
+      const orderLookup = new Map<number, number>(
+        updatedGroup.map((item) => [item.id, item.sort_order])
+      );
+      setCommunityImages((prev) =>
+        prev
+          .map((item) =>
+            orderLookup.has(item.id)
+              ? { ...item, sort_order: orderLookup.get(item.id)! }
+              : item
+          )
+          .sort((a, b) => a.sort_order - b.sort_order)
+      );
+      setOrderSavedAt(Date.now());
+    } catch (err) {
+      setImages(previousImages);
+      setErrorMsg(err instanceof Error ? err.message : 'Failed to save randomized gallery order.');
+    } finally {
+      setIsSavingOrder(false);
+    }
+  }, [baseUrl, canReorder, statusFilter, userSession?.accessToken]);
 
   useEffect(() => {
     const clearDragState = () => {
@@ -2274,29 +2396,48 @@ export const HeroGalleryManageView: React.FC = () => {
 
         <div className="flex flex-wrap items-center gap-2.5">
           {canUpdate && (
-            <div className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-xl bg-stone-950/80 border border-stone-800 text-[11px] text-stone-400">
-              {isSavingOrder ? (
-                <>
-                  <ArrowsClockwise className="w-3.5 h-3.5 text-amber-400 animate-spin" />
-                  <span className="text-amber-300 font-medium">Saving order...</span>
-                </>
-              ) : orderSavedAt ? (
-                <>
-                  <Check className="w-3.5 h-3.5 text-emerald-400" weight="bold" />
-                  <span className="text-emerald-300 font-medium">Order saved</span>
-                </>
-              ) : searchQuery.trim() ? (
-                <>
-                  <DotsSixVertical className="w-3.5 h-3.5 text-stone-500" />
-                  <span>Clear search to drag-and-drop reorder</span>
-                </>
-              ) : (
-                <>
-                  <DotsSixVertical className="w-3.5 h-3.5 text-amber-400" />
-                  <span>Drag cards to reorder</span>
-                </>
-              )}
-            </div>
+            <>
+              <div className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-xl bg-stone-950/80 border border-stone-800 text-[11px] text-stone-400">
+                {isSavingOrder ? (
+                  <>
+                    <ArrowsClockwise className="w-3.5 h-3.5 text-amber-400 animate-spin" />
+                    <span className="text-amber-300 font-medium">Saving order...</span>
+                  </>
+                ) : orderSavedAt ? (
+                  <>
+                    <Check className="w-3.5 h-3.5 text-emerald-400" weight="bold" />
+                    <span className="text-emerald-300 font-medium">Order saved</span>
+                  </>
+                ) : searchQuery.trim() ? (
+                  <>
+                    <DotsSixVertical className="w-3.5 h-3.5 text-stone-500" />
+                    <span>Clear search to drag-and-drop reorder</span>
+                  </>
+                ) : (
+                  <>
+                    <DotsSixVertical className="w-3.5 h-3.5 text-amber-400" />
+                    <span>Drag cards to reorder</span>
+                  </>
+                )}
+              </div>
+
+              <button
+                type="button"
+                onClick={() => void handleRandomizeOrder()}
+                disabled={!canReorder || randomizeTargetInfo.count < 2}
+                title={
+                  searchQuery.trim()
+                    ? 'Clear search to randomize order'
+                    : randomizeTargetInfo.count < 2
+                    ? `Need at least 2 ${randomizeTargetInfo.label.toLowerCase()} photos to randomize`
+                    : `Randomize the saved order of ${randomizeTargetInfo.label} photos`
+                }
+                className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-stone-950 hover:bg-stone-800 border border-stone-800 hover:border-amber-500/50 text-xs font-semibold text-stone-200 hover:text-amber-300 transition-colors cursor-pointer disabled:opacity-45 disabled:pointer-events-none"
+              >
+                <Shuffle className="w-3.5 h-3.5 text-amber-400" />
+                <span>Randomize Order</span>
+              </button>
+            </>
           )}
 
           <div className="relative w-full lg:w-72">

@@ -16,6 +16,7 @@ import {
   ListChecks,
   Plus,
   Scales,
+  Shuffle,
   SlidersHorizontal,
   SquaresFour,
   X,
@@ -25,9 +26,17 @@ import { SortieCheckInBanner } from '../components/SortieCheckInBanner';
 import { STATIC_CONFIG } from '../config/constants';
 import { useApp } from '../context/AppContext';
 import { GTFO_GRADE_META } from '../data/portalData';
-import { fetchHeroImages, HeroImageItem } from '../services/heroService';
+import { fetchHeroImagesWithMeta, HeroImageItem } from '../services/heroService';
 import { HOME_WIDGET_CATALOG } from '../services/homeLayoutService';
 import { CompanionSectionKey, HomeWidgetColSpan, HomeWidgetId, HomeWidgetItem } from '../types';
+import {
+  arrangeRandomizedHeroImages,
+  getLastHeroImageId,
+  getRecentHeroImageIds,
+  recordViewedHeroImage,
+  resetRecentHeroImageIds,
+  shuffleHeroImagesAvoidingFirst,
+} from '../utils/heroRandomizer';
 import { getWidgetIcon, HomeWidgetRenderer } from './widgets';
 
 const COL_SPAN_CLASS: Record<HomeWidgetColSpan, string> = {
@@ -74,10 +83,14 @@ export const HomeView: React.FC = () => {
 
   // Hero gallery images
   const [heroImages, setHeroImages] = useState<HeroImageItem[]>([]);
+  const [totalHeroImages, setTotalHeroImages] = useState(0);
+  const [isShufflingHero, setIsShufflingHero] = useState(false);
   const [activeSlide, setActiveSlide] = useState(0);
   const [isSpotlightLightboxOpen, setIsSpotlightLightboxOpen] = useState(false);
   const [isSubmitHeroModalOpen, setIsSubmitHeroModalOpen] = useState(false);
   const [heroModalInitialTab, setHeroModalInitialTab] = useState<'submit' | 'mine'>('submit');
+  const heroFetchSeqRef = useRef(0);
+  const currentHeroIdRef = useRef<number | null>(null);
 
   const canSubmitHero = Boolean(permissions.crud.hero_images?.can_submit);
   const canApproveHero = Boolean(
@@ -101,32 +114,60 @@ export const HomeView: React.FC = () => {
     () => {}
   );
 
-  const reloadHeroImages = useCallback(async () => {
-    try {
-      const imgs = await fetchHeroImages(portalBaseUrl, userSession?.accessToken);
-      if (imgs.length > 0) {
-        setHeroImages(imgs);
-        setActiveSlide((prev) => (prev >= imgs.length ? 0 : prev));
+  const loadHeroImages = useCallback(
+    async (opts?: { avoidId?: number | null; showSpinner?: boolean }) => {
+      const seq = heroFetchSeqRef.current + 1;
+      heroFetchSeqRef.current = seq;
+      if (opts?.showSpinner) {
+        setIsShufflingHero(true);
       }
-    } catch {
-      // ignore transient network errors
-    }
-  }, [portalBaseUrl, userSession?.accessToken]);
+
+      try {
+        const recentIds = getRecentHeroImageIds();
+        const avoidId = opts?.avoidId ?? getLastHeroImageId();
+        const res = await fetchHeroImagesWithMeta(portalBaseUrl, userSession?.accessToken, {
+          randomize: true,
+          excludeIds: recentIds,
+        });
+
+        if (seq !== heroFetchSeqRef.current) return;
+
+        if (res.images.length > 0) {
+          const recentSet = new Set(recentIds);
+          const allReturnedSeen = res.images.every((img) => recentSet.has(img.id));
+          if (
+            (res.totalAvailable > 0 && recentIds.length >= res.totalAvailable) ||
+            allReturnedSeen
+          ) {
+            resetRecentHeroImageIds(avoidId);
+          }
+
+          const arranged = arrangeRandomizedHeroImages(res.images, recentIds, avoidId);
+          setHeroImages(arranged);
+          setTotalHeroImages(Math.max(res.totalAvailable, arranged.length));
+          setActiveSlide(0);
+        }
+      } catch {
+        // ignore transient network errors
+      } finally {
+        if (seq === heroFetchSeqRef.current) {
+          setIsShufflingHero(false);
+        }
+      }
+    },
+    [portalBaseUrl, userSession?.accessToken]
+  );
+
+  const reloadHeroImages = useCallback(async () => {
+    await loadHeroImages({ avoidId: currentHeroIdRef.current });
+  }, [loadHeroImages]);
 
   useEffect(() => {
-    let isMounted = true;
-    fetchHeroImages(portalBaseUrl, userSession?.accessToken)
-      .then((imgs) => {
-        if (isMounted && imgs.length > 0) {
-          setHeroImages(imgs);
-        }
-      })
-      .catch(() => {});
-
+    void loadHeroImages();
     return () => {
-      isMounted = false;
+      heroFetchSeqRef.current += 1;
     };
-  }, [portalBaseUrl, userSession?.accessToken]);
+  }, [loadHeroImages]);
 
   useEffect(() => {
     if (!openMyHeroSubmissionsRequested) return;
@@ -137,14 +178,31 @@ export const HomeView: React.FC = () => {
     setOpenMyHeroSubmissionsRequested(false);
   }, [canSubmitHero, openMyHeroSubmissionsRequested, setOpenMyHeroSubmissionsRequested]);
 
+  const handleShuffleHeroImages = useCallback(() => {
+    if (isShufflingHero || (heroImages.length <= 1 && totalHeroImages <= 1)) return;
+    if (totalHeroImages > heroImages.length) {
+      void loadHeroImages({ avoidId: currentHeroIdRef.current, showSpinner: true });
+    } else {
+      setHeroImages((prev) => shuffleHeroImagesAvoidingFirst(prev, currentHeroIdRef.current));
+      setActiveSlide(0);
+    }
+  }, [heroImages.length, isShufflingHero, loadHeroImages, totalHeroImages]);
+
   // Auto-advance hero slides every 20 seconds if multiple (paused while lightbox is open)
   useEffect(() => {
     if (heroImages.length <= 1 || isSpotlightLightboxOpen) return;
     const timer = setTimeout(() => {
-      setActiveSlide((prev) => (prev + 1) % heroImages.length);
+      if (activeSlide < heroImages.length - 1) {
+        setActiveSlide((prev) => prev + 1);
+      } else if (totalHeroImages > heroImages.length) {
+        void loadHeroImages({ avoidId: currentHeroIdRef.current });
+      } else {
+        setHeroImages((prev) => shuffleHeroImagesAvoidingFirst(prev, currentHeroIdRef.current));
+        setActiveSlide(0);
+      }
     }, 20000);
     return () => clearTimeout(timer);
-  }, [heroImages.length, activeSlide, isSpotlightLightboxOpen]);
+  }, [heroImages.length, activeSlide, isSpotlightLightboxOpen, loadHeroImages, totalHeroImages]);
 
   // Keyboard navigation while hero spotlight lightbox is open
   useEffect(() => {
@@ -167,6 +225,13 @@ export const HomeView: React.FC = () => {
   const currentGradeMeta = GTFO_GRADE_META[memberProfile.grade] || GTFO_GRADE_META.G1;
 
   const currentHero = heroImages.length > 0 ? heroImages[activeSlide] : null;
+
+  useEffect(() => {
+    currentHeroIdRef.current = currentHero?.id ?? null;
+    if (currentHero?.id != null) {
+      recordViewedHeroImage(currentHero.id);
+    }
+  }, [currentHero?.id]);
 
   const handleSpotlightBannerClick = (e: React.MouseEvent<HTMLDivElement>) => {
     if (!currentHero) return;
@@ -519,6 +584,22 @@ export const HomeView: React.FC = () => {
                       </button>
                     </div>
                   </>
+                )}
+
+                {currentHero && (heroImages.length > 1 || totalHeroImages > 1) && (
+                  <button
+                    type="button"
+                    disabled={isShufflingHero}
+                    onClick={(e) => {
+                      e.stopPropagation();
+                      handleShuffleHeroImages();
+                    }}
+                    className="w-7 h-7 rounded-full bg-stone-950/80 hover:bg-stone-900 text-stone-300 hover:text-amber-300 border border-stone-800/80 flex items-center justify-center transition backdrop-blur-md shadow-lg cursor-pointer disabled:opacity-50"
+                    title="Shuffle Spotlight Photos"
+                    aria-label="Shuffle spotlight photos"
+                  >
+                    <Shuffle className={`w-3.5 h-3.5 ${isShufflingHero ? 'animate-spin' : ''}`} />
+                  </button>
                 )}
 
                 {currentHero && (

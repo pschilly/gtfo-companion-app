@@ -16,6 +16,20 @@ export interface HeroImageItem {
 export interface HeroImagesResponse {
   success: boolean;
   images: HeroImageItem[];
+  randomized?: boolean;
+  total_available?: number;
+}
+
+export interface FetchHeroImagesOptions {
+  randomize?: boolean;
+  limit?: number;
+  excludeIds?: number[];
+}
+
+export interface HeroImagesFetchResult {
+  images: HeroImageItem[];
+  totalAvailable: number;
+  randomized: boolean;
 }
 
 export type HeroImageStatus = 'pending' | 'approved' | 'rejected';
@@ -138,12 +152,38 @@ export interface HeroImageMutationResponse {
   permissions?: HeroImagesPermissions;
 }
 
-export async function fetchHeroImages(
+export async function fetchHeroImagesWithMeta(
   baseUrl: string,
-  token?: string
-): Promise<HeroImageItem[]> {
+  token?: string,
+  options: FetchHeroImagesOptions = {}
+): Promise<HeroImagesFetchResult> {
   const cleanBase = normalizeCompanionBaseUrl(baseUrl);
-  const endpoint = `${cleanBase}/hero-images`;
+  const shouldRandomize = options.randomize !== false;
+  const params = new URLSearchParams();
+  params.set('randomize', shouldRandomize ? '1' : '0');
+
+  if (typeof options.limit === 'number' && Number.isInteger(options.limit) && options.limit > 0) {
+    params.set('limit', String(options.limit));
+  }
+
+  if (Array.isArray(options.excludeIds) && options.excludeIds.length > 0) {
+    const uniqueExcludeIds = Array.from(
+      new Set(options.excludeIds.filter((id) => Number.isInteger(id) && id > 0))
+    ).slice(0, 200);
+    if (uniqueExcludeIds.length > 0) {
+      params.set('exclude_ids', uniqueExcludeIds.join(','));
+    }
+  }
+
+  const endpoint = `${cleanBase}/hero-images?${params.toString()}`;
+
+  const toResult = (res: HeroImagesResponse | null | undefined): HeroImagesFetchResult => {
+    const images = res && Array.isArray(res.images) ? res.images : [];
+    const totalAvailable =
+      res && typeof res.total_available === 'number' ? res.total_available : images.length;
+    const randomized = res && typeof res.randomized === 'boolean' ? res.randomized : shouldRandomize;
+    return { images, totalAvailable, randomized };
+  };
 
   if (isTauriRuntime()) {
     try {
@@ -152,7 +192,7 @@ export async function fetchHeroImages(
         accessToken: token || null,
       });
       if (res && Array.isArray(res.images)) {
-        return res.images;
+        return toResult(res);
       }
     } catch (err) {
       console.warn('Native fetch hero images failed, trying fallback:', err);
@@ -166,11 +206,20 @@ export async function fetchHeroImages(
       undefined,
       token
     );
-    return res && Array.isArray(res.images) ? res.images : [];
+    return toResult(res);
   } catch (err) {
     console.warn('Fallback fetch hero images failed:', err);
-    return [];
+    return { images: [], totalAvailable: 0, randomized: shouldRandomize };
   }
+}
+
+export async function fetchHeroImages(
+  baseUrl: string,
+  token?: string,
+  options?: FetchHeroImagesOptions
+): Promise<HeroImageItem[]> {
+  const res = await fetchHeroImagesWithMeta(baseUrl, token, options);
+  return res.images;
 }
 
 export async function submitHeroImage(
