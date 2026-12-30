@@ -2,6 +2,28 @@
 
 All notable changes to the GTFO Companion App are documented in this file.
 
+## [1.0.6] - 2026-12-30
+- **Hero Spotlight Randomizer & Admin Shuffle**:
+  - Randomized the **Home Spotlight** hero image rotation (`heroService` / `heroRandomizer.ts` / `HomeView`) so all approved & active gallery photos participate instead of repeating the same fixed 15 images in `sort_order`.
+  - Added client-side recent-view history (`localStorage`, up to 60 IDs) and Fisher-Yates shuffle helpers so unseen photos lead each batch, the opening slide never repeats the last shown photo, and auto-advance fetches a fresh batch or re-shuffles at the end of each cycle.
+  - Added a **Shuffle** button next to the Home Spotlight slide navigation arrows, while keeping manual Prev/Next/Dot navigation deterministic within the current batch.
+  - Added a **Randomize Order** button in **S4 - Logistics → Hero Gallery → Vetting & Management** (`HeroGalleryManageView`) next to the drag-to-reorder indicator, shuffling and persisting `sort_order` for the active status filter (keeping live shots ahead of benched ones) with optimistic updates and rollback on error.
+- **Year in Review Walkthrough & Council Studio**:
+  - Added a reusable, multi-year **Year in Review** experience (`YearInReviewView`) with directional slide transitions, count-up KPIs, growing bars, keyboard navigation, chapter waypoints, configurable auto-play (`3–60s` persisted in `localStorage`, respecting `prefers-reduced-motion`), and a continuous **Full Report** mode.
+  - Added a **Teaser Video** slide supporting YouTube, Vimeo, and uploaded MP4/WebM with optional poster, plus per-page flare photos (widescreen banner or staggered grid) with a shared lightbox.
+  - Added **Council Studio** (`YearInReviewCouncilEditor`) for editing titles, subtitles, intro/outro Markdown, chapter toggles, cover photos, section notes, teaser video, multi-file flare uploads, approved Hero Gallery batch picks, and optional Discord announcement teasers linking back into the app.
+  - Added a **Year in Review** tab in the **Super Admin Dashboard** (`YearInReviewManageView`) with per-year visibility toggles and **Initialize Year**, plus sidebar badges (`Hidden` for staff while unpublished) and `gtfo://year-in-review` deep links.
+- **Client-Side React Kneeboard Renderer & Unified Styling**:
+  - Moved flight plan kneeboard rendering from server-side DomPDF to a shared client-side React A4 portrait renderer (`960×1358` logical canvas, `2×` HiDPI export at `1920×2716`) backed by `/kneeboard-data` and `/kneeboard/feed/{token}/data` (`src/components/kneeboard/`, `kneeboardRenderService.ts`, `src/types/kneeboard.ts`).
+  - Covered Summary (with dynamic TOC and sanitized rich HTML), Route (auto-paginated at 20 waypoints/page, F-14 LANTIRN, Recovery & Diverts), Targets, Loadout, CMDS (`F-16C`, `F/A-18C`, `F-14BU`), COMM 1/2 (+ Link 16/MIDS), Recovery Pattern, Support Assets & SAMs, Weather & ATIS, Route Map, and edge-to-edge Airfield Charts.
+  - Unified all pages and `mapScreenshot.ts` route map headers with the warm stone + amber tactical Light/Dark aesthetic, GTFO logo, Squadron patch, and outlined pill badges.
+  - Updated `FlightPlanExportModal` for instant live thumbnail previews with zero extra server requests, `OpenKneeboardView` for crisp vector DOM inside OpenKneeboard WebView2, and quick PDF buttons in `AtcView` and `SortieCheckInBanner` with automatic legacy PDF fallback.
+- **Super Admin Discord Sync & Override User Deletion**:
+  - Added the **Discord Sync** view (`DiscordSyncView` / `discordSyncService.ts`) under **S5 - Administration** with member reconciliation, manual linking, and a **Managed Role Map** comparing expected vs. actual counts.
+  - Added a Danger Zone **Delete Member** flow (`deleteAdminMember()` in `taskforceService.ts`, `MemberManagementControls.tsx`, `RosterMemberDetailView.tsx`) requiring exact callsign confirmation with self/`super_admin` guards and automatic roster refresh + navigation back.
+- **Updater Fix**:
+  - Fixed a beta release channel deadlock when running a version lower than the required minimum (`AppUpdateModal`, `AppContext`, `updaterService`, `SettingsView`).
+
 ## [1.0.5] - 2026-12-29
 - **Qualification Ribbon Rack Badges (Idea by MARAUD)**:
   - Added per-qualification badge artwork (**Standard**, **Instructor**, **XO**, and **CO** variations) with configurable **location** (`Above` / `Below`), **alignment** (`Left` / `Center` / `Right`), and **precedence** in both `QualificationCrudModal` and Filament `CertificateForm`.
