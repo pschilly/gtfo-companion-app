@@ -9,6 +9,7 @@ import {
   LockKey,
   Package,
   Shield,
+  Sparkle,
   Warning,
 } from '@phosphor-icons/react';
 import { useApp } from '../context/AppContext';
@@ -19,6 +20,7 @@ import { DiscordSyncView } from './DiscordSyncView';
 import { NotificationTemplatesManageView } from './NotificationTemplatesManageView';
 import { RolesManageView } from './RolesManageView';
 import { SuperAdminManageView } from './SuperAdminManageView';
+import { YearInReviewManageView } from './YearInReviewManageView';
 
 export type SuperAdminTabId =
   | 'admin_adoption'
@@ -29,7 +31,8 @@ export type SuperAdminTabId =
   | 'admin_ranks'
   | 'admin_dcs_servers'
   | 'admin_notification_templates'
-  | 'admin_roles';
+  | 'admin_roles'
+  | 'admin_year_in_review';
 
 interface SuperAdminTabDef {
   id: SuperAdminTabId;
@@ -82,6 +85,11 @@ const SUPER_ADMIN_TABS: SuperAdminTabDef[] = [
     id: 'admin_roles',
     label: 'Roles & Permissions',
     icon: <LockKey className="w-4 h-4 shrink-0" />,
+  },
+  {
+    id: 'admin_year_in_review',
+    label: 'Year in Review',
+    icon: <Sparkle className="w-4 h-4 shrink-0" />,
   },
 ];
 
@@ -169,6 +177,7 @@ export const SuperAdminDashboardView: React.FC<SuperAdminDashboardViewProps> = (
         {resolvedTab === 'admin_adoption' && <ClientAdoptionView subNav={subNav} />}
         {resolvedTab === 'admin_discord_sync' && <DiscordSyncView subNav={subNav} />}
         {resolvedTab === 'admin_roles' && <RolesManageView subNav={subNav} />}
+        {resolvedTab === 'admin_year_in_review' && <YearInReviewManageView subNav={subNav} />}
       </div>
     </div>
   );

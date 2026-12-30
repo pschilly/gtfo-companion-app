@@ -1005,6 +1005,7 @@ export function buildDefaultCompanionPermissions(
       admin_adoption: false,
       admin_roles: false,
       admin_discord_sync: false,
+      admin_year_in_review: false,
     },
     crud: {
       announcements: {

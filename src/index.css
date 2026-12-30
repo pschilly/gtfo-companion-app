@@ -34,6 +34,118 @@
   animation: gtfo-dock-enter 220ms cubic-bezier(0.16, 1, 0.3, 1) both;
 }
 
+@keyframes gtfo-slide-in-right {
+  from {
+    opacity: 0;
+    transform: translateX(36px) scale(0.985);
+  }
+  to {
+    opacity: 1;
+    transform: translateX(0) scale(1);
+  }
+}
+
+@keyframes gtfo-slide-in-left {
+  from {
+    opacity: 0;
+    transform: translateX(-36px) scale(0.985);
+  }
+  to {
+    opacity: 1;
+    transform: translateX(0) scale(1);
+  }
+}
+
+@keyframes gtfo-fade-up {
+  from {
+    opacity: 0;
+    transform: translateY(18px);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0);
+  }
+}
+
+@keyframes gtfo-bar-grow-x {
+  from {
+    transform: scaleX(0);
+  }
+  to {
+    transform: scaleX(1);
+  }
+}
+
+@keyframes gtfo-bar-grow-y {
+  from {
+    transform: scaleY(0);
+  }
+  to {
+    transform: scaleY(1);
+  }
+}
+
+@keyframes gtfo-radar-spin {
+  from {
+    transform: rotate(0deg);
+  }
+  to {
+    transform: rotate(360deg);
+  }
+}
+
+.yir-slide-next {
+  animation: gtfo-slide-in-right 420ms cubic-bezier(0.16, 1, 0.3, 1) both;
+}
+
+.yir-slide-prev {
+  animation: gtfo-slide-in-left 420ms cubic-bezier(0.16, 1, 0.3, 1) both;
+}
+
+.yir-fade-up {
+  animation: gtfo-fade-up 460ms cubic-bezier(0.16, 1, 0.3, 1) both;
+}
+
+.yir-bar-x {
+  transform-origin: left center;
+  animation: gtfo-bar-grow-x 650ms cubic-bezier(0.16, 1, 0.3, 1) both;
+}
+
+.yir-bar-y {
+  transform-origin: bottom center;
+  animation: gtfo-bar-grow-y 620ms cubic-bezier(0.16, 1, 0.3, 1) both;
+}
+
+.yir-radar-spin {
+  animation: gtfo-radar-spin 22s linear infinite;
+}
+
+@keyframes gtfo-autoplay-progress {
+  from {
+    transform: scaleX(0);
+  }
+  to {
+    transform: scaleX(1);
+  }
+}
+
+.yir-autoplay-bar {
+  transform-origin: left center;
+  animation: gtfo-autoplay-progress linear forwards;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .yir-slide-next,
+  .yir-slide-prev,
+  .yir-fade-up,
+  .yir-bar-x,
+  .yir-bar-y,
+  .yir-radar-spin,
+  .yir-autoplay-bar {
+    animation: none !important;
+  }
+}
+
 @keyframes gtfo-refresh-ring {
   from {
     stroke-dashoffset: 56.5487;

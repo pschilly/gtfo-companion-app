@@ -32,7 +32,8 @@ export type ShareLinkTarget =
   | { type: 'roster'; memberId?: number | null }
   | { type: 'elections'; electionId?: number | null }
   | { type: 'statistics'; subTab?: StatisticsSubTab; passId?: number | null }
-  | { type: 'instructor_zone' };
+  | { type: 'instructor_zone' }
+  | { type: 'year_in_review'; year?: number | null };
 
 const CAMPAIGN_SUB_TABS: ReadonlySet<CampaignDeepLinkSubTab> = new Set([
   'overview',
@@ -201,6 +202,11 @@ export function buildDeepLinkPath(target: ShareLinkTarget): string {
 
     case 'instructor_zone':
       return 'training/instructor-zone';
+
+    case 'year_in_review':
+      return target.year && Number(target.year) > 0
+        ? `year-in-review/${Number(target.year)}`
+        : 'year-in-review';
   }
 }
 
@@ -490,6 +496,12 @@ export function parseDeepLinkUrl(rawUrl: string): ShareLinkTarget | null {
     const rawElectionId = decoded[1];
     const electionId = rawElectionId && /^\d+$/.test(rawElectionId) ? Number(rawElectionId) : null;
     return electionId ? { type: 'elections', electionId } : { type: 'elections' };
+  }
+
+  if (root === 'year-in-review') {
+    const rawYear = decoded[1];
+    const year = rawYear && /^\d{4}$/.test(rawYear) ? Number(rawYear) : null;
+    return year ? { type: 'year_in_review', year } : { type: 'year_in_review' };
   }
 
   return null;

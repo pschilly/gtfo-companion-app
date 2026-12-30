@@ -57,7 +57,9 @@ export type NavigationTab =
   | 'admin_companion_assets'
   | 'admin_adoption'
   | 'admin_roles'
-  | 'admin_discord_sync';
+  | 'admin_discord_sync'
+  | 'admin_year_in_review'
+  | 'year_in_review';
 
 export type StatisticsSubTab = 'overview' | 'lso_board' | 'rso_board';
 
@@ -300,7 +302,8 @@ export type CompanionSectionKey =
   | 'admin_squadrons'
   | 'admin_adoption'
   | 'admin_roles'
-  | 'admin_discord_sync';
+  | 'admin_discord_sync'
+  | 'admin_year_in_review';
 
 export type CompanionViewPermissions = Record<CompanionSectionKey, boolean>;
 

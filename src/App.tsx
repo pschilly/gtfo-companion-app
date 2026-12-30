@@ -55,6 +55,7 @@ import { HeroGalleryManageView } from './views/HeroGalleryManageView';
 import { ServersView } from './views/ServersView';
 import { AirbaseOperationsView } from './views/AirbaseOperationsView';
 import { OpenKneeboardView } from './views/OpenKneeboardView';
+import { YearInReviewView } from './views/YearInReviewView';
 
 const TAB_SECTION_MAP: Partial<Record<NavigationTab, CompanionSectionKey>> = {
   news: 'news',
@@ -88,6 +89,7 @@ const TAB_SECTION_MAP: Partial<Record<NavigationTab, CompanionSectionKey>> = {
   admin_adoption: 'admin_adoption',
   admin_roles: 'admin_roles',
   admin_discord_sync: 'admin_discord_sync',
+  admin_year_in_review: 'admin_year_in_review',
 };
 
 const MainShell: React.FC = () => {
@@ -268,6 +270,7 @@ const MainShell: React.FC = () => {
               {activeTab === 'home' && <HomeView />}
               {activeTab === 'news' && <NewsView />}
               {activeTab === 'servers' && <ServersView />}
+              {activeTab === 'year_in_review' && <YearInReviewView />}
               {activeTab === 'calendar' && <EventCalendarView />}
               {activeTab === 'dashboard' && <DashboardView />}
               {activeTab === 'flight_log' && <FlightLogView />}
@@ -307,7 +310,8 @@ const MainShell: React.FC = () => {
                 activeTab === 'admin_companion_assets' ||
                 activeTab === 'admin_adoption' ||
                 activeTab === 'admin_roles' ||
-                activeTab === 'admin_discord_sync') && (
+                activeTab === 'admin_discord_sync' ||
+                activeTab === 'admin_year_in_review') && (
                 <SuperAdminDashboardView activeSubTab={activeTab} />
               )}
               {activeTab === 'settings' && <SettingsView />}

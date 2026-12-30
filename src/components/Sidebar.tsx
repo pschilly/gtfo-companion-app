@@ -120,6 +120,8 @@ export const Sidebar: React.FC<SidebarProps> = ({ mobileOpen = false, onCloseMob
     setSelectedRosterMemberId,
     pendingHeroImagesCount,
     pendingKudosCount,
+    yearInReviewVisibility,
+    setSelectedYearInReviewYear,
     permissions,
   } = useApp();
 
@@ -184,7 +186,8 @@ export const Sidebar: React.FC<SidebarProps> = ({ mobileOpen = false, onCloseMob
         currentTab === 'admin_companion_assets' ||
         currentTab === 'admin_adoption' ||
         currentTab === 'admin_roles' ||
-        currentTab === 'admin_discord_sync')
+        currentTab === 'admin_discord_sync' ||
+        currentTab === 'admin_year_in_review')
     ) {
       return true;
     }
@@ -751,6 +754,24 @@ export const Sidebar: React.FC<SidebarProps> = ({ mobileOpen = false, onCloseMob
                     <HardDrives className="w-4 h-4" />
                   </button>
                 )}
+
+                {yearInReviewVisibility?.can_view && (
+                  <button
+                    onClick={() => {
+                      setSelectedYearInReviewYear(yearInReviewVisibility.active_year);
+                      setActiveTab('year_in_review');
+                    }}
+                    title={`${yearInReviewVisibility.active_year ?? 2026} Year in Review`}
+                    aria-label={`${yearInReviewVisibility.active_year ?? 2026} Year in Review`}
+                    className={`w-10 h-10 mx-auto rounded-xl flex items-center justify-center relative transition-all duration-150 ${
+                      activeTab === 'year_in_review'
+                        ? 'bg-amber-500/20 text-amber-300 border border-amber-500/50 shadow-sm shadow-amber-500/20'
+                        : 'text-amber-400/90 hover:text-amber-300 hover:bg-amber-500/10 border border-amber-500/20'
+                    }`}
+                  >
+                    <Sparkle className="w-4 h-4" weight="duotone" />
+                  </button>
+                )}
               </div>
 
               <div className="my-2 border-t border-stone-800/70 mx-2" />
@@ -1082,6 +1103,34 @@ export const Sidebar: React.FC<SidebarProps> = ({ mobileOpen = false, onCloseMob
                       </span>
                       <span className="font-display text-[15px] truncate">Task Force Servers</span>
                     </div>
+                  </button>
+                )}
+
+                {yearInReviewVisibility?.can_view && (
+                  <button
+                    onClick={() => {
+                      setSelectedYearInReviewYear(yearInReviewVisibility.active_year);
+                      navigateToTab('year_in_review');
+                    }}
+                    className={`w-full flex items-center justify-between px-3 py-2 rounded-lg text-[15px] transition-all duration-150 relative border ${
+                      activeTab === 'year_in_review'
+                        ? 'font-semibold text-amber-300 bg-gradient-to-r from-amber-500/20 to-amber-600/10 border-amber-500/45 shadow-sm shadow-amber-500/10'
+                        : 'text-amber-300/90 hover:text-amber-200 bg-amber-500/5 hover:bg-amber-500/10 border-amber-500/20'
+                    }`}
+                  >
+                    <div className="flex items-center gap-2.5 min-w-0">
+                      <span className="shrink-0 text-amber-400">
+                        <Sparkle className="w-[18px] h-[18px]" weight="duotone" />
+                      </span>
+                      <span className="font-display text-[15px] truncate">
+                        {yearInReviewVisibility.active_year ?? 2026} Year in Review
+                      </span>
+                    </div>
+                    {!yearInReviewVisibility.has_visible && (
+                      <span className="text-[9px] font-mono font-bold uppercase px-1.5 py-0.5 rounded bg-stone-900 border border-stone-700 text-stone-400 shrink-0">
+                        Hidden
+                      </span>
+                    )}
                   </button>
                 )}
               </div>

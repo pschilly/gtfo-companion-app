@@ -113,6 +113,10 @@ import {
 } from '../services/mentionService';
 import { fetchCampaigns } from '../services/campaignService';
 import { fetchElections } from '../services/electionService';
+import {
+  fetchYearInReviewIndex,
+  YearInReviewVisibilitySummary,
+} from '../services/yearInReviewService';
 import { fetchManagedHeroImages } from '../services/heroService';
 import { fetchPendingKudosCount } from '../services/memberNotesService';
 import { fetchTrainingMaps, fetchTrainingSorties } from '../services/trainingService';
@@ -244,6 +248,10 @@ interface AppContextValue {
   markAnnouncementSeen: (announcement: AnnouncementItem) => void;
   activeElectionSummary: ElectionSummary | null;
   refreshElectionsSummary: () => Promise<void>;
+  yearInReviewVisibility: YearInReviewVisibilitySummary | null;
+  selectedYearInReviewYear: number | null;
+  setSelectedYearInReviewYear: (year: number | null) => void;
+  refreshYearInReviewVisibility: () => Promise<void>;
   pendingHeroImagesCount: number;
   refreshPendingHeroImagesCount: () => Promise<void>;
   pendingKudosCount: number;
@@ -732,6 +740,9 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
   const [isLoadingFlightPlans, setIsLoadingFlightPlans] = useState(false);
   const [upcomingCalendarEvents, setUpcomingCalendarEvents] = useState<CalendarEventItem[]>([]);
   const [activeElectionSummary, setActiveElectionSummary] = useState<ElectionSummary | null>(null);
+  const [yearInReviewVisibility, setYearInReviewVisibility] =
+    useState<YearInReviewVisibilitySummary | null>(null);
+  const [selectedYearInReviewYear, setSelectedYearInReviewYear] = useState<number | null>(null);
   const [pendingHeroImagesCount, setPendingHeroImagesCount] = useState(0);
   const [pendingKudosCount, setPendingKudosCount] = useState(0);
 
@@ -1488,6 +1499,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       next.views.admin_adoption = false;
       next.views.admin_roles = false;
       next.views.admin_discord_sync = false;
+      next.views.admin_year_in_review = false;
       next.crud.awards = {
         can_view: false,
         can_create: false,
@@ -1684,6 +1696,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         next.views.admin_adoption = true;
         next.views.admin_roles = true;
         next.views.admin_discord_sync = true;
+        next.views.admin_year_in_review = true;
         next.crud.super_admin = {
           can_manage_campaign_assets: true,
           can_manage_airframes: true,
@@ -1707,6 +1720,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         next.views.admin_adoption = false;
         next.views.admin_roles = false;
         next.views.admin_discord_sync = false;
+        next.views.admin_year_in_review = false;
         next.crud.super_admin = {
           can_manage_campaign_assets: false,
           can_manage_airframes: false,
@@ -2846,6 +2860,12 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
           setActiveTab('instructor_zone');
           break;
 
+        case 'year_in_review':
+          setCalendarReturnContext(null);
+          setSelectedYearInReviewYear(target.year && target.year > 0 ? Number(target.year) : null);
+          setActiveTab('year_in_review');
+          break;
+
         case 'training_maps':
           setCalendarReturnContext(null);
           if (target.trainingMapId && target.trainingMapId > 0) {
@@ -3309,6 +3329,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         syncAnnouncements();
         refreshTaskforceData();
         refreshElectionsSummary();
+        refreshYearInReviewVisibility();
         refreshPendingHeroImagesCount();
         refreshPendingKudosCount();
         refreshCampaigns();
@@ -5096,6 +5117,23 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     }
   }, [memberProfile.discordId, settings.memberPortalApiUrl, userSession?.accessToken, userSession?.id]);
 
+  const refreshYearInReviewVisibility = useCallback(async () => {
+    if (!userSession?.hasPortalToken) {
+      setYearInReviewVisibility(null);
+      return;
+    }
+    const baseUrl = settings.memberPortalApiUrl || STATIC_CONFIG.portalBaseUrl;
+    const token = userSession?.accessToken;
+    try {
+      const res = await fetchYearInReviewIndex(baseUrl, token);
+      if (res?.success && res.visibility) {
+        setYearInReviewVisibility(res.visibility);
+      }
+    } catch {
+      // Non-blocking background sync
+    }
+  }, [settings.memberPortalApiUrl, userSession?.accessToken, userSession?.hasPortalToken]);
+
   const refreshPendingHeroImagesCount = useCallback(async () => {
     if (!latestPermissionsRef.current.views?.hero_images || !userSession?.hasPortalToken) {
       setPendingHeroImagesCount(0);
@@ -5629,6 +5667,10 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         markAnnouncementSeen,
         activeElectionSummary,
         refreshElectionsSummary,
+        yearInReviewVisibility,
+        selectedYearInReviewYear,
+        setSelectedYearInReviewYear,
+        refreshYearInReviewVisibility,
         pendingHeroImagesCount,
         refreshPendingHeroImagesCount,
         pendingKudosCount,
