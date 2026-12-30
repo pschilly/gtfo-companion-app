@@ -64,6 +64,8 @@ export interface KneeboardRouteCaptureOptions {
   showBullseye?: boolean;
   showMarkings?: boolean;
   showContourShading?: boolean;
+  logoBase64?: string | null;
+  squadronLogoBase64?: string | null;
   onProgress?: (current: number, total: number, label: string) => void;
 }
 
@@ -518,6 +520,17 @@ interface PlannedChunk {
   maxZoom: number;
 }
 
+function loadImageElement(src?: string | null): Promise<HTMLImageElement | null> {
+  if (!src || !src.trim()) return Promise.resolve(null);
+  return new Promise((resolve) => {
+    const img = new Image();
+    img.crossOrigin = 'anonymous';
+    img.onload = () => resolve(img.naturalWidth > 0 && img.naturalHeight > 0 ? img : null);
+    img.onerror = () => resolve(null);
+    img.src = src;
+  });
+}
+
 function composeKneeboardPageCanvas(params: {
   mapCanvas: HTMLCanvasElement;
   plan: FlightPlanDetail;
@@ -528,6 +541,8 @@ function composeKneeboardPageCanvas(params: {
   totalRouteDistNm: number;
   unit: 'nm' | 'km';
   theme: 'light' | 'dark';
+  logoImg?: HTMLImageElement | null;
+  squadronLogoImg?: HTMLImageElement | null;
 }): HTMLCanvasElement {
   const {
     mapCanvas,
@@ -539,6 +554,8 @@ function composeKneeboardPageCanvas(params: {
     totalRouteDistNm,
     unit,
     theme,
+    logoImg = null,
+    squadronLogoImg = null,
   } = params;
 
   const isDark = theme === 'dark';
@@ -562,7 +579,7 @@ function composeKneeboardPageCanvas(params: {
   ctx.fillStyle = bg;
   ctx.fillRect(0, 0, KNEEBOARD_WIDTH, KNEEBOARD_HEIGHT);
 
-  // Header panel
+  // Header panel (matching KneeboardHeader in KneeboardChrome.tsx)
   ctx.fillStyle = panelBg;
   ctx.fillRect(0, 0, KNEEBOARD_WIDTH, KNEEBOARD_HEADER_HEIGHT);
   ctx.fillStyle = accent;
@@ -574,28 +591,30 @@ function composeKneeboardPageCanvas(params: {
   ctx.lineTo(KNEEBOARD_WIDTH, KNEEBOARD_HEADER_HEIGHT);
   ctx.stroke();
 
+  const headerBodyH = KNEEBOARD_HEADER_HEIGHT - 5;
   const planCode = (plan.identifier || 'FLIGHT PLAN').toUpperCase();
   const callsign = (plan.callsign || plan.name || '').trim();
-  const titleText = callsign ? `${planCode}  •  ${callsign}` : planCode;
-  ctx.fillStyle = textPrimary;
-  ctx.font = '700 22px "IBM Plex Sans", "Segoe UI", system-ui, sans-serif';
-  ctx.textBaseline = 'top';
-  ctx.fillText(titleText, 24, 18);
 
-  const subParts = [chunk.shortTitle];
-  if (theatreName) subParts.push(theatreName.toUpperCase());
-  if (plan.airframe?.name) subParts.push(plan.airframe.name);
-  ctx.fillStyle = textMuted;
-  ctx.font = '600 13px "IBM Plex Mono", Consolas, monospace';
-  ctx.fillText(subParts.join('  |  '), 24, 50);
+  // Left: GTFO logo
+  let textLeftX = 22;
+  if (logoImg && logoImg.naturalHeight > 0) {
+    const logoH = 46;
+    const logoW = Math.round(logoH * (logoImg.naturalWidth / logoImg.naturalHeight));
+    const logoY = 5 + Math.round((headerBodyH - logoH) / 2);
+    ctx.drawImage(logoImg, 22, logoY, logoW, logoH);
+    textLeftX = 22 + logoW + 14;
+  }
 
-  // Page counter pill on top-right
+  // Right: Outlined pill badge + PLAN ID meta (matches KneeboardHeader)
+  const rightEdge = KNEEBOARD_WIDTH - 22;
   const badgeText = `MAP ${chunkNumber} / ${totalChunks}`;
-  ctx.font = '700 13px "IBM Plex Mono", Consolas, monospace';
-  const badgeW = ctx.measureText(badgeText).width + 26;
-  const badgeX = KNEEBOARD_WIDTH - badgeW - 24;
-  drawRoundedRect(ctx, badgeX, 24, badgeW, 34, 6);
-  ctx.fillStyle = isDark ? 'rgba(245,158,11,0.18)' : 'rgba(245,158,11,0.16)';
+  ctx.font = '700 11px "IBM Plex Mono", Consolas, monospace';
+  const badgeW = Math.ceil(ctx.measureText(badgeText).width) + 22;
+  const badgeH = 24;
+  const badgeX = rightEdge - badgeW;
+  const badgeY = 20;
+  drawRoundedRect(ctx, badgeX, badgeY, badgeW, badgeH, 6);
+  ctx.fillStyle = isDark ? 'rgba(245,158,11,0.18)' : 'rgba(245,158,11,0.13)';
   ctx.fill();
   ctx.strokeStyle = accent;
   ctx.lineWidth = 1.5;
@@ -603,8 +622,63 @@ function composeKneeboardPageCanvas(params: {
   ctx.fillStyle = accentText;
   ctx.textAlign = 'center';
   ctx.textBaseline = 'middle';
-  ctx.fillText(badgeText, badgeX + badgeW / 2, 41);
+  ctx.fillText(badgeText, badgeX + badgeW / 2, badgeY + badgeH / 2);
+
+  // Meta line directly under pill: "PLAN ID: <planCode>"
+  const metaPrefix = 'PLAN ID: ';
+  ctx.font = '600 10px "IBM Plex Mono", Consolas, monospace';
+  const prefixW = ctx.measureText(metaPrefix).width;
+  ctx.font = '700 10px "IBM Plex Mono", Consolas, monospace';
+  const codeW = ctx.measureText(planCode).width;
+  const metaW = prefixW + codeW;
   ctx.textAlign = 'left';
+  ctx.textBaseline = 'top';
+  ctx.font = '600 10px "IBM Plex Mono", Consolas, monospace';
+  ctx.fillStyle = textMuted;
+  ctx.fillText(metaPrefix, rightEdge - metaW, 51);
+  ctx.font = '700 10px "IBM Plex Mono", Consolas, monospace';
+  ctx.fillStyle = textPrimary;
+  ctx.fillText(planCode, rightEdge - codeW, 51);
+
+  let textMaxRightX = rightEdge - Math.max(badgeW, metaW);
+
+  // Squadron patch placed left of right badge block (matches KneeboardHeader)
+  if (squadronLogoImg && squadronLogoImg.naturalWidth > 0 && squadronLogoImg.naturalHeight > 0) {
+    const scale = Math.min(54 / squadronLogoImg.naturalWidth, 46 / squadronLogoImg.naturalHeight);
+    const sqW = Math.round(squadronLogoImg.naturalWidth * scale);
+    const sqH = Math.round(squadronLogoImg.naturalHeight * scale);
+    const sqX = textMaxRightX - 14 - sqW;
+    const sqY = 5 + Math.round((headerBodyH - sqH) / 2);
+    ctx.save();
+    drawRoundedRect(ctx, sqX, sqY, sqW, sqH, 4);
+    ctx.clip();
+    ctx.drawImage(squadronLogoImg, sqX, sqY, sqW, sqH);
+    ctx.restore();
+    textMaxRightX = sqX;
+  }
+
+  // Center: clipped title & pipe-separated mono subtitle
+  const clipW = Math.max(40, textMaxRightX - 12 - textLeftX);
+  ctx.save();
+  ctx.beginPath();
+  ctx.rect(textLeftX, 5, clipW, headerBodyH);
+  ctx.clip();
+
+  const titleText = `${chunk.shortTitle} · ${callsign || planCode}`.toUpperCase();
+  ctx.fillStyle = textPrimary;
+  ctx.font = '700 20px "IBM Plex Sans", "Segoe UI", system-ui, sans-serif';
+  ctx.textBaseline = 'top';
+  ctx.fillText(titleText, textLeftX, 22);
+
+  const subParts = [
+    theatreName ? `THEATRE: ${theatreName.toUpperCase()}` : '',
+    plan.airframe?.name ? `AIRFRAME: ${plan.airframe.name.toUpperCase()}` : '',
+    `PLAN ID: ${planCode}`,
+  ].filter(Boolean);
+  ctx.fillStyle = textMuted;
+  ctx.font = '600 11px "IBM Plex Mono", Consolas, monospace';
+  ctx.fillText(subParts.join('  |  '), textLeftX, 50);
+  ctx.restore();
 
   // Map image area (cover/fit cleanly inside the map frame)
   ctx.fillStyle = '#09090b';
@@ -772,8 +846,15 @@ export async function captureKneeboardRoutePages(
     showBullseye = true,
     showMarkings = true,
     showContourShading = true,
+    logoBase64 = null,
+    squadronLogoBase64 = null,
     onProgress,
   } = options;
+
+  const [logoImg, squadronLogoImg] = await Promise.all([
+    loadImageElement(logoBase64),
+    loadImageElement(squadronLogoBase64),
+  ]);
 
   const validPoints: RouteScreenshotPoint[] = (plan.route_points || [])
     .filter((p) => Number.isFinite(Number(p.lat)) && Number.isFinite(Number(p.lng)))
@@ -1007,6 +1088,8 @@ export async function captureKneeboardRoutePages(
         totalRouteDistNm,
         unit,
         theme,
+        logoImg,
+        squadronLogoImg,
       });
 
       const bytes = await canvasToPngBytes(kneeboardCanvas);

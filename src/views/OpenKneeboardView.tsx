@@ -2,12 +2,27 @@ import React, { useCallback, useEffect, useRef, useState } from 'react';
 import { ArrowsClockwise, CaretLeft, CaretRight, WarningCircle } from '@phosphor-icons/react';
 import { STATIC_CONFIG } from '../config/constants';
 import {
+  buildKneeboardPageList,
+  KneeboardPageRenderer,
+} from '../components/kneeboard/KneeboardPageRenderer';
+import {
+  KNEEBOARD_PAGE_HEIGHT,
+  KNEEBOARD_PAGE_WIDTH,
+} from '../components/kneeboard/KneeboardTheme';
+import {
+  fetchPublicKneeboardData,
   fetchPublicKneeboardFeed,
-  fetchPublicKneeboardPdfBytes,
   PublicOpenKneeboardFeed,
 } from '../services/openKneeboardService';
-import { loadPdfPreviewPages } from '../services/pdfKneeboardService';
-import { captureKneeboardRoutePages } from './campaigns/map/mapScreenshot';
+import {
+  KneeboardDataPayload,
+  KneeboardPageDescriptor,
+  KneeboardTheme,
+} from '../types/kneeboard';
+import {
+  captureKneeboardRoutePages,
+  RouteScreenshotChunk,
+} from './campaigns/map/mapScreenshot';
 
 interface OpenKneeboardPageDescriptor {
   guid: string;
@@ -38,10 +53,9 @@ declare global {
   }
 }
 
-interface RenderedKneeboardPage {
+interface IndexedOpenKneeboardPage {
   guid: string;
-  title: string;
-  dataUrl: string;
+  descriptor: KneeboardPageDescriptor;
   width: number;
   height: number;
 }
@@ -60,10 +74,10 @@ function makeStableGuid(seed: string): string {
     h1 = Math.imul(h1 ^ ch, 2654435761);
     h2 = Math.imul(h2 ^ ch, 1597334677);
   }
-  const p1 = ((h1 >>> 0).toString(16)).padStart(8, '0');
-  const p2 = ((h2 >>> 0).toString(16)).padStart(8, '0');
-  const p3 = ((Math.imul(h1 ^ h2, 2246822507) >>> 0).toString(16)).padStart(8, '0');
-  const p4 = ((Math.imul(h2 ^ h1, 3266489909) >>> 0).toString(16)).padStart(8, '0');
+  const p1 = (h1 >>> 0).toString(16).padStart(8, '0');
+  const p2 = (h2 >>> 0).toString(16).padStart(8, '0');
+  const p3 = (Math.imul(h1 ^ h2, 2246822507) >>> 0).toString(16).padStart(8, '0');
+  const p4 = (Math.imul(h2 ^ h1, 3266489909) >>> 0).toString(16).padStart(8, '0');
   return `${p1}-${p2.slice(0, 4)}-4${p2.slice(5, 8)}-a${p3.slice(1, 4)}-${p3.slice(4, 8)}${p4}`;
 }
 
@@ -72,24 +86,45 @@ export interface OpenKneeboardViewProps {
 }
 
 export const OpenKneeboardView: React.FC<OpenKneeboardViewProps> = ({ token }) => {
-  const [pages, setPages] = useState<RenderedKneeboardPage[]>([]);
+  const [kneeboardData, setKneeboardData] = useState<KneeboardDataPayload | null>(null);
+  const [pages, setPages] = useState<IndexedOpenKneeboardPage[]>([]);
   const [activeIndex, setActiveIndex] = useState(0);
   const [feedMeta, setFeedMeta] = useState<PublicOpenKneeboardFeed | null>(null);
   const [statusText, setStatusText] = useState<string>('Connecting to GTFO Kneeboard...');
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
   const [isRefreshing, setIsRefreshing] = useState(false);
+  const [viewportSize, setViewportSize] = useState<{ w: number; h: number }>(() => ({
+    w: typeof window !== 'undefined' ? window.innerWidth : KNEEBOARD_PAGE_WIDTH,
+    h: typeof window !== 'undefined' ? window.innerHeight : KNEEBOARD_PAGE_HEIGHT,
+  }));
 
   const isInsideOpenKneeboard =
     typeof window !== 'undefined' && Boolean(window.OpenKneeboard);
   const lastRevisionRef = useRef<string>('');
-  const pagesRef = useRef<RenderedKneeboardPage[]>([]);
+  const pagesRef = useRef<IndexedOpenKneeboardPage[]>([]);
   pagesRef.current = pages;
   const okbReadyPromiseRef = useRef<Promise<void> | null>(null);
+  const routeChunkUrlsRef = useRef<string[]>([]);
 
   const baseUrl =
     (typeof window !== 'undefined' &&
       new URLSearchParams(window.location.search).get('api')) ||
     STATIC_CONFIG.portalBaseUrl;
+
+  useEffect(() => {
+    const onResize = () => {
+      setViewportSize({ w: window.innerWidth, h: window.innerHeight });
+    };
+    window.addEventListener('resize', onResize);
+    return () => window.removeEventListener('resize', onResize);
+  }, []);
+
+  useEffect(() => {
+    return () => {
+      routeChunkUrlsRef.current.forEach((u) => URL.revokeObjectURL(u));
+      routeChunkUrlsRef.current = [];
+    };
+  }, []);
 
   // Initialize OpenKneeboard Experimental PageBasedContent + DoodlesOnly API separately
   // so an unsupported optional feature never blocks PageBasedContent.
@@ -142,7 +177,7 @@ export const OpenKneeboardView: React.FC<OpenKneeboardViewProps> = ({ token }) =
     };
   }, []);
 
-  // Push page descriptors to OpenKneeboard whenever rendered pages update (after PageBasedContent is ready)
+  // Push page descriptors to OpenKneeboard whenever pages update (after PageBasedContent is ready)
   useEffect(() => {
     const okb = window.OpenKneeboard;
     if (!okb || pages.length === 0) return;
@@ -152,7 +187,6 @@ export const OpenKneeboardView: React.FC<OpenKneeboardViewProps> = ({ token }) =
         if (okbReadyPromiseRef.current) {
           await okbReadyPromiseRef.current;
         }
-        // Re-read window.OpenKneeboard after EnableExperimentalFeatures attaches SetPages/GetPages
         const readyOkb = window.OpenKneeboard;
         if (!readyOkb || typeof readyOkb.SetPages !== 'function') {
           return;
@@ -167,7 +201,7 @@ export const OpenKneeboardView: React.FC<OpenKneeboardViewProps> = ({ token }) =
               width: Math.max(1, Math.round(p.width || OKB_PAGE_WIDTH)),
               height: Math.max(1, Math.round(p.height || OKB_PAGE_HEIGHT)),
             },
-            extraData: { title: p.title },
+            extraData: { title: p.descriptor.title },
           }))
         );
       } catch (err) {
@@ -186,49 +220,39 @@ export const OpenKneeboardView: React.FC<OpenKneeboardViewProps> = ({ token }) =
         setFeedMeta(feed);
         setErrorMsg(null);
 
-        if (!force && feed.revision && feed.revision === lastRevisionRef.current && pagesRef.current.length > 0) {
+        if (
+          !force &&
+          feed.revision &&
+          feed.revision === lastRevisionRef.current &&
+          pagesRef.current.length > 0
+        ) {
           return;
         }
 
         if (!feed.flight_plan) {
           lastRevisionRef.current = feed.revision;
+          setKneeboardData(null);
           setPages([]);
-          setStatusText('No active flight plan pinned. Use "Send to OpenKneeboard" in the GTFO Companion App.');
+          setStatusText(
+            'No active flight plan pinned. Use "Send to OpenKneeboard" in the GTFO Companion App.'
+          );
           return;
         }
 
-        setStatusText('Rendering high-DPI flight plan pages...');
-        const pdfBytes = await fetchPublicKneeboardPdfBytes(baseUrl, token);
-        // Render PDF pages at 2.5x scale (~1488 x 2105) for razor-sharp VR clarity
-        const pdfRendered = await loadPdfPreviewPages(pdfBytes, feed.theme, 2.5);
-
-        const pdfPages: RenderedKneeboardPage[] = pdfRendered.thumbnails.map((thumb) => ({
-          guid: makeStableGuid(`fp:${feed.flight_plan!.id}:pdf:${thumb.pageNum}`),
-          title: thumb.title || `Page ${thumb.pageNum}`,
-          dataUrl: thumb.dataUrl,
-          width: OKB_PAGE_WIDTH,
-          height: OKB_PAGE_HEIGHT,
-        }));
-
-        // Detect trailing airfield chart pages so route maps insert right before charts
-        let firstChartIdx = pdfRendered.thumbnails.length;
-        for (let i = pdfRendered.thumbnails.length - 1; i >= 0; i--) {
-          if (pdfRendered.thumbnails[i].isChart) {
-            firstChartIdx = i;
-          } else {
-            break;
-          }
-        }
+        setStatusText('Loading flight plan kneeboard data...');
+        const dataRes = await fetchPublicKneeboardData(baseUrl, token);
+        const kbData = dataRes.kneeboard;
 
         // Render 2x HiDPI offscreen route map pages when campaign map data & >=2 waypoints exist
-        let routePages: RenderedKneeboardPage[] = [];
+        let routeChunks: RouteScreenshotChunk[] = [];
+        const newBlobUrls: string[] = [];
         const validPts = (feed.flight_plan.route_points || []).filter(
           (p) => Number.isFinite(Number(p.lat)) && Number.isFinite(Number(p.lng))
         );
         if (feed.map_data && validPts.length >= 2) {
           setStatusText('Rendering high-DPI route map pages...');
           try {
-            const chunks = await captureKneeboardRoutePages({
+            const captured = await captureKneeboardRoutePages({
               plan: feed.flight_plan,
               mapData: feed.map_data,
               selectedMissionId: (feed.flight_plan as any).mission_id ?? null,
@@ -245,41 +269,43 @@ export const OpenKneeboardView: React.FC<OpenKneeboardViewProps> = ({ token }) =
               showBullseye: true,
               showMarkings: true,
               showContourShading: true,
+              logoBase64: kbData.logo_base64 ?? null,
+              squadronLogoBase64: kbData.squadron_logo_base64 ?? null,
             });
-            routePages = chunks.map((chunk) => ({
-              guid: makeStableGuid(`fp:${feed.flight_plan!.id}:map:${chunk.id}`),
-              title: chunk.label,
-              dataUrl: URL.createObjectURL(
+            routeChunks = captured.map((chunk) => {
+              const url = URL.createObjectURL(
                 new Blob([chunk.bytes.slice().buffer], { type: 'image/png' })
-              ),
-              width: chunk.width,
-              height: chunk.height,
-            }));
+              );
+              newBlobUrls.push(url);
+              return { ...chunk, dataUrl: url };
+            });
           } catch (mapErr) {
             console.warn('[OpenKneeboard] Route map capture skipped:', mapErr);
           }
         }
 
-        const merged = [
-          ...pdfPages.slice(0, firstChartIdx),
-          ...routePages,
-          ...pdfPages.slice(firstChartIdx),
-        ];
-
-        // Revoke any previous blob URLs to prevent memory leaks
-        pagesRef.current.forEach((p) => {
-          if (p.dataUrl.startsWith('blob:')) {
-            URL.revokeObjectURL(p.dataUrl);
-          }
+        const pageList = buildKneeboardPageList(kbData, {
+          includeCharts: feed.include_charts,
+          routeMapChunks: routeChunks,
         });
 
+        const indexed: IndexedOpenKneeboardPage[] = pageList.map((desc) => ({
+          guid: makeStableGuid(`fp:${feed.flight_plan!.id}:${desc.id}`),
+          descriptor: desc,
+          width: desc.routeMapChunk?.width || OKB_PAGE_WIDTH,
+          height: desc.routeMapChunk?.height || OKB_PAGE_HEIGHT,
+        }));
+
+        routeChunkUrlsRef.current.forEach((u) => URL.revokeObjectURL(u));
+        routeChunkUrlsRef.current = newBlobUrls;
+
         lastRevisionRef.current = feed.revision;
-        setPages(merged);
-        setActiveIndex((prev) => (prev < merged.length ? prev : 0));
+        setKneeboardData(kbData);
+        setPages(indexed);
+        setActiveIndex((prev) => (prev < indexed.length ? prev : 0));
         setStatusText('');
       } catch (err) {
         const msg = err instanceof Error ? err.message : 'Unable to load OpenKneeboard feed.';
-        // Keep previously rendered pages visible if offline mid-sortie
         if (pagesRef.current.length === 0) {
           setErrorMsg(msg);
         }
@@ -313,7 +339,13 @@ export const OpenKneeboardView: React.FC<OpenKneeboardViewProps> = ({ token }) =
   }, [isInsideOpenKneeboard]);
 
   const currentPage = pages[activeIndex] || null;
-  const isDark = feedMeta?.theme !== 'light';
+  const activeTheme: KneeboardTheme = feedMeta?.theme === 'light' ? 'light' : 'dark';
+  const isDark = activeTheme === 'dark';
+  const allDescriptors = pages.map((p) => p.descriptor);
+  const fitScale = Math.min(
+    viewportSize.w / KNEEBOARD_PAGE_WIDTH,
+    viewportSize.h / KNEEBOARD_PAGE_HEIGHT
+  );
 
   return (
     <div
@@ -321,13 +353,32 @@ export const OpenKneeboardView: React.FC<OpenKneeboardViewProps> = ({ token }) =
         isDark ? 'bg-[#0c0a09] text-stone-100' : 'bg-stone-100 text-stone-900'
       }`}
     >
-      {currentPage ? (
-        <img
-          src={currentPage.dataUrl}
-          alt={currentPage.title}
-          className="w-full h-full object-contain block"
-          style={{ imageRendering: 'auto' }}
-        />
+      {currentPage && kneeboardData ? (
+        <div
+          style={{
+            width: `${KNEEBOARD_PAGE_WIDTH * fitScale}px`,
+            height: `${KNEEBOARD_PAGE_HEIGHT * fitScale}px`,
+            position: 'relative',
+            overflow: 'hidden',
+          }}
+        >
+          <div
+            style={{
+              width: `${KNEEBOARD_PAGE_WIDTH}px`,
+              height: `${KNEEBOARD_PAGE_HEIGHT}px`,
+              transformOrigin: 'top left',
+              transform: `scale(${fitScale})`,
+            }}
+          >
+            <KneeboardPageRenderer
+              page={currentPage.descriptor}
+              data={kneeboardData}
+              pages={allDescriptors}
+              pageIndex={activeIndex}
+              theme={activeTheme}
+            />
+          </div>
+        </div>
       ) : errorMsg ? (
         <div className="max-w-md p-6 rounded-2xl bg-stone-900/90 border border-rose-500/40 text-center space-y-2">
           <WarningCircle className="w-8 h-8 text-rose-400 mx-auto" />
@@ -357,7 +408,7 @@ export const OpenKneeboardView: React.FC<OpenKneeboardViewProps> = ({ token }) =
             <CaretLeft className="w-4 h-4" />
           </button>
           <span className="px-2 font-semibold text-amber-300 whitespace-nowrap">
-            P{activeIndex + 1}/{pages.length} — {currentPage?.title}
+            P{activeIndex + 1}/{pages.length} — {currentPage?.descriptor.title}
           </span>
           <button
             type="button"

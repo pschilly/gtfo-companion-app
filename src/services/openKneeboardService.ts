@@ -1,5 +1,6 @@
 import { STATIC_CONFIG } from '../config/constants';
 import { CampaignMapPayload, FlightPlanDetail } from '../types';
+import { KneeboardDataPayload } from '../types/kneeboard';
 import { getPortalOrigin } from '../utils/deepLinks';
 import { normalizeCompanionBaseUrl } from './flightPlanService';
 import { PdfExportTheme } from './pdfKneeboardService';
@@ -29,6 +30,13 @@ export interface PublicOpenKneeboardFeed {
   map_data: CampaignMapPayload | null;
 }
 
+export interface PublicOpenKneeboardDataResponse {
+  success: boolean;
+  theme: PdfExportTheme;
+  include_charts: boolean;
+  kneeboard: KneeboardDataPayload;
+}
+
 /**
  * Build the private OpenKneeboard Web Dashboard URL for a member token using the
  * same configured share/portal origin as deepLinks.ts (never hardcoded).
@@ -54,6 +62,34 @@ export function getPublicKneeboardFeedUrl(baseUrl: string, token: string): strin
 export function getPublicKneeboardPdfUrl(baseUrl: string, token: string): string {
   const cleanBase = normalizeCompanionBaseUrl(baseUrl || STATIC_CONFIG.portalBaseUrl);
   return `${cleanBase}/kneeboard/feed/${encodeURIComponent(token.trim())}/pdf`;
+}
+
+export function getPublicKneeboardDataUrl(baseUrl: string, token: string): string {
+  const cleanBase = normalizeCompanionBaseUrl(baseUrl || STATIC_CONFIG.portalBaseUrl);
+  return `${cleanBase}/kneeboard/feed/${encodeURIComponent(token.trim())}/data`;
+}
+
+export async function fetchPublicKneeboardData(
+  baseUrl: string,
+  kneeboardToken: string
+): Promise<PublicOpenKneeboardDataResponse> {
+  const url = getPublicKneeboardDataUrl(baseUrl, kneeboardToken);
+  const res = await fetch(url, {
+    method: 'GET',
+    headers: { Accept: 'application/json' },
+    cache: 'no-store',
+  });
+  if (!res.ok) {
+    let msg = `HTTP ${res.status}`;
+    try {
+      const json = await res.json();
+      msg = json?.error || json?.message || msg;
+    } catch {
+      // ignore
+    }
+    throw new Error(msg);
+  }
+  return (await res.json()) as PublicOpenKneeboardDataResponse;
 }
 
 export async function fetchMyKneeboardConfig(

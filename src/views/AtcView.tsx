@@ -72,6 +72,7 @@ import {
   PdfExportTheme,
   setStoredPdfExportTheme,
 } from '../services/pdfKneeboardService';
+import { generateAndOpenClientKneeboardPdf } from '../services/kneeboardRenderService';
 import { isTauriRuntime, openLocalPath } from '../services/tauriBridge';
 import {
   FlightPlanDetail,
@@ -1272,35 +1273,38 @@ export const AtcView: React.FC = () => {
     setTimeout(() => setHasCopiedAirspaceSnippet(false), 2500);
   };
 
-  // 5. Open PDF Kneeboard
+  // 5. Open PDF Kneeboard (client-side React renderer with legacy fallback)
   const handleOpenPdf = async () => {
     if (!selectedDetail) return;
     setIsOpeningPdf(true);
     try {
       const baseUrl = settings.memberPortalApiUrl;
-      const rawPdfUrl =
-        selectedDetail.download_urls?.pdf ||
-        getFlightPlanPdfUrl(baseUrl, selectedDetail.id, pdfTheme);
-      const pdfUrl = appendPdfThemeParam(rawPdfUrl, pdfTheme);
       const suffix = pdfTheme === 'dark' ? '_Dark' : '';
       const fileName = `${selectedDetail.callsign.replace(/[^a-zA-Z0-9_-]/g, '_')}${suffix}_Kneeboard.pdf`;
-      await openPdfKneeboardViewer(pdfUrl, fileName);
+      try {
+        await generateAndOpenClientKneeboardPdf({
+          baseUrl,
+          planId: selectedDetail.id || selectedDetail.identifier,
+          fileName,
+          theme: pdfTheme,
+          token: userSession?.accessToken,
+          viewerPath: settings.pdfViewerPath,
+        });
+      } catch (clientErr) {
+        console.warn('Client kneeboard PDF failed, falling back to portal PDF:', clientErr);
+        const rawPdfUrl =
+          selectedDetail.download_urls?.pdf ||
+          getFlightPlanPdfUrl(baseUrl, selectedDetail.id, pdfTheme);
+        await openPdfKneeboardViewer(appendPdfThemeParam(rawPdfUrl, pdfTheme), fileName);
+      }
     } finally {
       setIsOpeningPdf(false);
     }
   };
 
-  // 6. Download PDF File
+  // 6. Download PDF File (client-side React renderer with legacy fallback)
   const handleDownloadPdf = async () => {
-    if (!selectedDetail) return;
-    const baseUrl = settings.memberPortalApiUrl;
-    const rawPdfUrl =
-      selectedDetail.download_urls?.pdf ||
-      getFlightPlanPdfUrl(baseUrl, selectedDetail.id, pdfTheme);
-    const pdfUrl = appendPdfThemeParam(rawPdfUrl, pdfTheme);
-    const suffix = pdfTheme === 'dark' ? '_Dark' : '';
-    const fileName = `${selectedDetail.callsign.replace(/[^a-zA-Z0-9_-]/g, '_')}${suffix}_Kneeboard.pdf`;
-    await openPdfKneeboardViewer(pdfUrl, fileName);
+    await handleOpenPdf();
   };
 
   // 7. Open Kneeboard & PDF Exporter Modal

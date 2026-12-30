@@ -33,23 +33,26 @@ import {
   setActiveKneeboardFlightPlan,
 } from '../services/openKneeboardService';
 import {
-  appendPdfChartParams,
-  appendPdfThemeParam,
-  getFlightPlanPdfUrl,
+  buildKneeboardPageList,
+  KneeboardScaledThumbnail,
+} from './kneeboard/KneeboardPageRenderer';
+import {
+  buildKneeboardPdfFromPngPages,
+  exportClientKneeboardPages,
+  fetchFlightPlanKneeboardData,
+  renderKneeboardPagesToPngs,
+} from '../services/kneeboardRenderService';
+import {
   openPdfBytesExternalViewer,
   resolveAircraftKneeboardDirCommand,
 } from '../services/flightPlanService';
 import {
-  exportFlightPlanKneeboardPages,
   ExportKneeboardResult,
-  fetchPdfBytes,
   formatPagesToRangeSpec,
   getFlightPlanPrefix,
   getStoredPdfExportTheme,
-  loadPdfPreviewPages,
   parsePageRangeSpec,
   PdfExportTheme,
-  PdfPreviewPageThumbnail,
   setStoredPdfExportTheme,
   uint8ArrayToBase64,
 } from '../services/pdfKneeboardService';
@@ -62,8 +65,6 @@ import {
   saveBinaryFileCommand,
   trackKneeboardExportFileCommand,
 } from '../services/tauriBridge';
-import { subsetPdfPages } from '../utils/pdfPageSubset';
-import { insertPngPagesIntoPdf } from '../utils/pdfInsertImages';
 import {
   captureKneeboardRoutePages,
   RouteScreenshotChunk,
@@ -75,6 +76,7 @@ import {
   FlightPlanDetail,
   KneeboardExportStats,
 } from '../types';
+import { KneeboardDataPayload } from '../types/kneeboard';
 
 export interface FlightPlanExportModalProps {
   isOpen: boolean;
@@ -115,11 +117,10 @@ export const FlightPlanExportModal: React.FC<FlightPlanExportModalProps> = ({
   const [targetDir, setTargetDir] = useState('');
   const [hasCustomTargetDir, setHasCustomTargetDir] = useState(false);
 
-  // PDF preview & page selection state
+  // Client-side kneeboard JSON data & page selection state
+  const [kneeboardData, setKneeboardData] = useState<KneeboardDataPayload | null>(null);
   const [isLoadingPreview, setIsLoadingPreview] = useState(false);
   const [previewError, setPreviewError] = useState<string | null>(null);
-  const [numPages, setNumPages] = useState(0);
-  const [thumbnails, setThumbnails] = useState<PdfPreviewPageThumbnail[]>([]);
   const [pageMode, setPageMode] = useState<'all' | 'range'>('all');
   const [pageRangeInput, setPageRangeInput] = useState('');
 
@@ -141,7 +142,6 @@ export const FlightPlanExportModal: React.FC<FlightPlanExportModalProps> = ({
   // Airfield charts selection state
   const [chartsInfo, setChartsInfo] = useState<FlightPlanAirfieldChartsResponse | null>(null);
   const [isLoadingCharts, setIsLoadingCharts] = useState(false);
-  const [chartsLoaded, setChartsLoaded] = useState(false);
   const [selectedChartIds, setSelectedChartIds] = useState<Set<number>>(() => new Set());
 
   // Chunked route map screenshots state
@@ -161,11 +161,11 @@ export const FlightPlanExportModal: React.FC<FlightPlanExportModalProps> = ({
   const [okbCopied, setOkbCopied] = useState(false);
   const [okbNotice, setOkbNotice] = useState<string | null>(null);
 
-  // Cache downloaded PDF bytes by theme + selected chart key while modal is open for the current plan
-  const pdfCacheRef = useRef<{
+  // Cache fetched kneeboard JSON payload per plan while modal is open
+  const kneeboardCacheRef = useRef<{
     planKey: string;
-    bytesByKey: Record<string, Uint8Array>;
-  }>({ planKey: '', bytesByKey: {} });
+    data: KneeboardDataPayload | null;
+  }>({ planKey: '', data: null });
 
   const aircraftFolder = plan?.airframe?.dcs_entity || 'ALL';
   const planKey = plan ? `${plan.id || plan.identifier}:${plan.updated_at || ''}` : '';
@@ -190,45 +190,79 @@ export const FlightPlanExportModal: React.FC<FlightPlanExportModalProps> = ({
     autoCaptureKeyRef.current = '';
     setOkbNotice(null);
     setOkbCopied(false);
-    setChartsLoaded(false);
     setIsLoadingCharts(true);
+    setKneeboardData(null);
+    setPreviewError(null);
     setChartsInfo(plan?.airfield_charts ?? null);
     setSelectedChartIds(
       new Set((plan?.airfield_charts?.charts || []).map((c) => c.id))
     );
   }, [initialTheme, isOpen, planKey, plan]);
 
+  const loadKneeboardData = useCallback(
+    async (forceReload = false) => {
+      if (!plan) return;
+      if (!forceReload && kneeboardCacheRef.current.planKey === planKey && kneeboardCacheRef.current.data) {
+        setKneeboardData(kneeboardCacheRef.current.data);
+        return;
+      }
+
+      setIsLoadingPreview(true);
+      setIsLoadingCharts(true);
+      setPreviewError(null);
+
+      try {
+        const data = await fetchFlightPlanKneeboardData(
+          baseUrl,
+          plan.id || plan.identifier,
+          token
+        );
+        kneeboardCacheRef.current = { planKey, data };
+        setKneeboardData(data);
+
+        const charts = (data.airfield_charts || []) as FlightPlanAirfieldChartsResponse['charts'];
+        const depAb = charts.find((c) => c.role === 'departure' || c.role === 'both');
+        const arrAb = charts.find((c) => c.role === 'arrival' || c.role === 'both');
+        setChartsInfo((prev) => ({
+          departure_airbase: prev?.departure_airbase ?? (depAb ? { id: depAb.airbase_id, name: depAb.airbase_name || '', icao: depAb.airbase_icao || null } : null),
+          destination_airbase: prev?.destination_airbase ?? (arrAb ? { id: arrAb.airbase_id, name: arrAb.airbase_name || '', icao: arrAb.airbase_icao || null } : null),
+          charts,
+        }));
+        setSelectedChartIds(new Set(charts.map((c) => c.id)));
+      } catch (err) {
+        setPreviewError(
+          err instanceof Error
+            ? err.message
+            : 'Unable to fetch kneeboard data. Synthetic fallback kneeboard remains available.'
+        );
+        setKneeboardData(null);
+      } finally {
+        setIsLoadingPreview(false);
+        setIsLoadingCharts(false);
+      }
+    },
+    [baseUrl, plan, planKey, token]
+  );
+
   useEffect(() => {
     if (!isOpen || !plan) return;
-    let cancelled = false;
-    setIsLoadingCharts(true);
+    void loadKneeboardData(false);
 
+    let cancelled = false;
     fetchFlightPlanAirfieldCharts(baseUrl, plan.id || plan.identifier, token)
       .then((res) => {
         if (cancelled) return;
         setChartsInfo(res);
-        setSelectedChartIds(new Set(res.charts.map((c) => c.id)));
+        setSelectedChartIds((prev) => (prev.size > 0 ? prev : new Set(res.charts.map((c) => c.id))));
       })
       .catch(() => {
-        if (cancelled) return;
-        const fallback = plan.airfield_charts || {
-          departure_airbase: null,
-          destination_airbase: null,
-          charts: [],
-        };
-        setChartsInfo(fallback);
-        setSelectedChartIds(new Set(fallback.charts.map((c) => c.id)));
-      })
-      .finally(() => {
-        if (cancelled) return;
-        setIsLoadingCharts(false);
-        setChartsLoaded(true);
+        // kneeboard-data already carries active charts
       });
 
     return () => {
       cancelled = true;
     };
-  }, [baseUrl, isOpen, plan, planKey, token]);
+  }, [baseUrl, isOpen, loadKneeboardData, plan, planKey, token]);
 
   const availableCharts = useMemo(() => chartsInfo?.charts ?? [], [chartsInfo]);
   const selectedChartIdsList = useMemo(
@@ -239,13 +273,22 @@ export const FlightPlanExportModal: React.FC<FlightPlanExportModalProps> = ({
         .sort((a, b) => a - b),
     [availableCharts, selectedChartIds]
   );
-  const includeChartsParam =
-    availableCharts.length > 0 ? selectedChartIdsList.length > 0 : undefined;
-  const chartCacheKey = useMemo(() => {
-    if (availableCharts.length === 0) return 'none';
-    if (selectedChartIdsList.length === 0) return 'off';
-    return selectedChartIdsList.join(',');
-  }, [availableCharts.length, selectedChartIdsList]);
+
+  const previewPages = useMemo(() => {
+    if (!kneeboardData) return [];
+    return buildKneeboardPageList(kneeboardData, {
+      includeCharts: availableCharts.length === 0 ? true : selectedChartIdsList.length > 0,
+      selectedChartIds: availableCharts.length > 0 ? selectedChartIdsList : null,
+    });
+  }, [availableCharts.length, kneeboardData, selectedChartIdsList]);
+
+  const numPages = previewPages.length;
+
+  useEffect(() => {
+    if (numPages > 0 && !pageRangeInput.trim()) {
+      setPageRangeInput(`1-${numPages}`);
+    }
+  }, [numPages, pageRangeInput]);
 
   const handleToggleChartId = (chartId: number) => {
     setSelectedChartIds((prev) => {
@@ -345,66 +388,6 @@ export const FlightPlanExportModal: React.FC<FlightPlanExportModalProps> = ({
     };
   }, [aircraftFolder, customDcsPath, hasCustomTargetDir, isOpen, plan]);
 
-  const loadThemePreview = useCallback(
-    async (activeTheme: PdfExportTheme, forceReload = false) => {
-      if (!plan) return;
-
-      if (pdfCacheRef.current.planKey !== planKey) {
-        pdfCacheRef.current = { planKey, bytesByKey: {} };
-      }
-
-      const cacheKey = `${activeTheme}:${chartCacheKey}`;
-      setIsLoadingPreview(true);
-      setPreviewError(null);
-
-      try {
-        let bytes = !forceReload ? pdfCacheRef.current.bytesByKey[cacheKey] : undefined;
-        if (!bytes) {
-          const rawUrl =
-            plan.download_urls?.pdf || getFlightPlanPdfUrl(baseUrl, plan.id, activeTheme);
-          const finalUrl = appendPdfChartParams(appendPdfThemeParam(rawUrl, activeTheme), {
-            includeCharts: includeChartsParam,
-            chartIds: availableCharts.length > 0 ? selectedChartIdsList : undefined,
-          });
-          bytes = await fetchPdfBytes(finalUrl, token);
-          pdfCacheRef.current.bytesByKey[cacheKey] = bytes;
-        }
-
-        const preview = await loadPdfPreviewPages(bytes, activeTheme, 0.42);
-        setNumPages(preview.numPages);
-        setThumbnails(preview.thumbnails);
-        setPageRangeInput((prev) =>
-          prev.trim() ? prev : preview.numPages > 0 ? `1-${preview.numPages}` : ''
-        );
-      } catch (err) {
-        setPreviewError(
-          err instanceof Error
-            ? err.message
-            : 'Unable to fetch remote PDF preview. Synthetic fallback kneeboard remains available.'
-        );
-        setNumPages(0);
-        setThumbnails([]);
-      } finally {
-        setIsLoadingPreview(false);
-      }
-    },
-    [
-      availableCharts.length,
-      baseUrl,
-      chartCacheKey,
-      includeChartsParam,
-      plan,
-      planKey,
-      selectedChartIdsList,
-      token,
-    ]
-  );
-
-  useEffect(() => {
-    if (!isOpen || !plan || !chartsLoaded) return;
-    void loadThemePreview(theme);
-  }, [chartsLoaded, isOpen, loadThemePreview, plan, theme]);
-
   useEffect(() => {
     if (!isOpen) return;
     const handleKeyDown = (e: KeyboardEvent) => {
@@ -474,28 +457,62 @@ export const FlightPlanExportModal: React.FC<FlightPlanExportModalProps> = ({
     }
   };
 
-  const resolveFirstChartPageNum = useCallback((): number | null => {
-    if (thumbnails.length === 0) return null;
-    // Scan backwards from the end because DomPDF always appends charts as a trailing block
-    let firstTrailingChart: number | null = null;
-    for (let i = thumbnails.length - 1; i >= 0; i--) {
-      if (thumbnails[i].isChart) {
-        firstTrailingChart = thumbnails[i].pageNum;
-      } else {
-        break;
+  const selectedRouteChunks = useMemo(
+    () => routeChunks.filter((c) => selectedChunkIds.has(c.id)),
+    [routeChunks, selectedChunkIds]
+  );
+
+  const buildSelectedPageDescriptors = useCallback(() => {
+    if (!kneeboardData) {
+      return { allPages: [], selectedIndices: [] as number[], selectedPages: undefined as number[] | undefined, isSubset: false };
+    }
+
+    const baseSelected =
+      numPages > 0 && pageMode === 'range'
+        ? parsedRange.pages
+        : Array.from({ length: numPages }, (_, i) => i + 1);
+    const baseSelectedSet = new Set(baseSelected);
+    const selectedIds = new Set(
+      previewPages
+        .filter((_, idx) => baseSelectedSet.has(idx + 1))
+        .map((p) => p.id)
+    );
+
+    const activeChunks = includeChunksOnExport ? selectedRouteChunks : [];
+    const allPages = buildKneeboardPageList(kneeboardData, {
+      includeCharts: availableCharts.length === 0 ? true : selectedChartIdsList.length > 0,
+      selectedChartIds: availableCharts.length > 0 ? selectedChartIdsList : null,
+      routeMapChunks: activeChunks,
+    });
+
+    const selectedIndices: number[] = [];
+    allPages.forEach((p, idx) => {
+      if (p.kind === 'route_map' || selectedIds.has(p.id)) {
+        selectedIndices.push(idx);
       }
-    }
-    if (firstTrailingChart !== null) {
-      return firstTrailingChart;
-    }
-    // Fallback when chart page text isn't extractable (e.g. raster-only chart PDFs):
-    // use the exact count of selected airfield charts appended at the end.
-    const selectedCount = availableCharts.length > 0 ? selectedChartIdsList.length : 0;
-    if (selectedCount > 0 && thumbnails.length > selectedCount) {
-      return thumbnails.length - selectedCount + 1;
-    }
-    return null;
-  }, [thumbnails, availableCharts.length, selectedChartIdsList.length]);
+    });
+
+    const isSubset = Boolean(
+      numPages > 0 && pageMode === 'range' && baseSelected.length < numPages
+    );
+
+    return {
+      allPages,
+      selectedIndices,
+      selectedPages: isSubset ? baseSelected : undefined,
+      isSubset,
+    };
+  }, [
+    availableCharts.length,
+    includeChunksOnExport,
+    kneeboardData,
+    numPages,
+    pageMode,
+    parsedRange.pages,
+    previewPages,
+    selectedChartIdsList,
+    selectedRouteChunks,
+  ]);
 
   const buildSelectedPdfPayload = async (): Promise<{
     bytes: Uint8Array;
@@ -510,52 +527,42 @@ export const FlightPlanExportModal: React.FC<FlightPlanExportModalProps> = ({
       return null;
     }
 
-    if (pdfCacheRef.current.planKey !== planKey) {
-      pdfCacheRef.current = { planKey, bytesByKey: {} };
+    let data = kneeboardData;
+    if (!data) {
+      data = await fetchFlightPlanKneeboardData(baseUrl, plan.id || plan.identifier, token);
+      kneeboardCacheRef.current = { planKey, data };
+      setKneeboardData(data);
     }
 
-    const cacheKey = `${theme}:${chartCacheKey}`;
-    let fullBytes = pdfCacheRef.current.bytesByKey[cacheKey];
-    if (!fullBytes) {
-      const rawUrl = plan.download_urls?.pdf || getFlightPlanPdfUrl(baseUrl, plan.id, theme);
-      const pdfUrl = appendPdfChartParams(appendPdfThemeParam(rawUrl, theme), {
-        includeCharts: includeChartsParam,
-        chartIds: availableCharts.length > 0 ? selectedChartIdsList : undefined,
-      });
-      fullBytes = await fetchPdfBytes(pdfUrl, token);
-      pdfCacheRef.current.bytesByKey[cacheKey] = fullBytes;
-    }
+    const built = buildSelectedPageDescriptors();
+    const pagesToUse = built.allPages.length > 0
+      ? built.allPages
+      : buildKneeboardPageList(data, {
+          includeCharts: availableCharts.length === 0 ? true : selectedChartIdsList.length > 0,
+          selectedChartIds: availableCharts.length > 0 ? selectedChartIdsList : null,
+          routeMapChunks: includeChunksOnExport ? selectedRouteChunks : [],
+        });
+    const indicesToUse = built.selectedIndices.length > 0
+      ? built.selectedIndices
+      : pagesToUse.map((_, idx) => idx);
 
-    const selectedPages =
-      numPages > 0 && pageMode === 'range' ? parsedRange.pages : undefined;
-    const isSubset = Boolean(
-      selectedPages && selectedPages.length > 0 && numPages > 0 && selectedPages.length < numPages
-    );
-    let bytes = isSubset && selectedPages ? subsetPdfPages(fullBytes, selectedPages) : fullBytes;
-    let pageCount = isSubset && selectedPages ? selectedPages.length : numPages || undefined;
+    const pngs = await renderKneeboardPagesToPngs({
+      data,
+      allPages: pagesToUse,
+      selectedPageIndices: indicesToUse,
+      theme,
+      scale: 2,
+      baseUrl,
+      token,
+    });
 
-    if (includeChunksOnExport && selectedRouteChunks.length > 0) {
-      const detectedFirstChart = resolveFirstChartPageNum();
-      let insertBeforePageNum: number | null = null;
-      if (detectedFirstChart !== null) {
-        if (isSubset && selectedPages) {
-          const pos = selectedPages.findIndex((p) => p >= detectedFirstChart);
-          insertBeforePageNum = pos !== -1 ? pos + 1 : null;
-        } else {
-          insertBeforePageNum = detectedFirstChart;
-        }
-      }
-
-      const merged = await insertPngPagesIntoPdf({
-        pdfBytes: bytes,
-        pngPages: selectedRouteChunks.map((c) => c.bytes),
-        insertBeforePageNum,
-      });
-      bytes = merged.bytes;
-      pageCount = merged.totalPages;
-    }
-
-    return { bytes, selectedPages, isSubset, pageCount };
+    const bytes = await buildKneeboardPdfFromPngPages(pngs.map((p) => p.bytes));
+    return {
+      bytes,
+      selectedPages: built.selectedPages,
+      isSubset: built.isSubset,
+      pageCount: pngs.length,
+    };
   };
 
   const handleOpenExternalPdf = async () => {
@@ -660,11 +667,6 @@ export const FlightPlanExportModal: React.FC<FlightPlanExportModalProps> = ({
     }));
   }, [plan?.route_points]);
 
-  const selectedRouteChunks = useMemo(
-    () => routeChunks.filter((c) => selectedChunkIds.has(c.id)),
-    [routeChunks, selectedChunkIds]
-  );
-
   const planCampaignId =
     (plan as any)?.campaign_id ?? (plan as any)?.campaign?.id ?? null;
   const canCaptureRouteChunks = Boolean(
@@ -706,6 +708,8 @@ export const FlightPlanExportModal: React.FC<FlightPlanExportModalProps> = ({
           selectedSortieId: (plan as any)?.sortie_id ?? null,
           theme,
           pointsPerChunk: 3,
+          logoBase64: kneeboardData?.logo_base64 ?? null,
+          squadronLogoBase64: kneeboardData?.squadron_logo_base64 ?? null,
           onProgress: (current, total, label) => {
             setRouteChunkProgress(`Rendering ${current}/${total}: ${label}`);
           },
@@ -737,12 +741,13 @@ export const FlightPlanExportModal: React.FC<FlightPlanExportModalProps> = ({
     planCampaignId,
     userSession?.id,
     token,
+    kneeboardData,
     addLog,
   ]);
 
-  // Automatically capture route preview pages by default when the modal opens
+  // Automatically capture route preview pages by default once kneeboardData (with logos) is ready
   useEffect(() => {
-    if (!isOpen || !plan || !canCaptureRouteChunks) return;
+    if (!isOpen || !plan || !canCaptureRouteChunks || isLoadingPreview) return;
     if (exportableRoutePoints.length < 2) return;
     const key = `${planKey}:${theme}`;
     if (autoCaptureKeyRef.current === key) return;
@@ -754,6 +759,7 @@ export const FlightPlanExportModal: React.FC<FlightPlanExportModalProps> = ({
     planKey,
     theme,
     canCaptureRouteChunks,
+    isLoadingPreview,
     exportableRoutePoints.length,
     handleCaptureRouteChunks,
   ]);
@@ -878,30 +884,18 @@ export const FlightPlanExportModal: React.FC<FlightPlanExportModalProps> = ({
     setExportResult(null);
 
     try {
-      const selectedPages =
-        numPages > 0 && pageMode === 'range' ? parsedRange.pages : undefined;
+      const built = buildSelectedPageDescriptors();
 
-      const firstChartPageNum = resolveFirstChartPageNum();
-      const routeMapPages =
-        includeChunksOnExport && selectedRouteChunks.length > 0
-          ? selectedRouteChunks.map((chunk) => ({
-              label: chunk.label,
-              base64: uint8ArrayToBase64(chunk.bytes),
-            }))
-          : undefined;
-
-      const result = await exportFlightPlanKneeboardPages({
+      const result = await exportClientKneeboardPages({
         plan,
+        data: kneeboardData,
+        allPages: built.allPages.length > 0 ? built.allPages : undefined,
+        selectedPageIndices: built.selectedIndices.length > 0 ? built.selectedIndices : undefined,
+        routeMapChunks: includeChunksOnExport ? selectedRouteChunks : [],
         baseUrl,
         customDcsPath,
         customTargetDir: targetDir.trim() || undefined,
         theme,
-        includeCharts: includeChartsParam,
-        chartIds: availableCharts.length > 0 ? selectedChartIdsList : undefined,
-        selectedPages,
-        routeMapPages,
-        firstChartPageNum,
-        preloadedPdfBytes: pdfCacheRef.current.bytesByKey[`${theme}:${chartCacheKey}`] || null,
         clearExistingFolderExports: clearOtherExportsBeforeExport,
         token,
         onProgress: (status) => setExportStatus(status),
@@ -1401,7 +1395,7 @@ export const FlightPlanExportModal: React.FC<FlightPlanExportModalProps> = ({
 
               <button
                 type="button"
-                onClick={() => void loadThemePreview(theme, true)}
+                onClick={() => void loadKneeboardData(true)}
                 disabled={isLoadingPreview}
                 className="px-2.5 py-1.5 rounded-xl bg-stone-900 hover:bg-stone-800 border border-stone-800 text-[11px] font-semibold text-stone-300 inline-flex items-center gap-1.5 cursor-pointer disabled:opacity-50"
               >
@@ -1500,38 +1494,41 @@ export const FlightPlanExportModal: React.FC<FlightPlanExportModalProps> = ({
                 <WarningCircle className="w-4 h-4 text-amber-400 shrink-0 mt-0.5" />
                 <span>{previewError}</span>
               </div>
-            ) : thumbnails.length > 0 ? (
+            ) : kneeboardData && previewPages.length > 0 ? (
               <div className="grid grid-cols-2 sm:grid-cols-4 md:grid-cols-5 gap-3 max-h-[290px] overflow-y-auto pr-1">
-                {thumbnails.map((thumb) => {
-                  const isSelected = selectedPageSet.has(thumb.pageNum);
+                {previewPages.map((page, idx) => {
+                  const pageNum = idx + 1;
+                  const isSelected = selectedPageSet.has(pageNum);
                   return (
                     <button
-                      key={`${theme}-${thumb.pageNum}`}
+                      key={`${theme}-${page.id}`}
                       type="button"
-                      onClick={() => handleTogglePageThumbnail(thumb.pageNum)}
+                      onClick={() => handleTogglePageThumbnail(pageNum)}
                       className={`group relative rounded-xl border overflow-hidden text-left transition-all cursor-pointer ${
                         isSelected
                           ? 'border-amber-400 ring-2 ring-amber-400/40 bg-stone-900'
                           : 'border-stone-800 bg-stone-950 opacity-55 hover:opacity-90'
                       }`}
                     >
-                      <div className="aspect-[3/4] bg-stone-950 overflow-hidden">
-                        <img
-                          src={thumb.dataUrl}
-                          alt={`Page ${thumb.pageNum}`}
-                          className="w-full h-full object-cover object-top"
+                      <div className="aspect-[210/297] bg-stone-950 overflow-hidden">
+                        <KneeboardScaledThumbnail
+                          page={page}
+                          data={kneeboardData}
+                          pages={previewPages}
+                          pageIndex={idx}
+                          theme={theme}
                         />
                       </div>
                       <div className="px-2 py-1.5 flex items-center justify-between gap-1.5 text-[11px] font-mono bg-stone-950/90 border-t border-stone-800">
                         <span className="text-stone-200 font-semibold truncate">
-                          P{thumb.pageNum} - {thumb.title || `Page ${thumb.pageNum}`}
+                          P{pageNum} - {page.title || `Page ${pageNum}`}
                         </span>
                         {isSelected ? (
-                          <span className="w-4 h-4 rounded-full bg-amber-500 text-stone-950 flex items-center justify-center">
+                          <span className="w-4 h-4 rounded-full bg-amber-500 text-stone-950 flex items-center justify-center shrink-0">
                             <Check className="w-2.5 h-2.5" weight="bold" />
                           </span>
                         ) : (
-                          <span className="w-4 h-4 rounded-full border border-stone-700" />
+                          <span className="w-4 h-4 rounded-full border border-stone-700 shrink-0" />
                         )}
                       </div>
                     </button>

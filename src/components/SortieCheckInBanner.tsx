@@ -24,6 +24,8 @@ import {
   downloadFlightPlanJf17Airspace,
   getFlightPlanPdfUrl,
 } from '../services/flightPlanService';
+import { generateAndOpenClientKneeboardPdf } from '../services/kneeboardRenderService';
+import { getStoredPdfExportTheme } from '../services/pdfKneeboardService';
 import { isTauriRuntime, openExternalUrl } from '../services/tauriBridge';
 import {
   UpcomingCheckInFlightPlan,
@@ -477,16 +479,26 @@ export const SortieCheckInBanner: React.FC = () => {
 
                           <button
                             type="button"
-                            onClick={() =>
-                              void openPdfKneeboardViewer(
-                                plan.pdf_url ||
-                                  getFlightPlanPdfUrl(
-                                    settings.memberPortalApiUrl,
-                                    plan.identifier || plan.id
-                                  ),
-                                `${plan.identifier || plan.id}.pdf`
-                              )
-                            }
+                            onClick={() => {
+                              const fileName = `${plan.identifier || plan.id}.pdf`;
+                              void generateAndOpenClientKneeboardPdf({
+                                baseUrl: settings.memberPortalApiUrl,
+                                planId: plan.identifier || plan.id,
+                                fileName,
+                                theme: getStoredPdfExportTheme(),
+                                token: userSession?.accessToken,
+                                viewerPath: settings.pdfViewerPath,
+                              }).catch(() =>
+                                openPdfKneeboardViewer(
+                                  plan.pdf_url ||
+                                    getFlightPlanPdfUrl(
+                                      settings.memberPortalApiUrl,
+                                      plan.identifier || plan.id
+                                    ),
+                                  fileName
+                                )
+                              );
+                            }}
                             className="px-2.5 py-1 rounded-lg bg-stone-900 hover:bg-stone-800 border border-stone-700 text-[11px] font-medium text-stone-200 hover:text-amber-300 flex items-center gap-1 cursor-pointer"
                             title="Open PDF Flight Plan / Kneeboard"
                           >
