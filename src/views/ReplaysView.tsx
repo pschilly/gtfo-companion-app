@@ -875,6 +875,61 @@ export const ReplaysView: React.FC<ReplaysViewProps> = ({ mode }) => {
             </div>
 
             <div className="flex-1 overflow-y-auto p-5 space-y-4">
+              {/* Modal Status Banner (in-progress, success, or error) */}
+              {busyActionKey && busyActionKey.includes(`:${detailRecording.id}:`) && (
+                <div className="flex items-center gap-2.5 rounded-xl border border-amber-500/30 bg-amber-500/10 px-3.5 py-2.5 text-xs text-amber-200">
+                  <ArrowsClockwise className="w-4 h-4 text-amber-400 animate-spin shrink-0" />
+                  <span>
+                    {busyActionKey.endsWith(':full')
+                      ? busyActionKey.startsWith('open:')
+                        ? 'Downloading full recording to open in Tacview...'
+                        : 'Downloading full recording...'
+                      : busyActionKey.startsWith('open:')
+                        ? 'Trimming flight on server and preparing Tacview launch. This may take a moment...'
+                        : 'Trimming flight on server and downloading .acmi. This may take a moment...'}
+                  </span>
+                </div>
+              )}
+
+              {actionBanner && !busyActionKey && (
+                <div
+                  className={`flex flex-wrap items-center justify-between gap-3 rounded-xl border px-3.5 py-2.5 text-xs ${
+                    actionBanner.type === 'success'
+                      ? 'bg-emerald-500/10 border-emerald-500/30 text-emerald-200'
+                      : 'bg-red-500/10 border-red-500/30 text-red-200'
+                  }`}
+                >
+                  <div className="flex items-center gap-2 min-w-0">
+                    {actionBanner.type === 'success' ? (
+                      <CheckCircle className="w-4 h-4 text-emerald-400 shrink-0" weight="duotone" />
+                    ) : (
+                      <Warning className="w-4 h-4 text-red-400 shrink-0" weight="duotone" />
+                    )}
+                    <span className="truncate">{actionBanner.message}</span>
+                  </div>
+                  <div className="flex items-center gap-2 shrink-0">
+                    {actionBanner.savedFilePath && isTauriRuntime() && (
+                      <button
+                        type="button"
+                        onClick={() => openLocalPath(getParentDirectory(actionBanner.savedFilePath!))}
+                        className="px-2.5 py-1 rounded-lg bg-stone-900/90 hover:bg-stone-800 border border-stone-700 text-stone-200 text-[11px] font-medium flex items-center gap-1.5 cursor-pointer"
+                      >
+                        <FolderOpen className="w-3.5 h-3.5 text-amber-400" />
+                        <span>Open Folder</span>
+                      </button>
+                    )}
+                    <button
+                      type="button"
+                      onClick={() => setActionBanner(null)}
+                      className="p-1 rounded-lg hover:bg-stone-800/70 text-stone-400 hover:text-stone-200 cursor-pointer"
+                      aria-label="Dismiss message"
+                    >
+                      <X className="w-3.5 h-3.5" />
+                    </button>
+                  </div>
+                </div>
+              )}
+
               {/* Full Recording Actions */}
               <div className="flex flex-wrap items-center justify-between gap-3 rounded-xl bg-stone-950/80 border border-stone-800 p-3.5">
                 <div>
@@ -890,8 +945,14 @@ export const ReplaysView: React.FC<ReplaysViewProps> = ({ mode }) => {
                     disabled={busyActionKey !== null}
                     className="h-8 px-3 rounded-lg bg-stone-900 hover:bg-stone-800 border border-stone-700 text-stone-200 text-xs font-medium inline-flex items-center gap-1.5 cursor-pointer disabled:opacity-50"
                   >
-                    <DownloadSimple className="w-3.5 h-3.5 text-amber-400" />
-                    <span>Download Full</span>
+                    {busyActionKey === `dl:${detailRecording.id}:full` ? (
+                      <ArrowsClockwise className="w-3.5 h-3.5 animate-spin text-amber-400" />
+                    ) : (
+                      <DownloadSimple className="w-3.5 h-3.5 text-amber-400" />
+                    )}
+                    <span>
+                      {busyActionKey === `dl:${detailRecording.id}:full` ? 'Downloading...' : 'Download Full'}
+                    </span>
                   </button>
                   {isTauriRuntime() && (
                     <button
@@ -900,8 +961,14 @@ export const ReplaysView: React.FC<ReplaysViewProps> = ({ mode }) => {
                       disabled={busyActionKey !== null}
                       className="h-8 px-3 rounded-lg bg-amber-500 hover:bg-amber-400 text-stone-950 text-xs font-bold inline-flex items-center gap-1.5 cursor-pointer disabled:opacity-50"
                     >
-                      <Play className="w-3.5 h-3.5" weight="fill" />
-                      <span>Open Full in Tacview</span>
+                      {busyActionKey === `open:${detailRecording.id}:full` ? (
+                        <ArrowsClockwise className="w-3.5 h-3.5 animate-spin" />
+                      ) : (
+                        <Play className="w-3.5 h-3.5" weight="fill" />
+                      )}
+                      <span>
+                        {busyActionKey === `open:${detailRecording.id}:full` ? 'Opening...' : 'Open Full in Tacview'}
+                      </span>
                     </button>
                   )}
                 </div>
@@ -969,32 +1036,44 @@ export const ReplaysView: React.FC<ReplaysViewProps> = ({ mode }) => {
                             </div>
                           </div>
 
-                          {flightObjectId && (
-                            <div className="flex items-center gap-1.5 shrink-0">
-                              <button
-                                type="button"
-                                onClick={() => handleDownloadReplay(detailRecording, flightObjectId)}
-                                disabled={busyActionKey !== null}
-                                title={`Download trimmed .acmi for ${flightLabel}`}
-                                className="h-7 px-2.5 rounded-lg bg-stone-900 hover:bg-stone-800 border border-stone-700 text-stone-300 hover:text-amber-300 text-[11px] font-medium inline-flex items-center gap-1 cursor-pointer disabled:opacity-50"
-                              >
-                                <DownloadSimple className="w-3 h-3" />
-                                <span>Trim</span>
-                              </button>
-                              {isTauriRuntime() && (
+                          {flightObjectId && (() => {
+                            const isTrimming = busyActionKey === `dl:${detailRecording.id}:${flightObjectId}`;
+                            const isOpeningTrim = busyActionKey === `open:${detailRecording.id}:${flightObjectId}`;
+                            return (
+                              <div className="flex items-center gap-1.5 shrink-0">
                                 <button
                                   type="button"
-                                  onClick={() => handleOpenInTacview(detailRecording, flightObjectId)}
+                                  onClick={() => handleDownloadReplay(detailRecording, flightObjectId)}
                                   disabled={busyActionKey !== null}
-                                  title={`Open trimmed flight ${flightLabel} in Tacview`}
-                                  className="h-7 px-2.5 rounded-lg bg-amber-500/20 hover:bg-amber-500/30 border border-amber-500/40 text-amber-300 text-[11px] font-semibold inline-flex items-center gap-1 cursor-pointer disabled:opacity-50"
+                                  title={`Download trimmed .acmi for ${flightLabel}`}
+                                  className="h-7 px-2.5 rounded-lg bg-stone-900 hover:bg-stone-800 border border-stone-700 text-stone-300 hover:text-amber-300 text-[11px] font-medium inline-flex items-center gap-1 cursor-pointer disabled:opacity-50"
                                 >
-                                  <Play className="w-3 h-3" weight="fill" />
-                                  <span>Tacview</span>
+                                  {isTrimming ? (
+                                    <ArrowsClockwise className="w-3 h-3 animate-spin text-amber-400" />
+                                  ) : (
+                                    <DownloadSimple className="w-3 h-3" />
+                                  )}
+                                  <span>{isTrimming ? 'Trimming...' : 'Trim'}</span>
                                 </button>
-                              )}
-                            </div>
-                          )}
+                                {isTauriRuntime() && (
+                                  <button
+                                    type="button"
+                                    onClick={() => handleOpenInTacview(detailRecording, flightObjectId)}
+                                    disabled={busyActionKey !== null}
+                                    title={`Open trimmed flight ${flightLabel} in Tacview`}
+                                    className="h-7 px-2.5 rounded-lg bg-amber-500/20 hover:bg-amber-500/30 border border-amber-500/40 text-amber-300 text-[11px] font-semibold inline-flex items-center gap-1 cursor-pointer disabled:opacity-50"
+                                  >
+                                    {isOpeningTrim ? (
+                                      <ArrowsClockwise className="w-3 h-3 animate-spin" />
+                                    ) : (
+                                      <Play className="w-3 h-3" weight="fill" />
+                                    )}
+                                    <span>{isOpeningTrim ? 'Opening...' : 'Tacview'}</span>
+                                  </button>
+                                )}
+                              </div>
+                            );
+                          })()}
                         </div>
                       );
                     })}
