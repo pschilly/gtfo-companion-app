@@ -2,6 +2,26 @@
 
 All notable changes to the GTFO Companion App are documented in this file.
 
+## [1.1.0] - 2026-12-31
+- **Electronic Flight Bag (EFB)**:
+  - Added a dedicated, top-level **Electronic Flight Bag** (`EfbView`) positioned directly beneath **Task Force Servers** in both the expanded sidebar and collapsed icon rail, strictly gated to **ATC-filed flight plans** with persistent last-plan/last-page recall and one-click **Deactivate** controls (in the EFB header, picker header, and sidebar quick-power button).
+  - Quick-select flight plan cards show ATC-filed plans from the **last 30 days** while keeping older filed plans searchable via local and API search.
+  - Added large cockpit-friendly **Previous / Next** navigation paddles, keyboard shortcuts (`PageUp`/`PageDown`, `ArrowLeft`/`ArrowRight`, `B`), collapsible page index with grouped headers, and **dog-ear / pin** bookmarking with a quick-jump ribbon.
+  - Built native, full-width responsive pages (`EfbMissionPage`, `EfbKneeboardPages`) covering **Mission** briefing details (linked mission/sortie, objectives with copyable MGRS, frequencies, roster, sanitized SMEAC, imagery lightbox), **Overview** (clickable Table of Contents), **Route** (sequence/divert filter pills, copyable coords & MGRS, F-14 LANTIRN), **Targets**, **Loadout** (matching the Flight Planner's interactive `4:1` aircraft silhouette, SVG cubic-Bezier pylon connectors, station boxes strip, bidirectional hover/click tracing, warehouse status & depleted ordnance advisories), **CMDS** (`F/A-18C`, `F-16C`, `F-14BU`), **COMM 1 / COMM 2 (+ Link 16 / MIDS)**, **Recovery**, **Support**, **Weather / ATIS**, and responsive **Airfield Charts** (`Fit Height`/`Fill Width`, zoom, lightbox).
+  - Added `Open in EFB` / `EFB` launch buttons across **Flight Plans** (`AtcView`) and Home widgets (`FiledFlightPlansWidget`, `MyFlightPlansWidget`), plus `gtfo://efb` deep link support.
+- **Read-Only Tactical Waypoint Track Map**:
+  - Added the reusable `ReadOnlyFlightPlanMap` component (used in both the EFB **Waypoint Track** page before airfield charts and as a new **Track Map** tab for ATC-filed plans in `AtcView`).
+  - Strictly read-only (`can_edit: false`) with route auto-fit, waypoint quick-jump dropdown, **Measure** (ruler, bearing & ETE), **Coords** converter, **Doghouses** toggle, read-only airbase **Weather / Warehouse / Charts** drawers, and the restored **right-click tactical context menu** (copy LLDM/MGRS, open in converter, share link, add measure point, map settings, and airbase quick actions).
+  - Fixed map tiles disappearing when toggling **Measure** or coordinate picking by keeping the Leaflet container `className` static and updating the cursor inline.
+- **EFB Standard Pages (Task Force-Wide, Squadron SOPs & Airframe Reference)**:
+  - Added the **EFB Pages** sub-tab (`InstructorEfbPagesTab`, `efbStandardPageService.ts`) inside **Instructor Desk** for **Specialists**, **Squadron Leadership**, and **Council Members** (no review workflow — Active toggle publishes immediately, with server-enforced scope permissions: Task Force-wide Council-only, Squadron Leadership scoped to led squadrons and their airframes, Specialists/Instructors scoped to their own airframes).
+  - Supports both rich **Content** pages (reusing the lazy **Blok** lesson-plan builder with R2 image uploads) and **Image / PDF** pages (drag-drop upload or multi-page PDF thumbnail picker creating one R2-backed page per selected PDF page).
+  - Displayed as a dedicated grouped category after Airfield Charts in the EFB (**Task Force Standard Pages**, **Squadron SOPs**, **\<Airframe\> Reference**) and included in **Kneeboard Generation** PDF/PNG exports (`KneeboardStandardPage`, checklist in `FlightPlanExportModal`) and **OpenKneeboard**.
+- **Super Admin Airbase Management & Fixes**:
+  - Added the **Airbases** management tab (`SuperAdminAirbasesTab`) inside **Super Admin Dashboard** (`SuperAdminManageView`, `superAdminService.ts`).
+  - Fixed DMS coordinate formatting in `kneeboard-data` (`GeodesyService::latLonToDms()`), download notification handling (`NotificationCenterDropdown`, `notificationService`, `FlightPlanExportModal`, `ManualDownloadModal`, `ReplaysView`), replay trim progress indicator (`ReplaysView`), `RibbonRack` numeral adjustments, and updated dossier ribbon rack wording to **Awards & Recognition** (`DashboardView`, `RosterMemberDetailView`).
+  - Updated **Instructor Desk** breadcrumb and share links to `/open/training/instructor-desk` (keeping legacy `instructor-zone` links working).
+
 ## [1.0.7] - 2026-12-30
 - **4-Tier Ribbon Rack Layout, Service Stripes & Council/Founder Insignia**:
   - Reorganized `RibbonRack` into a clean 4-tier centered military hierarchy: (1) Flight Qualification Badge (max 1), (2) Award Ribbons (max 3 wide, top remainder centered), (3) Support Badges (`ATC`, `GCI`, `JTAC`, ordered earliest `issued_at` left-to-right) alongside Council / Founder / Special badges at a uniform ~20% larger scale (max 3 wide, with Founder superseding Council when a member holds both), and (4) Time Served Service Stripes (`6mo`, `1yr`–`10yr`) centered alone on the bottom row.
