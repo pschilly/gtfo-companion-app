@@ -504,7 +504,7 @@ export const DashboardView: React.FC = () => {
           <div className="flex flex-wrap items-center justify-between gap-2 pb-3 border-b border-stone-800/80">
             <div className="flex items-center gap-2 text-xs font-display font-semibold uppercase tracking-wider text-amber-400">
               <Medal className="w-4 h-4" />
-              <span>Official Military Ribbon Rack</span>
+              <span>Awards & Recognition</span>
             </div>
             <button
               type="button"
