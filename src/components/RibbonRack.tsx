@@ -196,14 +196,14 @@ export const RibbonRack: React.FC<RibbonRackProps> = ({ ribbons, badges, rackUrl
 
   const numeralHeight =
     size === '2xl'
-      ? 'h-6'
+      ? 'h-8'
       : size === 'xl'
-      ? 'h-5'
+      ? 'h-6'
       : size === 'lg'
-      ? 'h-4'
+      ? 'h-5'
       : size === 'md'
-      ? 'h-3.5'
-      : 'h-3';
+      ? 'h-4'
+      : 'h-3.5';
 
   const flightBadgeHeight =
     size === '2xl'
