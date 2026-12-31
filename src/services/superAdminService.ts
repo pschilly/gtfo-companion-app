@@ -45,6 +45,41 @@ export interface AdminTheatre {
   users_count?: number;
 }
 
+export interface AdminAirbaseFrequency {
+  name: string;
+  frequency: string;
+  modulation: string;
+  band: string;
+  notes?: string | null;
+}
+
+export interface AdminAirbaseDcsFrequency {
+  frequency: string;
+  modulation: string;
+}
+
+export interface AdminAirbase {
+  id: number;
+  name: string;
+  slug: string;
+  icao?: string | null;
+  theatre_id: number;
+  theatre_name?: string | null;
+  tacan?: string | null;
+  elevation?: number | null;
+  ils?: string | null;
+  lat?: number | null;
+  lng?: number | null;
+  description?: string | null;
+  runways: string[];
+  frequencies: AdminAirbaseDcsFrequency[];
+  custom_frequencies: AdminAirbaseFrequency[];
+  airbase_image?: string | null;
+  airbase_image_url?: string | null;
+  procedures_count?: number;
+  charts_count?: number;
+}
+
 export interface AdminTasking {
   id: number;
   slug: string;
@@ -136,6 +171,7 @@ export type AdminResourceSlug =
   | 'sam-systems'
   | 'warehouse-items'
   | 'theatres'
+  | 'airbases'
   | 'taskings'
   | 'airframes'
   | 'ranks'

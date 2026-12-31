@@ -1,5 +1,6 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
+  AirplaneTakeoff,
   AirplaneTilt,
   ArrowsClockwise,
   CircleNotch,
@@ -20,6 +21,7 @@ import {
   Warning,
 } from '@phosphor-icons/react';
 import { FloatingModalWindow } from '../components/FloatingModalWindow';
+import { SuperAdminAirbasesTab } from './SuperAdminAirbasesTab';
 import { SuperAdminDcsUnitsTab } from './SuperAdminDcsUnitsTab';
 import { PageHeader } from '../components/PageHeader';
 import { MarkdownEditor } from '../components/MarkdownEditor';
@@ -53,6 +55,7 @@ type CampaignAssetSubTab =
   | 'sam-systems'
   | 'warehouse-items'
   | 'theatres'
+  | 'airbases'
   | 'taskings'
   | 'dcs-units';
 
@@ -83,9 +86,10 @@ export const SuperAdminManageView: React.FC<SuperAdminManageViewProps> = ({ sect
 
   const [assetTab, setAssetTab] = useState<CampaignAssetSubTab>('sam-systems');
   const isDcsUnitsTab = section === 'campaign_assets' && assetTab === 'dcs-units';
+  const isAirbasesTab = section === 'campaign_assets' && assetTab === 'airbases';
   const activeResource: AdminResourceSlug =
     section === 'campaign_assets'
-      ? assetTab === 'dcs-units'
+      ? assetTab === 'dcs-units' || assetTab === 'airbases'
         ? 'sam-systems'
         : assetTab
       : section === 'airframes'
@@ -635,7 +639,7 @@ export const SuperAdminManageView: React.FC<SuperAdminManageViewProps> = ({ sect
     section === 'campaign_assets'
       ? {
           title: 'Campaign Assets',
-          subtitle: 'Manage SAM Systems, Warehouse Items, Theatres, and Mission Task Types.',
+          subtitle: 'Manage SAM Systems, Warehouse Items, Theatres, Airbases, Task Types, and DCS Units.',
           crumb: 'Campaign Assets',
         }
       : section === 'airframes'
@@ -660,6 +664,7 @@ export const SuperAdminManageView: React.FC<SuperAdminManageViewProps> = ({ sect
     'sam-systems': 'SAM System',
     'warehouse-items': 'Warehouse Item',
     theatres: 'Theatre',
+    airbases: 'Airbase',
     taskings: 'Task Type',
     airframes: 'Airframe',
     ranks: 'Rank',
@@ -676,31 +681,33 @@ export const SuperAdminManageView: React.FC<SuperAdminManageViewProps> = ({ sect
           {
             label: sectionMeta.crumb,
             icon: <ShieldCheck className="w-3.5 h-3.5" />,
-            badge: items.length || undefined,
+            badge: isAirbasesTab ? undefined : items.length || undefined,
           },
         ]}
         title={sectionMeta.title}
         subtitle={sectionMeta.subtitle}
         actions={
-          <>
-            <button
-              type="button"
-              onClick={openCreateModal}
-              className="h-10 px-3.5 rounded-xl bg-amber-500 hover:bg-amber-400 text-stone-950 text-xs font-bold inline-flex items-center gap-1.5 shadow-sm cursor-pointer"
-            >
-              <Plus className="w-3.5 h-3.5" weight="bold" />
-              <span>New {resourceLabelMap[activeResource]}</span>
-            </button>
-            <button
-              type="button"
-              onClick={() => void loadRecords(true)}
-              disabled={isRefreshing}
-              className="h-10 px-3.5 rounded-xl bg-stone-950 hover:bg-stone-800 border border-stone-800 text-stone-300 hover:text-amber-300 text-xs font-medium inline-flex items-center gap-1.5 cursor-pointer disabled:opacity-50"
-            >
-              <ArrowsClockwise className={`w-3.5 h-3.5 text-amber-400 ${isRefreshing ? 'animate-spin' : ''}`} />
-              <span>Refresh</span>
-            </button>
-          </>
+          isAirbasesTab ? undefined : (
+            <>
+              <button
+                type="button"
+                onClick={openCreateModal}
+                className="h-10 px-3.5 rounded-xl bg-amber-500 hover:bg-amber-400 text-stone-950 text-xs font-bold inline-flex items-center gap-1.5 shadow-sm cursor-pointer"
+              >
+                <Plus className="w-3.5 h-3.5" weight="bold" />
+                <span>New {resourceLabelMap[activeResource]}</span>
+              </button>
+              <button
+                type="button"
+                onClick={() => void loadRecords(true)}
+                disabled={isRefreshing}
+                className="h-10 px-3.5 rounded-xl bg-stone-950 hover:bg-stone-800 border border-stone-800 text-stone-300 hover:text-amber-300 text-xs font-medium inline-flex items-center gap-1.5 cursor-pointer disabled:opacity-50"
+              >
+                <ArrowsClockwise className={`w-3.5 h-3.5 text-amber-400 ${isRefreshing ? 'animate-spin' : ''}`} />
+                <span>Refresh</span>
+              </button>
+            </>
+          )
         }
       />
 
@@ -714,6 +721,7 @@ export const SuperAdminManageView: React.FC<SuperAdminManageViewProps> = ({ sect
               { id: 'sam-systems', label: 'SAM Systems', icon: <Crosshair className="w-4 h-4" /> },
               { id: 'warehouse-items', label: 'Warehouse Items', icon: <Package className="w-4 h-4" /> },
               { id: 'theatres', label: 'Theatres', icon: <GlobeHemisphereWest className="w-4 h-4" /> },
+              { id: 'airbases', label: 'Airbases', icon: <AirplaneTakeoff className="w-4 h-4" /> },
               { id: 'taskings', label: 'Task Types', icon: <ListChecks className="w-4 h-4" /> },
               { id: 'dcs-units', label: 'DCS Units', icon: <Crosshair className="w-4 h-4" /> },
             ] as const
@@ -763,7 +771,9 @@ export const SuperAdminManageView: React.FC<SuperAdminManageViewProps> = ({ sect
         </div>
       )}
 
-      {isDcsUnitsTab ? (
+      {isAirbasesTab ? (
+        <SuperAdminAirbasesTab portalBaseUrl={baseUrl} authToken={userSession?.accessToken} />
+      ) : isDcsUnitsTab ? (
         <SuperAdminDcsUnitsTab portalBaseUrl={baseUrl} authToken={userSession?.accessToken} />
       ) : (
         <>
