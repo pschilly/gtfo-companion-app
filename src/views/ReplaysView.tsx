@@ -104,6 +104,7 @@ export const ReplaysView: React.FC<ReplaysViewProps> = ({ mode }) => {
     setActiveStatisticsSubTab,
     canViewSection,
     addLog,
+    addNotification,
   } = useApp();
 
   const isDossier = mode === 'dossier';
@@ -317,6 +318,18 @@ export const ReplaysView: React.FC<ReplaysViewProps> = ({ mode }) => {
           'PORTAL',
           `Downloaded Tacview replay ${result.fileName} (${formatBytes(result.bytesWritten)})`
         );
+        addNotification({
+          title: flight ? 'Trimmed Replay Downloaded' : 'Replay Downloaded',
+          message: `${result.fileName} (${formatBytes(result.bytesWritten)})`,
+          category: 'download',
+          fingerprint: `download:replay:${Date.now()}:${result.filePath}`,
+          metadata: {
+            filePath: result.filePath,
+            folderPath: getParentDirectory(result.filePath),
+            fileName: result.fileName,
+            canOpenFile: true,
+          },
+        });
         setActionBanner({
           type: 'success',
           message: `Saved ${result.fileName} (${formatBytes(result.bytesWritten)})`,
@@ -369,6 +382,18 @@ export const ReplaysView: React.FC<ReplaysViewProps> = ({ mode }) => {
       });
 
       addLog('success', 'PORTAL', `Opened ${result.fileName} in Tacview`);
+      addNotification({
+        title: flight ? 'Trimmed Replay Ready' : 'Replay Ready',
+        message: `Opened ${result.fileName} in ${tacviewLabel}`,
+        category: 'download',
+        fingerprint: `download:tacview:${Date.now()}:${result.filePath}`,
+        metadata: {
+          filePath: result.filePath,
+          folderPath: getParentDirectory(result.filePath),
+          fileName: result.fileName,
+          canOpenFile: true,
+        },
+      });
       setActionBanner({
         type: 'success',
         message: `Opened ${result.fileName} in ${tacviewLabel}.`,

@@ -13,6 +13,9 @@ import {
 } from '@phosphor-icons/react';
 import { useApp } from '../context/AppContext';
 import {
+  isOpenableDownloadFile,
+} from '../services/notificationService';
+import {
   getDefaultDownloadDirCommand,
   manualDownloadAssetCommand,
   openLocalPath,
@@ -30,6 +33,7 @@ export const ManualDownloadModal: React.FC = () => {
     settings,
     dcsEnv,
     addLog,
+    addNotification,
   } = useApp();
 
   const [defaultDownloadsDir, setDefaultDownloadsDir] = useState<string>('');
@@ -168,6 +172,19 @@ export const ManualDownloadModal: React.FC = () => {
         'INSTALLER',
         `Manual download complete for "${manualDownloadAsset.name}": ${res.outputPath}`
       );
+      const canOpenFile = !res.savedAsArchive && isOpenableDownloadFile(res.outputPath);
+      addNotification({
+        title: 'Download Complete',
+        message: `${manualDownloadAsset.name} (${res.fileCount} ${res.savedAsArchive ? 'archive' : res.fileCount === 1 ? 'file' : 'files'})`,
+        category: 'download',
+        fingerprint: `download:asset:${Date.now()}:${res.outputPath}`,
+        metadata: {
+          filePath: canOpenFile ? res.outputPath : undefined,
+          folderPath: res.openFolderPath,
+          fileName: manualDownloadAsset.name,
+          canOpenFile,
+        },
+      });
     } catch (err) {
       const msg = err instanceof Error ? err.message : String(err);
       setError(msg);

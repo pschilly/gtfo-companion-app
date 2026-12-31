@@ -4,6 +4,9 @@ import {
   CalendarBlank,
   Check,
   Checks,
+  DownloadSimple,
+  File as FileIcon,
+  FolderOpen,
   Trash,
   X,
   Sparkle,
@@ -14,7 +17,7 @@ import {
   ArrowSquareOut,
 } from '@phosphor-icons/react';
 import { listen } from '@tauri-apps/api/event';
-import { isTauriRuntime, openExternalUrl } from '../services/tauriBridge';
+import { isTauriRuntime, openExternalUrl, openLocalPath } from '../services/tauriBridge';
 import { DiscordTimestampText } from './DiscordTimestampBadge';
 import { useApp } from '../context/AppContext';
 import { AppNotification, NotificationCategory } from '../types';
@@ -100,14 +103,16 @@ export const NotificationCenterDropdown: React.FC<NotificationCenterDropdownProp
     let flightPlan = 0;
     let calendar = 0;
     let announcement = 0;
+    let download = 0;
     notifications.forEach((n) => {
       if (n.category === 'app') app++;
       else if (n.category === 'livery' || n.category === 'mod') assets++;
       else if (n.category === 'flight_plan') flightPlan++;
       else if (n.category === 'calendar') calendar++;
       else if (n.category === 'announcement') announcement++;
+      else if (n.category === 'download') download++;
     });
-    return { all: notifications.length, announcement, app, assets, flightPlan, calendar };
+    return { all: notifications.length, announcement, app, assets, flightPlan, calendar, download };
   }, [notifications]);
 
   const filteredNotifications = notifications.filter((item) => {
@@ -148,6 +153,8 @@ export const NotificationCenterDropdown: React.FC<NotificationCenterDropdownProp
         return <CalendarBlank className="w-4 h-4 text-amber-400" />;
       case 'announcement':
         return <Megaphone className="w-4 h-4 text-rose-400" />;
+      case 'download':
+        return <DownloadSimple className="w-4 h-4 text-emerald-400" />;
       default:
         return <Bell className="w-4 h-4 text-stone-400" />;
     }
@@ -155,6 +162,34 @@ export const NotificationCenterDropdown: React.FC<NotificationCenterDropdownProp
 
   const handleNotificationClick = (item: AppNotification) => {
     markNotificationAsRead(item.id);
+
+    if (item.category === 'download') {
+      const filePath =
+        typeof item.metadata?.filePath === 'string' && item.metadata.filePath.trim()
+          ? item.metadata.filePath.trim()
+          : undefined;
+      const folderPath =
+        typeof item.metadata?.folderPath === 'string' && item.metadata.folderPath.trim()
+          ? item.metadata.folderPath.trim()
+          : undefined;
+      const canOpenFile = item.metadata?.canOpenFile !== false;
+
+      if (isDesktop && filePath && canOpenFile) {
+        void openLocalPath(filePath);
+        setIsOpen(false);
+        return;
+      }
+      if (isDesktop && folderPath) {
+        void openLocalPath(folderPath);
+        setIsOpen(false);
+        return;
+      }
+      if (item.actionTab) {
+        setActiveTab(item.actionTab);
+      }
+      setIsOpen(false);
+      return;
+    }
 
     const isAppUpdateNotification =
       item.category === 'app' &&
@@ -516,6 +551,20 @@ export const NotificationCenterDropdown: React.FC<NotificationCenterDropdownProp
                 <span className="text-[11px] tabular-nums opacity-80">({counts.assets})</span>
               </button>
             )}
+            {(isDesktop || counts.download > 0) && (
+              <button
+                onClick={() => setCategoryFilter('download')}
+                className={`px-2.5 py-1 rounded-lg transition-all shrink-0 whitespace-nowrap flex items-center gap-1.5 ${
+                  categoryFilter === 'download'
+                    ? 'bg-amber-500 text-stone-950 font-bold shadow-sm'
+                    : 'text-stone-400 hover:text-stone-200 hover:bg-stone-800 border border-transparent'
+                }`}
+              >
+                <DownloadSimple className="w-3 h-3" />
+                <span>Downloads</span>
+                <span className="text-[11px] tabular-nums opacity-80">({counts.download})</span>
+              </button>
+            )}
             {(isDesktop || counts.app > 0) && (
               <button
                 onClick={() => setCategoryFilter('app')}
@@ -598,10 +647,50 @@ export const NotificationCenterDropdown: React.FC<NotificationCenterDropdownProp
                           ? 'Mod'
                           : item.category === 'announcement'
                           ? 'News'
+                          : item.category === 'download'
+                          ? 'Download'
                           : item.category}
                       </span>
 
-                      {(item.actionTab || item.category === 'app') && (
+                      {item.category === 'download' && isDesktop && (
+                        <div className="flex items-center gap-1.5">
+                          {typeof item.metadata?.filePath === 'string' &&
+                            item.metadata.filePath.trim() &&
+                            item.metadata.canOpenFile !== false && (
+                              <button
+                                type="button"
+                                onClick={(e) => {
+                                  e.stopPropagation();
+                                  markNotificationAsRead(item.id);
+                                  void openLocalPath(String(item.metadata!.filePath));
+                                  setIsOpen(false);
+                                }}
+                                className="px-2 py-0.5 rounded-md bg-amber-500/15 hover:bg-amber-500/25 border border-amber-500/30 text-amber-300 text-[11px] font-semibold inline-flex items-center gap-1 cursor-pointer"
+                              >
+                                <FileIcon className="w-3 h-3" />
+                                <span>Open File</span>
+                              </button>
+                            )}
+                          {typeof item.metadata?.folderPath === 'string' &&
+                            item.metadata.folderPath.trim() && (
+                              <button
+                                type="button"
+                                onClick={(e) => {
+                                  e.stopPropagation();
+                                  markNotificationAsRead(item.id);
+                                  void openLocalPath(String(item.metadata!.folderPath));
+                                  setIsOpen(false);
+                                }}
+                                className="px-2 py-0.5 rounded-md bg-stone-900 hover:bg-stone-800 border border-stone-700 text-stone-200 text-[11px] font-medium inline-flex items-center gap-1 cursor-pointer"
+                              >
+                                <FolderOpen className="w-3 h-3 text-amber-400" />
+                                <span>Folder</span>
+                              </button>
+                            )}
+                        </div>
+                      )}
+
+                      {item.category !== 'download' && (item.actionTab || item.category === 'app') && (
                         <span className="text-xs text-amber-400 hover:text-amber-300 flex items-center gap-1 font-semibold">
                           <span>
                             {item.category === 'flight_plan'

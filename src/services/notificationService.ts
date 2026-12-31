@@ -8,6 +8,37 @@ import { isTauriRuntime, sendPortalApiRequest } from './tauriBridge';
 import { normalizeCompanionBaseUrl } from './flightPlanService';
 import { AppNotification, NavigationTab, NotificationCategory, WindowPreferences } from '../types';
 
+const OPENABLE_DOWNLOAD_EXTENSIONS = new Set([
+  'pdf',
+  'png',
+  'jpg',
+  'jpeg',
+  'webp',
+  'txt',
+  'log',
+  'json',
+  'dtc',
+  'acmi',
+]);
+
+/**
+ * Returns the parent directory for a local file path.
+ */
+export function getParentDirectoryPath(filePath: string): string {
+  const idx = Math.max(filePath.lastIndexOf('\\'), filePath.lastIndexOf('/'));
+  return idx > 0 ? filePath.slice(0, idx) : filePath;
+}
+
+/**
+ * Returns true if the local file extension is permitted by Tauri's open_local_path command.
+ */
+export function isOpenableDownloadFile(filePath: string): boolean {
+  const lastDot = filePath.lastIndexOf('.');
+  if (lastDot < 0) return false;
+  const ext = filePath.slice(lastDot + 1).trim().toLowerCase();
+  return OPENABLE_DOWNLOAD_EXTENSIONS.has(ext);
+}
+
 /**
  * Checks and requests desktop OS notification permission.
  */

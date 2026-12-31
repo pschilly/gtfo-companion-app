@@ -1214,7 +1214,7 @@ export interface WindowPreferences {
   closeToTray: boolean;
 }
 
-export type NotificationCategory = 'app' | 'livery' | 'mod' | 'flight_plan' | 'calendar' | 'announcement';
+export type NotificationCategory = 'app' | 'livery' | 'mod' | 'flight_plan' | 'calendar' | 'announcement' | 'download';
 
 export interface AppNotification {
   id: string;

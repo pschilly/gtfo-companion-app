@@ -57,6 +57,10 @@ import {
   uint8ArrayToBase64,
 } from '../services/pdfKneeboardService';
 import {
+  getParentDirectoryPath,
+  isOpenableDownloadFile,
+} from '../services/notificationService';
+import {
   clearKneeboardExportsCommand,
   getKneeboardExportStatsCommand,
   isTauriRuntime,
@@ -636,6 +640,20 @@ export const FlightPlanExportModal: React.FC<FlightPlanExportModalProps> = ({
           'ATC',
           `Saved ${payload.pageCount ? `${payload.pageCount}-page ` : ''}${theme} PDF flight plan to ${saved}`
         );
+        addNotification({
+          title: 'Flight Plan PDF Saved',
+          message: `${fileName}${payload.pageCount ? ` (${payload.pageCount} pages)` : ''}`,
+          category: 'download',
+          actionTab: 'atc',
+          actionFlightPlanId: plan.id || plan.identifier,
+          fingerprint: `download:pdf:${Date.now()}:${saved}`,
+          metadata: {
+            filePath: saved,
+            folderPath: getParentDirectoryPath(saved),
+            fileName,
+            canOpenFile: isOpenableDownloadFile(saved),
+          },
+        });
       } else {
         const blob = new Blob([payload.bytes.slice().buffer], { type: 'application/pdf' });
         const url = URL.createObjectURL(blob);
@@ -784,6 +802,23 @@ export const FlightPlanExportModal: React.FC<FlightPlanExportModalProps> = ({
         'ATC',
         `Saved ${written.length} route map screenshot(s) to ${destDir || 'Downloads'}`
       );
+      if (isTauriRuntime() && destDir) {
+        const singleFilePath = written.length === 1 ? `${destDir.replace(/[\\/]+$/, '')}\\${written[0]}` : undefined;
+        addNotification({
+          title: written.length === 1 ? 'Route Map Screenshot Saved' : 'Route Map Screenshots Saved',
+          message: written.length === 1 ? written[0] : `Saved ${written.length} PNG screenshot(s) to ${destDir}`,
+          category: 'download',
+          actionTab: 'atc',
+          actionFlightPlanId: plan.id || plan.identifier,
+          fingerprint: `download:route:${Date.now()}:${destDir}`,
+          metadata: {
+            filePath: singleFilePath,
+            folderPath: destDir,
+            fileName: written.length === 1 ? written[0] : undefined,
+            canOpenFile: Boolean(singleFilePath && isOpenableDownloadFile(singleFilePath)),
+          },
+        });
+      }
     } catch (err) {
       setExportError(
         err instanceof Error ? err.message : 'Failed to save route map screenshots.'
@@ -911,12 +946,23 @@ export const FlightPlanExportModal: React.FC<FlightPlanExportModalProps> = ({
         `Exported ${result.pageCount} ${theme} kneeboard page(s) to ${result.targetDirectory} (${result.fileNames.join(', ')})`
       );
 
+      const singleExportPath =
+        result.fileNames.length === 1
+          ? `${result.targetDirectory.replace(/[\\/]+$/, '')}\\${result.fileNames[0]}`
+          : undefined;
       addNotification({
         title: 'Kneeboard Export Complete',
         message: `Saved ${result.pageCount} ${theme}-mode page(s) (${result.prefix}) to ${result.targetDirectory}`,
-        category: 'flight_plan',
+        category: 'download',
         actionTab: 'atc',
         actionFlightPlanId: plan.id || plan.identifier,
+        fingerprint: `download:kneeboard:${Date.now()}:${result.targetDirectory}`,
+        metadata: {
+          filePath: singleExportPath,
+          folderPath: result.targetDirectory,
+          fileName: singleExportPath ? result.fileNames[0] : undefined,
+          canOpenFile: Boolean(singleExportPath && isOpenableDownloadFile(singleExportPath)),
+        },
       });
     } catch (err) {
       const msg = err instanceof Error ? err.message : 'Failed to export kneeboard pages.';
