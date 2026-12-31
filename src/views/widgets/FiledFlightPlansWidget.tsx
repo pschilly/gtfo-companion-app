@@ -1,10 +1,10 @@
 import React from 'react';
-import { ArrowRight, Compass } from '@phosphor-icons/react';
+import { ArrowRight, Compass, DeviceTablet } from '@phosphor-icons/react';
 import { useApp } from '../../context/AppContext';
 import { getWidgetListLayout, HomeWidgetProps } from './types';
 
 export const FiledFlightPlansWidget: React.FC<HomeWidgetProps> = ({ colSpan }) => {
-  const { filedFlightPlans, setSelectedFlightPlanId, setActiveTab } = useApp();
+  const { filedFlightPlans, setSelectedFlightPlanId, setActiveTab, openFlightPlanInEfb } = useApp();
   const { maxListCount, listContainerClass } = getWidgetListLayout(colSpan);
   const plansSlice = filedFlightPlans.slice(0, maxListCount);
 
@@ -83,6 +83,18 @@ export const FiledFlightPlansWidget: React.FC<HomeWidgetProps> = ({ colSpan }) =
                     <span className="text-stone-400 truncate max-w-[140px]">
                       Pilot: <strong className="text-stone-200">{pilotName}</strong>
                     </span>
+                    <button
+                      type="button"
+                      onClick={(e) => {
+                        e.stopPropagation();
+                        openFlightPlanInEfb(plan.id || plan.identifier);
+                      }}
+                      title="Open in Electronic Flight Bag"
+                      className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md bg-amber-500/15 hover:bg-amber-500/25 border border-amber-500/40 text-amber-300 font-mono text-[11px] font-bold shrink-0 cursor-pointer"
+                    >
+                      <DeviceTablet className="w-3 h-3" weight="duotone" />
+                      <span>EFB</span>
+                    </button>
                   </div>
                 </div>
               );

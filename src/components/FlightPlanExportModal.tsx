@@ -148,6 +148,11 @@ export const FlightPlanExportModal: React.FC<FlightPlanExportModalProps> = ({
   const [isLoadingCharts, setIsLoadingCharts] = useState(false);
   const [selectedChartIds, setSelectedChartIds] = useState<Set<number>>(() => new Set());
 
+  // EFB standard pages selection state (all selected by default)
+  const [selectedStandardPageIds, setSelectedStandardPageIds] = useState<Set<number>>(
+    () => new Set()
+  );
+
   // Chunked route map screenshots state
   const [routeChunks, setRouteChunks] = useState<RouteScreenshotChunk[]>([]);
   const [selectedChunkIds, setSelectedChunkIds] = useState<Set<string>>(() => new Set());
@@ -201,6 +206,7 @@ export const FlightPlanExportModal: React.FC<FlightPlanExportModalProps> = ({
     setSelectedChartIds(
       new Set((plan?.airfield_charts?.charts || []).map((c) => c.id))
     );
+    setSelectedStandardPageIds(new Set());
   }, [initialTheme, isOpen, planKey, plan]);
 
   const loadKneeboardData = useCallback(
@@ -208,6 +214,9 @@ export const FlightPlanExportModal: React.FC<FlightPlanExportModalProps> = ({
       if (!plan) return;
       if (!forceReload && kneeboardCacheRef.current.planKey === planKey && kneeboardCacheRef.current.data) {
         setKneeboardData(kneeboardCacheRef.current.data);
+        setSelectedStandardPageIds(
+          new Set((kneeboardCacheRef.current.data.standard_pages || []).map((p) => p.id))
+        );
         return;
       }
 
@@ -233,6 +242,7 @@ export const FlightPlanExportModal: React.FC<FlightPlanExportModalProps> = ({
           charts,
         }));
         setSelectedChartIds(new Set(charts.map((c) => c.id)));
+        setSelectedStandardPageIds(new Set((data.standard_pages || []).map((p) => p.id)));
       } catch (err) {
         setPreviewError(
           err instanceof Error
@@ -278,13 +288,28 @@ export const FlightPlanExportModal: React.FC<FlightPlanExportModalProps> = ({
     [availableCharts, selectedChartIds]
   );
 
+  const availableStandardPages = useMemo(
+    () => kneeboardData?.standard_pages ?? [],
+    [kneeboardData]
+  );
+  const selectedStandardPageIdsList = useMemo(
+    () =>
+      availableStandardPages
+        .filter((p) => selectedStandardPageIds.has(p.id))
+        .map((p) => p.id),
+    [availableStandardPages, selectedStandardPageIds]
+  );
+  const standardPageFilter =
+    availableStandardPages.length > 0 ? selectedStandardPageIdsList : null;
+
   const previewPages = useMemo(() => {
     if (!kneeboardData) return [];
     return buildKneeboardPageList(kneeboardData, {
       includeCharts: availableCharts.length === 0 ? true : selectedChartIdsList.length > 0,
       selectedChartIds: availableCharts.length > 0 ? selectedChartIdsList : null,
+      selectedStandardPageIds: standardPageFilter,
     });
-  }, [availableCharts.length, kneeboardData, selectedChartIdsList]);
+  }, [availableCharts.length, kneeboardData, selectedChartIdsList, standardPageFilter]);
 
   const numPages = previewPages.length;
 
@@ -341,6 +366,34 @@ export const FlightPlanExportModal: React.FC<FlightPlanExportModalProps> = ({
     setExportResult(null);
     setSavedPdfPath(null);
     setSavedPdfPageCount(null);
+  };
+
+  const resetAfterStandardSelectionChange = () => {
+    setPageMode('all');
+    setPageRangeInput('');
+    setExportResult(null);
+    setSavedPdfPath(null);
+    setSavedPdfPageCount(null);
+  };
+
+  const handleToggleStandardPageId = (pageId: number) => {
+    setSelectedStandardPageIds((prev) => {
+      const next = new Set(prev);
+      if (next.has(pageId)) {
+        next.delete(pageId);
+      } else {
+        next.add(pageId);
+      }
+      return next;
+    });
+    resetAfterStandardSelectionChange();
+  };
+
+  const handleSelectAllStandardPages = (selectAll: boolean) => {
+    setSelectedStandardPageIds(
+      selectAll ? new Set(availableStandardPages.map((p) => p.id)) : new Set()
+    );
+    resetAfterStandardSelectionChange();
   };
 
   const refreshFolderExportStats = useCallback(async () => {
@@ -486,6 +539,7 @@ export const FlightPlanExportModal: React.FC<FlightPlanExportModalProps> = ({
     const allPages = buildKneeboardPageList(kneeboardData, {
       includeCharts: availableCharts.length === 0 ? true : selectedChartIdsList.length > 0,
       selectedChartIds: availableCharts.length > 0 ? selectedChartIdsList : null,
+      selectedStandardPageIds: standardPageFilter,
       routeMapChunks: activeChunks,
     });
 
@@ -516,6 +570,7 @@ export const FlightPlanExportModal: React.FC<FlightPlanExportModalProps> = ({
     previewPages,
     selectedChartIdsList,
     selectedRouteChunks,
+    standardPageFilter,
   ]);
 
   const buildSelectedPdfPayload = async (): Promise<{
@@ -544,6 +599,7 @@ export const FlightPlanExportModal: React.FC<FlightPlanExportModalProps> = ({
       : buildKneeboardPageList(data, {
           includeCharts: availableCharts.length === 0 ? true : selectedChartIdsList.length > 0,
           selectedChartIds: availableCharts.length > 0 ? selectedChartIdsList : null,
+          selectedStandardPageIds: standardPageFilter,
           routeMapChunks: includeChunksOnExport ? selectedRouteChunks : [],
         });
     const indicesToUse = built.selectedIndices.length > 0
@@ -1425,6 +1481,88 @@ export const FlightPlanExportModal: React.FC<FlightPlanExportModalProps> = ({
               </div>
             )}
           </div>
+
+          {/* 3b. EFB Standard Pages */}
+          {availableStandardPages.length > 0 && (
+            <div className="rounded-2xl border border-stone-800 bg-stone-950/70 p-4 space-y-3">
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <span className="text-[11px] font-semibold uppercase tracking-wider text-stone-400 inline-flex items-center gap-1.5">
+                  <BookOpen className="w-3.5 h-3.5 text-purple-400" weight="duotone" />
+                  <span>
+                    EFB Standard Pages ({selectedStandardPageIdsList.length}/
+                    {availableStandardPages.length})
+                  </span>
+                </span>
+                <div className="flex flex-wrap items-center gap-1.5 text-[10px]">
+                  <button
+                    type="button"
+                    onClick={() => handleSelectAllStandardPages(true)}
+                    className="px-2 py-0.5 rounded-lg bg-stone-900 hover:bg-stone-800 border border-stone-800 text-stone-300 cursor-pointer"
+                  >
+                    All
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => handleSelectAllStandardPages(false)}
+                    className="px-2 py-0.5 rounded-lg bg-stone-900 hover:bg-stone-800 border border-stone-800 text-stone-400 hover:text-stone-200 cursor-pointer"
+                  >
+                    None
+                  </button>
+                </div>
+              </div>
+
+              <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-2 max-h-40 overflow-y-auto pr-1">
+                {availableStandardPages.map((stdPage) => {
+                  const checked = selectedStandardPageIds.has(stdPage.id);
+                  const scopeCls =
+                    stdPage.scope_type === 'taskforce'
+                      ? 'bg-amber-500/20 text-amber-300 border-amber-500/35'
+                      : stdPage.scope_type === 'squadron'
+                        ? 'bg-purple-500/20 text-purple-300 border-purple-500/35'
+                        : 'bg-teal-500/20 text-teal-300 border-teal-500/35';
+                  return (
+                    <button
+                      key={stdPage.id}
+                      type="button"
+                      onClick={() => handleToggleStandardPageId(stdPage.id)}
+                      className={`p-2 rounded-xl border text-left flex items-center gap-2 transition cursor-pointer ${
+                        checked
+                          ? 'bg-stone-900 border-purple-500/60 ring-1 ring-purple-500/30'
+                          : 'bg-stone-950/60 border-stone-800 opacity-55 hover:opacity-90'
+                      }`}
+                    >
+                      <div className="w-8 h-8 rounded-lg border border-stone-700 bg-stone-900 flex items-center justify-center shrink-0 text-stone-400">
+                        {stdPage.page_type === 'image' ? (
+                          <Images className="w-4 h-4" />
+                        ) : (
+                          <BookOpen className="w-4 h-4" />
+                        )}
+                      </div>
+                      <div className="min-w-0 flex-1 space-y-0.5">
+                        <span
+                          className={`inline-block px-1 rounded border text-[9px] font-bold uppercase ${scopeCls}`}
+                        >
+                          {stdPage.scope_short_label}
+                        </span>
+                        <div className="text-[11px] font-semibold text-stone-100 truncate">
+                          {stdPage.title}
+                        </div>
+                      </div>
+                      <div
+                        className={`w-4 h-4 rounded flex items-center justify-center shrink-0 border ${
+                          checked
+                            ? 'bg-purple-500 border-purple-400 text-stone-950'
+                            : 'border-stone-700'
+                        }`}
+                      >
+                        {checked && <Check className="w-2.5 h-2.5" weight="bold" />}
+                      </div>
+                    </button>
+                  );
+                })}
+              </div>
+            </div>
+          )}
 
           {/* 4. Page Selection */}
           <div className="rounded-2xl border border-stone-800 bg-stone-950/70 p-4 space-y-3.5">

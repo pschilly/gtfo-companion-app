@@ -36,6 +36,7 @@ import { ServiceRecordView } from './views/ServiceRecordView';
 import { EvaluationReportsView } from './views/EvaluationReportsView';
 import { SettingsView } from './views/SettingsView';
 import { AtcView } from './views/AtcView';
+import { EfbView } from './views/EfbView';
 import { CampaignsView } from './views/CampaignsView';
 import { EventCalendarView } from './views/EventCalendarView';
 import { TrainingOverviewView } from './views/TrainingOverviewView';
@@ -74,6 +75,7 @@ const TAB_SECTION_MAP: Partial<Record<NavigationTab, CompanionSectionKey>> = {
   elections: 'elections',
   campaigns: 'campaigns',
   atc: 'atc',
+  efb: 'atc',
   airbase_operations: 'airbase_operations',
   library: 'assets',
   liveries: 'assets',
@@ -114,7 +116,8 @@ const MainShell: React.FC = () => {
     !isTabRestricted &&
     ((activeTab === 'campaigns' && activeCampaignSubTab === 'map') ||
       (activeTab === 'training_maps' && trainingMapsList.length > 0) ||
-      activeTab === 'airbase_operations');
+      activeTab === 'airbase_operations' ||
+      activeTab === 'efb');
 
   useEffect(() => {
     if (!isDesktop && (activeTab === 'library' || activeTab === 'liveries' || activeTab === 'mods')) {
@@ -297,6 +300,7 @@ const MainShell: React.FC = () => {
               {activeTab === 'evaluation_reports' && <EvaluationReportsView />}
               {activeTab === 'campaigns' && <CampaignsView />}
               {activeTab === 'atc' && <AtcView />}
+              {activeTab === 'efb' && <EfbView />}
               {activeTab === 'airbase_operations' && <AirbaseOperationsView />}
               {(activeTab === 'library' || activeTab === 'liveries' || activeTab === 'mods') &&
                 (isDesktop ? <AssetManagerView searchQuery={searchQuery} /> : <HomeView />)}

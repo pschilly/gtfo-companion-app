@@ -7,6 +7,7 @@ import {
   KneeboardAirfieldChart,
   KneeboardDataPayload,
   KneeboardPageDescriptor,
+  KneeboardStandardPage,
   KneeboardTheme,
 } from '../types/kneeboard';
 import { FlightPlanDetail } from '../types';
@@ -37,6 +38,7 @@ import {
   sendPortalApiRequest,
 } from './tauriBridge';
 import { RouteScreenshotChunk } from '../views/campaigns/map/mapScreenshot';
+import { resolveStandardPageImageDataUrl } from './efbStandardPageService';
 
 export interface FlightPlanKneeboardDataResponse {
   success: boolean;
@@ -295,6 +297,27 @@ export async function renderKneeboardPagesToPngs(
     );
   }
 
+  // Pre-fetch CORS-safe data URIs for any selected image-type EFB standard pages
+  const standardSrcOverrides: Record<number, string> = {};
+  const standardImagePagesToLoad = targetIndices
+    .map((idx) => allPages[idx])
+    .filter(
+      (p): p is KneeboardPageDescriptor & { standardPage: KneeboardStandardPage } =>
+        Boolean(p.kind === 'standard' && p.standardPage && p.standardPage.page_type === 'image')
+    );
+
+  if (standardImagePagesToLoad.length > 0) {
+    onProgress?.(0, targetIndices.length, 'Loading standard page images...');
+    await Promise.all(
+      standardImagePagesToLoad.map(async (p) => {
+        const resolved = await resolveStandardPageImageDataUrl(p.standardPage, baseUrl, token);
+        if (resolved) {
+          standardSrcOverrides[p.standardPage.id] = resolved;
+        }
+      })
+    );
+  }
+
   const host = document.createElement('div');
   host.style.position = 'fixed';
   host.style.left = '-20000px';
@@ -334,6 +357,7 @@ export async function renderKneeboardPagesToPngs(
           pageIndex,
           theme,
           chartSrcOverrides,
+          standardSrcOverrides,
         })
       );
 

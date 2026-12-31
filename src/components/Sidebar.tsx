@@ -20,6 +20,7 @@ import {
   Compass,
   Crosshair,
   Desktop,
+  DeviceTablet,
   FilmStrip,
   Folder,
   Gear,
@@ -37,6 +38,7 @@ import {
   Package,
   PaintBrush,
   Path,
+  Power,
   Rows,
   Scales,
   Scroll,
@@ -102,6 +104,9 @@ export const Sidebar: React.FC<SidebarProps> = ({ mobileOpen = false, onCloseMob
     settings,
     checklistSummary,
     memberFlightPlans,
+    efbFlightPlanId,
+    setEfbFlightPlanId,
+    filedFlightPlans,
     campaignsList,
     selectedCampaignId,
     activeCampaignSubTab,
@@ -313,6 +318,17 @@ export const Sidebar: React.FC<SidebarProps> = ({ mobileOpen = false, onCloseMob
       icon: <FilmStrip className="w-4 h-4" />,
     },
   ];
+
+  const activeEfbPlanMatch = efbFlightPlanId
+    ? [...(memberFlightPlans || []), ...(filedFlightPlans || [])].find(
+        (p) =>
+          p.is_filed &&
+          (String(p.id) === String(efbFlightPlanId) ||
+            (p.identifier &&
+              p.identifier.toLowerCase() === String(efbFlightPlanId).toLowerCase()))
+      ) || null
+    : null;
+  const efbBadgeLabel = efbFlightPlanId ? (activeEfbPlanMatch ? 'ACTIVE' : 'READY') : undefined;
 
   const rawNavSections: {
     title: string;
@@ -756,6 +772,28 @@ export const Sidebar: React.FC<SidebarProps> = ({ mobileOpen = false, onCloseMob
                   </button>
                 )}
 
+                {canViewSection('atc') && (
+                  <button
+                    onClick={() => setActiveTab('efb')}
+                    title={
+                      efbFlightPlanId
+                        ? `Electronic Flight Bag (${activeEfbPlanMatch?.callsign || activeEfbPlanMatch?.identifier || 'Active'})`
+                        : 'Electronic Flight Bag'
+                    }
+                    aria-label="Electronic Flight Bag"
+                    className={`w-10 h-10 mx-auto rounded-xl flex items-center justify-center relative transition-all duration-150 ${
+                      activeTab === 'efb'
+                        ? 'bg-amber-500/15 text-amber-400 border border-amber-500/40 shadow-sm'
+                        : 'text-stone-400 hover:text-stone-200 hover:bg-stone-900/70'
+                    }`}
+                  >
+                    <DeviceTablet className="w-4 h-4" />
+                    {efbFlightPlanId && (
+                      <span className="absolute top-1.5 right-1.5 w-2 h-2 rounded-full bg-emerald-400 ring-2 ring-stone-950" />
+                    )}
+                  </button>
+                )}
+
                 {yearInReviewVisibility?.can_view && (
                   <button
                     onClick={() => {
@@ -1105,6 +1143,55 @@ export const Sidebar: React.FC<SidebarProps> = ({ mobileOpen = false, onCloseMob
                       <span className="font-display text-[15px] truncate">Task Force Servers</span>
                     </div>
                   </button>
+                )}
+
+                {canViewSection('atc') && (
+                  <div
+                    className={`w-full flex items-center justify-between rounded-lg text-[15px] transition-all duration-150 relative ${
+                      activeTab === 'efb'
+                        ? 'font-semibold text-amber-400 bg-amber-500/10 shadow-sm'
+                        : 'text-stone-400 hover:text-stone-200 hover:bg-stone-900/70'
+                    }`}
+                  >
+                    <button
+                      type="button"
+                      onClick={() => navigateToTab('efb')}
+                      className="flex-1 flex items-center justify-between gap-2 px-3 py-2 min-w-0 text-left cursor-pointer"
+                    >
+                      <div className="flex items-center gap-2.5 min-w-0">
+                        <span
+                          className={`shrink-0 ${
+                            activeTab === 'efb'
+                              ? 'text-amber-400'
+                              : efbFlightPlanId
+                                ? 'text-emerald-400'
+                                : 'text-stone-400'
+                          }`}
+                        >
+                          <DeviceTablet className="w-[18px] h-[18px]" />
+                        </span>
+                        <span className="font-display text-[15px] truncate">
+                          Electronic Flight Bag
+                        </span>
+                      </div>
+                      {efbBadgeLabel && (
+                        <span className="text-[10px] font-mono font-bold uppercase px-1.5 py-0.5 rounded bg-emerald-500/20 text-emerald-300 border border-emerald-500/40 shrink-0">
+                          {efbBadgeLabel}
+                        </span>
+                      )}
+                    </button>
+                    {efbFlightPlanId && (
+                      <button
+                        type="button"
+                        onClick={() => setEfbFlightPlanId(null)}
+                        title="Deactivate EFB"
+                        aria-label="Deactivate Electronic Flight Bag"
+                        className="mr-2 p-1 rounded-md text-stone-500 hover:text-rose-300 hover:bg-rose-950/60 transition cursor-pointer shrink-0"
+                      >
+                        <Power className="w-3.5 h-3.5" weight="bold" />
+                      </button>
+                    )}
+                  </div>
                 )}
 
                 {yearInReviewVisibility?.can_view && (

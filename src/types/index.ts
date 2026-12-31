@@ -27,6 +27,7 @@ export type NavigationTab =
   | 'service_record'
   | 'evaluation_reports'
   | 'atc'
+  | 'efb'
   | 'airbase_operations'
   | 'campaigns'
   | 'calendar'
@@ -4645,7 +4646,7 @@ export interface DcsServerDetailResponse {
 
 export type LearningZoneSubTab = 'home' | 'all' | 'tracked' | 'issued' | 'lessons' | 'instructors';
 
-export type InstructorZoneSubTab = 'report' | 'tracked' | 'lessons' | 'resources';
+export type InstructorZoneSubTab = 'report' | 'tracked' | 'lessons' | 'efb_pages' | 'resources';
 
 export interface InstructorZoneViewerContext {
   user_id: number;

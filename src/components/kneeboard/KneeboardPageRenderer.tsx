@@ -7,6 +7,7 @@ import {
 import { RouteScreenshotChunk } from '../../views/campaigns/map/mapScreenshot';
 import { AirfieldChartPage, RouteMapPage } from './KneeboardChartPage';
 import { LoadoutPage, RoutePage, SummaryPage, TargetsPage } from './KneeboardCorePages';
+import { StandardKneeboardPage } from './KneeboardStandardPage';
 import {
   CmdsPage,
   CommPage,
@@ -21,6 +22,8 @@ const WAYPOINTS_PER_ROUTE_PAGE = 20;
 export interface BuildKneeboardPagesOptions {
   includeCharts?: boolean;
   selectedChartIds?: Set<number> | number[] | null;
+  includeStandardPages?: boolean;
+  selectedStandardPageIds?: Set<number> | number[] | null;
   routeMapChunks?: RouteScreenshotChunk[];
 }
 
@@ -28,7 +31,13 @@ export function buildKneeboardPageList(
   data: KneeboardDataPayload,
   options: BuildKneeboardPagesOptions = {}
 ): KneeboardPageDescriptor[] {
-  const { includeCharts = true, selectedChartIds = null, routeMapChunks = [] } = options;
+  const {
+    includeCharts = true,
+    selectedChartIds = null,
+    includeStandardPages = true,
+    selectedStandardPageIds = null,
+    routeMapChunks = [],
+  } = options;
   const pages: KneeboardPageDescriptor[] = [];
 
   pages.push({
@@ -149,6 +158,31 @@ export function buildKneeboardPageList(
     }
   }
 
+  if (
+    includeStandardPages &&
+    Array.isArray(data.standard_pages) &&
+    data.standard_pages.length > 0
+  ) {
+    const stdFilter =
+      selectedStandardPageIds === null
+        ? null
+        : selectedStandardPageIds instanceof Set
+          ? selectedStandardPageIds
+          : new Set(selectedStandardPageIds);
+
+    for (const standardPage of data.standard_pages) {
+      if (stdFilter !== null && !stdFilter.has(standardPage.id)) {
+        continue;
+      }
+      pages.push({
+        id: `std-${standardPage.id}`,
+        kind: 'standard',
+        title: standardPage.title || 'Standard Page',
+        standardPage,
+      });
+    }
+  }
+
   return pages;
 }
 
@@ -159,6 +193,7 @@ export interface KneeboardPageRendererProps {
   pageIndex: number;
   theme: KneeboardTheme;
   chartSrcOverrides?: Record<number, string>;
+  standardSrcOverrides?: Record<number, string>;
 }
 
 export const KneeboardPageRenderer: React.FC<KneeboardPageRendererProps> = ({
@@ -168,6 +203,7 @@ export const KneeboardPageRenderer: React.FC<KneeboardPageRendererProps> = ({
   pageIndex,
   theme,
   chartSrcOverrides,
+  standardSrcOverrides,
 }) => {
   const pageNumber = pageIndex + 1;
   const totalPages = pages.length;
@@ -279,6 +315,17 @@ export const KneeboardPageRenderer: React.FC<KneeboardPageRendererProps> = ({
           data={data}
           chart={page.chart}
           chartSrcOverride={chartSrcOverrides?.[page.chart.id]}
+          theme={theme}
+          pageNumber={pageNumber}
+          totalPages={totalPages}
+        />
+      ) : null;
+    case 'standard':
+      return page.standardPage ? (
+        <StandardKneeboardPage
+          data={data}
+          page={page.standardPage}
+          srcOverride={standardSrcOverrides?.[page.standardPage.id]}
           theme={theme}
           pageNumber={pageNumber}
           totalPages={totalPages}

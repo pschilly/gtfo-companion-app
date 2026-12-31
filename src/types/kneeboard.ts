@@ -75,6 +75,8 @@ export interface KneeboardStation {
   short_name?: string | null;
   side?: string | null;
   type?: string | null;
+  pylon_x?: number | null;
+  pylon_y?: number | null;
   clsid?: string | null;
   store_name?: string | null;
   qty?: number;
@@ -283,6 +285,40 @@ export interface KneeboardAirfieldChart {
   image_height?: number;
 }
 
+export type KneeboardStandardPageScope = 'taskforce' | 'squadron' | 'airframe';
+
+export interface KneeboardStandardPageUserRef {
+  id: number;
+  name?: string | null;
+  callsign?: string | null;
+}
+
+export interface KneeboardStandardPage {
+  id: number;
+  scope_type: KneeboardStandardPageScope | string;
+  squadron_id: number | null;
+  airframe_id: number | null;
+  scope_label: string;
+  scope_short_label: string;
+  title: string;
+  page_type: 'content' | 'image' | string;
+  sort_order: number;
+  is_active: boolean;
+  content_markdown?: string | null;
+  content_json?: Record<string, unknown> | null;
+  content_html?: string | null;
+  url?: string | null;
+  mime_type?: string | null;
+  original_filename?: string | null;
+  image_width?: number | null;
+  image_height?: number | null;
+  image_base64?: string | null;
+  created_by?: KneeboardStandardPageUserRef | null;
+  updated_by?: KneeboardStandardPageUserRef | null;
+  created_at?: string | null;
+  updated_at?: string | null;
+}
+
 export interface KneeboardDataPayload {
   callsign: string;
   identifier: string;
@@ -324,6 +360,7 @@ export interface KneeboardDataPayload {
   detailed_weather: KneeboardWeatherData;
   weather?: string | null;
   airfield_charts: KneeboardAirfieldChart[];
+  standard_pages?: KneeboardStandardPage[];
   is_f18: boolean;
   is_f16: boolean;
   is_f14: boolean;
@@ -347,7 +384,8 @@ export type KneeboardPageKind =
   | 'support'
   | 'weather'
   | 'route_map'
-  | 'chart';
+  | 'chart'
+  | 'standard';
 
 export interface KneeboardPageDescriptor {
   id: string;
@@ -363,5 +401,6 @@ export interface KneeboardPageDescriptor {
     totalParts: number;
   };
   chart?: KneeboardAirfieldChart;
+  standardPage?: KneeboardStandardPage;
   routeMapChunk?: RouteScreenshotChunk;
 }

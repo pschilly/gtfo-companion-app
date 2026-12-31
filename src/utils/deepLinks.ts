@@ -29,6 +29,7 @@ export type ShareLinkTarget =
       lng?: number | null;
     }
   | { type: 'atc'; flightPlanId?: number | string | null }
+  | { type: 'efb'; flightPlanId?: number | string | null }
   | { type: 'roster'; memberId?: number | null }
   | { type: 'elections'; electionId?: number | null }
   | { type: 'statistics'; subTab?: StatisticsSubTab; passId?: number | null }
@@ -180,6 +181,13 @@ export function buildDeepLinkPath(target: ShareLinkTarget): string {
         ? `atc/${encodeURIComponent(String(target.flightPlanId).trim())}`
         : 'atc';
 
+    case 'efb':
+      return target.flightPlanId !== null &&
+        target.flightPlanId !== undefined &&
+        String(target.flightPlanId).trim() !== ''
+        ? `efb/${encodeURIComponent(String(target.flightPlanId).trim())}`
+        : 'efb';
+
     case 'roster':
       return target.memberId && Number(target.memberId) > 0
         ? `roster/${Number(target.memberId)}`
@@ -201,7 +209,7 @@ export function buildDeepLinkPath(target: ShareLinkTarget): string {
     }
 
     case 'instructor_zone':
-      return 'training/instructor-zone';
+      return 'training/instructor-desk';
 
     case 'year_in_review':
       return target.year && Number(target.year) > 0
@@ -446,12 +454,12 @@ export function parseDeepLinkUrl(rawUrl: string): ShareLinkTarget | null {
       return { type: 'statistics', subTab: 'overview' };
     }
 
-    if (second === 'instructor-zone') {
+    if (second === 'instructor-desk' || second === 'instructor-zone') {
       return { type: 'instructor_zone' };
     }
   }
 
-  if (root === 'instructor-zone') {
+  if (root === 'instructor-desk' || root === 'instructor-zone') {
     return { type: 'instructor_zone' };
   }
 
@@ -481,6 +489,15 @@ export function parseDeepLinkUrl(rawUrl: string): ShareLinkTarget | null {
       return { type: 'atc', flightPlanId };
     }
     return { type: 'atc' };
+  }
+
+  if (root === 'efb') {
+    const rawPlanId = decoded[1];
+    if (rawPlanId && /^[A-Za-z0-9_-]{1,32}$/.test(rawPlanId)) {
+      const flightPlanId = /^\d+$/.test(rawPlanId) ? Number(rawPlanId) : rawPlanId;
+      return { type: 'efb', flightPlanId };
+    }
+    return { type: 'efb' };
   }
 
   if (root === 'roster') {

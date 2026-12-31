@@ -296,6 +296,9 @@ interface AppContextValue {
   commitChannelSwitchForInstall: (channel: ReleaseChannel) => Promise<void>;
   selectedFlightPlanId: string | number | null;
   setSelectedFlightPlanId: (id: string | number | null) => void;
+  efbFlightPlanId: string | number | null;
+  setEfbFlightPlanId: (id: string | number | null) => void;
+  openFlightPlanInEfb: (id: string | number) => void;
   selectedCalendarEventUid: string | null;
   setSelectedCalendarEventUid: (uid: string | null) => void;
   selectedAnnouncementId: number | null;
@@ -498,6 +501,7 @@ const STORAGE_KEYS = {
   SEEN_CALENDAR_EVENTS: 'gtfo_seen_calendar_events_v1',
   SEEN_SERVER_NOTIFICATIONS: 'gtfo_seen_server_notifications_v1',
   SEEN_ASSET_UPDATES: 'gtfo_seen_asset_updates_v1',
+  EFB_FLIGHT_PLAN: 'gtfo_efb_flight_plan_v1',
 };
 
 function sanitizeSessionForStorage(session: DiscordUserSession): DiscordUserSession {
@@ -705,6 +709,34 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
   const [selectedAsset, setSelectedAsset] = useState<AssetItem | null>(null);
   const [manualDownloadAsset, setManualDownloadAsset] = useState<AssetItem | null>(null);
   const [selectedFlightPlanId, setSelectedFlightPlanId] = useState<string | number | null>(null);
+  const [efbFlightPlanId, setEfbFlightPlanIdState] = useState<string | number | null>(() => {
+    try {
+      const raw = localStorage.getItem(STORAGE_KEYS.EFB_FLIGHT_PLAN)?.trim();
+      if (!raw) return null;
+      return /^\d+$/.test(raw) ? Number(raw) : raw;
+    } catch {
+      return null;
+    }
+  });
+  const setEfbFlightPlanId = useCallback((id: string | number | null) => {
+    setEfbFlightPlanIdState(id);
+    try {
+      if (id === null || id === undefined || String(id).trim() === '') {
+        localStorage.removeItem(STORAGE_KEYS.EFB_FLIGHT_PLAN);
+      } else {
+        localStorage.setItem(STORAGE_KEYS.EFB_FLIGHT_PLAN, String(id).trim());
+      }
+    } catch {
+      // ignore storage errors
+    }
+  }, []);
+  const openFlightPlanInEfb = useCallback(
+    (id: string | number) => {
+      setEfbFlightPlanId(id);
+      setActiveTab('efb');
+    },
+    [setEfbFlightPlanId]
+  );
   const [selectedCalendarEventUid, setSelectedCalendarEventUid] = useState<string | null>(null);
   const [selectedAnnouncementId, setSelectedAnnouncementId] = useState<number | null>(null);
   const [openNewsComposerRequested, setOpenNewsComposerRequested] = useState(false);
@@ -2917,6 +2949,17 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
           }
           break;
 
+        case 'efb':
+          if (
+            target.flightPlanId !== null &&
+            target.flightPlanId !== undefined &&
+            String(target.flightPlanId).trim() !== ''
+          ) {
+            setEfbFlightPlanId(target.flightPlanId);
+          }
+          setActiveTab('efb');
+          break;
+
         case 'roster':
           setSelectedRosterMemberId(target.memberId ?? null);
           setActiveTab('roster');
@@ -2947,7 +2990,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       addLog('info', 'SYSTEM', `Opened deep link: ${normalized}`);
       return true;
     },
-    [addLog, openCampaignMissionModal, openFlightPlanOnMap]
+    [addLog, openCampaignMissionModal, openFlightPlanOnMap, setEfbFlightPlanId]
   );
 
   const handleDeepLinkUrlRef = useRef(handleDeepLinkUrl);
@@ -4984,6 +5027,17 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       setSelectedFlightPlanId((prev) =>
         prev !== null && prev !== undefined && String(prev).toLowerCase() === target ? null : prev
       );
+      setEfbFlightPlanIdState((prev) => {
+        if (prev !== null && prev !== undefined && String(prev).toLowerCase() === target) {
+          try {
+            localStorage.removeItem(STORAGE_KEYS.EFB_FLIGHT_PLAN);
+          } catch {
+            // ignore storage errors
+          }
+          return null;
+        }
+        return prev;
+      });
 
       addLog('info', 'ATC', `Deleted flight plan ${idOrIdentifier}.`);
       void syncFlightPlans();
@@ -5531,13 +5585,14 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     seenServerNotificationIdsRef.current.clear();
     setMemberFlightPlans([]);
     setUpcomingCalendarEvents([]);
+    setEfbFlightPlanId(null);
     setNotifications((prev) => {
       const next = prev.filter((n) => !n.serverId);
       persistNotifications(next);
       return next;
     });
     addLog('info', 'AUTH', 'Signed out of Discord and revoked portal token.');
-  }, [addLog, persistNotifications, settings.memberPortalApiUrl]);
+  }, [addLog, persistNotifications, setEfbFlightPlanId, settings.memberPortalApiUrl]);
 
   const releaseChannel: ReleaseChannel = settings.releaseChannel === 'beta' ? 'beta' : 'live';
   const hasBetaAccess =
@@ -5695,6 +5750,9 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         setManualDownloadAsset,
         selectedFlightPlanId,
         setSelectedFlightPlanId,
+        efbFlightPlanId,
+        setEfbFlightPlanId,
+        openFlightPlanInEfb,
         selectedCalendarEventUid,
         setSelectedCalendarEventUid,
         selectedAnnouncementId,

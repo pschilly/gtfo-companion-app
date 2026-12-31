@@ -768,7 +768,20 @@ export function getAirbaseMarkerIcon(
   });
 }
 
-function buildAirbasePopupHtml(airbase: CampaignMapAirbase, activePlan: FlightPlanDetail | null): string {
+function buildAirbasePopupHtml(
+  airbase: CampaignMapAirbase,
+  activePlan: FlightPlanDetail | null,
+  options?: {
+    canApplyProcedure?: boolean;
+    hasWeather?: boolean;
+    hasWarehouse?: boolean;
+    hasCharts?: boolean;
+  }
+): string {
+  const canApplyProcedure = options?.canApplyProcedure !== false;
+  const hasWeather = options?.hasWeather !== false;
+  const hasWarehouse = options?.hasWarehouse !== false;
+  const hasCharts = options?.hasCharts !== false;
   const { isDeparture, isDestination, isDivert } = matchAirbaseRole(airbase, activePlan);
   let html = `<div class="p-1 w-[285px] text-stone-200 font-sans">`;
 
@@ -888,7 +901,11 @@ function buildAirbasePopupHtml(airbase: CampaignMapAirbase, activePlan: FlightPl
             } • ${(proc.waypoints || []).length} fixes</span>
                 </div>
               </div>
-              <button type="button" data-proc-apply="${pIdx}" class="px-2 py-0.5 rounded bg-sky-700 hover:bg-sky-600 text-white font-bold text-[11px] uppercase cursor-pointer">+ Plan</button>
+              ${
+                canApplyProcedure
+                  ? `<button type="button" data-proc-apply="${pIdx}" class="px-2 py-0.5 rounded bg-sky-700 hover:bg-sky-600 text-white font-bold text-[11px] uppercase cursor-pointer">+ Plan</button>`
+                  : ''
+              }
             </div>`;
           })
           .join('')}
@@ -897,13 +914,33 @@ function buildAirbasePopupHtml(airbase: CampaignMapAirbase, activePlan: FlightPl
   }
 
   const chartCount = Array.isArray(airbase.charts) ? airbase.charts.length : 0;
-  html += `<div class="mt-2.5 pt-2 border-t border-stone-800 grid grid-cols-3 gap-1.5">
-    <button type="button" data-ab-weather="1" class="px-1.5 py-1 rounded bg-cyan-950/70 hover:bg-cyan-900 text-cyan-200 border border-cyan-700/60 text-xs font-bold cursor-pointer truncate">Weather</button>
-    <button type="button" data-ab-warehouse="1" class="px-1.5 py-1 rounded bg-amber-950/70 hover:bg-amber-900 text-amber-200 border border-amber-700/60 text-xs font-bold cursor-pointer truncate">Warehouse</button>
-    <button type="button" data-ab-charts="1" class="px-1.5 py-1 rounded bg-emerald-950/70 hover:bg-emerald-900 text-emerald-200 border border-emerald-700/60 text-xs font-bold cursor-pointer truncate">${
-      chartCount > 0 ? `Charts (${chartCount})` : 'Charts'
-    }</button>
-  </div>`;
+  const actionButtons: string[] = [];
+  if (hasWeather) {
+    actionButtons.push(
+      `<button type="button" data-ab-weather="1" class="px-1.5 py-1 rounded bg-cyan-950/70 hover:bg-cyan-900 text-cyan-200 border border-cyan-700/60 text-xs font-bold cursor-pointer truncate">Weather</button>`
+    );
+  }
+  if (hasWarehouse) {
+    actionButtons.push(
+      `<button type="button" data-ab-warehouse="1" class="px-1.5 py-1 rounded bg-amber-950/70 hover:bg-amber-900 text-amber-200 border border-amber-700/60 text-xs font-bold cursor-pointer truncate">Warehouse</button>`
+    );
+  }
+  if (hasCharts) {
+    actionButtons.push(
+      `<button type="button" data-ab-charts="1" class="px-1.5 py-1 rounded bg-emerald-950/70 hover:bg-emerald-900 text-emerald-200 border border-emerald-700/60 text-xs font-bold cursor-pointer truncate">${
+        chartCount > 0 ? `Charts (${chartCount})` : 'Charts'
+      }</button>`
+    );
+  }
+  if (actionButtons.length > 0) {
+    const gridColsClass =
+      actionButtons.length === 1
+        ? 'grid-cols-1'
+        : actionButtons.length === 2
+          ? 'grid-cols-2'
+          : 'grid-cols-3';
+    html += `<div class="mt-2.5 pt-2 border-t border-stone-800 grid ${gridColsClass} gap-1.5">${actionButtons.join('')}</div>`;
+  }
 
   if (activePlan && activePlan.can_edit) {
     html += `<div class="mt-2.5 pt-2 border-t border-stone-800 grid grid-cols-2 gap-1.5">
@@ -928,7 +965,7 @@ export function renderAirbasesLayer(
   airbases: CampaignMapAirbase[],
   activePlan: FlightPlanDetail | null,
   callbacks: {
-    onApplyProcedure: (proc: CampaignMapProcedure, mode: 'auto' | 'prepend' | 'append') => void;
+    onApplyProcedure?: (proc: CampaignMapProcedure, mode: 'auto' | 'prepend' | 'append') => void;
     onSetAirbaseRole?: (airbase: CampaignMapAirbase, role: 'departure' | 'destination') => void;
     onToggleDivert?: (airbase: CampaignMapAirbase) => void;
     onAirbaseContextMenu?: (
@@ -966,17 +1003,28 @@ export function renderAirbasesLayer(
       callbacks.onAirbaseContextMenu?.(ab, marker, ev);
     });
 
-    marker.bindPopup(() => buildAirbasePopupHtml(ab, activePlan), { maxWidth: 320 });
+    marker.bindPopup(
+      () =>
+        buildAirbasePopupHtml(ab, activePlan, {
+          canApplyProcedure: Boolean(callbacks.onApplyProcedure),
+          hasWeather: Boolean(callbacks.onOpenWeather),
+          hasWarehouse: Boolean(callbacks.onOpenWarehouse),
+          hasCharts: Boolean(callbacks.onOpenCharts),
+        }),
+      { maxWidth: 320 }
+    );
     marker.on('popupopen', (ev) => {
       const root = ev.popup.getElement();
       if (!root) return;
-      root.querySelectorAll<HTMLButtonElement>('[data-proc-apply]').forEach((btn) => {
-        btn.onclick = () => {
-          const idx = Number(btn.dataset.procApply);
-          const proc = ab.procedures?.[idx];
-          if (proc) callbacks.onApplyProcedure(proc, 'auto');
-        };
-      });
+      if (callbacks.onApplyProcedure) {
+        root.querySelectorAll<HTMLButtonElement>('[data-proc-apply]').forEach((btn) => {
+          btn.onclick = () => {
+            const idx = Number(btn.dataset.procApply);
+            const proc = ab.procedures?.[idx];
+            if (proc) callbacks.onApplyProcedure?.(proc, 'auto');
+          };
+        });
+      }
       const weatherBtn = root.querySelector<HTMLButtonElement>('[data-ab-weather]');
       if (weatherBtn && callbacks.onOpenWeather) {
         weatherBtn.onclick = () => {

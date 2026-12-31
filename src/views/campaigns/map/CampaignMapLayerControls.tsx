@@ -86,6 +86,7 @@ interface CampaignMapLayerControlsProps {
   onToggleLayer: (key: keyof PortalLayerStates) => void;
   onToggleAllProcedures: (enabled: boolean) => void;
   isTraining: boolean;
+  hideSortieSelector?: boolean;
   onManualRefresh: () => void;
   isLoading: boolean;
 }
@@ -113,6 +114,7 @@ export const CampaignMapLayerControls: React.FC<CampaignMapLayerControlsProps> =
   onToggleLayer,
   onToggleAllProcedures,
   isTraining,
+  hideSortieSelector = false,
   onManualRefresh,
   isLoading,
 }) => {
@@ -168,7 +170,7 @@ export const CampaignMapLayerControls: React.FC<CampaignMapLayerControlsProps> =
   return (
     <div className="flex items-center gap-2 relative">
       {/* SORTIES 2-COLUMN POPOVER */}
-      {!isTraining && (
+      {!isTraining && !hideSortieSelector && (
         <div className="relative">
           {!activeSortie ? (
             <button

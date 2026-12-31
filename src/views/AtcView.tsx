@@ -13,6 +13,7 @@ import {
   Copy,
   Cpu,
   Crosshair,
+  DeviceTablet,
   DownloadSimple,
   Eye,
   FileCode,
@@ -43,6 +44,7 @@ import {
   WarningCircle,
 } from '@phosphor-icons/react';
 import { FlightPlanExportModal } from '../components/FlightPlanExportModal';
+import { ReadOnlyFlightPlanMap } from './campaigns/map/ReadOnlyFlightPlanMap';
 import { PageHeader } from '../components/PageHeader';
 import { useApp } from '../context/AppContext';
 import { ShareLinkButton } from '../components/ShareLinkButton';
@@ -301,6 +303,7 @@ export const AtcView: React.FC = () => {
     campaignsList,
     trainingMapsList,
     openFlightPlanOnMap,
+    openFlightPlanInEfb,
   } = useApp();
 
   // Mode: 'member' (Assigned/Private plans) or 'filed' (ATC Filed Plans)
@@ -432,6 +435,7 @@ export const AtcView: React.FC = () => {
   const [activeTab, setActiveTab] = useState<
     | 'summary'
     | 'routes'
+    | 'track_map'
     | 'targets'
     | 'loadouts'
     | 'comms'
@@ -758,6 +762,7 @@ export const AtcView: React.FC = () => {
   const hasAdditionalPts = isF14; // F-14 / 14BU additional points
   const hasCmds = !isJf17 && (!!selectedDetail?.cmds_settings || isF18 || isF16 || isF14);
   const hasAirspace = isJf17;
+  const hasTrackMap = Boolean(selectedDetail?.is_filed);
 
   const planTheatre =
     (typeof selectedDetail?.campaign?.theatre === 'object' && selectedDetail?.campaign?.theatre !== null
@@ -798,7 +803,8 @@ export const AtcView: React.FC = () => {
     if (activeTab === 'additionalpts' && !hasAdditionalPts) setActiveTab('summary');
     if (activeTab === 'cmds' && !hasCmds) setActiveTab('summary');
     if (activeTab === 'airspace' && !hasAirspace) setActiveTab('summary');
-  }, [activeTab, hasLoadout, hasSa, hasMids, hasDestPts, hasAdditionalPts, hasCmds, hasAirspace]);
+    if (activeTab === 'track_map' && !hasTrackMap) setActiveTab('summary');
+  }, [activeTab, hasLoadout, hasSa, hasMids, hasDestPts, hasAdditionalPts, hasCmds, hasAirspace, hasTrackMap]);
 
   // Load JF-17 Custom Airspace from server endpoint (e.g. /api/v1/companion/flight-plans/{id}/jf17-airspace)
   useEffect(() => {
@@ -1939,17 +1945,28 @@ export const AtcView: React.FC = () => {
                   <div className="flex flex-col items-end gap-2 shrink-0">
                     {/* Read-Only ATC Filing Badge */}
                     {selectedDetail.is_filed ? (
-                      <span
-                        className="px-3 py-1.5 rounded-lg bg-emerald-500/15 border border-emerald-500/30 text-emerald-400 text-xs font-semibold flex items-center gap-1.5 shadow-sm"
-                        title={
-                          selectedDetail.filed_at
-                            ? `Filed with ATC on ${formatFiledDateTime(selectedDetail.filed_at)}`
-                            : 'Filed with ATC'
-                        }
-                      >
-                        <CheckCircle className="w-4 h-4 text-emerald-400 shrink-0" />
-                        <span>Filed with ATC • {formatFiledTime(selectedDetail.filed_at)}</span>
-                      </span>
+                      <>
+                        <span
+                          className="px-3 py-1.5 rounded-lg bg-emerald-500/15 border border-emerald-500/30 text-emerald-400 text-xs font-semibold flex items-center gap-1.5 shadow-sm"
+                          title={
+                            selectedDetail.filed_at
+                              ? `Filed with ATC on ${formatFiledDateTime(selectedDetail.filed_at)}`
+                              : 'Filed with ATC'
+                          }
+                        >
+                          <CheckCircle className="w-4 h-4 text-emerald-400 shrink-0" />
+                          <span>Filed with ATC • {formatFiledTime(selectedDetail.filed_at)}</span>
+                        </span>
+                        <button
+                          type="button"
+                          onClick={() => openFlightPlanInEfb(selectedDetail.id || selectedDetail.identifier)}
+                          className="px-3 py-1.5 rounded-lg bg-amber-500/15 hover:bg-amber-500/25 border border-amber-500/50 text-amber-300 text-xs font-bold flex items-center gap-1.5 transition-all cursor-pointer shadow-sm"
+                          title="Open this ATC-filed flight plan in the Electronic Flight Bag"
+                        >
+                          <DeviceTablet className="w-4 h-4 shrink-0" weight="duotone" />
+                          <span>Open in EFB</span>
+                        </button>
+                      </>
                     ) : (
                       <span className="px-3 py-1.5 rounded-lg bg-stone-950 border border-stone-800 text-stone-400 text-xs font-medium flex items-center gap-1.5">
                         <span className="w-2 h-2 rounded-full bg-stone-600" />
@@ -2495,6 +2512,24 @@ export const AtcView: React.FC = () => {
                     </span>
                   </button>
 
+                  {/* 2b. Waypoint Track (Read-Only Map for ATC-Filed Plans) */}
+                  {hasTrackMap && (
+                    <button
+                      onClick={() => setActiveTab('track_map')}
+                      className={`px-3 py-2 text-xs font-display font-semibold border-b-2 transition-all flex items-center gap-1.5 shrink-0 ${
+                        activeTab === 'track_map'
+                          ? 'border-emerald-400 text-emerald-300'
+                          : 'border-transparent text-stone-400 hover:text-stone-200'
+                      }`}
+                    >
+                      <MapTrifold className="w-3.5 h-3.5 text-emerald-400" weight="duotone" />
+                      <span>Waypoint Track</span>
+                      <span className="text-[10px] px-1.5 py-0.2 rounded bg-emerald-500/20 text-emerald-300 border border-emerald-500/30 font-mono font-bold">
+                        MAP
+                      </span>
+                    </button>
+                  )}
+
                   {/* 3. Targets */}
                   <button
                     onClick={() => setActiveTab('targets')}
@@ -2819,6 +2854,31 @@ export const AtcView: React.FC = () => {
                           )}
                         </div>
                       )}
+                    </div>
+                  )}
+
+                  {/* TAB 2b: READ-ONLY WAYPOINT TRACK MAP */}
+                  {activeTab === 'track_map' && hasTrackMap && selectedDetail && (
+                    <div className="space-y-3">
+                      <div className="flex flex-wrap items-center justify-between gap-2">
+                        <div>
+                          <h3 className="font-display text-sm font-semibold text-stone-200">
+                            Waypoint Track Viewer — {selectedDetail.callsign}
+                          </h3>
+                          <p className="text-xs text-stone-400">
+                            Read-only tactical map view of this ATC-filed flight plan with Measure &amp; Coordinate Converter tools.
+                          </p>
+                        </div>
+                        <button
+                          type="button"
+                          onClick={() => openFlightPlanInEfb(selectedDetail.id || selectedDetail.identifier)}
+                          className="px-3 py-1.5 rounded-lg bg-amber-500/15 hover:bg-amber-500/25 border border-amber-500/50 text-amber-300 text-xs font-bold inline-flex items-center gap-1.5 cursor-pointer"
+                        >
+                          <DeviceTablet className="w-3.5 h-3.5" weight="duotone" />
+                          <span>Open Full EFB</span>
+                        </button>
+                      </div>
+                      <ReadOnlyFlightPlanMap plan={selectedDetail} heightClass="h-[680px]" />
                     </div>
                   )}
 

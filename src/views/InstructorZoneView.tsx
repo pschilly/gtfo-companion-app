@@ -15,6 +15,7 @@ import {
   CircleNotch,
   Clock,
   Copy,
+  DeviceTablet,
   FileText,
   Funnel,
   GlobeHemisphereWest,
@@ -36,6 +37,7 @@ import {
   InstructorStudentNotesTarget,
 } from '../components/InstructorStudentNotesModal';
 import { InstructorLessonPlansTab } from '../components/InstructorLessonPlansTab';
+import { InstructorEfbPagesTab } from '../components/InstructorEfbPagesTab';
 import {
   QuickIssueMemberTarget,
   QuickIssueQualificationModal,
@@ -706,11 +708,11 @@ export const InstructorZoneView: React.FC = () => {
   return (
     <div className="space-y-6 pb-12 w-full max-w-[2400px] mx-auto">
       <PageHeader
-        ariaLabel="Instructor Zone breadcrumb"
+        ariaLabel="Instructor Desk breadcrumb"
         breadcrumbs={[
           { label: 'S3 - Training', icon: <GraduationCap className="w-3.5 h-3.5" /> },
           {
-            label: 'Instructor Zone',
+            label: 'Instructor Desk',
             icon: <ChalkboardTeacher className="w-3.5 h-3.5" />,
             badge: summary?.total_unique_trainees || undefined,
           },
@@ -800,6 +802,19 @@ export const InstructorZoneView: React.FC = () => {
 
               <button
                 type="button"
+                onClick={() => setSubTab('efb_pages')}
+                className={`px-3.5 py-2 rounded-xl text-xs font-display font-bold flex items-center gap-2 transition-all cursor-pointer ${
+                  subTab === 'efb_pages'
+                    ? 'bg-amber-500 text-stone-950 shadow'
+                    : 'bg-stone-950/70 text-stone-400 hover:text-stone-200 border border-stone-800'
+                }`}
+              >
+                <DeviceTablet className="w-4 h-4" />
+                <span>EFB Pages</span>
+              </button>
+
+              <button
+                type="button"
                 onClick={() => setSubTab('resources')}
                 className={`px-3.5 py-2 rounded-xl text-xs font-display font-bold flex items-center gap-2 transition-all cursor-pointer ${
                   subTab === 'resources'
@@ -840,6 +855,8 @@ export const InstructorZoneView: React.FC = () => {
 
       {subTab === 'lessons' ? (
         <InstructorLessonPlansTab />
+      ) : subTab === 'efb_pages' ? (
+        <InstructorEfbPagesTab />
       ) : subTab === 'tracked' ? (
         isLoading ? (
           <div className="py-16 flex flex-col items-center justify-center gap-3 text-sm text-stone-400 rounded-2xl bg-stone-900/75 border border-stone-800">

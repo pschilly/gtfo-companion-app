@@ -198,7 +198,7 @@ function fileToDataUrl(file: File): Promise<string> {
 export async function uploadCompanionMedia(
   baseUrl: string,
   file: File,
-  scope: 'lesson_plans' | 'announcements' | 'general',
+  scope: 'lesson_plans' | 'announcements' | 'general' | 'efb_pages',
   portalToken?: string
 ): Promise<UploadedMediaResult> {
   const cleanBase = normalizeCompanionBaseUrl(baseUrl);
