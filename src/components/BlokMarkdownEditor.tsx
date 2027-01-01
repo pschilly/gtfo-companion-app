@@ -36,6 +36,11 @@ import { STATIC_CONFIG } from '../config/constants';
 import { useApp } from '../context/AppContext';
 import { ensureMentionCatalogLoaded, useMentionCatalog } from '../services/mentionService';
 import { filterMentionOptions, MentionCategory, MentionOption } from '../utils/discordMentions';
+import {
+  SEARCHABLE_TABLE_BLOCK_TYPE,
+  SearchableTable,
+  searchableTableToMarkdown,
+} from './blok/SearchableTableBlock';
 import { DiscordTimestampPickerModal } from './DiscordTimestampPickerModal';
 import {
   MarkdownEditor,
@@ -332,6 +337,12 @@ async function exportBlokToGtfoMarkdown(editor: Blok): Promise<string> {
       }
     }
 
+    if (block.type === SEARCHABLE_TABLE_BLOCK_TYPE) {
+      const token = `GTFOBLOKEXPORTPLACEHOLDER${idx++}END`;
+      placeholders.set(token, searchableTableToMarkdown(data));
+      return { ...block, type: 'paragraph', data: { text: token } };
+    }
+
     return block;
   });
 
@@ -483,6 +494,7 @@ export const BlokMarkdownEditor: React.FC<BlokMarkdownEditorProps> = ({
       embed: Embed,
       columns: Columns,
       tabs: Tabs,
+      [SEARCHABLE_TABLE_BLOCK_TYPE]: SearchableTable,
       image: {
         class: BlokImage,
         config: {

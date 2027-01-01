@@ -1181,12 +1181,12 @@ export const LoadoutPage: React.FC<PageCommonProps> = ({
                 <KneeboardInfoCell
                   palette={palette}
                   label="Gun & Ammunition"
-                  value={data.gun_loadout || 'Standard Internal Cannon'}
+                  value={data.gun_loadout || 'Not specified'}
                 />
                 <KneeboardInfoCell
                   palette={palette}
                   label="Countermeasures"
-                  value={data.countermeasures_loadout || 'Standard Chaff / Flare'}
+                  value={data.countermeasures_loadout || 'Not specified'}
                   valueColor={palette.accentPurple}
                 />
                 <KneeboardInfoCell

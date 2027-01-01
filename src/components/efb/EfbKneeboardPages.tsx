@@ -37,6 +37,11 @@ import {
   KneeboardStandardPage,
 } from '../../types/kneeboard';
 import { sanitizeRichHtml } from '../../utils/sanitizeHtml';
+import {
+  normalizeSearchableTableData,
+  SEARCHABLE_TABLE_BLOCK_TYPE,
+  SearchableTableView,
+} from '../blok/SearchableTableBlock';
 import { MarkdownViewer } from '../MarkdownViewer';
 import {
   getAirframeKey,
@@ -1183,11 +1188,11 @@ export const EfbLoadoutPage: React.FC<{
           />
           <EfbInfoTile
             label="Gun & Ammunition"
-            value={data.gun_loadout || 'Standard Internal Cannon'}
+            value={data.gun_loadout || 'Not specified'}
           />
           <EfbInfoTile
             label="Countermeasures"
-            value={data.countermeasures_loadout || 'Standard Chaff / Flare'}
+            value={data.countermeasures_loadout || 'Not specified'}
             valueClass="text-purple-300"
           />
           <EfbInfoTile
@@ -3187,12 +3192,56 @@ export const EfbStandardPage: React.FC<{
 
       <div className="flex-1 min-h-0 overflow-y-auto rounded-2xl border border-stone-800 bg-stone-900/60 p-4 sm:p-6">
         {blokJson ? (
-          <BlokView
-            data={blokJson}
-            classes={false}
-            toolAttributes
-            className={EFB_BLOK_VIEW_CLASSES}
-          />
+          (() => {
+            const allBlocks = Array.isArray(blokJson.blocks) ? blokJson.blocks : [];
+            const segments: Array<
+              | { kind: 'blok'; blocks: typeof allBlocks }
+              | { kind: 'table'; data: ReturnType<typeof normalizeSearchableTableData> }
+            > = [];
+            let currentRun: typeof allBlocks = [];
+
+            const flushRun = () => {
+              if (currentRun.length > 0) {
+                segments.push({ kind: 'blok', blocks: currentRun });
+                currentRun = [];
+              }
+            };
+
+            for (const block of allBlocks) {
+              const hasParent = Boolean(
+                (block as { parent?: unknown; parentId?: unknown }).parent ||
+                  (block as { parent?: unknown; parentId?: unknown }).parentId
+              );
+              if (block.type === SEARCHABLE_TABLE_BLOCK_TYPE && !hasParent) {
+                flushRun();
+                segments.push({
+                  kind: 'table',
+                  data: normalizeSearchableTableData(block.data),
+                });
+              } else {
+                currentRun.push(block);
+              }
+            }
+            flushRun();
+
+            return (
+              <div className="space-y-3">
+                {segments.map((seg, idx) =>
+                  seg.kind === 'table' ? (
+                    <SearchableTableView key={`st-${idx}`} data={seg.data} />
+                  ) : (
+                    <BlokView
+                      key={`bv-${idx}`}
+                      data={{ ...blokJson, blocks: seg.blocks }}
+                      classes={false}
+                      toolAttributes
+                      className={EFB_BLOK_VIEW_CLASSES}
+                    />
+                  )
+                )}
+              </div>
+            );
+          })()
         ) : markdown.trim() ? (
           <MarkdownViewer content={markdown} />
         ) : page.content_html ? (

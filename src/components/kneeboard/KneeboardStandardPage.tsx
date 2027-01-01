@@ -8,6 +8,10 @@ import {
 } from '../../types/kneeboard';
 import { sanitizeRichHtml } from '../../utils/sanitizeHtml';
 import {
+  renderSearchableTableToHtml,
+  SEARCHABLE_TABLE_BLOCK_TYPE,
+} from '../blok/SearchableTableBlock';
+import {
   KneeboardContentBody,
   KneeboardFooter,
   KneeboardHeader,
@@ -106,7 +110,14 @@ export const StandardKneeboardPage: React.FC<{
         : null;
     if (blokJson) {
       return sanitizeRichHtml(
-        blocksToHtml(blokJson, { root: false, classes: false, toolAttributes: true })
+        blocksToHtml(blokJson, {
+          root: false,
+          classes: false,
+          toolAttributes: true,
+          renderers: {
+            [SEARCHABLE_TABLE_BLOCK_TYPE]: (data) => renderSearchableTableToHtml(data),
+          },
+        })
       );
     }
     return sanitizeRichHtml(page.content_html || '');
