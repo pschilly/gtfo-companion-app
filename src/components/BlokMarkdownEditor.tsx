@@ -337,7 +337,7 @@ async function exportBlokToGtfoMarkdown(editor: Blok): Promise<string> {
 
   let markdown = blocksToMarkdown({ ...saved, blocks: patchedBlocks });
   for (const [token, replacement] of placeholders.entries()) {
-    markdown = markdown.replaceAll(token, replacement);
+    markdown = markdown.split(token).join(replacement);
   }
 
   return markdown.replace(/\n{3,}/g, '\n\n').trim();
