@@ -1,4 +1,6 @@
 import React, { useMemo } from 'react';
+import type { LooseOutputData } from '@bloklabs/core';
+import { blocksToHtml } from '@bloklabs/core/view';
 import {
   KneeboardDataPayload,
   KneeboardStandardPage,
@@ -70,6 +72,13 @@ ${s} th, ${s} td { border: 1px solid ${palette.border}; padding: 4px 8px; vertic
 ${s} tr:nth-child(even) td { background: ${palette.zebraBg}; }
 ${s} hr { border: none; border-top: 1px solid ${palette.divider}; margin: 10px 0; }
 ${s} img, ${s} video { max-width: 100%; height: auto; display: block; margin: 8px auto; border-radius: 4px; }
+${s} figure { margin: 8px 0; }
+${s} figcaption { font-size: 11px; color: ${palette.textMuted}; text-align: center; margin-top: 4px; }
+${s} mark { background: ${palette.remarksBg}; color: ${palette.textPrimary}; padding: 0 3px; border-radius: 2px; }
+${s} details { margin: 6px 0; padding: 6px 10px; border: 1px solid ${palette.border}; border-radius: 4px; }
+${s} summary { font-weight: 700; color: ${palette.textPrimary}; margin-bottom: 4px; }
+${s} [data-blok-tool="callout"] { margin: 8px 0; padding: 8px 12px; border-left: 3px solid ${accent}; background: ${palette.remarksBg}; border-radius: 4px; }
+${s} [data-blok-tool="columnList"] { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px; margin: 8px 0; }
 `;
 }
 
@@ -86,10 +95,22 @@ export const StandardKneeboardPage: React.FC<{
   const isImage = page.page_type === 'image';
   const src = srcOverride || page.image_base64 || page.url || '';
   const scopeClass = `kb-std-content-${page.id}`;
-  const html = useMemo(
-    () => (isImage ? '' : sanitizeRichHtml(page.content_html || '')),
-    [isImage, page.content_html]
-  );
+  const html = useMemo(() => {
+    if (isImage) return '';
+    const blokJson =
+      page.content_json &&
+      typeof page.content_json === 'object' &&
+      Array.isArray((page.content_json as { blocks?: unknown }).blocks) &&
+      (page.content_json as { blocks: unknown[] }).blocks.length > 0
+        ? (page.content_json as unknown as LooseOutputData)
+        : null;
+    if (blokJson) {
+      return sanitizeRichHtml(
+        blocksToHtml(blokJson, { root: false, classes: false, toolAttributes: true })
+      );
+    }
+    return sanitizeRichHtml(page.content_html || '');
+  }, [isImage, page.content_html, page.content_json]);
   const styles = useMemo(
     () => buildContentStyles(scopeClass, palette, accent),
     [scopeClass, palette, accent]

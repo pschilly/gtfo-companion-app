@@ -1,5 +1,7 @@
 import React, { useMemo, useState } from 'react';
 import { createPortal } from 'react-dom';
+import type { LooseOutputData } from '@bloklabs/core';
+import { BlokView } from '@bloklabs/react';
 import {
   AirplaneLanding,
   AirplaneTakeoff,
@@ -52,6 +54,9 @@ export interface EfbTocEntry {
 
 const EFB_PROSE_CLASSES =
   'max-w-none text-sm text-stone-200 leading-relaxed [&_h1]:font-display [&_h1]:text-xl [&_h1]:font-bold [&_h1]:text-stone-100 [&_h1]:mt-4 [&_h1]:mb-2 [&_h1:first-child]:mt-0 [&_h1]:pb-1 [&_h1]:border-b [&_h1]:border-stone-800 [&_h2]:font-display [&_h2]:text-lg [&_h2]:font-bold [&_h2]:text-amber-300 [&_h2]:mt-4 [&_h2]:mb-1.5 [&_h2:first-child]:mt-0 [&_h3]:font-display [&_h3]:text-base [&_h3]:font-bold [&_h3]:text-stone-100 [&_h3]:mt-3 [&_h3]:mb-1 [&_h3:first-child]:mt-0 [&_p]:mb-2 [&_p:last-child]:mb-0 [&_ul]:list-disc [&_ul]:list-outside [&_ul]:pl-5 [&_ul]:my-2 [&_ul]:space-y-1 [&_ol]:list-decimal [&_ol]:list-outside [&_ol]:pl-5 [&_ol]:my-2 [&_ol]:space-y-1 [&_strong]:text-amber-200 [&_blockquote]:border-l-2 [&_blockquote]:border-amber-500/50 [&_blockquote]:pl-3 [&_blockquote]:py-0.5 [&_blockquote]:my-2 [&_blockquote]:text-stone-300 [&_blockquote]:italic [&_code]:px-1.5 [&_code]:py-0.5 [&_code]:rounded [&_code]:bg-stone-950 [&_code]:border [&_code]:border-stone-800 [&_code]:font-mono [&_code]:text-xs [&_code]:text-amber-300';
+
+const EFB_BLOK_VIEW_CLASSES =
+  `${EFB_PROSE_CLASSES} space-y-2 [&_h4]:font-display [&_h4]:text-sm [&_h4]:font-bold [&_h4]:uppercase [&_h4]:tracking-wider [&_h4]:text-stone-200 [&_h4]:mt-3 [&_h4]:mb-1 [&_a]:text-amber-400 [&_a]:underline [&_a]:hover:text-amber-300 [&_pre]:rounded-xl [&_pre]:border [&_pre]:border-stone-800 [&_pre]:bg-stone-950 [&_pre]:p-3 [&_pre]:overflow-x-auto [&_pre]:my-3 [&_pre_code]:border-0 [&_pre_code]:bg-transparent [&_pre_code]:p-0 [&_pre_code]:text-stone-200 [&_table]:w-full [&_table]:border-collapse [&_table]:my-3 [&_table]:text-xs [&_th]:bg-stone-950 [&_th]:text-amber-300 [&_th]:font-mono [&_th]:font-bold [&_th]:uppercase [&_th]:tracking-wider [&_th]:text-left [&_th]:border [&_th]:border-stone-800 [&_th]:px-3 [&_th]:py-2 [&_td]:border [&_td]:border-stone-800 [&_td]:px-3 [&_td]:py-2 [&_td]:align-top [&_tr:nth-child(even)_td]:bg-stone-950/40 [&_hr]:border-0 [&_hr]:border-t [&_hr]:border-stone-800 [&_hr]:my-4 [&_img]:max-w-full [&_img]:h-auto [&_img]:rounded-xl [&_img]:my-3 [&_figure]:my-3 [&_figcaption]:text-xs [&_figcaption]:text-stone-400 [&_figcaption]:mt-1.5 [&_mark]:bg-amber-500/25 [&_mark]:text-amber-200 [&_mark]:px-1 [&_mark]:rounded [&_details]:rounded-xl [&_details]:border [&_details]:border-stone-800 [&_details]:bg-stone-950/60 [&_details]:px-3.5 [&_details]:py-2.5 [&_details]:my-2 [&_summary]:cursor-pointer [&_summary]:font-semibold [&_summary]:text-stone-100 [&_[data-blok-tool=callout]]:rounded-xl [&_[data-blok-tool=callout]]:border [&_[data-blok-tool=callout]]:border-amber-500/30 [&_[data-blok-tool=callout]]:bg-amber-950/20 [&_[data-blok-tool=callout]]:p-3.5 [&_[data-blok-tool=callout]]:my-2 [&_[data-blok-tool=columnList]]:grid [&_[data-blok-tool=columnList]]:grid-cols-1 [&_[data-blok-tool=columnList]]:md:grid-cols-2 [&_[data-blok-tool=columnList]]:gap-4`;
 
 function fmtNum(val: number | string | null | undefined): string {
   if (val === null || val === undefined || val === '') return '';
@@ -3166,6 +3171,13 @@ export const EfbStandardPage: React.FC<{
   }
 
   const markdown = page.content_markdown || '';
+  const blokJson =
+    page.content_json &&
+    typeof page.content_json === 'object' &&
+    Array.isArray((page.content_json as { blocks?: unknown }).blocks) &&
+    (page.content_json as { blocks: unknown[] }).blocks.length > 0
+      ? (page.content_json as unknown as LooseOutputData)
+      : null;
 
   return (
     <div className="flex-1 flex flex-col min-h-0 h-full w-full px-3 sm:px-5 py-3 gap-3">
@@ -3174,7 +3186,14 @@ export const EfbStandardPage: React.FC<{
       </div>
 
       <div className="flex-1 min-h-0 overflow-y-auto rounded-2xl border border-stone-800 bg-stone-900/60 p-4 sm:p-6">
-        {markdown.trim() ? (
+        {blokJson ? (
+          <BlokView
+            data={blokJson}
+            classes={false}
+            toolAttributes
+            className={EFB_BLOK_VIEW_CLASSES}
+          />
+        ) : markdown.trim() ? (
           <MarkdownViewer content={markdown} />
         ) : page.content_html ? (
           <div

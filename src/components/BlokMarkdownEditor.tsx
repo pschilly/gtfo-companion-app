@@ -2,6 +2,7 @@ import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { createPortal } from 'react-dom';
 import type { Blok, OutputBlockData, OutputData, ToolConstructable } from '@bloklabs/core';
 import { markdownToBlocks } from '@bloklabs/core/markdown';
+import { blocksToMarkdown } from '@bloklabs/core/view';
 import {
   Callout,
   Code,
@@ -281,135 +282,65 @@ async function exportBlokToGtfoMarkdown(editor: Blok): Promise<string> {
   const blocks = saved?.blocks || [];
   if (blocks.length === 0) return '';
 
-  // For rich/custom blocks, emit exact GTFO directives; delegate everything else to Blok's markdown exporter
-  const lines: string[] = [];
+  // Swap GTFO-specific directives (sized/aligned images, uploaded video, YouTube embeds)
+  // for unique placeholder paragraphs so Blok's official blocksToMarkdown handles every
+  // native structure (tables, callouts, toggles, columns, tabs, nested lists) losslessly.
+  const placeholders = new Map<string, string>();
+  let idx = 0;
 
-  for (const block of blocks) {
+  const patchedBlocks: OutputBlockData[] = blocks.map((block) => {
     const data = (block.data || {}) as Record<string, unknown>;
 
     if (block.type === 'image') {
       const url = String(data.url || (data.file as { url?: string } | undefined)?.url || '').trim();
-      if (!url) continue;
-      const caption = richTextToMarkdown(data.caption).replace(/\|/g, ' ').trim();
-      const width = typeof data.width === 'number' ? Math.round(data.width) : 100;
-      const align = String(data.alignment || 'center').toLowerCase();
-      const parts = [caption];
-      if (width > 0 && width < 100) parts.push(`w=${width}`);
-      if (align === 'left' || align === 'right') parts.push(`align=${align}`);
-      const altStr = parts.filter((p, i) => i === 0 || Boolean(p)).join('|');
-      lines.push(`![${altStr}](${url})`);
-      continue;
+      if (url) {
+        const caption = richTextToMarkdown(data.caption).replace(/\|/g, ' ').trim();
+        const width = typeof data.width === 'number' ? Math.round(data.width) : 100;
+        const align = String(data.alignment || 'center').toLowerCase();
+        const hasCustomMeta = (width > 0 && width < 100) || align === 'left' || align === 'right';
+        if (hasCustomMeta) {
+          const parts = [caption];
+          if (width > 0 && width < 100) parts.push(`w=${width}`);
+          if (align === 'left' || align === 'right') parts.push(`align=${align}`);
+          const altStr = parts.filter((p, i) => i === 0 || Boolean(p)).join('|');
+          const token = `GTFOBLOKEXPORTPLACEHOLDER${idx++}END`;
+          placeholders.set(token, `![${altStr}](${url})`);
+          return { ...block, type: 'paragraph', data: { text: token } };
+        }
+      }
     }
 
     if (block.type === 'video') {
       const url = String(data.url || '').trim();
-      if (!url) continue;
-      const caption = richTextToMarkdown(data.caption).trim();
-      lines.push(`::video[${caption}](${url})`);
-      continue;
+      if (url) {
+        const caption = richTextToMarkdown(data.caption).trim();
+        const token = `GTFOBLOKEXPORTPLACEHOLDER${idx++}END`;
+        placeholders.set(token, `::video[${caption}](${url})`);
+        return { ...block, type: 'paragraph', data: { text: token } };
+      }
     }
 
     if (block.type === 'embed') {
       const source = String(data.source || data.embed || '').trim();
-      if (!source) continue;
-      const caption = richTextToMarkdown(data.caption).trim();
-      if (extractYouTubeEmbedUrl(source)) {
-        lines.push(`::youtube[${caption}](${source})`);
-      } else {
-        lines.push(caption ? `[${caption}](${source})` : source);
-      }
-      continue;
-    }
-
-    if (block.type === 'header') {
-      const level = Math.max(1, Math.min(6, Number(data.level || 2)));
-      const text = richTextToMarkdown(data.text);
-      lines.push(`${'#'.repeat(level)} ${text}`);
-      continue;
-    }
-
-    if (block.type === 'paragraph') {
-      const text = richTextToMarkdown(data.text);
-      lines.push(text);
-      continue;
-    }
-
-    if (block.type === 'quote') {
-      const text = richTextToMarkdown(data.text);
-      lines.push(
-        text
-          .split('\n')
-          .map((l) => `> ${l}`)
-          .join('\n')
-      );
-      continue;
-    }
-
-    if (block.type === 'code') {
-      const code = typeof data.code === 'string' ? data.code : richTextToMarkdown(data.code);
-      const lang = String(data.language || '').trim();
-      lines.push(`\`\`\`${lang}\n${code}\n\`\`\``);
-      continue;
-    }
-
-    if (block.type === 'delimiter' || block.type === 'divider') {
-      lines.push('---');
-      continue;
-    }
-
-    if (block.type === 'list') {
-      const style = String(data.style || 'unordered');
-      const depth = Math.max(0, Number(data.depth || 0));
-      const indent = '  '.repeat(depth);
-      if (Array.isArray(data.items) && data.items.length > 0) {
-        const itemLines = data.items.map((item, i) => {
-          const rawText =
-            typeof item === 'string' || Array.isArray(item)
-              ? item
-              : (item as { content?: unknown; text?: unknown })?.content ??
-                (item as { text?: unknown })?.text ??
-                '';
-          const clean = richTextToMarkdown(rawText);
-          return style === 'ordered' ? `${indent}${i + 1}. ${clean}` : `${indent}- ${clean}`;
-        });
-        lines.push(itemLines.join('\n'));
-      } else {
-        const clean = richTextToMarkdown(data.text);
-        if (style === 'ordered') {
-          lines.push(`${indent}${Number(data.start || 1)}. ${clean}`);
-        } else if (style === 'checklist') {
-          lines.push(`${indent}- [${data.checked ? 'x' : ' '}] ${clean}`);
-        } else {
-          lines.push(`${indent}- ${clean}`);
+      if (source) {
+        const caption = richTextToMarkdown(data.caption).trim();
+        if (extractYouTubeEmbedUrl(source)) {
+          const token = `GTFOBLOKEXPORTPLACEHOLDER${idx++}END`;
+          placeholders.set(token, `::youtube[${caption}](${source})`);
+          return { ...block, type: 'paragraph', data: { text: token } };
         }
       }
-      continue;
     }
 
-    if (block.type === 'table') {
-      const content = Array.isArray(data.content) ? (data.content as unknown[][]) : [];
-      if (content.length > 0) {
-        const fmtRow = (row: unknown[]) =>
-          `| ${row.map((cell) => richTextToMarkdown(cell).replace(/\|/g, '\\|')).join(' | ')} |`;
-        lines.push(fmtRow(content[0]));
-        lines.push(`| ${content[0].map(() => '---').join(' | ')} |`);
-        for (let r = 1; r < content.length; r++) {
-          lines.push(fmtRow(content[r]));
-        }
-      }
-      continue;
-    }
+    return block;
+  });
 
-    // Fallback for any other block (callout, toggle, etc.): keep text if present
-    if (data.text !== undefined && data.text !== null) {
-      const txt = richTextToMarkdown(data.text).trim();
-      if (txt) {
-        lines.push(txt);
-      }
-    }
+  let markdown = blocksToMarkdown({ ...saved, blocks: patchedBlocks });
+  for (const [token, replacement] of placeholders.entries()) {
+    markdown = markdown.replaceAll(token, replacement);
   }
 
-  return lines.join('\n\n').replace(/\n{3,}/g, '\n\n').trim();
+  return markdown.replace(/\n{3,}/g, '\n\n').trim();
 }
 
 function stripHtmlToInlineMarkdown(html: string): string {
