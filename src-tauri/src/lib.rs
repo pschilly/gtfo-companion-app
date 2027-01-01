@@ -6780,8 +6780,18 @@ async fn fetch_portal_text(
         .await
         .map_err(|e| format!("Failed to fetch portal text: {}", e))?;
 
-    if !resp.status().is_success() {
-        return Err(format!("Portal returned HTTP {}", resp.status().as_u16()));
+    let status = resp.status();
+    if status == reqwest::StatusCode::UNPROCESSABLE_ENTITY {
+        let reason = resp
+            .json::<serde_json::Value>()
+            .await
+            .ok()
+            .and_then(|body| body.get("error").and_then(|e| e.as_str()).map(str::to_string));
+        return Err(reason.unwrap_or_else(|| "Portal returned HTTP 422".to_string()));
+    }
+
+    if !status.is_success() {
+        return Err(format!("Portal returned HTTP {}", status.as_u16()));
     }
 
     resp.text().await.map_err(|e| format!("Failed to read response body: {}", e))

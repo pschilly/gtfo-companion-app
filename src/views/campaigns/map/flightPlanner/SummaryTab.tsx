@@ -12,7 +12,8 @@ import {
   CampaignMapPayload,
   FlightPlanDetail,
 } from '../../../../types';
-import { PlannerTabId, computeAutoFlightRules } from './helpers';
+import { getAh64Settings, updateAh64Settings } from './ah64';
+import { PlannerTabId, computeAutoFlightRules, isAh64Airframe } from './helpers';
 
 interface SummaryTabProps {
   plan: FlightPlanDetail;
@@ -28,6 +29,7 @@ interface SummaryTabProps {
 export const SummaryTab: React.FC<SummaryTabProps> = ({
   plan,
   mapData,
+  selectedAirframe,
   canEdit,
   onMutatePlan,
   onSwitchTab,
@@ -49,6 +51,21 @@ export const SummaryTab: React.FC<SummaryTabProps> = ({
     document.addEventListener('mousedown', handleOutside);
     return () => document.removeEventListener('mousedown', handleOutside);
   }, [sortieDropdownOpen]);
+
+  const isAh64 = isAh64Airframe(plan, selectedAirframe);
+  const mission2PlanId = getAh64Settings(plan).mission_2_plan_id;
+  const mission2Plans = useMemo(() => {
+    if (!isAh64) return [];
+    const apacheIds = new Set(
+      mapData.airframesCatalog.filter((a) => isAh64Airframe(null, a)).map((a) => Number(a.id))
+    );
+    return (mapData.flightPlans?.allPlans || []).filter(
+      (p) =>
+        Number(p.id) !== Number(plan.id) &&
+        Boolean(p.is_opfor) === Boolean(plan.is_opfor) &&
+        apacheIds.has(Number(p.airframe_id))
+    );
+  }, [isAh64, mapData.airframesCatalog, mapData.flightPlans, plan.id, plan.is_opfor]);
 
   const flattenedSorties = useMemo(() => {
     const list: Array<{
@@ -194,6 +211,7 @@ export const SummaryTab: React.FC<SummaryTabProps> = ({
                   is_f14: af?.is_f14,
                   is_f14_bu: af?.is_f14_bu,
                   is_jf17: af?.is_jf17,
+                  is_ah64: isAh64Airframe(null, af),
                   has_cmds: af?.has_cmds,
                   has_mids: af?.has_mids,
                 }));
@@ -209,6 +227,41 @@ export const SummaryTab: React.FC<SummaryTabProps> = ({
             ))}
           </select>
         </div>
+
+        {/* Second plan for the AH-64D cartridge */}
+        {isAh64 && (
+          <div>
+            <label htmlFor="ah64-mission-2" className="block text-xs font-bold text-stone-400 uppercase mb-1">
+              DTC Mission 2
+            </label>
+            <select
+              id="ah64-mission-2"
+              disabled={!canEdit}
+              value={mission2PlanId ?? ''}
+              onChange={(e) => {
+                const id = e.target.value ? Number(e.target.value) : null;
+                onMutatePlan((p) => updateAh64Settings(p, (s) => ({ ...s, mission_2_plan_id: id })));
+              }}
+              className="w-full rounded-md border border-stone-700 bg-stone-900 text-stone-200 text-xs py-1.5 px-2 focus:border-amber-400 focus:outline-none disabled:opacity-60"
+            >
+              <option value="">— Leave Mission 2 empty —</option>
+              {mission2PlanId !== null && !mission2Plans.some((p) => Number(p.id) === mission2PlanId) && (
+                <option value={mission2PlanId}>Plan no longer available</option>
+              )}
+              {mission2Plans.map((p) => (
+                <option key={p.id} value={p.id} disabled={!p.has_plan}>
+                  {p.identifier}
+                  {p.callsign && p.callsign !== p.identifier ? ` — ${p.callsign}` : ''}
+                  {p.has_plan ? '' : ' (no route)'}
+                </option>
+              ))}
+            </select>
+            <p className="text-xs text-stone-400 mt-1">
+              The open plan fills Mission 1 and sets weapons, ASE and comms. The plan chosen here fills Mission 2 with its
+              points, routes, lines and areas.
+            </p>
+          </div>
+        )}
 
         {/* Faction / Side */}
         <div>

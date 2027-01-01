@@ -57,6 +57,7 @@ import {
   getAvailableSequences,
   isAdditionalPoint,
   isDivertPoint,
+  isAh64Airframe,
   isF14Airframe,
   isF16Airframe,
   isF18Airframe,
@@ -443,6 +444,10 @@ export const ReadOnlyFlightPlanMap: React.FC<ReadOnlyFlightPlanMapProps> = ({
   );
   const isF18 = useMemo(
     () => isF18Airframe(readOnlyPlan, airframeCatalogItem),
+    [readOnlyPlan, airframeCatalogItem]
+  );
+  const isAh64 = useMemo(
+    () => isAh64Airframe(readOnlyPlan, airframeCatalogItem),
     [readOnlyPlan, airframeCatalogItem]
   );
   const isJf17 = useMemo(
@@ -999,6 +1004,7 @@ export const ReadOnlyFlightPlanMap: React.FC<ReadOnlyFlightPlanMapProps> = ({
       isF16,
       isF18,
       isJf17,
+      isAh64,
     });
   }, [
     airframeCatalogItem,
@@ -1008,6 +1014,7 @@ export const ReadOnlyFlightPlanMap: React.FC<ReadOnlyFlightPlanMapProps> = ({
     isF16,
     isF18,
     isJf17,
+    isAh64,
     mapData,
     readOnlyPlan,
     sequenceColors,

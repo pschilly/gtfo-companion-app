@@ -37,6 +37,14 @@ import {
   recalcF16GeoLines,
   recalculateTransitSpeeds,
 } from './flightPlanner/helpers';
+import {
+  AH64_AREA_GROUPS,
+  AH64_LINE_TYPES,
+  Ah64AreaGroup,
+  Ah64MapPoint,
+  getAh64Settings,
+  updateAh64ShapePoints,
+} from './flightPlanner/ah64';
 
 function escapeHtml(text: unknown): string {
   return String(text ?? '')
@@ -74,6 +82,7 @@ export interface ActiveFlightPlanSyncParams {
   isF16: boolean;
   isF18: boolean;
   isJf17: boolean;
+  isAh64: boolean;
 }
 
 export class ActiveFlightPlanMapController {
@@ -901,6 +910,91 @@ export class ActiveFlightPlanMapController {
     }
     if (params.isF14) this.renderF14Plot(canEdit);
     if (params.isJf17) this.renderJf17Airspace(canEdit);
+    if (params.isAh64) this.renderAh64Shapes(canEdit);
+  }
+
+  private renderAh64Shapes(canEdit: boolean): void {
+    const settings = getAh64Settings(this.lastSyncParams!.plan);
+
+    settings.lines.forEach((line, index) => {
+      const type = AH64_LINE_TYPES[line.type];
+      const label = `${type.code}${line.text ? ` ${line.text}` : ` ${index + 1}`}`;
+      this.renderAh64Shape('lines', index, line.points, type.color, label, canEdit);
+    });
+    (Object.keys(AH64_AREA_GROUPS) as Ah64AreaGroup[]).forEach((group) => {
+      const info = AH64_AREA_GROUPS[group];
+      settings[group].forEach((area, index) => {
+        this.renderAh64Shape(group, index, area.points, info.color, `${info.code}${index + 1}`, canEdit);
+      });
+    });
+  }
+
+  private renderAh64Shape(
+    group: 'lines' | Ah64AreaGroup,
+    index: number,
+    points: Ah64MapPoint[],
+    color: string,
+    label: string,
+    canEdit: boolean
+  ): void {
+    if (points.length === 0) return;
+    const latLngs = points.map((p) => [p.lat, p.lng] as [number, number]);
+    const isArea = group !== 'lines' && latLngs.length >= 3;
+    const style = { color, weight: 2.5, opacity: 0.9, interactive: false };
+    const shape = isArea
+      ? L.polygon(latLngs, { ...style, fillColor: color, fillOpacity: 0.12 })
+      : L.polyline(latLngs, style);
+    shape.addTo(this.avionicsGroup);
+
+    points.forEach((point, pointIndex) => {
+      const marker = L.marker([point.lat, point.lng], {
+        zIndexOffset: 860,
+        draggable: canEdit,
+        icon: L.divIcon({
+          className: 'ah64-shape-vertex-icon',
+          iconSize: [64, 18],
+          iconAnchor: [6, 9],
+          html: `<div class="flex items-center gap-1 text-[11px] font-bold font-mono select-none ${
+            canEdit ? 'cursor-move' : 'cursor-default'
+          }" style="color:${color};">
+            <span class="w-3 h-3 rounded-full border-2 bg-stone-900/90 shrink-0 inline-block" style="border-color:${color};"></span>
+            ${
+              pointIndex === 0
+                ? `<span class="leading-none whitespace-nowrap bg-stone-950/80 px-1 py-0.5 rounded border border-stone-800">${escapeHtml(label)}</span>`
+                : ''
+            }
+          </div>`,
+        }),
+      }).addTo(this.avionicsGroup);
+      (marker as any)._isFlightPlanWaypoint = true;
+      if (!canEdit) return;
+
+      marker.on('dragstart', () => {
+        this.isDragging = true;
+      });
+      marker.on('drag', (e: L.LeafletEvent) => {
+        const position = (e.target as L.Marker).getLatLng();
+        latLngs[pointIndex] = [position.lat, position.lng];
+        shape.setLatLngs(latLngs);
+      });
+      marker.on('dragend', (e: L.LeafletEvent) => {
+        this.isDragging = false;
+        const position = (e.target as L.Marker).getLatLng();
+        const moved = { lat: Number(position.lat.toFixed(6)), lng: Number(position.lng.toFixed(6)) };
+        this.callbacks.onMutatePlan((prev) =>
+          updateAh64ShapePoints(prev, group, index, (current) =>
+            current.map((p, i) => (i === pointIndex ? moved : p))
+          )
+        );
+      });
+      marker.on('click', (ev: L.LeafletMouseEvent) => {
+        if (!ev.originalEvent?.altKey) return;
+        L.DomEvent.stopPropagation(ev);
+        this.callbacks.onMutatePlan((prev) =>
+          updateAh64ShapePoints(prev, group, index, (current) => current.filter((_, i) => i !== pointIndex))
+        );
+      });
+    });
   }
 
   private renderF18Sa(canEdit: boolean): void {

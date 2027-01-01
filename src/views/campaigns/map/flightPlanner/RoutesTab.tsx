@@ -28,6 +28,7 @@ import {
   getMaxSequences,
   getSequenceColor,
   isAdditionalPoint,
+  isAh64Airframe,
   isDivertPoint,
   isF14Airframe,
   isF16Airframe,
@@ -36,6 +37,16 @@ import {
   isTargetPoint,
   recalculateTransitSpeeds,
 } from './helpers';
+import {
+  AH64_DEFAULT_ROUTE_POINT_TYPE,
+  AH64_ROUTE_NAMES,
+  AH64_ROUTE_POINT_GROUPS,
+  cleanAh64Text,
+  getAh64RouteName,
+  getAh64Settings,
+  updateAh64Settings,
+} from './ah64';
+import { Ah64TextInput } from './Ah64Tabs';
 
 interface RouteCheckboxProps {
   checked: boolean;
@@ -272,7 +283,9 @@ export const RoutesTab: React.FC<RoutesTabProps> = ({
 
   const isF14 = isF14Airframe(plan, selectedAirframe);
   const isF16 = isF16Airframe(plan, selectedAirframe);
-  const maxSeqs = getMaxSequences(isF14);
+  const isAh64 = isAh64Airframe(plan, selectedAirframe);
+  const ah64Settings = useMemo(() => getAh64Settings(plan), [plan]);
+  const maxSeqs = getMaxSequences(isF14, isAh64);
 
   useEffect(() => {
     const handleClickAway = (e: MouseEvent) => {
@@ -948,8 +961,9 @@ export const RoutesTab: React.FC<RoutesTabProps> = ({
                 className="px-2 py-1 font-bold flex items-center gap-1.5 text-xs cursor-pointer"
               >
                 <span>
-                  {isF14 ? 'Plan ' : 'Seq '}
+                  {isF14 ? 'Plan ' : isAh64 ? '' : 'Seq '}
                   {seq.number}
+                  {isAh64 && ` ${getAh64RouteName(ah64Settings, seq.number)}`}
                 </span>
                 <span className="font-mono text-[11px] tabular-nums text-stone-400">({seq.count})</span>
               </button>
@@ -989,10 +1003,33 @@ export const RoutesTab: React.FC<RoutesTabProps> = ({
             className="px-2.5 py-1 rounded bg-amber-500/20 hover:bg-amber-500/30 text-amber-300 text-[11px] font-bold border border-amber-500/40 transition-colors shrink-0 flex items-center gap-1 cursor-pointer"
           >
             <Plus className="size-3" weight="bold" />
-            <span>{isF14 ? 'Add Plan' : 'Add Seq'}</span>
+            <span>{isF14 ? 'Add Plan' : isAh64 ? 'Add Route' : 'Add Seq'}</span>
           </button>
         )}
       </div>
+
+      {isAh64 && (
+        <div className="flex items-center gap-2 bg-stone-900/90 p-2 rounded-lg border border-stone-800 text-xs">
+          <span className="text-stone-400">Name of route {activeSequence}</span>
+          <Ah64TextInput
+            ariaLabel={`Name of route ${activeSequence}`}
+            disabled={!canEdit}
+            value={ah64Settings.route_names[String(activeSequence)] || ''}
+            placeholder={AH64_ROUTE_NAMES[activeSequence - 1]}
+            clean={(v) => cleanAh64Text(v, 5)}
+            onCommit={(name) =>
+              onMutatePlan((p) =>
+                updateAh64Settings(p, (s) => ({
+                  ...s,
+                  route_names: { ...s.route_names, [String(activeSequence)]: name },
+                }))
+              )
+            }
+            className="w-20 bg-stone-950 border border-stone-700 rounded px-1.5 py-1 font-mono text-stone-100 focus:border-amber-400 focus:outline-none disabled:opacity-60"
+          />
+          <span className="text-stone-500">Up to 5 characters, as shown on the Apache TSD.</span>
+        </div>
+      )}
 
       {/* Recovery / Overhead Pattern Card */}
       <div className="rounded-lg bg-stone-900/90 border border-purple-900/40 p-2.5 space-y-2">
@@ -1584,6 +1621,42 @@ export const RoutesTab: React.FC<RoutesTabProps> = ({
                             • TOT: <span className="text-amber-300">{wp.tot}</span>
                           </span>
                         )}
+                      </div>
+                    )}
+                    {isAh64 && !additional && (
+                      <div
+                        className="flex items-center gap-1 mt-1"
+                        onMouseDown={(e) => e.stopPropagation()}
+                        onClick={(e) => e.stopPropagation()}
+                      >
+                        <select
+                          aria-label={`Apache point type of ${wp.name || `waypoint ${idx + 1}`}`}
+                          disabled={!canEdit}
+                          value={wp.ah64_type ?? AH64_DEFAULT_ROUTE_POINT_TYPE}
+                          onChange={(e) =>
+                            onUpdatePoint(globalIdx, { ah64_type: Number(e.target.value) })
+                          }
+                          className="min-w-0 flex-1 max-w-[190px] bg-stone-950 border border-stone-700 rounded px-1 py-0.5 text-[11px] text-stone-200 focus:border-amber-400 focus:outline-none disabled:opacity-60"
+                        >
+                          {AH64_ROUTE_POINT_GROUPS.map((group) => (
+                            <optgroup key={group.label} label={group.label}>
+                              {group.types.map((t) => (
+                                <option key={t.id} value={t.id}>
+                                  {t.code} - {t.label}
+                                </option>
+                              ))}
+                            </optgroup>
+                          ))}
+                        </select>
+                        <Ah64TextInput
+                          ariaLabel={`Apache ident of ${wp.name || `waypoint ${idx + 1}`}`}
+                          disabled={!canEdit}
+                          value={wp.ah64_ident || ''}
+                          placeholder="ID"
+                          clean={(v) => cleanAh64Text(v, 3, false)}
+                          onCommit={(ah64_ident) => onUpdatePoint(globalIdx, { ah64_ident })}
+                          className="w-11 bg-stone-950 border border-stone-700 rounded px-1 py-0.5 text-[11px] font-mono text-center text-stone-100 placeholder:text-stone-600 focus:border-amber-400 focus:outline-none disabled:opacity-60"
+                        />
                       </div>
                     )}
                   </div>

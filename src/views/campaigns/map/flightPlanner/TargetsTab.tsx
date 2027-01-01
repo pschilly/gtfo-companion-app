@@ -9,9 +9,12 @@ import {
 import { formatCoordinateDdm, toMgrs } from '../geodesy';
 import {
   autoParseCoordinateOrLocation,
+  isAh64Airframe,
   isF14Airframe,
   isTargetPoint,
 } from './helpers';
+import { AH64_DEFAULT_TARGET_TYPE, AH64_TARGET_TYPES, cleanAh64Text } from './ah64';
+import { Ah64TextInput } from './Ah64Tabs';
 
 interface TargetsTabProps {
   plan: FlightPlanDetail;
@@ -43,6 +46,7 @@ export const TargetsTab: React.FC<TargetsTabProps> = ({
   const [quickError, setQuickError] = useState('');
 
   const isF14 = isF14Airframe(plan, selectedAirframe);
+  const isAh64 = isAh64Airframe(plan, selectedAirframe);
 
   const targetPoints = useMemo(
     () =>
@@ -87,7 +91,9 @@ export const TargetsTab: React.FC<TargetsTabProps> = ({
             <div>
               <h3 className="text-xs font-bold text-stone-200">Designated Target Points</h3>
               <p className="text-xs text-stone-400">
-                Ground strike coordinates &amp; JDAM guidance data
+                {isAh64
+                  ? 'Targets and threats for the Apache TSD (T01 to T50)'
+                  : 'Ground strike coordinates & JDAM guidance data'}
               </p>
             </div>
           </div>
@@ -178,7 +184,7 @@ export const TargetsTab: React.FC<TargetsTabProps> = ({
           <h4 className="text-xs font-bold text-stone-300">No Target Points Designated</h4>
           <p className="text-xs text-stone-500 max-w-sm mx-auto">
             Right-click anywhere on the map or enter coordinates above to add target points for
-            strike missions, JDAM drop planning, and air-to-ground tasking.
+            {isAh64 ? 'the Apache target list.' : 'strike missions, JDAM drop planning, and air-to-ground tasking.'}
           </p>
         </div>
       ) : (
@@ -268,119 +274,177 @@ export const TargetsTab: React.FC<TargetsTabProps> = ({
                   </button>
                 </div>
 
-                {/* 4-Column Target Strike Parameters */}
-                <div className="grid grid-cols-4 gap-2">
-                  <div className="space-y-0.5">
-                    <label className="text-[11px] font-bold uppercase tracking-wider text-stone-400 block">
-                      Elev (ft)
-                    </label>
-                    <input
-                      type="number"
-                      disabled={!canEdit}
-                      value={elevVal}
-                      onChange={(e) => {
-                        const val = e.target.value === '' ? '' : Number(e.target.value);
-                        onUpdateTarget(globalIndex, {
-                          elev: val,
-                          alt: val === '' ? 0 : Number(val),
-                        });
-                      }}
-                      placeholder="Ground elev"
-                      className="w-full bg-stone-950 border border-stone-700 rounded px-1.5 py-1 text-xs text-stone-200 font-mono focus:border-red-500 focus:outline-none disabled:opacity-60"
-                    />
-                  </div>
-
-                  <div className="space-y-0.5">
-                    <label className="text-[11px] font-bold uppercase tracking-wider text-red-400 block">
-                      Drop Alt (ft)
-                    </label>
-                    <input
-                      type="number"
-                      disabled={!canEdit}
-                      value={dropAlt}
-                      onChange={(e) =>
-                        onUpdateTarget(globalIndex, { drop_alt: Number(e.target.value) || 0 })
-                      }
-                      placeholder="30000"
-                      className="w-full bg-stone-950 border border-stone-700 rounded px-1.5 py-1 text-xs text-stone-200 font-mono focus:border-red-500 focus:outline-none disabled:opacity-60"
-                    />
-                  </div>
-
-                  <div className="space-y-0.5">
-                    <label className="text-[11px] font-bold uppercase tracking-wider text-amber-400 block">
-                      Atk Hdg (°)
-                    </label>
-                    <input
-                      type="number"
-                      step="0.1"
-                      min={0}
-                      max={360}
-                      disabled={!canEdit}
-                      value={wp.attack_heading ?? 0}
-                      onChange={(e) =>
-                        onUpdateTarget(globalIndex, {
-                          attack_heading: Number(e.target.value) || 0,
-                        })
-                      }
-                      placeholder="198.1"
-                      className="w-full bg-stone-950 border border-stone-700 rounded px-1.5 py-1 text-xs text-stone-200 font-mono focus:border-red-500 focus:outline-none disabled:opacity-60"
-                    />
-                  </div>
-
-                  <div className="space-y-0.5">
-                    <label className="text-[11px] font-bold uppercase tracking-wider text-stone-400 block">
-                      Drop Spd (kts)
-                    </label>
-                    <input
-                      type="number"
-                      disabled={!canEdit}
-                      value={wp.drop_spd ?? 450}
-                      onChange={(e) =>
-                        onUpdateTarget(globalIndex, { drop_spd: Number(e.target.value) || 0 })
-                      }
-                      placeholder="450"
-                      className="w-full bg-stone-950 border border-stone-700 rounded px-1.5 py-1 text-xs text-stone-200 font-mono focus:border-red-500 focus:outline-none disabled:opacity-60"
-                    />
-                  </div>
-                </div>
-
-                {/* Weapon & Station Row */}
-                <div className="grid grid-cols-2 gap-2 pt-1 border-t border-stone-800/60">
-                  <div className={`space-y-0.5 ${isF14 ? '' : 'col-span-2'}`}>
-                    <label className="text-[11px] font-bold uppercase tracking-wider text-sky-400 block">
-                      Weapon
-                    </label>
-                    <input
-                      type="text"
-                      list="fp-target-weapon-suggestions"
-                      disabled={!canEdit}
-                      value={wp.weapon || 'GBU-38'}
-                      onChange={(e) => onUpdateTarget(globalIndex, { weapon: e.target.value })}
-                      placeholder="GBU-38"
-                      className="w-full bg-stone-950 border border-stone-700 rounded px-1.5 py-1 text-xs text-stone-200 font-semibold focus:border-sky-500 focus:outline-none disabled:opacity-60"
-                    />
-                  </div>
-
-                  {isF14 && (
+                {isAh64 ? (
+                  <div className="grid grid-cols-[5.5rem_1fr_4rem] gap-2">
                     <div className="space-y-0.5">
-                      <label className="text-[11px] font-bold uppercase tracking-wider text-purple-400 block">
-                        Station (F-14)
+                      <label className="text-[11px] font-bold uppercase tracking-wider text-stone-400 block">
+                        Elev (ft)
+                      </label>
+                      <input
+                        type="number"
+                        aria-label={`Elevation of target ${tIdx + 1}`}
+                        disabled={!canEdit}
+                        value={elevVal}
+                        onChange={(e) => {
+                          const val = e.target.value === '' ? '' : Number(e.target.value);
+                          onUpdateTarget(globalIndex, {
+                            elev: val,
+                            alt: val === '' ? 0 : Number(val),
+                          });
+                        }}
+                        className="w-full bg-stone-950 border border-stone-700 rounded px-1.5 py-1 text-xs text-stone-200 font-mono focus:border-red-500 focus:outline-none disabled:opacity-60"
+                      />
+                    </div>
+                    <div className="space-y-0.5 min-w-0">
+                      <label className="text-[11px] font-bold uppercase tracking-wider text-red-400 block">
+                        Target / threat type
                       </label>
                       <select
+                        aria-label={`Type of target ${tIdx + 1}`}
                         disabled={!canEdit}
-                        value={String(wp.station || 'all')}
-                        onChange={(e) => onUpdateTarget(globalIndex, { station: e.target.value })}
-                        className="w-full bg-stone-950 border border-stone-700 rounded px-1.5 py-1 text-xs text-stone-200 font-semibold focus:border-purple-500 focus:outline-none disabled:opacity-60"
+                        value={wp.ah64_type ?? AH64_DEFAULT_TARGET_TYPE}
+                        onChange={(e) => onUpdateTarget(globalIndex, { ah64_type: Number(e.target.value) })}
+                        className="w-full bg-stone-950 border border-stone-700 rounded px-1.5 py-1 text-xs text-stone-200 focus:border-red-500 focus:outline-none disabled:opacity-60"
                       >
-                        <option value="all">All Stations (3-6)</option>
-                        <option value="3">STA 3 (Forward Right)</option>
-                        <option value="4">STA 4 (Aft Right)</option>
-                        <option value="5">STA 5 (Aft Left)</option>
-                        <option value="6">STA 6 (Forward Left)</option>
+                        {AH64_TARGET_TYPES.map((t) => (
+                          <option key={t.id} value={t.id}>
+                            {t.code} - {t.label}
+                          </option>
+                        ))}
                       </select>
                     </div>
-                  )}
-                </div>
+                    <div className="space-y-0.5">
+                      <label className="text-[11px] font-bold uppercase tracking-wider text-stone-400 block">
+                        Ident
+                      </label>
+                      <Ah64TextInput
+                        ariaLabel={`Ident of target ${tIdx + 1}`}
+                        disabled={!canEdit}
+                        value={wp.ah64_ident || ''}
+                        placeholder={`T${String(tIdx + 1).padStart(2, '0')}`}
+                        clean={(v) => cleanAh64Text(v, 3, false)}
+                        onCommit={(ah64_ident) => onUpdateTarget(globalIndex, { ah64_ident })}
+                        className="w-full bg-stone-950 border border-stone-700 rounded px-1.5 py-1 text-xs text-stone-200 font-mono text-center focus:border-red-500 focus:outline-none disabled:opacity-60"
+                      />
+                    </div>
+                  </div>
+                ) : (
+                  <>
+                  {/* 4-Column Target Strike Parameters */}
+                  <div className="grid grid-cols-4 gap-2">
+                    <div className="space-y-0.5">
+                      <label className="text-[11px] font-bold uppercase tracking-wider text-stone-400 block">
+                        Elev (ft)
+                      </label>
+                      <input
+                        type="number"
+                        disabled={!canEdit}
+                        value={elevVal}
+                        onChange={(e) => {
+                          const val = e.target.value === '' ? '' : Number(e.target.value);
+                          onUpdateTarget(globalIndex, {
+                            elev: val,
+                            alt: val === '' ? 0 : Number(val),
+                          });
+                        }}
+                        placeholder="Ground elev"
+                        className="w-full bg-stone-950 border border-stone-700 rounded px-1.5 py-1 text-xs text-stone-200 font-mono focus:border-red-500 focus:outline-none disabled:opacity-60"
+                      />
+                    </div>
+
+                    <div className="space-y-0.5">
+                      <label className="text-[11px] font-bold uppercase tracking-wider text-red-400 block">
+                        Drop Alt (ft)
+                      </label>
+                      <input
+                        type="number"
+                        disabled={!canEdit}
+                        value={dropAlt}
+                        onChange={(e) =>
+                          onUpdateTarget(globalIndex, { drop_alt: Number(e.target.value) || 0 })
+                        }
+                        placeholder="30000"
+                        className="w-full bg-stone-950 border border-stone-700 rounded px-1.5 py-1 text-xs text-stone-200 font-mono focus:border-red-500 focus:outline-none disabled:opacity-60"
+                      />
+                    </div>
+
+                    <div className="space-y-0.5">
+                      <label className="text-[11px] font-bold uppercase tracking-wider text-amber-400 block">
+                        Atk Hdg (°)
+                      </label>
+                      <input
+                        type="number"
+                        step="0.1"
+                        min={0}
+                        max={360}
+                        disabled={!canEdit}
+                        value={wp.attack_heading ?? 0}
+                        onChange={(e) =>
+                          onUpdateTarget(globalIndex, {
+                            attack_heading: Number(e.target.value) || 0,
+                          })
+                        }
+                        placeholder="198.1"
+                        className="w-full bg-stone-950 border border-stone-700 rounded px-1.5 py-1 text-xs text-stone-200 font-mono focus:border-red-500 focus:outline-none disabled:opacity-60"
+                      />
+                    </div>
+
+                    <div className="space-y-0.5">
+                      <label className="text-[11px] font-bold uppercase tracking-wider text-stone-400 block">
+                        Drop Spd (kts)
+                      </label>
+                      <input
+                        type="number"
+                        disabled={!canEdit}
+                        value={wp.drop_spd ?? 450}
+                        onChange={(e) =>
+                          onUpdateTarget(globalIndex, { drop_spd: Number(e.target.value) || 0 })
+                        }
+                        placeholder="450"
+                        className="w-full bg-stone-950 border border-stone-700 rounded px-1.5 py-1 text-xs text-stone-200 font-mono focus:border-red-500 focus:outline-none disabled:opacity-60"
+                      />
+                    </div>
+                  </div>
+
+                  {/* Weapon & Station Row */}
+                  <div className="grid grid-cols-2 gap-2 pt-1 border-t border-stone-800/60">
+                    <div className={`space-y-0.5 ${isF14 ? '' : 'col-span-2'}`}>
+                      <label className="text-[11px] font-bold uppercase tracking-wider text-sky-400 block">
+                        Weapon
+                      </label>
+                      <input
+                        type="text"
+                        list="fp-target-weapon-suggestions"
+                        disabled={!canEdit}
+                        value={wp.weapon || 'GBU-38'}
+                        onChange={(e) => onUpdateTarget(globalIndex, { weapon: e.target.value })}
+                        placeholder="GBU-38"
+                        className="w-full bg-stone-950 border border-stone-700 rounded px-1.5 py-1 text-xs text-stone-200 font-semibold focus:border-sky-500 focus:outline-none disabled:opacity-60"
+                      />
+                    </div>
+
+                    {isF14 && (
+                      <div className="space-y-0.5">
+                        <label className="text-[11px] font-bold uppercase tracking-wider text-purple-400 block">
+                          Station (F-14)
+                        </label>
+                        <select
+                          disabled={!canEdit}
+                          value={String(wp.station || 'all')}
+                          onChange={(e) => onUpdateTarget(globalIndex, { station: e.target.value })}
+                          className="w-full bg-stone-950 border border-stone-700 rounded px-1.5 py-1 text-xs text-stone-200 font-semibold focus:border-purple-500 focus:outline-none disabled:opacity-60"
+                        >
+                          <option value="all">All Stations (3-6)</option>
+                          <option value="3">STA 3 (Forward Right)</option>
+                          <option value="4">STA 4 (Aft Right)</option>
+                          <option value="5">STA 5 (Aft Left)</option>
+                          <option value="6">STA 6 (Forward Left)</option>
+                        </select>
+                      </div>
+                    )}
+                  </div>
+                  </>
+                )}
               </div>
             );
           })}

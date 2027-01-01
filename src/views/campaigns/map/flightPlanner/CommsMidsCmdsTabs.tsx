@@ -35,9 +35,12 @@ import {
   isF14BUAirframe,
   isF16Airframe,
   isF18Airframe,
+  isAh64Airframe,
   isJf17Airframe,
   validateRadioFrequency,
 } from './helpers';
+import { AH64_ENCRYPTION_OPTIONS } from './ah64';
+import { Ah64NetsPanel } from './Ah64Tabs';
 
 // ============================================================================
 // COMMS TAB
@@ -77,6 +80,7 @@ export const CommsTab: React.FC<CommsTabProps> = ({
     ];
   }, [selectedAirframe]);
 
+  const isAh64 = isAh64Airframe(plan, selectedAirframe);
   const [activeRadioKey, setActiveRadioKey] = useState<string>(radios[0]?.key || 'comm1');
   const [isBusy, setIsBusy] = useState(false);
   const [draggedIdx, setDraggedIdx] = useState<number | null>(null);
@@ -117,6 +121,19 @@ export const CommsTab: React.FC<CommsTabProps> = ({
     }
     return existing.slice(0, count);
   }, [activeRadio, commsMap]);
+
+  const hasEncryption = isAh64 && activeRadio.key !== 'vhf_am';
+  const netNames = useMemo(
+    () =>
+      Array.from({ length: 10 }, (_, i) => {
+        const named = radios.find((r) => {
+          const ch = commsMap[r.key]?.[i];
+          return Number.parseFloat(String(ch?.frequency || '')) > 0 && ch?.name;
+        });
+        return named ? String(commsMap[named.key][i].name) : '';
+      }),
+    [radios, commsMap]
+  );
 
   const setRadioChannels = (radioKey: string, nextList: FlightPlanCommsEntry[]) => {
     onMutatePlan((prev) => {
@@ -300,9 +317,10 @@ export const CommsTab: React.FC<CommsTabProps> = ({
       {/* Table Header */}
       <div className="grid grid-cols-12 gap-1.5 px-2 py-1 bg-stone-950 text-[11px] font-bold text-stone-400 uppercase rounded border border-stone-800 items-center">
         <span className="col-span-1 text-center">CH</span>
-        <span className="col-span-4">Preset / Net Name</span>
-        <span className="col-span-3">Freq (MHz)</span>
+        <span className={hasEncryption ? 'col-span-3' : 'col-span-4'}>Preset / Net Name</span>
+        <span className={hasEncryption ? 'col-span-2' : 'col-span-3'}>Freq (MHz)</span>
         <span className="col-span-2 text-center">Mod</span>
+        {hasEncryption && <span className="col-span-2 text-center">Cipher</span>}
         <span className="col-span-2">Notes</span>
       </div>
 
@@ -378,10 +396,10 @@ export const CommsTab: React.FC<CommsTabProps> = ({
                   setRadioChannels(activeRadio.key, next);
                 }}
                 placeholder="Preset Name"
-                className="col-span-4 rounded border border-stone-700 bg-stone-950 text-stone-100 text-xs py-1 px-1.5 focus:border-amber-400 focus:outline-none disabled:opacity-60"
+                className={`${hasEncryption ? 'col-span-3' : 'col-span-4'} rounded border border-stone-700 bg-stone-950 text-stone-100 text-xs py-1 px-1.5 focus:border-amber-400 focus:outline-none disabled:opacity-60`}
               />
 
-              <div className="col-span-3">
+              <div className={hasEncryption ? 'col-span-2' : 'col-span-3'}>
                 <input
                   type="text"
                   disabled={!canEdit}
@@ -422,6 +440,26 @@ export const CommsTab: React.FC<CommsTabProps> = ({
                 <option value="FM">FM</option>
               </select>
 
+              {hasEncryption && (
+                <select
+                  aria-label={`Encryption of preset ${idx + 1}`}
+                  disabled={!canEdit}
+                  value={Number(ch.encryption) || 0}
+                  onChange={(e) => {
+                    const next = [...channels];
+                    next[idx] = { ...ch, encryption: Number(e.target.value) };
+                    setRadioChannels(activeRadio.key, next);
+                  }}
+                  className="col-span-2 rounded border border-stone-700 bg-stone-950 text-stone-300 text-xs py-1 px-1 text-center focus:border-amber-400 focus:outline-none disabled:opacity-60"
+                >
+                  {AH64_ENCRYPTION_OPTIONS.map((label, id) => (
+                    <option key={label} value={id}>
+                      {label}
+                    </option>
+                  ))}
+                </select>
+              )}
+
               <input
                 type="text"
                 disabled={!canEdit}
@@ -438,6 +476,15 @@ export const CommsTab: React.FC<CommsTabProps> = ({
           );
         })}
       </div>
+
+      {isAh64 && (
+        <Ah64NetsPanel
+          plan={plan}
+          canEdit={canEdit}
+          onMutatePlan={onMutatePlan}
+          presetNames={netNames}
+        />
+      )}
     </div>
   );
 };

@@ -93,6 +93,7 @@ import {
   getMaxSequences,
   isAdditionalPoint,
   isDivertPoint,
+  isAh64Airframe,
   isF14Airframe,
   isF16Airframe,
   isF18Airframe,
@@ -1250,7 +1251,7 @@ export const CampaignMapTab: React.FC<CampaignMapTabProps> = ({
   // Route & Waypoint Callbacks (1-for-1 Portal Parity)
   const handleAddSequence = useCallback(() => {
     const isF14 = isF14Airframe(activePlanRef.current, null);
-    const maxSeq = getMaxSequences(isF14);
+    const maxSeq = getMaxSequences(isF14, isAh64Airframe(activePlanRef.current, null));
     const avail = getAvailableSequences(activePlanRef.current?.route_points || [], userCreatedSequences);
     let nextSeq = 2;
     while (avail.includes(nextSeq) && nextSeq <= maxSeq) nextSeq++;
@@ -2157,6 +2158,7 @@ export const CampaignMapTab: React.FC<CampaignMapTabProps> = ({
     const isF16 = isF16Airframe(activePlan, af);
     const isF18 = isF18Airframe(activePlan, af);
     const isJf17 = isJf17Airframe(activePlan, af);
+    const isAh64 = isAh64Airframe(activePlan, af);
 
     activePlanControllerRef.current.sync({
       plan: activePlan,
@@ -2175,6 +2177,7 @@ export const CampaignMapTab: React.FC<CampaignMapTabProps> = ({
       isF16,
       isF18,
       isJf17,
+      isAh64,
     });
   }, [
     activePlan,

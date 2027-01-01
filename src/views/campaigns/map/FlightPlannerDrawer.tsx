@@ -42,7 +42,6 @@ import {
   saveCampaignFlightPlan,
 } from '../../../services/campaignMapService';
 import {
-  buildDtcJsonPayload,
   downloadFlightPlanDcsRoute,
   downloadFlightPlanDtc,
   downloadFlightPlanJf17Airspace,
@@ -80,6 +79,7 @@ import {
   F18SaTab,
   Jf17AirspaceTab,
 } from './flightPlanner/AvionicsTabs';
+import { Ah64AseTab, Ah64LinesTab, Ah64SystemsTab, Ah64WeaponsTab } from './flightPlanner/Ah64Tabs';
 import { CmdsTab, CommsTab, MidsTab } from './flightPlanner/CommsMidsCmdsTabs';
 import {
   AutoSaveStatus,
@@ -90,6 +90,7 @@ import {
   getStationsListFromConfig,
   hasCmdsSupport,
   hasMidsSupport,
+  isAh64Airframe,
   isDtcCompatibleAirframe,
   isF14Airframe,
   isF16Airframe,
@@ -323,6 +324,7 @@ export const FlightPlannerDrawer: React.FC<FlightPlannerDrawerProps> = ({
   const isF16 = isF16Airframe(activePlan, selectedAirframe);
   const isF14 = isF14Airframe(activePlan, selectedAirframe);
   const isJf17 = isJf17Airframe(activePlan, selectedAirframe);
+  const isAh64 = isAh64Airframe(activePlan, selectedAirframe);
   const hasMids = hasMidsSupport(activePlan, selectedAirframe);
   const hasCmds = hasCmdsSupport(activePlan, selectedAirframe) && !isJf17;
   const isDtcCompat = isDtcCompatibleAirframe(activePlan, selectedAirframe);
@@ -402,8 +404,9 @@ export const FlightPlannerDrawer: React.FC<FlightPlannerDrawerProps> = ({
       setActiveTab('summary');
     }
     if (activeTab === 'jf17airspace' && !isJf17) setActiveTab('summary');
+    if (['ah64lines', 'ah64weapons', 'ah64ase', 'ah64systems'].includes(activeTab) && !isAh64) setActiveTab('summary');
     if (activeTab === 'cmds' && !hasCmds) setActiveTab('summary');
-  }, [activePlan?.id, activePlan?.airframe_id, hasStationLoadout, hasMids, isF18, isF16, isF14, isJf17, hasCmds, activeTab]);
+  }, [activePlan?.id, activePlan?.airframe_id, hasStationLoadout, hasMids, isF18, isF16, isF14, isJf17, isAh64, hasCmds, activeTab]);
 
   // Close export menu on outside click
   useEffect(() => {
@@ -437,7 +440,7 @@ export const FlightPlannerDrawer: React.FC<FlightPlannerDrawerProps> = ({
       window.clearTimeout(t);
       window.removeEventListener('resize', checkTabScroll);
     };
-  }, [isOpen, activePlan?.id, isF18, isF16, isF14, isJf17, hasMids, hasCmds, hasStationLoadout, activeTab, checkTabScroll]);
+  }, [isOpen, activePlan?.id, isF18, isF16, isF14, isJf17, isAh64, hasMids, hasCmds, hasStationLoadout, activeTab, checkTabScroll]);
 
   const scrollTabs = (dir: -1 | 1) => {
     if (!tabScrollRef.current) return;
@@ -548,6 +551,7 @@ export const FlightPlannerDrawer: React.FC<FlightPlannerDrawerProps> = ({
         f14_plot_lines_settings: plan.f14_plot_lines_settings || null,
         jf17_airspace: plan.jf17_airspace_settings || null,
         jf17_airspace_settings: plan.jf17_airspace_settings || null,
+        ...(plan.ah64_settings ? { ah64_settings: plan.ah64_settings } : {}),
         remarks: plan.remarks || null,
         description: plan.description || null,
         color: plan.color || '#3b82f6',
@@ -773,6 +777,7 @@ export const FlightPlannerDrawer: React.FC<FlightPlannerDrawerProps> = ({
       is_f14: newAf?.is_f14,
       is_f14_bu: newAf?.is_f14_bu,
       is_jf17: newAf?.is_jf17,
+      is_ah64: getAirframeKey(newAf) === 'AH_64D',
       has_cmds: newAf?.has_cmds,
       has_mids: newAf?.has_mids,
     }));
@@ -803,6 +808,7 @@ export const FlightPlannerDrawer: React.FC<FlightPlannerDrawerProps> = ({
       is_f14: af?.is_f14,
       is_f14_bu: af?.is_f14_bu,
       is_jf17: af?.is_jf17,
+      is_ah64: getAirframeKey(af) === 'AH_64D',
       has_cmds: af?.has_cmds,
       has_mids: af?.has_mids,
     }));
@@ -1005,10 +1011,10 @@ export const FlightPlannerDrawer: React.FC<FlightPlannerDrawerProps> = ({
           activePlan.identifier || activePlan.id,
           authToken || undefined
         );
-        const jsonContent =
-          res.success && res.rawText
-            ? res.rawText
-            : JSON.stringify(buildDtcJsonPayload(activePlan), null, 2);
+        if (!res.success || !res.rawText) {
+          throw new Error(res.error || 'Failed to download the DTC from the portal.');
+        }
+        const jsonContent = res.rawText;
         const fileName = `${(activePlan.callsign || activePlan.identifier || 'flight_plan').replace(/[^a-zA-Z0-9_-]/g, '_')}.dtc`;
         try {
           const installedPath = await installDtcCartridgeDirect(
@@ -1888,6 +1894,78 @@ export const FlightPlannerDrawer: React.FC<FlightPlannerDrawerProps> = ({
                   </button>
                 )}
 
+                {isAh64 && (
+                  <button
+                    type="button"
+                    onClick={() => setActiveTab('ah64lines')}
+                    className={`px-2.5 py-1.5 text-xs font-semibold rounded-t-md transition-all flex items-center gap-1.5 shrink-0 cursor-pointer ${
+                      activeTab === 'ah64lines'
+                        ? 'bg-stone-800 text-lime-400 border-t-2 border-lime-400 shadow-inner'
+                        : 'text-stone-400 hover:text-stone-200 hover:bg-stone-800/40'
+                    }`}
+                  >
+                    <Polygon className="size-3.5 text-lime-400" weight="duotone" />
+                    <span>LINES &amp; AREAS</span>
+                    <span className="text-[11px] px-1 py-0.2 rounded bg-lime-500/20 text-lime-300">
+                      DTC
+                    </span>
+                  </button>
+                )}
+
+                {isAh64 && (
+                  <button
+                    type="button"
+                    onClick={() => setActiveTab('ah64weapons')}
+                    className={`px-2.5 py-1.5 text-xs font-semibold rounded-t-md transition-all flex items-center gap-1.5 shrink-0 cursor-pointer ${
+                      activeTab === 'ah64weapons'
+                        ? 'bg-stone-800 text-lime-400 border-t-2 border-lime-400 shadow-inner'
+                        : 'text-stone-400 hover:text-stone-200 hover:bg-stone-800/40'
+                    }`}
+                  >
+                    <Crosshair className="size-3.5 text-lime-400" weight="duotone" />
+                    <span>WEAPONS</span>
+                    <span className="text-[11px] px-1 py-0.2 rounded bg-lime-500/20 text-lime-300">
+                      DTC
+                    </span>
+                  </button>
+                )}
+
+                {isAh64 && (
+                  <button
+                    type="button"
+                    onClick={() => setActiveTab('ah64ase')}
+                    className={`px-2.5 py-1.5 text-xs font-semibold rounded-t-md transition-all flex items-center gap-1.5 shrink-0 cursor-pointer ${
+                      activeTab === 'ah64ase'
+                        ? 'bg-stone-800 text-lime-400 border-t-2 border-lime-400 shadow-inner'
+                        : 'text-stone-400 hover:text-stone-200 hover:bg-stone-800/40'
+                    }`}
+                  >
+                    <ShieldCheck className="size-3.5 text-lime-400" weight="duotone" />
+                    <span>ASE</span>
+                    <span className="text-[11px] px-1 py-0.2 rounded bg-lime-500/20 text-lime-300">
+                      DTC
+                    </span>
+                  </button>
+                )}
+
+                {isAh64 && (
+                  <button
+                    type="button"
+                    onClick={() => setActiveTab('ah64systems')}
+                    className={`px-2.5 py-1.5 text-xs font-semibold rounded-t-md transition-all flex items-center gap-1.5 shrink-0 cursor-pointer ${
+                      activeTab === 'ah64systems'
+                        ? 'bg-stone-800 text-lime-400 border-t-2 border-lime-400 shadow-inner'
+                        : 'text-stone-400 hover:text-stone-200 hover:bg-stone-800/40'
+                    }`}
+                  >
+                    <Broadcast className="size-3.5 text-lime-400" weight="duotone" />
+                    <span>SYSTEMS</span>
+                    <span className="text-[11px] px-1 py-0.2 rounded bg-lime-500/20 text-lime-300">
+                      DTC
+                    </span>
+                  </button>
+                )}
+
                 {hasCmds && (
                   <button
                     type="button"
@@ -2114,6 +2192,31 @@ export const FlightPlannerDrawer: React.FC<FlightPlannerDrawerProps> = ({
                   onExportJf17Lua={() => void handleExport('jf17_airspace')}
                   onNotify={onNotify}
                 />
+              )}
+
+              {activeTab === 'ah64lines' && isAh64 && (
+                <Ah64LinesTab
+                  plan={activePlan}
+                  mapData={mapData}
+                  canEdit={canEdit}
+                  activeDrawTarget={avionicsDrawTarget}
+                  onSetDrawTarget={onSetAvionicsDrawTarget}
+                  onMutatePlan={onMutatePlan}
+                  onCenterMap={onCenterMap}
+                  onNotify={onNotify}
+                />
+              )}
+
+              {activeTab === 'ah64weapons' && isAh64 && (
+                <Ah64WeaponsTab plan={activePlan} canEdit={canEdit} onMutatePlan={onMutatePlan} />
+              )}
+
+              {activeTab === 'ah64ase' && isAh64 && (
+                <Ah64AseTab plan={activePlan} canEdit={canEdit} onMutatePlan={onMutatePlan} />
+              )}
+
+              {activeTab === 'ah64systems' && isAh64 && (
+                <Ah64SystemsTab plan={activePlan} canEdit={canEdit} onMutatePlan={onMutatePlan} />
               )}
 
               {activeTab === 'cmds' && hasCmds && (

@@ -786,6 +786,9 @@ export interface FlightPlanRoutePoint {
   station?: string | null;
   activity?: string | null;
   color?: string | null;
+  /** AH-64D DTC point type id and three-character ident. */
+  ah64_type?: number | null;
+  ah64_ident?: string | null;
   transitSpeed?: number | null;
   R1?: boolean;
   R2?: boolean;
@@ -936,6 +939,7 @@ export interface FlightPlanDetail extends FlightPlanSummary {
   dest_points_settings?: Array<Record<string, any>> | Record<string, any> | null;
   f14_plot_lines_settings?: Record<string, any> | null;
   jf17_airspace_settings?: Record<string, any> | null;
+  ah64_settings?: Record<string, any> | null;
   overhead_pattern?: Record<string, any> | null;
   sequence_colors?: Record<number, string> | null;
   comm1?: FlightPlanCommsEntry[];
@@ -952,6 +956,7 @@ export interface FlightPlanDetail extends FlightPlanSummary {
   is_f14?: boolean;
   is_f14_bu?: boolean;
   is_jf17?: boolean;
+  is_ah64?: boolean;
   has_cmds?: boolean;
   has_mids?: boolean;
   metadata?: Record<string, unknown> | null;

@@ -18,6 +18,14 @@ import {
   tasToCas,
   toMgrs,
 } from '../geodesy';
+import {
+  AH64_AREA_GROUPS,
+  AH64_MAX_ROUTES,
+  AH64_MAX_SHAPE_POINTS,
+  Ah64AreaGroup,
+  getAh64Settings,
+  updateAh64ShapePoints,
+} from './ah64';
 
 export type AvionicsDrawTarget =
   | { kind: 'f18_flot'; lineIdx: number }
@@ -27,7 +35,8 @@ export type AvionicsDrawTarget =
   | { kind: 'f16_geo'; lineNum: 1 | 2 | 3 | 4 }
   | { kind: 'f16_dest' }
   | { kind: 'f14_plot'; lineNum: 1 | 2 | 3 | 4 }
-  | { kind: 'jf17_airspace'; key: 'BKYA' | 'BKYB' | 'BKYC' | 'BKYD' };
+  | { kind: 'jf17_airspace'; key: 'BKYA' | 'BKYB' | 'BKYC' | 'BKYD' }
+  | { kind: 'ah64_shape'; group: 'lines' | Ah64AreaGroup; index: number };
 
 export type PlannerTabId =
   | 'summary'
@@ -42,6 +51,10 @@ export type PlannerTabId =
   | 'plotlines'
   | 'additionalpts'
   | 'jf17airspace'
+  | 'ah64lines'
+  | 'ah64weapons'
+  | 'ah64ase'
+  | 'ah64systems'
   | 'cmds'
   | 'notes';
 
@@ -109,6 +122,8 @@ export function avionicsDrawTargetsEqual(
       return a.lineNum === (b as typeof a).lineNum;
     case 'jf17_airspace':
       return a.key === (b as typeof a).key;
+    case 'ah64_shape':
+      return a.group === (b as typeof a).group && a.index === (b as typeof a).index;
     case 'f16_dest':
       return true;
   }
@@ -132,6 +147,10 @@ export function describeAvionicsDrawTarget(target: AvionicsDrawTarget): string {
       return `Drawing F-14 Plot Line ${target.lineNum} (Limit 9 pts)`;
     case 'jf17_airspace':
       return `Drawing JF-17 Airspace ${target.key}`;
+    case 'ah64_shape':
+      return target.group === 'lines'
+        ? `Drawing Apache Line ${target.index + 1} (2 to 4 pts)`
+        : `Drawing ${AH64_AREA_GROUPS[target.group].item} ${target.index + 1} (4 corners)`;
   }
 }
 
@@ -226,6 +245,12 @@ export function isJf17Airframe(plan: FlightPlanDetail | null, airframe?: Campaig
   const key = getAirframeKey(airframe || plan?.airframe);
   if (key) return key === 'JF_17';
   return Boolean(plan?.is_jf17 || airframe?.is_jf17);
+}
+
+export function isAh64Airframe(plan: FlightPlanDetail | null, airframe?: CampaignMapAirframeCatalogItem | null): boolean {
+  const key = getAirframeKey(airframe || plan?.airframe);
+  if (key) return key === 'AH_64D';
+  return Boolean(plan?.is_ah64);
 }
 
 export function hasMidsSupport(plan: FlightPlanDetail | null, airframe?: CampaignMapAirframeCatalogItem | null): boolean {
@@ -372,7 +397,8 @@ export function isSequenceTrackPoint(
   return ptSeq === seq;
 }
 
-export function getMaxSequences(isF14: boolean): number {
+export function getMaxSequences(isF14: boolean, isAh64 = false): number {
+  if (isAh64) return AH64_MAX_ROUTES;
   return isF14 ? 11 : 3;
 }
 
@@ -1217,6 +1243,13 @@ export function validateRadioFrequency(
     const max = parseFloat(b.max_mhz);
     const bMod = String(b.modulation || '').toUpperCase();
     if (mhz >= min - 0.0001 && mhz <= max + 0.0001) {
+      const step = parseFloat(b.step_mhz);
+      if (step > 0) {
+        const steps = (mhz - min) / step;
+        if (Math.abs(steps - Math.round(steps)) >= 0.01) {
+          return { valid: false, error: `${radioDef.name} tunes in ${step} MHz steps` };
+        }
+      }
       if (bMod === 'AM_FM' || bMod === mod) {
         matchedBand = true;
         break;
@@ -1496,6 +1529,21 @@ export function appendPointToAvionicsDrawTarget(
         },
       },
       stopDraw: pts.length >= 9,
+    };
+  }
+
+  if (target.kind === 'ah64_shape') {
+    const shape = getAh64Settings(plan)[target.group][target.index];
+    if (!shape || shape.points.length >= AH64_MAX_SHAPE_POINTS) {
+      if (shape) onNotify?.('warning', `This shape already has ${AH64_MAX_SHAPE_POINTS} points`);
+      return { plan, stopDraw: true };
+    }
+    return {
+      plan: updateAh64ShapePoints(plan, target.group, target.index, (points) => [
+        ...points,
+        { lat: cleanLat, lng: cleanLng },
+      ]),
+      stopDraw: shape.points.length + 1 >= AH64_MAX_SHAPE_POINTS,
     };
   }
 
