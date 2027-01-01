@@ -364,7 +364,7 @@ export function formatWeaponName(rawWeapon?: string | null): string {
 export function formatLoadoutSummary(rawSummary?: string | null): string {
   if (!rawSummary) return '';
   return rawSummary
-    .split(',')
+    .split(/,(?!\d{3}\b)/) // keep thousands separators such as "2,000 lb" intact
     .map((part) => {
       const segment = part.trim();
       if (!segment) return '';

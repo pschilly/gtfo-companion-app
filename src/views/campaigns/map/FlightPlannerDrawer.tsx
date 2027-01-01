@@ -97,6 +97,7 @@ import {
   isJf17Airframe,
   isTargetPoint,
   normalizePlanForEditor,
+  resolveGunAndCountermeasures,
   sanitizeF16Stations,
 } from './flightPlanner/helpers';
 import { LoadoutTab } from './flightPlanner/LoadoutTab';
@@ -493,12 +494,16 @@ export const FlightPlannerDrawer: React.FC<FlightPlannerDrawerProps> = ({
         : Array.isArray((ladder as any).comm2)
           ? (ladder as any).comm2
           : [];
+      const catalogAirframe = mapData.airframesCatalog.find(
+        (a) => Number(a.id) === Number(plan.airframe_id)
+      );
       const stations = sanitizeF16Stations(
-        getAirframeKey(
-          mapData.airframesCatalog.find((a) => Number(a.id) === Number(plan.airframe_id)) ||
-            plan.airframe
-        ),
+        getAirframeKey(catalogAirframe || plan.airframe),
         plan.station_loadout || (plan.metadata?.stations as Record<string, string>) || {}
+      );
+      const { gun, countermeasures } = resolveGunAndCountermeasures(
+        plan,
+        catalogAirframe?.loadout_config
       );
 
       return {
@@ -516,10 +521,10 @@ export const FlightPlannerDrawer: React.FC<FlightPlannerDrawerProps> = ({
         loadout: plan.loadout || null,
         stations,
         station_loadout: stations,
-        gun: plan.gun_loadout || null,
-        gun_loadout: plan.gun_loadout || null,
-        countermeasures: plan.countermeasures_loadout || null,
-        countermeasures_loadout: plan.countermeasures_loadout || null,
+        gun,
+        gun_loadout: gun,
+        countermeasures,
+        countermeasures_loadout: countermeasures,
         departure_airfield: plan.departure_airfield || null,
         destination_airfield: plan.destination_airfield || null,
         overhead_pattern: plan.overhead_pattern || null,

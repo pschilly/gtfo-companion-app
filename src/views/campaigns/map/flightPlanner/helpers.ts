@@ -154,6 +154,9 @@ export type AirframeKey =
   | 'JF_17'
   | 'F_4E'
   | 'F_100D'
+  | 'F_104G'
+  | 'KA_50_3'
+  | 'MI_24P'
   | null;
 
 export function getAirframeKey(airframe?: CampaignMapAirframeCatalogItem | FlightPlanDetail['airframe'] | null): AirframeKey {
@@ -170,6 +173,9 @@ export function getAirframeKey(airframe?: CampaignMapAirframeCatalogItem | Fligh
   if (entity.includes('ch-47') || abbr.includes('ch47') || name.includes('ch-47') || name.includes('chinook')) return 'CH_47F';
   if (entity.includes('a-10') || abbr.includes('a10') || name.includes('a-10') || name.includes('thunderbolt') || name.includes('warthog')) return 'A_10C_II';
   if (entity.includes('jf-17') || abbr.includes('jf17') || name.includes('jf-17') || (name.includes('thunder') && !name.includes('thunderbolt'))) return 'JF_17';
+  if (entity.includes('f-104') || entity.includes('f104') || abbr.includes('f104') || abbr.includes('f-104') || name.includes('f-104') || name.includes('starfighter')) return 'F_104G';
+  if (entity.includes('ka-50') || abbr.includes('ka50') || abbr.includes('ka-50') || name.includes('ka-50') || name.includes('black shark')) return 'KA_50_3';
+  if (entity.includes('mi-24') || abbr.includes('mi24') || abbr.includes('mi-24') || name.includes('mi-24') || /\bhind\b/.test(name)) return 'MI_24P';
   if (entity.includes('f-4') || abbr.includes('f4') || name.includes('f-4') || name.includes('phantom')) return 'F_4E';
   if (entity.includes('f-100') || abbr.includes('f100') || name.includes('f-100') || name.includes('super sabre')) return 'F_100D';
   return null;
@@ -765,6 +771,12 @@ export function getAirframeLoadoutImageUrl(
   if (airframeKey === 'JF_17') return `${origin}/storage/flight-planner-images/jf17-loadout.png`;
   if (airframeKey === 'A_10C_II') return `${origin}/storage/flight-planner-images/a10-loadout.png`;
   if (airframeKey === 'F_14_AB') return `${origin}/storage/flight-planner-images/f14-loadout.png`;
+  if (airframeKey === 'F_104G') return `${origin}/storage/flight-planner-images/f104g-loadout.png`;
+  if (airframeKey === 'F_100D') return `${origin}/storage/flight-planner-images/f100d-loadout.png`;
+  if (airframeKey === 'F_4E') return `${origin}/storage/flight-planner-images/f4e-loadout.png`;
+  if (airframeKey === 'AH_64D') return `${origin}/storage/flight-planner-images/ah64-loadout.png`;
+  if (airframeKey === 'KA_50_3') return `${origin}/storage/flight-planner-images/ka50-loadout.png`;
+  if (airframeKey === 'MI_24P') return `${origin}/storage/flight-planner-images/mi24-loadout.png`;
   return `${origin}/storage/flight-planner-images/f18-loadout.png`;
 }
 
@@ -785,12 +797,85 @@ export function sanitizeF16Stations(
   return copy;
 }
 
+/**
+ * Resolves the gun or countermeasures selection shown in the planner. A missing value, or one the
+ * current airframe does not offer (e.g. after an airframe change), falls back to the config default.
+ */
+export function resolveLoadoutSelection(
+  saved: string | null | undefined,
+  def: Record<string, any> | null | undefined,
+  options: string[]
+): string {
+  if (saved && (options.length === 0 || options.includes(saved))) return saved;
+  if (def?.default && (options.length === 0 || options.includes(def.default))) return def.default;
+  return options[0] || '';
+}
+
+export function getGunOptions(cfg: Record<string, any> | null | undefined): string[] {
+  return cfg?.gun?.options || cfg?.gun?.ammo_types || [];
+}
+
+export function getCountermeasureOptions(cfg: Record<string, any> | null | undefined): string[] {
+  if (!cfg?.countermeasures) return [];
+  return (
+    cfg.countermeasures.options || [
+      '60 Chaff / 30 Flare (Standard 2:1 Mix)',
+      '90 Chaff / 0 Flare',
+      '0 Chaff / 90 Flare',
+    ]
+  );
+}
+
+/** Returns the gun/countermeasures values to save, matching what the loadout tab displays. */
+export function resolveGunAndCountermeasures(
+  plan: Pick<FlightPlanDetail, 'gun_loadout' | 'countermeasures_loadout'>,
+  cfg: Record<string, any> | null | undefined
+): { gun: string | null; countermeasures: string | null } {
+  return {
+    gun:
+      (cfg?.gun
+        ? resolveLoadoutSelection(plan.gun_loadout, cfg.gun, getGunOptions(cfg))
+        : plan.gun_loadout) || null,
+    countermeasures:
+      (cfg?.countermeasures
+        ? resolveLoadoutSelection(
+            plan.countermeasures_loadout,
+            cfg.countermeasures,
+            getCountermeasureOptions(cfg)
+          )
+        : plan.countermeasures_loadout) || null,
+  };
+}
+
 export function mirrorWingStations(
   airframeKey: AirframeKey,
   stationsList: any[],
-  currentStations: Record<string, string>
+  currentStations: Record<string, string>,
+  cfg?: Record<string, any> | null
 ): { stations: Record<string, string>; message: string; ok: boolean } {
   const next: Record<string, string> = { ...currentStations };
+
+  // Airframes that define their own left -> right station pairs
+  if (cfg?.mirror?.pairs) {
+    const clsidMap: Record<string, string> = cfg.mirror.clsid_map || {};
+    const skipped: string[] = [];
+    for (const [left, right] of Object.entries(cfg.mirror.pairs as Record<string, string>)) {
+      const val = currentStations[left] || '<CLEAN>';
+      const mirrored = clsidMap[val] || val;
+      if (mirrored === '<CLEAN>' || getStationOptions(cfg, right).some((o) => o.clsid === mirrored)) {
+        next[right] = mirrored;
+      } else {
+        skipped.push(right);
+      }
+    }
+    return {
+      stations: next,
+      ok: true,
+      message: skipped.length
+        ? `Mirrored Left Wing stores to Right Wing. STA ${skipped.join(', ')} cannot carry the matching store and was left unchanged.`
+        : 'Mirrored Left Wing stores to Right Wing',
+    };
+  }
 
   if (airframeKey === 'F_16C' || stationsList.some((s) => String(s.number) === '5R' || String(s.number) === '5L')) {
     next['9'] = next['1'] || '<CLEAN>';
@@ -919,12 +1004,17 @@ export function compileLoadoutSummary(
     if (!val || val === '<CLEAN>' || val === 'CLEAN') continue;
     const options = getStationOptions(cfg, staNum);
     const found = options.find((o) => o.clsid === val || o.id === val || String(o.id) === String(val));
+    if (found?.qty === 0) continue; // Empty racks and launchers
     let label = found ? String(found.name) : String(val);
     label = label
       .replace(/^[0-9]+x\s+/, '')
       .replace(/\s+\(BRU-[^)]+\)/, '')
       .replace(/\s+\(LAU-[^)]+\)/, '')
-      .replace(/\s+\(Fuselage[^)]+\)/, '');
+      .replace(/\s+\(Fuselage[^)]+\)/, '')
+      .replace(
+        /\s+\((TER|MER|SWA|M261|M299|B-8V20|B-13L|UB-32|APU-|9S846|SUU-25|Well Adapter)[^)]*\)/g,
+        ''
+      );
     const qty = Number(found?.qty) || 1;
     counts[label] = (counts[label] || 0) + qty;
   }

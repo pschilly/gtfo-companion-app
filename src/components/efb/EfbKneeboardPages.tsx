@@ -43,6 +43,7 @@ import {
   SearchableTableView,
 } from '../blok/SearchableTableBlock';
 import { MarkdownViewer } from '../MarkdownViewer';
+import { RIBBON_RACK_FELT_STYLE } from '../RibbonRack';
 import {
   getAirframeKey,
   getAirframeLoadoutImageUrl,
@@ -1214,15 +1215,18 @@ export const EfbLoadoutPage: React.FC<{
 
       {/* Interactive Aircraft Silhouette Schematic, Connector Lines & Station Boxes */}
       {normalizedStations.length > 0 ? (
-        <section className="rounded-2xl border border-stone-800 bg-stone-950 p-4 sm:p-5 shadow-lg overflow-x-auto">
+        <section
+          className="rounded-2xl border border-stone-800 p-4 sm:p-5 shadow-[inset_0_2px_16px_rgba(0,0,0,0.65)] overflow-x-auto"
+          style={RIBBON_RACK_FELT_STYLE}
+        >
           <div className="min-w-[640px] w-full space-y-2.5">
             <div className="relative w-full aspect-[4/1] flex items-center justify-center">
               {schematicImageSrc ? (
                 <img
                   src={schematicImageSrc}
                   alt="Aircraft Loadout"
-                  className="w-full h-full object-contain select-none pointer-events-none opacity-85"
-                  style={{ filter: 'drop-shadow(0 0 8px rgba(245, 158, 11, 0.15))' }}
+                  className="w-full h-full object-contain select-none pointer-events-none"
+                  style={{ filter: 'brightness(1.35) drop-shadow(0 0 10px rgba(253, 230, 190, 0.35))' }}
                   draggable={false}
                 />
               ) : null}
@@ -1234,7 +1238,7 @@ export const EfbLoadoutPage: React.FC<{
                 <path
                   d={pylonNormal.lines}
                   fill="none"
-                  stroke="rgba(245, 158, 11, 0.35)"
+                  stroke="rgba(245, 158, 11, 0.7)"
                   strokeWidth="1.2"
                   strokeDasharray="3 3"
                 />
@@ -1276,7 +1280,7 @@ export const EfbLoadoutPage: React.FC<{
                           ? 'bg-amber-950/20 border-amber-600/70 hover:border-amber-400'
                           : !isClean
                             ? 'bg-stone-900 border-stone-700 hover:border-stone-500'
-                            : 'bg-stone-900/50 border-stone-800 hover:border-stone-700'
+                            : 'bg-stone-900/80 border-stone-700/70 hover:border-stone-600'
                     }`}
                   >
                     <span
@@ -1291,7 +1295,7 @@ export const EfbLoadoutPage: React.FC<{
 
                     <div className="py-0.5 w-full truncate">
                       {isClean ? (
-                        <span className="text-xs text-stone-600 italic">Empty</span>
+                        <span className="text-xs text-stone-400 italic">Empty</span>
                       ) : (
                         <span
                           className={`text-xs font-bold truncate block ${

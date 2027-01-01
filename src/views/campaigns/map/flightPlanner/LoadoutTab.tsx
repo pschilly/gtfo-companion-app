@@ -26,15 +26,19 @@ import {
   CampaignMapWarehouseInventory,
   FlightPlanDetail,
 } from '../../../../types';
+import { RIBBON_RACK_FELT_STYLE } from '../../../../components/RibbonRack';
 import {
   compileLoadoutSummary,
   getAirframeKey,
   getAirframeLoadoutImageUrl,
+  getCountermeasureOptions,
+  getGunOptions,
   getOutOfStockWarnings,
   getPylonSvgPaths,
   getStationOptions,
   getStationsListFromConfig,
   mirrorWingStations,
+  resolveGunAndCountermeasures,
   resolveStoreStock,
   sanitizeF16Stations,
 } from './helpers';
@@ -178,21 +182,12 @@ export const LoadoutTab: React.FC<LoadoutTabProps> = ({
       });
   }, [mapData.loadoutPresets, afKey, plan.airframe_id]);
 
-  const gunOptions: string[] = useMemo(() => {
-    if (!loadoutCfg?.gun) return [];
-    return loadoutCfg.gun.options || loadoutCfg.gun.ammo_types || [];
-  }, [loadoutCfg]);
-
-  const cmOptions: string[] = useMemo(() => {
-    if (!loadoutCfg?.countermeasures) return [];
-    return (
-      loadoutCfg.countermeasures.options || [
-        '60 Chaff / 30 Flare (Standard 2:1 Mix)',
-        '90 Chaff / 0 Flare',
-        '0 Chaff / 90 Flare',
-      ]
-    );
-  }, [loadoutCfg]);
+  const gunOptions = useMemo(() => getGunOptions(loadoutCfg), [loadoutCfg]);
+  const cmOptions = useMemo(() => getCountermeasureOptions(loadoutCfg), [loadoutCfg]);
+  const selectedGunCm = useMemo(
+    () => resolveGunAndCountermeasures(plan, loadoutCfg),
+    [plan, loadoutCfg]
+  );
 
   const getSelectedOptionName = (staNum: string | number): string => {
     const val = stationsMap[String(staNum)];
@@ -214,12 +209,13 @@ export const LoadoutTab: React.FC<LoadoutTabProps> = ({
   };
 
   const handleMirrorWings = () => {
-    const res = mirrorWingStations(afKey, stationsList, stationsMap);
+    const res = mirrorWingStations(afKey, stationsList, stationsMap, loadoutCfg);
     if (!res.ok) {
       onNotify('warning', res.message);
       return;
     }
     applyStationsAndCompile(res.stations);
+    if (loadoutCfg?.mirror) onNotify('info', res.message);
   };
 
   const handleClearAll = () => {
@@ -245,8 +241,8 @@ export const LoadoutTab: React.FC<LoadoutTabProps> = ({
           name: newPresetName.trim(),
           description: newPresetDesc.trim() || undefined,
           stations: stationsMap,
-          gun: plan.gun_loadout,
-          countermeasures: plan.countermeasures_loadout,
+          gun: selectedGunCm.gun,
+          countermeasures: selectedGunCm.countermeasures,
         },
         { discordId, token }
       );
@@ -298,7 +294,7 @@ export const LoadoutTab: React.FC<LoadoutTabProps> = ({
 
           {canEdit && (
             <div className="flex items-center gap-1.5 shrink-0">
-              {stationsList.length >= 7 && (
+              {(stationsList.length >= 7 || loadoutCfg?.mirror) && (
                 <button
                   type="button"
                   onClick={handleMirrorWings}
@@ -357,119 +353,125 @@ export const LoadoutTab: React.FC<LoadoutTabProps> = ({
       </div>
 
       {/* Aircraft Visual Silhouette Schematic & Pylon Strip */}
-      <div className="p-2.5 rounded-lg bg-stone-950 border border-stone-800 space-y-2 overflow-hidden">
-        <div className="relative w-full max-w-[580px] mx-auto aspect-[4/1] flex items-center justify-center">
-          <img
-            src={loadoutImageUrl}
-            alt="Aircraft Loadout"
-            className="w-full h-full object-contain select-none pointer-events-none opacity-85"
-            style={{ filter: 'drop-shadow(0 0 8px rgba(245, 158, 11, 0.15))' }}
-            draggable={false}
-          />
-          <svg
-            viewBox="0 0 1000 250"
-            className="absolute inset-0 w-full h-full pointer-events-none select-none"
-            preserveAspectRatio="none"
-          >
-            <path
-              d={pylonNormal.lines}
-              fill="none"
-              stroke="rgba(245, 158, 11, 0.35)"
-              strokeWidth="1.2"
-              strokeDasharray="3 3"
+      <div
+        className="p-2.5 rounded-lg border border-stone-800 shadow-[inset_0_2px_16px_rgba(0,0,0,0.65)] overflow-hidden"
+        style={RIBBON_RACK_FELT_STYLE}
+      >
+        {/* Schematic and station boxes share one width so the pylon lines meet their boxes */}
+        <div className="w-full max-w-5xl mx-auto space-y-2">
+          <div className="relative w-full aspect-[4/1] flex items-center justify-center">
+            <img
+              src={loadoutImageUrl}
+              alt="Aircraft Loadout"
+              className="w-full h-full object-contain select-none pointer-events-none"
+              style={{ filter: 'brightness(1.35) drop-shadow(0 0 10px rgba(253, 230, 190, 0.05))' }}
+              draggable={false}
             />
-            <path d={pylonHighlight.lines} fill="none" stroke="#f59e0b" strokeWidth="2.5" />
-            <path d={pylonNormal.dots} fill="#f59e0b" stroke="#000000" strokeWidth="1" />
-            <path d={pylonHighlight.dots} fill="#fef08a" stroke="#f59e0b" strokeWidth="1.5" />
-          </svg>
-        </div>
+            <svg
+              viewBox="0 0 1000 250"
+              className="absolute inset-0 w-full h-full pointer-events-none select-none"
+              preserveAspectRatio="none"
+            >
+              <path
+                d={pylonNormal.lines}
+                fill="none"
+                stroke="rgba(245, 158, 11, 0.7)"
+                strokeWidth="1.2"
+                strokeDasharray="3 3"
+              />
+              <path d={pylonHighlight.lines} fill="none" stroke="#f59e0b" strokeWidth="2.5" />
+              <path d={pylonNormal.dots} fill="#f59e0b" stroke="#000000" strokeWidth="1" />
+              <path d={pylonHighlight.dots} fill="#fef08a" stroke="#f59e0b" strokeWidth="1.5" />
+            </svg>
+          </div>
 
-        <div
-          className="grid gap-1 select-none"
-          style={{
-            gridTemplateColumns: `repeat(${stationsList.length || 7}, minmax(0, 1fr))`,
-          }}
-        >
-          {stationsList.map((sta) => {
-            const staNum = String(sta.number);
-            const val = stationsMap[staNum];
-            const isClean = !val || val === '<CLEAN>' || val === 'CLEAN';
-            const stock = resolveStoreStock(
-              val,
-              staNum,
-              loadoutCfg,
-              warehouse,
-              loadingWarehouse,
-              plan.departure_airfield
-            );
-            const active =
-              String(focusedStation) === staNum || String(hoveredStation) === staNum;
+          <div
+            className="grid gap-1 select-none"
+            style={{
+              gridTemplateColumns: `repeat(${stationsList.length || 7}, minmax(0, 1fr))`,
+            }}
+          >
+            {stationsList.map((sta) => {
+              const staNum = String(sta.number);
+              const val = stationsMap[staNum];
+              const isClean = !val || val === '<CLEAN>' || val === 'CLEAN';
+              const stock = resolveStoreStock(
+                val,
+                staNum,
+                loadoutCfg,
+                warehouse,
+                loadingWarehouse,
+                plan.departure_airfield
+              );
+              const active =
+                String(focusedStation) === staNum || String(hoveredStation) === staNum;
 
-            return (
-              <button
-                key={`pylon-${staNum}`}
-                type="button"
-                onClick={() => {
-                  setFocusedStation(staNum);
-                  document
-                    .getElementById(`loadout-sta-row-${staNum}`)
-                    ?.scrollIntoView({ behavior: 'smooth', block: 'nearest' });
-                }}
-                onMouseEnter={() => setHoveredStation(staNum)}
-                onMouseLeave={() => setHoveredStation(null)}
-                title={`STA ${staNum} (${sta.short_name || sta.name}): ${val || 'Clean'}`}
-                className={`flex flex-col items-center justify-between p-1 rounded border text-center transition-all cursor-pointer group min-h-[48px] ${
-                  active
-                    ? 'bg-amber-950/40 border-amber-400 ring-1 ring-amber-400 shadow-sm'
-                    : !stock.available && !stock.is_unlimited
-                      ? 'bg-amber-950/20 border-amber-600/70 hover:border-amber-400'
-                      : !isClean
-                        ? 'bg-stone-900 border-stone-700 hover:border-stone-500'
-                        : 'bg-stone-900/50 border-stone-800 hover:border-stone-700'
-                }`}
-              >
-                <span
-                  className={`text-[11px] font-mono font-bold px-1 rounded ${
+              return (
+                <button
+                  key={`pylon-${staNum}`}
+                  type="button"
+                  onClick={() => {
+                    setFocusedStation(staNum);
+                    document
+                      .getElementById(`loadout-sta-row-${staNum}`)
+                      ?.scrollIntoView({ behavior: 'smooth', block: 'nearest' });
+                  }}
+                  onMouseEnter={() => setHoveredStation(staNum)}
+                  onMouseLeave={() => setHoveredStation(null)}
+                  title={`STA ${staNum} (${sta.short_name || sta.name}): ${val || 'Clean'}`}
+                  className={`flex flex-col items-center justify-between p-1 rounded border text-center transition-all cursor-pointer group min-h-[48px] ${
                     active
-                      ? 'bg-amber-400 text-stone-950'
-                      : 'bg-stone-950 text-stone-400 group-hover:text-stone-200'
+                      ? 'bg-amber-950/40 border-amber-400 ring-1 ring-amber-400 shadow-sm'
+                      : !stock.available && !stock.is_unlimited
+                        ? 'bg-amber-950/20 border-amber-600/70 hover:border-amber-400'
+                        : !isClean
+                          ? 'bg-stone-900 border-stone-700 hover:border-stone-500'
+                          : 'bg-stone-900/80 border-stone-700/70 hover:border-stone-600'
                   }`}
                 >
-                  {staNum}
-                </span>
+                  <span
+                    className={`text-[11px] font-mono font-bold px-1 rounded ${
+                      active
+                        ? 'bg-amber-400 text-stone-950'
+                        : 'bg-stone-950 text-stone-400 group-hover:text-stone-200'
+                    }`}
+                  >
+                    {staNum}
+                  </span>
 
-                <div className="py-0.5 w-full truncate">
-                  {isClean ? (
-                    <span className="text-[11px] text-stone-600 italic">Empty</span>
-                  ) : (
-                    <span
-                      className={`text-[11px] font-bold truncate block ${
-                        !stock.available && !stock.is_unlimited
-                          ? 'text-amber-400'
-                          : 'text-stone-200'
-                      }`}
-                    >
-                      {getSelectedOptionName(staNum) || val}
-                    </span>
-                  )}
-                </div>
+                  <div className="py-0.5 w-full truncate">
+                    {isClean ? (
+                      <span className="text-[11px] text-stone-400 italic">Empty</span>
+                    ) : (
+                      <span
+                        className={`text-[11px] font-bold truncate block ${
+                          !stock.available && !stock.is_unlimited
+                            ? 'text-amber-400'
+                            : 'text-stone-200'
+                        }`}
+                      >
+                        {getSelectedOptionName(staNum) || val}
+                      </span>
+                    )}
+                  </div>
 
-                <div className="flex items-center justify-center">
-                  {!isClean ? (
-                    <span
-                      className={`size-1.5 rounded-full ${
-                        !stock.available && !stock.is_unlimited
-                          ? 'bg-amber-400 animate-pulse'
-                          : 'bg-emerald-400'
-                      }`}
-                    />
-                  ) : (
-                    <span className="size-1.5 rounded-full bg-stone-700" />
-                  )}
-                </div>
-              </button>
-            );
-          })}
+                  <div className="flex items-center justify-center">
+                    {!isClean ? (
+                      <span
+                        className={`size-1.5 rounded-full ${
+                          !stock.available && !stock.is_unlimited
+                            ? 'bg-amber-400 animate-pulse'
+                            : 'bg-emerald-400'
+                        }`}
+                      />
+                    ) : (
+                      <span className="size-1.5 rounded-full bg-stone-700" />
+                    )}
+                  </div>
+                </button>
+              );
+            })}
+          </div>
         </div>
       </div>
 
@@ -742,7 +744,7 @@ export const LoadoutTab: React.FC<LoadoutTabProps> = ({
                 {gunOptions.length > 0 ? (
                   <select
                     disabled={!canEdit}
-                    value={plan.gun_loadout || loadoutCfg.gun.default || gunOptions[0] || ''}
+                    value={selectedGunCm.gun || ''}
                     onChange={(e) =>
                       onMutatePlan((p) => ({ ...p, gun_loadout: e.target.value }))
                     }
@@ -776,12 +778,7 @@ export const LoadoutTab: React.FC<LoadoutTabProps> = ({
                 </label>
                 <select
                   disabled={!canEdit}
-                  value={
-                    plan.countermeasures_loadout ||
-                    loadoutCfg.countermeasures.default ||
-                    cmOptions[0] ||
-                    ''
-                  }
+                  value={selectedGunCm.countermeasures || ''}
                   onChange={(e) =>
                     onMutatePlan((p) => ({ ...p, countermeasures_loadout: e.target.value }))
                   }
