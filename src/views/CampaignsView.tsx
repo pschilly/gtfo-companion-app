@@ -11,12 +11,16 @@ import {
   Crosshair,
   GlobeHemisphereWest,
   MapTrifold,
+  PencilSimple,
+  Plus,
   PushPin,
   PushPinSlash,
   Rows,
   SquaresFour,
 } from '@phosphor-icons/react';
 import { PageBreadcrumbItem, PageHeader } from '../components/PageHeader';
+import { CampaignFormModal } from '../components/CampaignFormModal';
+import { STATIC_CONFIG } from '../config/constants';
 import { useApp } from '../context/AppContext';
 import { ShareLinkButton } from '../components/ShareLinkButton';
 import { openExternalUrl } from '../services/tauriBridge';
@@ -54,7 +58,20 @@ export const CampaignsView: React.FC = () => {
     setMapFocusCoords,
     pendingMapAorDraw,
     setPendingMapAorDraw,
+    settings,
+    userSession,
+    memberProfile,
+    permissions,
+    addNotification,
   } = useApp();
+
+  const canManageCampaigns = Boolean(permissions?.is_super_admin || permissions?.is_council);
+  const apiBaseUrl = settings.memberPortalApiUrl || STATIC_CONFIG.portalBaseUrl;
+  const authToken = userSession?.accessToken;
+  const discordId = userSession?.id || memberProfile?.discordId || null;
+
+  const [campaignModalOpen, setCampaignModalOpen] = useState(false);
+  const [editingCampaignId, setEditingCampaignId] = useState<number | null>(null);
 
   const activeCampaigns = useMemo(
     () => campaignsList.filter((c) => c.isActive),
@@ -475,6 +492,37 @@ export const CampaignsView: React.FC = () => {
                 </div>
               )}
 
+            {canManageCampaigns && (
+              <>
+                {selectedCampaign && activeCampaignSubTab !== 'campaigns_grid' && (
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setEditingCampaignId(selectedCampaign.id);
+                      setCampaignModalOpen(true);
+                    }}
+                    title="Edit Campaign & Map Settings"
+                    className="h-10 px-3 rounded-xl bg-stone-950 hover:bg-stone-800 border border-stone-800 hover:border-amber-500/40 text-stone-200 hover:text-amber-300 text-xs font-semibold flex items-center gap-1.5 transition-all cursor-pointer"
+                  >
+                    <PencilSimple className="w-3.5 h-3.5 text-amber-400" />
+                    <span>Edit Campaign</span>
+                  </button>
+                )}
+                <button
+                  type="button"
+                  onClick={() => {
+                    setEditingCampaignId(null);
+                    setCampaignModalOpen(true);
+                  }}
+                  title="Create a new Campaign"
+                  className="h-10 px-3 rounded-xl bg-amber-500/15 hover:bg-amber-500/25 border border-amber-500/40 text-amber-200 text-xs font-bold flex items-center gap-1.5 transition-all cursor-pointer"
+                >
+                  <Plus className="w-3.5 h-3.5" weight="bold" />
+                  <span>New Campaign</span>
+                </button>
+              </>
+            )}
+
             <ShareLinkButton
               target={
                 activeCampaignSubTab === 'campaigns_grid' || !selectedCampaign
@@ -583,32 +631,47 @@ export const CampaignsView: React.FC = () => {
                       </div>
                     </div>
 
-                    <button
-                      type="button"
-                      onClick={() => handleTogglePin(camp.id)}
-                      title={
-                        isPinned
-                          ? 'Unpin campaign and remove widget from Home dashboard'
-                          : 'Pin this campaign to Home widget'
-                      }
-                      className={`px-2.5 py-1 rounded-xl border text-xs font-medium flex items-center gap-1 transition-colors shrink-0 ${
-                        isPinned
-                          ? 'bg-amber-500/20 hover:bg-red-500/20 border-amber-500/50 hover:border-red-500/50 text-amber-300 hover:text-red-300'
-                          : 'bg-stone-950 border-stone-800 text-stone-400 hover:text-amber-300 hover:border-amber-500/40'
-                      }`}
-                    >
-                      {isPinned ? (
-                        <>
-                          <PushPinSlash className="w-3.5 h-3.5" />
-                          <span>Unpin</span>
-                        </>
-                      ) : (
-                        <>
-                          <PushPin className="w-3.5 h-3.5" />
-                          <span>Pin</span>
-                        </>
+                    <div className="flex items-center gap-1.5 shrink-0">
+                      {canManageCampaigns && (
+                        <button
+                          type="button"
+                          onClick={() => {
+                            setEditingCampaignId(camp.id);
+                            setCampaignModalOpen(true);
+                          }}
+                          title="Edit Campaign & Map Settings"
+                          className="p-1.5 rounded-xl border bg-stone-950 border-stone-800 text-stone-400 hover:text-amber-300 hover:border-amber-500/40 transition-colors cursor-pointer"
+                        >
+                          <PencilSimple className="w-3.5 h-3.5" />
+                        </button>
                       )}
-                    </button>
+                      <button
+                        type="button"
+                        onClick={() => handleTogglePin(camp.id)}
+                        title={
+                          isPinned
+                            ? 'Unpin campaign and remove widget from Home dashboard'
+                            : 'Pin this campaign to Home widget'
+                        }
+                        className={`px-2.5 py-1 rounded-xl border text-xs font-medium flex items-center gap-1 transition-colors shrink-0 ${
+                          isPinned
+                            ? 'bg-amber-500/20 hover:bg-red-500/20 border-amber-500/50 hover:border-red-500/50 text-amber-300 hover:text-red-300'
+                            : 'bg-stone-950 border-stone-800 text-stone-400 hover:text-amber-300 hover:border-amber-500/40'
+                        }`}
+                      >
+                        {isPinned ? (
+                          <>
+                            <PushPinSlash className="w-3.5 h-3.5" />
+                            <span>Unpin</span>
+                          </>
+                        ) : (
+                          <>
+                            <PushPin className="w-3.5 h-3.5" />
+                            <span>Pin</span>
+                          </>
+                        )}
+                      </button>
+                    </div>
                   </div>
 
                   <div className="flex items-center gap-1.5 flex-wrap text-[11px] font-medium">
@@ -760,6 +823,40 @@ export const CampaignsView: React.FC = () => {
             )}
           </>
         )
+      )}
+
+      {canManageCampaigns && (
+        <CampaignFormModal
+          isOpen={campaignModalOpen}
+          onClose={() => setCampaignModalOpen(false)}
+          mode="campaign"
+          campaignId={editingCampaignId}
+          apiBaseUrl={apiBaseUrl}
+          discordId={discordId}
+          token={authToken}
+          onSaved={(saved, isNew) => {
+            void refreshCampaigns();
+            if (saved.id) {
+              setSelectedCampaignId(saved.id);
+            }
+            if (activeCampaignSubTab === 'map') {
+              setMapRefreshSignal((n) => n + 1);
+            }
+            addNotification({
+              title: isNew ? 'Campaign Created' : 'Campaign Updated',
+              message: `${saved.name} saved successfully.`,
+              category: 'app',
+            });
+          }}
+          onDeleted={() => {
+            void refreshCampaigns();
+            addNotification({
+              title: 'Campaign Deleted',
+              message: 'Campaign removed successfully.',
+              category: 'app',
+            });
+          }}
+        />
       )}
     </div>
   );

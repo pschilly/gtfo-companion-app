@@ -2790,6 +2790,7 @@ export interface CampaignMapPermissions {
   canEditMissionAor: boolean;
   canManageProcedures?: boolean;
   canManageMissionDrawings?: boolean;
+  canManageMapSettings?: boolean;
   canManageSharedCmdsPresets: boolean;
   isSuperAdmin: boolean;
   isCouncil: boolean;
@@ -3107,7 +3108,7 @@ export interface CampaignMapPolygonGroup {
   color?: string;
   fill_color?: string;
   fill_opacity?: number;
-  render_as?: 'polygon' | 'line';
+  render_as?: 'polygon' | 'line' | 'text';
   points: Array<{ lat: number; lng: number; mgrs?: string } | [number, number]>;
 }
 
@@ -3115,7 +3116,9 @@ export interface AvailableMissionDrawing {
   key: string;
   name: string;
   layer: string | null;
-  primitiveType: 'polygon' | 'line';
+  primitiveType: 'polygon' | 'line' | 'text';
+  shapeLabel?: string;
+  text?: string | null;
   pointCount: number;
   center: { lat: number; lng: number };
   points: Array<{ lat: number; lng: number; mgrs?: string }>;
@@ -3135,7 +3138,7 @@ export interface ConfiguredMissionDrawingEntry {
   color: string;
   fill_color: string;
   fill_opacity: number;
-  render_as?: 'polygon' | 'line';
+  render_as?: 'polygon' | 'line' | 'text';
 }
 
 export interface MissionDrawingsCatalogResponse {
@@ -3145,6 +3148,66 @@ export interface MissionDrawingsCatalogResponse {
   configuredEntries: ConfiguredMissionDrawingEntry[];
   polygonGroups: CampaignMapPolygonGroup[];
   fetchedAt: string;
+}
+
+export interface CampaignMapSettingsBullseye {
+  name: string;
+  lat: number;
+  lng: number;
+}
+
+export interface CampaignMapSettingsFrontLineGroup {
+  source_type: 'drawing' | 'unit';
+  name: string;
+  type?: string | null;
+  label?: string;
+  line_style: 'solid' | 'dashed' | 'dotted' | 'dashdot';
+  weight: number;
+  color: string;
+}
+
+export interface CampaignMapSettingsSquadronCoalition {
+  squadron_id: number;
+  coalition: number;
+}
+
+export interface CampaignMapSettingsValues {
+  id: number;
+  is_training: boolean;
+  name: string;
+  description: string;
+  status: string;
+  dcs_server: string;
+  theatre_id: number | null;
+  era: string;
+  started_at: string | null;
+  ended_at: string | null;
+  discord_channel_id: string;
+  discord_updates_channel_id: string;
+  discord_tag_id: string;
+  total_missions: number | null;
+  progress_percentage: number | null;
+  flying_coalitions: number[];
+  squadron_coalitions: CampaignMapSettingsSquadronCoalition[];
+  tracked_airframes: string[];
+  custom_airfields: string[];
+  bullseyes: CampaignMapSettingsBullseye[];
+  front_line_groups: CampaignMapSettingsFrontLineGroup[];
+}
+
+export interface CampaignMapSettingsOptions {
+  statuses: Array<{ value: string; label: string }>;
+  dcsServers: string[];
+  theatres: Array<{ id: number; name: string }>;
+  coalitions: Array<{ value: number; label: string }>;
+  squadrons: Array<{ id: number; name: string; abbreviation: string }>;
+  airframes: Array<{ dcs_entity: string; name: string; abbreviation: string }>;
+  discordChannels: Array<{ value: string; label: string; group: string }>;
+}
+
+export interface CampaignMapSettingsResponse {
+  settings: CampaignMapSettingsValues;
+  options: CampaignMapSettingsOptions;
 }
 
 export interface CampaignMapThreat {

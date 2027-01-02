@@ -1,13 +1,18 @@
 import {
   CampaignMapAirbaseWeatherReport,
+  CampaignMapBullseye,
   CampaignMapCmdsPreset,
   CampaignMapFlightPlanBrief,
+  CampaignMapFrontLine,
   CampaignMapIsrRequest,
   CampaignMapIsrTarget,
   CampaignMapLoadoutPreset,
   CampaignMapMission,
   CampaignMapPayload,
   CampaignMapPolygonGroup,
+  CampaignMapSettingsBullseye,
+  CampaignMapSettingsResponse,
+  CampaignMapSettingsValues,
   CampaignMapSupportAsset,
   CampaignMapTacticalMarking,
   CampaignMapThreat,
@@ -588,6 +593,247 @@ export async function saveCampaignMissionDrawings(
     configuredEntries: Array.isArray(res?.configuredEntries) ? res.configuredEntries : entries,
     polygonGroups: Array.isArray(res?.polygonGroups) ? res.polygonGroups : [],
   };
+}
+
+/**
+ * GET /api/v1/companion/campaigns/form-options
+ */
+export async function fetchCampaignFormOptions(
+  baseUrl: string,
+  options: CampaignMapAuthOptions = {}
+): Promise<CampaignMapSettingsResponse['options']> {
+  const cleanBase = normalizeCompanionBaseUrl(baseUrl);
+  const endpoint = appendQuery(`${cleanBase}/campaigns/form-options`, {
+    discord_id: options.discordId || undefined,
+  });
+
+  const res = await sendPortalApiRequest<{
+    success?: boolean;
+    options?: CampaignMapSettingsResponse['options'];
+  }>(endpoint, 'GET', undefined, options.token || undefined);
+
+  if (!res?.options) {
+    throw new Error('Failed to load campaign form options.');
+  }
+
+  return res.options;
+}
+
+/**
+ * POST /api/v1/companion/campaigns
+ */
+export async function createCampaignWithSettings(
+  baseUrl: string,
+  payload: Partial<CampaignMapSettingsValues>,
+  options: CampaignMapAuthOptions = {}
+): Promise<
+  CampaignMapSettingsResponse & {
+    bullseyes: CampaignMapBullseye[];
+    frontLine: CampaignMapFrontLine[];
+    polygonGroups: CampaignMapPolygonGroup[];
+  }
+> {
+  const cleanBase = normalizeCompanionBaseUrl(baseUrl);
+  const endpoint = appendQuery(`${cleanBase}/campaigns`, {
+    discord_id: options.discordId || undefined,
+  });
+
+  const res = await sendPortalApiRequest<
+    CampaignMapSettingsResponse & {
+      success?: boolean;
+      bullseyes?: CampaignMapBullseye[];
+      frontLine?: CampaignMapFrontLine[];
+      polygonGroups?: CampaignMapPolygonGroup[];
+    }
+  >(
+    endpoint,
+    'POST',
+    {
+      ...payload,
+      discord_id: options.discordId || undefined,
+    },
+    options.token || undefined
+  );
+
+  if (!res?.settings) {
+    throw new Error('Failed to create campaign.');
+  }
+
+  return {
+    settings: res.settings,
+    options: res.options,
+    bullseyes: Array.isArray(res.bullseyes) ? res.bullseyes : [],
+    frontLine: Array.isArray(res.frontLine) ? res.frontLine : [],
+    polygonGroups: Array.isArray(res.polygonGroups) ? res.polygonGroups : [],
+  };
+}
+
+/**
+ * DELETE /api/v1/companion/campaigns/{campaign}
+ */
+export async function deleteCampaignRecord(
+  baseUrl: string,
+  campaignIdOrSlug: string | number,
+  options: CampaignMapAuthOptions = {}
+): Promise<void> {
+  const cleanBase = normalizeCompanionBaseUrl(baseUrl);
+  const endpoint = appendQuery(
+    `${cleanBase}/campaigns/${encodeURIComponent(String(campaignIdOrSlug))}`,
+    { discord_id: options.discordId || undefined }
+  );
+
+  await sendPortalApiRequest<{ success?: boolean }>(
+    endpoint,
+    'DELETE',
+    undefined,
+    options.token || undefined
+  );
+}
+
+/**
+ * GET /api/v1/companion/campaigns/{campaign}/map-settings
+ */
+export async function fetchCampaignMapSettings(
+  baseUrl: string,
+  campaignIdOrSlug: string | number,
+  options: CampaignMapAuthOptions = {}
+): Promise<CampaignMapSettingsResponse> {
+  const cleanBase = normalizeCompanionBaseUrl(baseUrl);
+  const endpoint = appendQuery(
+    `${cleanBase}/campaigns/${encodeURIComponent(String(campaignIdOrSlug))}/map-settings`,
+    { discord_id: options.discordId || undefined }
+  );
+
+  const res = await sendPortalApiRequest<CampaignMapSettingsResponse & { success?: boolean }>(
+    endpoint,
+    'GET',
+    undefined,
+    options.token || undefined
+  );
+
+  if (!res?.settings) {
+    throw new Error('Failed to load map settings.');
+  }
+
+  return {
+    settings: res.settings,
+    options: res.options,
+  };
+}
+
+/**
+ * PUT /api/v1/companion/campaigns/{campaign}/map-settings
+ */
+export async function saveCampaignMapSettings(
+  baseUrl: string,
+  campaignIdOrSlug: string | number,
+  payload: Partial<CampaignMapSettingsValues>,
+  options: CampaignMapAuthOptions = {}
+): Promise<
+  CampaignMapSettingsResponse & {
+    bullseyes: CampaignMapBullseye[];
+    frontLine: CampaignMapFrontLine[];
+    polygonGroups: CampaignMapPolygonGroup[];
+  }
+> {
+  const cleanBase = normalizeCompanionBaseUrl(baseUrl);
+  const endpoint = appendQuery(
+    `${cleanBase}/campaigns/${encodeURIComponent(String(campaignIdOrSlug))}/map-settings`,
+    { discord_id: options.discordId || undefined }
+  );
+
+  const res = await sendPortalApiRequest<
+    CampaignMapSettingsResponse & {
+      success?: boolean;
+      bullseyes?: CampaignMapBullseye[];
+      frontLine?: CampaignMapFrontLine[];
+      polygonGroups?: CampaignMapPolygonGroup[];
+    }
+  >(
+    endpoint,
+    'PUT',
+    {
+      ...payload,
+      discord_id: options.discordId || undefined,
+    },
+    options.token || undefined
+  );
+
+  if (!res?.settings) {
+    throw new Error('Failed to save map settings.');
+  }
+
+  return {
+    settings: res.settings,
+    options: res.options,
+    bullseyes: Array.isArray(res.bullseyes) ? res.bullseyes : [],
+    frontLine: Array.isArray(res.frontLine) ? res.frontLine : [],
+    polygonGroups: Array.isArray(res.polygonGroups) ? res.polygonGroups : [],
+  };
+}
+
+/**
+ * POST /api/v1/companion/campaigns/{campaign}/map-settings/fetch-bullseyes
+ * (or server-level endpoint when creating a new campaign without an ID yet)
+ */
+export async function fetchCampaignDcsBullseyes(
+  baseUrl: string,
+  campaignIdOrSlug: string | number | null,
+  dcsServer: string,
+  options: CampaignMapAuthOptions = {}
+): Promise<CampaignMapSettingsBullseye[]> {
+  const cleanBase = normalizeCompanionBaseUrl(baseUrl);
+  const path =
+    campaignIdOrSlug !== null && campaignIdOrSlug !== undefined
+      ? `${cleanBase}/campaigns/${encodeURIComponent(
+          String(campaignIdOrSlug)
+        )}/map-settings/fetch-bullseyes`
+      : `${cleanBase}/campaigns/dcs/fetch-bullseyes`;
+  const endpoint = appendQuery(path, { discord_id: options.discordId || undefined });
+
+  const res = await sendPortalApiRequest<{
+    success?: boolean;
+    bullseyes?: CampaignMapSettingsBullseye[];
+  }>(
+    endpoint,
+    'POST',
+    { dcs_server: dcsServer, discord_id: options.discordId || undefined },
+    options.token || undefined
+  );
+
+  return Array.isArray(res?.bullseyes) ? res.bullseyes : [];
+}
+
+/**
+ * POST /api/v1/companion/campaigns/{campaign}/map-settings/scan-airfields
+ * (or server-level endpoint when creating a new campaign without an ID yet)
+ */
+export async function scanCampaignDcsAirfields(
+  baseUrl: string,
+  campaignIdOrSlug: string | number | null,
+  dcsServer: string,
+  options: CampaignMapAuthOptions = {}
+): Promise<string[]> {
+  const cleanBase = normalizeCompanionBaseUrl(baseUrl);
+  const path =
+    campaignIdOrSlug !== null && campaignIdOrSlug !== undefined
+      ? `${cleanBase}/campaigns/${encodeURIComponent(
+          String(campaignIdOrSlug)
+        )}/map-settings/scan-airfields`
+      : `${cleanBase}/campaigns/dcs/scan-airfields`;
+  const endpoint = appendQuery(path, { discord_id: options.discordId || undefined });
+
+  const res = await sendPortalApiRequest<{
+    success?: boolean;
+    airfields?: string[];
+  }>(
+    endpoint,
+    'POST',
+    { dcs_server: dcsServer, discord_id: options.discordId || undefined },
+    options.token || undefined
+  );
+
+  return Array.isArray(res?.airfields) ? res.airfields : [];
 }
 
 /**

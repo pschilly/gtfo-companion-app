@@ -7,9 +7,13 @@ import {
   GlobeHemisphereWest,
   GraduationCap,
   MapTrifold,
+  PencilSimple,
+  Plus,
 } from '@phosphor-icons/react';
+import { CampaignFormModal } from '../components/CampaignFormModal';
 import { PageHeader } from '../components/PageHeader';
 import { ShareLinkButton } from '../components/ShareLinkButton';
+import { STATIC_CONFIG } from '../config/constants';
 import { useApp } from '../context/AppContext';
 import { TrainingMapItem } from '../types';
 import { CampaignMapTab } from './campaigns/map/CampaignMapTab';
@@ -25,7 +29,21 @@ export const TrainingMapsView: React.FC = () => {
     isLoadingTrainingMaps,
     refreshTrainingMaps,
     setActiveTab,
+    settings,
+    userSession,
+    memberProfile,
+    permissions,
+    addNotification,
   } = useApp();
+
+  const canManageTrainingMaps = Boolean(permissions?.is_super_admin || permissions?.is_council);
+  const apiBaseUrl = settings.memberPortalApiUrl || STATIC_CONFIG.portalBaseUrl;
+  const authToken = userSession?.accessToken;
+  const discordId = userSession?.id || memberProfile?.discordId || null;
+
+  const [trainingModalOpen, setTrainingModalOpen] = useState(false);
+  const [editingTrainingMapId, setEditingTrainingMapId] = useState<number | null>(null);
+  const [mapRefreshSignal, setMapRefreshSignal] = useState(0);
 
   const selectedTrainingMap: TrainingMapItem | null = useMemo(() => {
     return (
@@ -247,6 +265,37 @@ export const TrainingMapsView: React.FC = () => {
               </div>
             )}
 
+            {canManageTrainingMaps && (
+              <>
+                {selectedTrainingMap && (
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setEditingTrainingMapId(selectedTrainingMap.id);
+                      setTrainingModalOpen(true);
+                    }}
+                    title="Edit Training Map & Map Settings"
+                    className="h-10 px-3 rounded-xl bg-stone-950 hover:bg-stone-800 border border-stone-800 hover:border-amber-500/40 text-stone-200 hover:text-amber-300 text-xs font-semibold flex items-center gap-1.5 transition-all cursor-pointer"
+                  >
+                    <PencilSimple className="w-3.5 h-3.5 text-amber-400" />
+                    <span>Edit Map</span>
+                  </button>
+                )}
+                <button
+                  type="button"
+                  onClick={() => {
+                    setEditingTrainingMapId(null);
+                    setTrainingModalOpen(true);
+                  }}
+                  title="Create a new Training Map"
+                  className="h-10 px-3 rounded-xl bg-amber-500/15 hover:bg-amber-500/25 border border-amber-500/40 text-amber-200 text-xs font-bold flex items-center gap-1.5 transition-all cursor-pointer"
+                >
+                  <Plus className="w-3.5 h-3.5" weight="bold" />
+                  <span>New Map</span>
+                </button>
+              </>
+            )}
+
             <button
               type="button"
               onClick={() => setActiveTab('training_missions')}
@@ -321,6 +370,39 @@ export const TrainingMapsView: React.FC = () => {
           initialFlightPlanId={trainingMapFocusFlightPlanId}
           initialCoords={trainingMapFocusCoords}
           onConsumedInitialTarget={clearTrainingMapFocusTargets}
+          refreshSignal={mapRefreshSignal}
+        />
+      )}
+
+      {canManageTrainingMaps && (
+        <CampaignFormModal
+          isOpen={trainingModalOpen}
+          onClose={() => setTrainingModalOpen(false)}
+          mode="training"
+          campaignId={editingTrainingMapId}
+          apiBaseUrl={apiBaseUrl}
+          discordId={discordId}
+          token={authToken}
+          onSaved={(saved, isNew) => {
+            void refreshTrainingMaps();
+            if (saved.id) {
+              setSelectedTrainingMapId(saved.id);
+            }
+            setMapRefreshSignal((n) => n + 1);
+            addNotification({
+              title: isNew ? 'Training Map Created' : 'Training Map Updated',
+              message: `${saved.name} saved successfully.`,
+              category: 'app',
+            });
+          }}
+          onDeleted={() => {
+            void refreshTrainingMaps();
+            addNotification({
+              title: 'Training Map Deleted',
+              message: 'Training map removed successfully.',
+              category: 'app',
+            });
+          }}
         />
       )}
     </div>

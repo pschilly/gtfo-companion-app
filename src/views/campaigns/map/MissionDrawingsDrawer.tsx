@@ -9,6 +9,7 @@ import {
   Plus,
   Polygon,
   SlidersHorizontal,
+  TextT,
   Trash,
   WarningCircle,
   X,
@@ -207,6 +208,8 @@ export const MissionDrawingsDrawer: React.FC<MissionDrawingsDrawerProps> = ({
       return (
         d.name.toLowerCase().includes(q) ||
         (d.layer || '').toLowerCase().includes(q) ||
+        (d.text || '').toLowerCase().includes(q) ||
+        (d.shapeLabel || '').toLowerCase().includes(q) ||
         (cfg?.label || '').toLowerCase().includes(q)
       );
     });
@@ -263,7 +266,7 @@ export const MissionDrawingsDrawer: React.FC<MissionDrawingsDrawerProps> = ({
         source_type: 'drawing',
         name: drawing.name,
         type: null,
-        label: drawing.name,
+        label: drawing.primitiveType === 'text' ? drawing.text || drawing.name : drawing.name,
         line_style: 'solid',
         weight: 3,
         color: drawing.defaultColor || '#3388ff',
@@ -694,16 +697,32 @@ export const MissionDrawingsDrawer: React.FC<MissionDrawingsDrawerProps> = ({
                             <span className="inline-flex items-center gap-0.5">
                               {drawing.primitiveType === 'line' ? (
                                 <LineSegment className="w-3 h-3 text-sky-400" />
+                              ) : drawing.primitiveType === 'text' ? (
+                                <TextT className="w-3 h-3 text-yellow-400" />
                               ) : (
                                 <Polygon className="w-3 h-3 text-amber-400" />
                               )}
                               <span>
-                                {drawing.primitiveType === 'line' ? 'Line' : 'Polygon'}
+                                {drawing.shapeLabel ||
+                                  (drawing.primitiveType === 'line'
+                                    ? 'Line'
+                                    : drawing.primitiveType === 'text'
+                                      ? 'TextBox'
+                                      : 'Polygon')}
                               </span>
                             </span>
-                            <span>&bull;</span>
-                            <span className="tabular-nums">{drawing.pointCount} pts</span>
+                            {drawing.primitiveType !== 'text' && (
+                              <>
+                                <span>&bull;</span>
+                                <span className="tabular-nums">{drawing.pointCount} pts</span>
+                              </>
+                            )}
                           </div>
+                          {drawing.text && (
+                            <div className="text-[10px] text-amber-200/80 truncate mt-0.5">
+                              &ldquo;{drawing.text.replace(/\s+/g, ' ')}&rdquo;
+                            </div>
+                          )}
                         </div>
                       </div>
 

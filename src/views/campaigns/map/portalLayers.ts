@@ -3045,10 +3045,27 @@ export function renderPolygonGroupsLayer(
     const pts = rawPoints
       .map(extractLatLngTuple)
       .filter((pt: [number, number] | null): pt is [number, number] => pt !== null);
-    if (pts.length < 2) return;
-    const stroke = (!isArrayEntry && pg?.color) || '#3388ff';
-    const renderAsLine =
-      (!isArrayEntry && pg?.render_as === 'line') || pts.length < 3;
+    if (pts.length === 0) return;
+
+    const stroke = sanitizeCssColor((!isArrayEntry && pg?.color) || '#3388ff', '#3388ff');
+    const fill = sanitizeCssColor((!isArrayEntry && pg?.fill_color) || stroke, stroke);
+    const renderAsText = (!isArrayEntry && pg?.render_as === 'text') || pts.length === 1;
+
+    if (renderAsText) {
+      const textContent = (!isArrayEntry && (pg?.label || pg?.name)) || id;
+      const htmlLines = escapeHtml(String(textContent)).replace(/\n/g, '<br/>');
+      L.marker(pts[0], {
+        icon: L.divIcon({
+          className: 'bg-transparent border-0',
+          iconSize: [0, 0],
+          iconAnchor: [0, 0],
+          html: `<div style="transform:translate(-50%,-50%);white-space:pre-line;width:max-content;max-width:260px;padding:4px 8px;border-radius:6px;border:1.5px solid ${stroke};background:rgba(12,10,9,0.82);color:#fafaf9;font-size:11px;font-weight:700;line-height:1.3;box-shadow:0 4px 12px rgba(0,0,0,0.45);">${htmlLines}</div>`,
+        }),
+      }).addTo(group);
+      return;
+    }
+
+    const renderAsLine = (!isArrayEntry && pg?.render_as === 'line') || pts.length < 3;
     const dashArray = normalizeLineDashArray((!isArrayEntry && pg?.line_style) || 'solid');
     const weight = !isArrayEntry && pg?.weight !== undefined ? Number(pg.weight) : 3;
 
@@ -3064,7 +3081,7 @@ export function renderPolygonGroupsLayer(
           weight,
           opacity: 0.9,
           dashArray,
-          fillColor: (!isArrayEntry && pg?.fill_color) || stroke,
+          fillColor: fill,
           fillOpacity:
             !isArrayEntry && pg?.fill_opacity !== undefined ? Number(pg.fill_opacity) : 0.2,
         });
@@ -3084,14 +3101,28 @@ export function renderMissionDrawingPreviewLayer(
   drawing: AvailableMissionDrawing | null
 ): void {
   group.clearLayers();
-  if (!drawing || !Array.isArray(drawing.points) || drawing.points.length < 2) return;
+  if (!drawing || !Array.isArray(drawing.points) || drawing.points.length === 0) return;
 
   const pts = drawing.points
     .map(extractLatLngTuple)
     .filter((pt): pt is [number, number] => pt !== null);
-  if (pts.length < 2) return;
+  if (pts.length === 0) return;
 
   const color = sanitizeCssColor(drawing.defaultColor, '#34d399');
+
+  if (drawing.primitiveType === 'text' || pts.length === 1) {
+    const htmlLines = escapeHtml(String(drawing.text || drawing.name)).replace(/\n/g, '<br/>');
+    L.marker(pts[0], {
+      icon: L.divIcon({
+        className: 'bg-transparent border-0',
+        iconSize: [0, 0],
+        iconAnchor: [0, 0],
+        html: `<div style="transform:translate(-50%,-50%);white-space:pre-line;width:max-content;max-width:260px;padding:4px 8px;border-radius:6px;border:2px dashed ${color};background:rgba(12,10,9,0.88);color:#fef08a;font-size:11px;font-weight:700;line-height:1.3;box-shadow:0 4px 16px rgba(0,0,0,0.6);">${htmlLines}</div>`,
+      }),
+    }).addTo(group);
+    return;
+  }
+
   const isLine = drawing.primitiveType === 'line' || pts.length < 3;
 
   const previewLayer = isLine
