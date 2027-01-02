@@ -48,6 +48,7 @@ import { PageHeader } from '../../components/PageHeader';
 import { PaginationBar } from '../../components/PaginationBar';
 import { PersonalFlightRecordSection } from '../../components/PersonalFlightRecordSection';
 import { PlayerSortiesSection } from '../../components/PlayerSortiesSection';
+import { QuickIssueQualificationModal } from '../../components/QuickIssueQualificationModal';
 import { GradingBoardTab } from '../statistics/GradingBoardTab';
 import { RIBBON_RACK_FELT_STYLE, RibbonRack } from '../../components/RibbonRack';
 import { ShareLinkButton } from '../../components/ShareLinkButton';
@@ -55,6 +56,7 @@ import { AugmenteeBadge } from '../../components/SortieAarWorkbench';
 import { STATIC_CONFIG } from '../../config/constants';
 import { useApp } from '../../context/AppContext';
 import { computeGradeTierPercentage } from '../../data/portalData';
+import { fetchQualificationsFull } from '../../services/qualificationService';
 import {
   fetchRosterMemberDetail,
   removeMemberAirframe,
@@ -62,6 +64,7 @@ import {
 } from '../../services/taskforceService';
 import {
   MemberCertificate,
+  QualificationCourse,
   QualifiedAirframe,
   RosterMemberDetail,
   RosterMemberPermissions,
@@ -70,7 +73,10 @@ import {
 } from '../../types';
 import { formatShortDate, stripHtml } from '../../utils/formatters';
 import { resolveAirframeImageUrl } from '../../utils/airframeImages';
-import { partitionMemberCertificates } from '../../utils/qualifications';
+import {
+  partitionMemberCertificates,
+  resolveAirframeQualificationOptions,
+} from '../../utils/qualifications';
 import {
   MemberManagementControls,
   MemberManagementModalType,
@@ -273,6 +279,9 @@ export const RosterMemberDetailView: React.FC<RosterMemberDetailViewProps> = ({
   const [airframeActionBusyId, setAirframeActionBusyId] = useState<number | null>(null);
   const [confirmRemoveAirframeId, setConfirmRemoveAirframeId] = useState<number | null>(null);
   const [airframeActionError, setAirframeActionError] = useState<string | null>(null);
+  const [qualificationCourses, setQualificationCourses] = useState<QualificationCourse[] | null>(null);
+  const [qualificationCoursesFailed, setQualificationCoursesFailed] = useState(false);
+  const [issueCourse, setIssueCourse] = useState<QualificationCourse | null>(null);
 
   const loadMemberDetail = useCallback(
     async (silent = false) => {
@@ -368,10 +377,17 @@ export const RosterMemberDetailView: React.FC<RosterMemberDetailViewProps> = ({
         is_super_admin: Boolean(mp.isSuperAdmin),
       };
     } else if (mp.isCouncil === false && mp.isSuperAdmin === false) {
+      // Mirror the API: leadership and Specialists issue qualifications, only Council edits airframes.
+      const previewed = devPermissionOverrides.impersonatedPermissions;
+      const canIssueCertificate = previewed
+        ? Boolean(
+            previewed.is_squadron_leader || previewed.is_squadron_leadership || previewed.is_specialist
+          )
+        : Boolean(devPermissionOverrides.isSquadronLeader) ||
+          devPermissionOverrides.presetId === 'specialist';
       resolved = {
         ...DEFAULT_VIEWER_PERMISSIONS,
-        can_remove_certificate: false,
-        can_manage_airframes: Boolean(devPermissionOverrides.isSquadronLeader),
+        can_issue_certificate: canIssueCertificate,
       };
     }
 
@@ -404,6 +420,112 @@ export const RosterMemberDetailView: React.FC<RosterMemberDetailViewProps> = ({
       userSession?.id &&
       String(displayMember.discordId) === String(userSession.id)
   );
+
+  const canIssueQualification = Boolean(effectivePermissions.can_issue_certificate) && !isOwnDossier;
+  const canEditAirframes = Boolean(effectivePermissions.can_manage_airframes);
+  const needsQualificationCourses = canIssueQualification || canEditAirframes;
+
+  const loadQualificationCourses = useCallback(async () => {
+    setQualificationCoursesFailed(false);
+    try {
+      const res = await fetchQualificationsFull(
+        settings.memberPortalApiUrl || STATIC_CONFIG.portalBaseUrl,
+        userSession?.accessToken
+      );
+      setQualificationCourses(res.qualifications || []);
+    } catch {
+      setQualificationCoursesFailed(true);
+    }
+  }, [settings.memberPortalApiUrl, userSession?.accessToken]);
+
+  useEffect(() => {
+    if (needsQualificationCourses) {
+      void loadQualificationCourses();
+    }
+  }, [needsQualificationCourses, loadQualificationCourses]);
+
+  const issueTargetId = detail?.id ?? null;
+  const issueTargetCallsign = detail?.callsign ?? '';
+  const issueTarget = useMemo(
+    () => (issueTargetId === null ? null : { id: issueTargetId, callsign: issueTargetCallsign }),
+    [issueTargetId, issueTargetCallsign]
+  );
+
+  const renderQualifyActions = (
+    af: QualifiedAirframe,
+    isBusy: boolean,
+    onMarkQualified: (patch: { status: 'qualified'; is_pilot?: boolean }) => void,
+    onIssueStart?: () => void
+  ) => {
+    const buttonClass =
+      'px-2 py-0.5 rounded border font-semibold text-[11px] cursor-pointer transition-colors disabled:opacity-40';
+
+    if (!qualificationCourses) {
+      return qualificationCoursesFailed ? (
+        <button
+          type="button"
+          onClick={() => void loadQualificationCourses()}
+          className={`${buttonClass} bg-stone-900 border-stone-800 text-stone-300`}
+        >
+          Retry loading qualifications
+        </button>
+      ) : (
+        <span className="text-[11px] text-stone-500">Loading qualifications...</span>
+      );
+    }
+
+    const { issuable, canMarkQualified } = resolveAirframeQualificationOptions(
+      af.id,
+      qualificationCourses,
+      detail?.certificates
+    );
+
+    return (
+      <div className="flex flex-wrap items-center gap-1.5">
+        {canIssueQualification &&
+          issuable.map((course) => (
+            <button
+              key={course.id}
+              type="button"
+              disabled={isBusy}
+              onClick={() => {
+                onIssueStart?.();
+                setIssueCourse(course);
+              }}
+              className={`${buttonClass} bg-sky-500/15 hover:bg-sky-500/25 border-sky-500/40 text-sky-300 text-left`}
+            >
+              Issue {course.name}
+            </button>
+          ))}
+        {isOwnDossier && issuable.length > 0 && (
+          <span className="text-[11px] text-stone-500">
+            Someone else must issue your qualification.
+          </span>
+        )}
+        {!canEditAirframes && issuable.length === 0 && (
+          <span className="text-[11px] text-stone-500">
+            Only Council can mark this airframe qualified.
+          </span>
+        )}
+        {canEditAirframes && canMarkQualified && (
+          <button
+            type="button"
+            disabled={isBusy}
+            onClick={() =>
+              onMarkQualified(
+                af.isPilot || af.isCrew
+                  ? { status: 'qualified' }
+                  : { status: 'qualified', is_pilot: true }
+              )
+            }
+            className={`${buttonClass} bg-amber-500/15 border-amber-500/40 text-amber-300`}
+          >
+            Mark Qualified
+          </button>
+        )}
+      </div>
+    );
+  };
 
   const gradeProgression = detail?.gradeProgression || null;
 
@@ -816,6 +938,7 @@ export const RosterMemberDetailView: React.FC<RosterMemberDetailViewProps> = ({
           member={detail}
           permissions={effectivePermissions}
           externalModal={externalMgmtModal}
+          renderQualifyActions={renderQualifyActions}
           pendingDeleteEntry={pendingDeleteEntry}
           pendingRemoveCertificate={pendingRemoveCertificate}
           onCloseExternalModal={() => {
@@ -1456,8 +1579,6 @@ export const RosterMemberDetailView: React.FC<RosterMemberDetailViewProps> = ({
 
       {activeSubTab === 'airframes' && (() => {
         const baseUrl = settings.memberPortalApiUrl || STATIC_CONFIG.portalBaseUrl;
-        const canEditAirframes = Boolean(effectivePermissions.can_manage_airframes);
-
         const handleInlineAirframeToggle = async (
           af: QualifiedAirframe,
           patch: Partial<{
@@ -1540,6 +1661,7 @@ export const RosterMemberDetailView: React.FC<RosterMemberDetailViewProps> = ({
                     Instructor
                   </span>
                 )}
+                {isTraining && canIssueQualification && renderQualifyActions(af, isBusy, () => undefined)}
               </div>
             );
           }
@@ -1597,22 +1719,18 @@ export const RosterMemberDetailView: React.FC<RosterMemberDetailViewProps> = ({
                 </button>
               </div>
               <div className="flex items-center justify-between gap-2">
-                <button
-                  type="button"
-                  disabled={isBusy}
-                  onClick={() =>
-                    void handleInlineAirframeToggle(af, {
-                      status: isTraining ? 'qualified' : 'in_training',
-                    })
-                  }
-                  className={`px-2 py-0.5 rounded border font-semibold cursor-pointer transition-colors disabled:opacity-40 ${
-                    isTraining
-                      ? 'bg-amber-500/15 border-amber-500/40 text-amber-300'
-                      : 'bg-stone-900 border-stone-800 text-stone-300 hover:border-amber-500/40'
-                  }`}
-                >
-                  {isTraining ? 'Mark Qualified' : 'Move to Training'}
-                </button>
+                {isTraining ? (
+                  renderQualifyActions(af, isBusy, (patch) => void handleInlineAirframeToggle(af, patch))
+                ) : (
+                  <button
+                    type="button"
+                    disabled={isBusy}
+                    onClick={() => void handleInlineAirframeToggle(af, { status: 'in_training' })}
+                    className="px-2 py-0.5 rounded border font-semibold cursor-pointer transition-colors disabled:opacity-40 bg-stone-900 border-stone-800 text-stone-300 hover:border-amber-500/40"
+                  >
+                    Move to Training
+                  </button>
+                )}
                 {confirmRemoveAirframeId === af.id ? (
                   <div className="flex items-center gap-1">
                     <button
@@ -1794,7 +1912,7 @@ export const RosterMemberDetailView: React.FC<RosterMemberDetailViewProps> = ({
                         </div>
                       </div>
                     </div>
-                    {canEditAirframes && renderAirframeRoleControls(af)}
+                    {(canEditAirframes || canIssueQualification) && renderAirframeRoleControls(af)}
                   </div>
                   );
                 })}
@@ -2441,6 +2559,17 @@ export const RosterMemberDetailView: React.FC<RosterMemberDetailViewProps> = ({
           }}
         />
       )}
+
+      <QuickIssueQualificationModal
+        isOpen={Boolean(issueCourse && issueTarget)}
+        preselectedMember={issueTarget}
+        preselectedQualification={issueCourse}
+        onClose={() => setIssueCourse(null)}
+        onIssued={async () => {
+          await loadMemberDetail(true);
+          await refreshTaskforceData();
+        }}
+      />
 
       {canNominateKudos && (
         <BravoZuluNominationModal

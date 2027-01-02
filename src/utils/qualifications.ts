@@ -1,4 +1,4 @@
-import { MemberCertificate } from '../types';
+import { MemberCertificate, QualificationCourse } from '../types';
 
 /**
  * Determine whether a member certificate entry represents an actually issued
@@ -12,6 +12,38 @@ export function isCertificateIssued(
     return cert.isIssued;
   }
   return Boolean(cert.issuedAt) || String(cert.status || '').toLowerCase() === 'issued';
+}
+
+export interface AirframeQualificationOptions {
+  /** Qualifications that award this airframe and that the member does not hold yet. */
+  issuable: QualificationCourse[];
+  /** True when the airframe can only become qualified by changing its status directly. */
+  canMarkQualified: boolean;
+}
+
+/**
+ * Work out how a member becomes qualified on an airframe: by being issued a
+ * qualification that awards it, or by a plain status change when none applies.
+ */
+export function resolveAirframeQualificationOptions(
+  airframeId: number,
+  courses: QualificationCourse[],
+  certificates?: MemberCertificate[] | null
+): AirframeQualificationOptions {
+  const issuedIds = new Set(
+    (certificates || []).filter((cert) => isCertificateIssued(cert)).map((cert) => cert.id)
+  );
+  const awarding = courses.filter(
+    (course) =>
+      course.awardsCampaignAirframe &&
+      (course.airframeId === airframeId || (course.airframeIds || []).includes(airframeId))
+  );
+  const issuable = awarding.filter((course) => !issuedIds.has(course.id));
+
+  return {
+    issuable,
+    canMarkQualified: awarding.length === 0 || issuable.length < awarding.length,
+  };
 }
 
 /**

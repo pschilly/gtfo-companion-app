@@ -88,6 +88,13 @@ interface MemberManagementControlsProps {
   pendingDeleteEntry: ServiceRecordEntry | null;
   pendingRemoveCertificate?: MemberCertificate | null;
   onCloseExternalModal: () => void;
+  /** Actions that move an in-training airframe to qualified, shared with the dossier's airframe cards. */
+  renderQualifyActions: (
+    af: QualifiedAirframe,
+    isBusy: boolean,
+    onMarkQualified: (patch: { status: 'qualified'; is_pilot?: boolean }) => void,
+    onIssueStart?: () => void
+  ) => React.ReactNode;
   onActionSuccess: (message: string, refreshRoster?: boolean) => Promise<void>;
   onMemberDeleted?: () => Promise<void> | void;
 }
@@ -118,6 +125,7 @@ export const MemberManagementControls: React.FC<MemberManagementControlsProps> =
   pendingDeleteEntry,
   pendingRemoveCertificate = null,
   onCloseExternalModal,
+  renderQualifyActions,
   onActionSuccess,
   onMemberDeleted,
 }) => {
@@ -1783,22 +1791,26 @@ export const MemberManagementControls: React.FC<MemberManagementControlsProps> =
                                 </div>
 
                                 <div className="flex flex-wrap items-center gap-1.5 pt-2 border-t border-stone-800/80">
-                                  <button
-                                    type="button"
-                                    disabled={isBusy}
-                                    onClick={() =>
-                                      void handleToggleAirframeField(af, {
-                                        status: isTraining ? 'qualified' : 'in_training',
-                                      })
-                                    }
-                                    className={`px-2 py-0.5 rounded-lg border text-[11px] font-semibold cursor-pointer transition-colors disabled:opacity-40 ${
-                                      isTraining
-                                        ? 'bg-amber-500/20 border-amber-500/45 text-amber-300'
-                                        : 'bg-emerald-500/15 border-emerald-500/40 text-emerald-300'
-                                    }`}
-                                  >
-                                    {isTraining ? 'In Training' : 'Qualified'}
-                                  </button>
+                                  {isTraining ? (
+                                    renderQualifyActions(
+                                      af,
+                                      isBusy,
+                                      (patch) => void handleToggleAirframeField(af, patch),
+                                      closeModal
+                                    )
+                                  ) : (
+                                    <button
+                                      type="button"
+                                      disabled={isBusy}
+                                      title="Move to training"
+                                      onClick={() =>
+                                        void handleToggleAirframeField(af, { status: 'in_training' })
+                                      }
+                                      className="px-2 py-0.5 rounded-lg border text-[11px] font-semibold cursor-pointer transition-colors disabled:opacity-40 bg-emerald-500/15 border-emerald-500/40 text-emerald-300"
+                                    >
+                                      Qualified
+                                    </button>
+                                  )}
 
                                   <button
                                     type="button"

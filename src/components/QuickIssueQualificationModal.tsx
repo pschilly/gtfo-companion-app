@@ -1,4 +1,4 @@
-import React, { useEffect, useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
 import {
   Certificate,
   CheckCircle,
@@ -59,9 +59,12 @@ export const QuickIssueQualificationModal: React.FC<QuickIssueQualificationModal
   const [isSubmitting, setIsSubmitting] = useState(false);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
   const [successMsg, setSuccessMsg] = useState<string | null>(null);
+  // Set once the qualification is issued, so a retry only saves the evaluation.
+  const issuedKeyRef = useRef<string | null>(null);
 
   useEffect(() => {
     if (!isOpen) return;
+    issuedKeyRef.current = null;
     setSelectedMemberId(preselectedMember ? String(preselectedMember.id) : '');
     setSelectedQualId(preselectedQualification ? String(preselectedQualification.id) : '');
     setStartedAt(todayIso());
@@ -132,30 +135,41 @@ export const QuickIssueQualificationModal: React.FC<QuickIssueQualificationModal
     setIsSubmitting(true);
     setErrorMsg(null);
     setSuccessMsg(null);
+    const issueKey = `${memberIdNum}:${qualIdNum}`;
     try {
-      await issueMemberCertificate(
-        baseUrl,
-        memberIdNum,
-        {
-          certificate_id: qualIdNum,
-          started_at: startedAt || undefined,
-          completed_at: completedAt || undefined,
-          issued_at: issuedAt || undefined,
-        },
-        token
-      );
+      if (issuedKeyRef.current !== issueKey) {
+        await issueMemberCertificate(
+          baseUrl,
+          memberIdNum,
+          {
+            certificate_id: qualIdNum,
+            started_at: startedAt || undefined,
+            completed_at: completedAt || undefined,
+            issued_at: issuedAt || undefined,
+          },
+          token
+        );
+        issuedKeyRef.current = issueKey;
+      }
 
-      await createMemberNote(
-        baseUrl,
-        memberIdNum,
-        {
-          category: 'instructor',
-          title: evalTitle.trim() || 'Qualification Evaluation',
-          body: evalMarkdown.trim(),
-          is_pinned: false,
-        },
-        token
-      );
+      try {
+        await createMemberNote(
+          baseUrl,
+          memberIdNum,
+          {
+            category: 'instructor',
+            title: evalTitle.trim() || 'Qualification Evaluation',
+            body: evalMarkdown.trim(),
+            is_pinned: false,
+          },
+          token
+        );
+      } catch (noteErr) {
+        const reason = noteErr instanceof Error ? noteErr.message : 'Unknown error.';
+        throw new Error(
+          `The qualification was issued, but the evaluation was not saved: ${reason} Submit again to save the evaluation.`
+        );
+      }
 
       setSuccessMsg(
         `Qualification issued${effectiveMemberCallsign ? ` to ${effectiveMemberCallsign}` : ''} with evaluation attached.`
