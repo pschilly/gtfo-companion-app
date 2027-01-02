@@ -3,6 +3,7 @@ import { PMTiles, TileType } from 'pmtiles';
 import { sanitizeCssColor, sanitizeSvgMarkup } from '../../../utils/sanitizeHtml';
 import { STATIC_CONFIG } from '../../../config/constants';
 import {
+  AvailableMissionDrawing,
   CampaignMapAirbase,
   CampaignMapBullseye,
   CampaignMapFlightPlanBrief,
@@ -3044,24 +3045,76 @@ export function renderPolygonGroupsLayer(
     const pts = rawPoints
       .map(extractLatLngTuple)
       .filter((pt: [number, number] | null): pt is [number, number] => pt !== null);
-    if (pts.length < 3) return;
+    if (pts.length < 2) return;
     const stroke = (!isArrayEntry && pg?.color) || '#3388ff';
-    const poly = L.polygon(pts, {
-      color: stroke,
-      weight: !isArrayEntry && pg?.weight !== undefined ? Number(pg.weight) : 3,
-      opacity: 0.9,
-      dashArray: normalizeLineDashArray((!isArrayEntry && pg?.line_style) || 'solid'),
-      fillColor: (!isArrayEntry && pg?.fill_color) || stroke,
-      fillOpacity: !isArrayEntry && pg?.fill_opacity !== undefined ? Number(pg.fill_opacity) : 0.2,
-    });
+    const renderAsLine =
+      (!isArrayEntry && pg?.render_as === 'line') || pts.length < 3;
+    const dashArray = normalizeLineDashArray((!isArrayEntry && pg?.line_style) || 'solid');
+    const weight = !isArrayEntry && pg?.weight !== undefined ? Number(pg.weight) : 3;
+
+    const shapeLayer = renderAsLine
+      ? L.polyline(pts, {
+          color: stroke,
+          weight,
+          opacity: 0.92,
+          dashArray,
+        })
+      : L.polygon(pts, {
+          color: stroke,
+          weight,
+          opacity: 0.9,
+          dashArray,
+          fillColor: (!isArrayEntry && pg?.fill_color) || stroke,
+          fillOpacity:
+            !isArrayEntry && pg?.fill_opacity !== undefined ? Number(pg.fill_opacity) : 0.2,
+        });
+
     if (!isArrayEntry && pg?.label) {
-      poly.bindTooltip(
+      shapeLayer.bindTooltip(
         `<span class="font-bold uppercase tracking-wider">${escapeHtml(pg.label)}</span>`,
         { direction: 'center', permanent: true, className: 'tactical-shape-label' }
       );
     }
-    poly.addTo(group);
+    shapeLayer.addTo(group);
   });
+}
+
+export function renderMissionDrawingPreviewLayer(
+  group: L.LayerGroup,
+  drawing: AvailableMissionDrawing | null
+): void {
+  group.clearLayers();
+  if (!drawing || !Array.isArray(drawing.points) || drawing.points.length < 2) return;
+
+  const pts = drawing.points
+    .map(extractLatLngTuple)
+    .filter((pt): pt is [number, number] => pt !== null);
+  if (pts.length < 2) return;
+
+  const color = sanitizeCssColor(drawing.defaultColor, '#34d399');
+  const isLine = drawing.primitiveType === 'line' || pts.length < 3;
+
+  const previewLayer = isLine
+    ? L.polyline(pts, {
+        color,
+        weight: 4,
+        opacity: 0.95,
+        dashArray: '8, 6',
+      })
+    : L.polygon(pts, {
+        color,
+        weight: 3,
+        opacity: 0.95,
+        dashArray: '8, 6',
+        fillColor: sanitizeCssColor(drawing.defaultFillColor, color),
+        fillOpacity: 0.28,
+      });
+
+  previewLayer.bindTooltip(
+    `<span class="font-bold uppercase tracking-wider">${escapeHtml(drawing.name)}</span>`,
+    { direction: 'center', permanent: true, className: 'tactical-shape-label' }
+  );
+  previewLayer.addTo(group);
 }
 
 export function renderTacticalMarkingsLayer(

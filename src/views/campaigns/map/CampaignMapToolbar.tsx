@@ -8,6 +8,7 @@ import {
   MagnifyingGlass,
   Path,
   PencilSimple,
+  Polygon,
   Ruler,
   Warning,
 } from '@phosphor-icons/react';
@@ -17,6 +18,7 @@ export type MapToolKey =
   | 'flight'
   | 'threats'
   | 'support'
+  | 'mission_drawings'
   | 'markings'
   | 'isr'
   | 'measure'
@@ -215,6 +217,23 @@ export const CampaignMapToolbar: React.FC<CampaignMapToolbarProps> = ({
         >
           <Broadcast className="w-4 h-4 text-sky-400" weight="duotone" />
           <span>Support Assets</span>
+        </button>
+      )}
+
+      {/* Mission Drawings (Council Member / Super Admin) */}
+      {(permissions.canManageMissionDrawings || permissions.isCouncil || permissions.isSuperAdmin) && (
+        <button
+          type="button"
+          onClick={() => onToggleWindow('mission_drawings')}
+          title="Mission Drawings (Add DCS Mission Drawings to Map)"
+          className={`h-9 px-3 rounded-lg border text-xs font-semibold flex items-center gap-1.5 backdrop-blur-md shadow-lg transition cursor-pointer ${
+            openWindows.mission_drawings
+              ? 'bg-emerald-600/25 border-emerald-500/80 text-emerald-200'
+              : 'bg-stone-900/90 border-stone-700 text-stone-200 hover:bg-stone-800'
+          }`}
+        >
+          <Polygon className="w-4 h-4 text-emerald-400" weight="duotone" />
+          <span>Mission Drawings</span>
         </button>
       )}
 

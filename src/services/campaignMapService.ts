@@ -7,12 +7,15 @@ import {
   CampaignMapLoadoutPreset,
   CampaignMapMission,
   CampaignMapPayload,
+  CampaignMapPolygonGroup,
   CampaignMapSupportAsset,
   CampaignMapTacticalMarking,
   CampaignMapThreat,
   CampaignMapWarehouseInventory,
+  ConfiguredMissionDrawingEntry,
   FlightPlanCommsEntry,
   FlightPlanDetail,
+  MissionDrawingsCatalogResponse,
 } from '../types';
 import { normalizeCompanionBaseUrl } from './flightPlanService';
 import { sendPortalApiRequest } from './tauriBridge';
@@ -509,6 +512,82 @@ export async function deleteLoadoutPreset(
   );
 
   return res?.presets || [];
+}
+
+/**
+ * GET /api/v1/companion/campaigns/{campaign}/mission-drawings
+ */
+export async function fetchCampaignMissionDrawings(
+  baseUrl: string,
+  campaignIdOrSlug: string | number,
+  options: CampaignMapAuthOptions & { refresh?: boolean } = {}
+): Promise<MissionDrawingsCatalogResponse> {
+  const cleanBase = normalizeCompanionBaseUrl(baseUrl);
+  const endpoint = appendQuery(
+    `${cleanBase}/campaigns/${encodeURIComponent(String(campaignIdOrSlug))}/mission-drawings`,
+    {
+      discord_id: options.discordId || undefined,
+      refresh: options.refresh ? '1' : undefined,
+    }
+  );
+
+  const res = await sendPortalApiRequest<MissionDrawingsCatalogResponse & { success?: boolean }>(
+    endpoint,
+    'GET',
+    undefined,
+    options.token || undefined
+  );
+
+  if (!res) {
+    throw new Error('Failed to load mission drawings catalog.');
+  }
+
+  return {
+    dcsServer: res.dcsServer ?? null,
+    hasDcsServer: Boolean(res.hasDcsServer),
+    availableDrawings: Array.isArray(res.availableDrawings) ? res.availableDrawings : [],
+    configuredEntries: Array.isArray(res.configuredEntries) ? res.configuredEntries : [],
+    polygonGroups: Array.isArray(res.polygonGroups) ? res.polygonGroups : [],
+    fetchedAt: res.fetchedAt || new Date().toISOString(),
+  };
+}
+
+/**
+ * PUT /api/v1/companion/campaigns/{campaign}/mission-drawings
+ */
+export async function saveCampaignMissionDrawings(
+  baseUrl: string,
+  campaignIdOrSlug: string | number,
+  entries: ConfiguredMissionDrawingEntry[],
+  options: CampaignMapAuthOptions = {}
+): Promise<{
+  configuredEntries: ConfiguredMissionDrawingEntry[];
+  polygonGroups: CampaignMapPolygonGroup[];
+}> {
+  const cleanBase = normalizeCompanionBaseUrl(baseUrl);
+  const endpoint = appendQuery(
+    `${cleanBase}/campaigns/${encodeURIComponent(String(campaignIdOrSlug))}/mission-drawings`,
+    { discord_id: options.discordId || undefined }
+  );
+
+  const res = await sendPortalApiRequest<{
+    success?: boolean;
+    configuredEntries?: ConfiguredMissionDrawingEntry[];
+    polygonGroups?: CampaignMapPolygonGroup[];
+  }>(
+    endpoint,
+    'PUT',
+    {
+      entries,
+      discord_id: options.discordId || undefined,
+    },
+    options.token || undefined
+  );
+
+  return {
+    configuredEntries: Array.isArray(res?.configuredEntries) ? res.configuredEntries : entries,
+    polygonGroups: Array.isArray(res?.polygonGroups) ? res.polygonGroups : [],
+  };
 }
 
 /**

@@ -75,6 +75,8 @@ interface CampaignMapLayerControlsProps {
   polygonGroupStates: Record<string, boolean>;
   onToggleSinglePolygonGroup: (id: string) => void;
   onToggleAllPolygonGroups: (enabled: boolean) => void;
+  canManageMissionDrawings?: boolean;
+  onOpenMissionDrawings?: () => void;
   selectedMissionId: number | null;
   selectedSortieId: number | null;
   onSelectSortie: (sortieId: number | null, missionId: number | null) => void;
@@ -103,6 +105,8 @@ export const CampaignMapLayerControls: React.FC<CampaignMapLayerControlsProps> =
   polygonGroupStates,
   onToggleSinglePolygonGroup,
   onToggleAllPolygonGroups,
+  canManageMissionDrawings = false,
+  onOpenMissionDrawings,
   selectedMissionId,
   selectedSortieId,
   onSelectSortie,
@@ -631,63 +635,103 @@ export const CampaignMapLayerControls: React.FC<CampaignMapLayerControlsProps> =
               )}
             </div>
 
-            {/* 5. AREAS OF OPERATIONS */}
-            {polygonGroups.length > 0 && (
+            {/* 5. MISSION DRAWINGS / AREAS OF OPERATIONS */}
+            {(polygonGroups.length > 0 || (canManageMissionDrawings && onOpenMissionDrawings)) && (
               <div className="border border-stone-800 rounded-lg overflow-hidden bg-stone-900/60">
-                <button
-                  type="button"
-                  onClick={() => setOpenAreas((v) => !v)}
-                  className="w-full px-2.5 py-1.5 bg-stone-800/80 hover:bg-stone-800 font-bold flex items-center justify-between border-b border-stone-800 cursor-pointer"
-                >
-                  <span className="flex items-center gap-1.5">
-                    <Polygon className="w-4 h-4 text-amber-400" weight="duotone" />
-                    <span>Areas of Operations</span>
+                <div className="w-full px-2.5 py-1.5 bg-stone-800/80 font-bold flex items-center justify-between border-b border-stone-800">
+                  <button
+                    type="button"
+                    onClick={() => setOpenAreas((v) => !v)}
+                    className="flex items-center gap-1.5 flex-1 text-left hover:text-white cursor-pointer"
+                  >
+                    <Polygon className="w-4 h-4 text-emerald-400" weight="duotone" />
+                    <span>Mission Drawings</span>
                     <span className="text-[11px] text-stone-400 font-normal tabular-nums">
                       ({polygonGroups.length})
                     </span>
-                  </span>
-                  <CaretDown className={`w-3 h-3 text-stone-400 ${openAreas ? 'rotate-180' : ''}`} />
-                </button>
+                  </button>
+                  <div className="flex items-center gap-1.5">
+                    {canManageMissionDrawings && onOpenMissionDrawings && (
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setOpenMenu('none');
+                          onOpenMissionDrawings();
+                        }}
+                        className="px-1.5 py-0.5 rounded bg-emerald-500/15 hover:bg-emerald-500/25 border border-emerald-500/40 text-emerald-300 text-[10px] font-bold uppercase tracking-wider transition cursor-pointer"
+                      >
+                        Manage
+                      </button>
+                    )}
+                    <button
+                      type="button"
+                      onClick={() => setOpenAreas((v) => !v)}
+                      className="p-0.5 text-stone-400 hover:text-stone-200 cursor-pointer"
+                      aria-label="Toggle Mission Drawings list"
+                    >
+                      <CaretDown className={`w-3 h-3 ${openAreas ? 'rotate-180' : ''}`} />
+                    </button>
+                  </div>
+                </div>
                 {openAreas && (
                   <div className="p-1.5 space-y-1">
-                    <label className="flex items-center justify-between p-1.5 hover:bg-stone-800/60 rounded cursor-pointer border-b border-stone-800/60 pb-1.5 mb-1">
-                      <span className="text-stone-300 font-medium">All Areas</span>
-                      <input
-                        type="checkbox"
-                        checked={allPolygonEnabled}
-                        onChange={() => onToggleAllPolygonGroups(!allPolygonEnabled)}
-                        className="accent-amber-500 rounded cursor-pointer"
-                      />
-                    </label>
-                    {polygonGroups.map((pg, idx) => {
-                      const id = pg.group_name || pg.name || `ao_${idx}`;
-                      const checked = polygonGroupStates[id] !== false;
-                      return (
-                        <label
-                          key={id}
-                          className="flex items-center justify-between p-1.5 hover:bg-stone-800/60 rounded cursor-pointer"
+                    {polygonGroups.length === 0 ? (
+                      <div className="px-2 py-2 text-[11px] text-stone-400 text-center">
+                        No mission drawings added yet. Click{' '}
+                        <button
+                          type="button"
+                          onClick={() => {
+                            setOpenMenu('none');
+                            onOpenMissionDrawings?.();
+                          }}
+                          className="text-emerald-300 hover:text-emerald-200 font-semibold underline cursor-pointer"
                         >
-                          <span className="flex items-center gap-2 text-stone-300 min-w-0 pr-2">
-                            <span
-                              className="w-3 h-3 rounded-sm border shrink-0"
-                              style={{
-                                backgroundColor: pg.fill_color || pg.color || '#3388ff',
-                                borderColor: pg.color || '#3388ff',
-                              }}
-                            />
-                            <span className="truncate font-medium text-stone-200">
-                              {pg.label || pg.name || id}
-                            </span>
-                          </span>
+                          Manage
+                        </button>{' '}
+                        to pick from DCS.
+                      </div>
+                    ) : (
+                      <>
+                        <label className="flex items-center justify-between p-1.5 hover:bg-stone-800/60 rounded cursor-pointer border-b border-stone-800/60 pb-1.5 mb-1">
+                          <span className="text-stone-300 font-medium">All Drawings</span>
                           <input
                             type="checkbox"
-                            checked={checked}
-                            onChange={() => onToggleSinglePolygonGroup(id)}
-                            className="accent-amber-500 rounded cursor-pointer shrink-0"
+                            checked={allPolygonEnabled}
+                            onChange={() => onToggleAllPolygonGroups(!allPolygonEnabled)}
+                            className="accent-amber-500 rounded cursor-pointer"
                           />
                         </label>
-                      );
-                    })}
+                        {polygonGroups.map((pg, idx) => {
+                          const id = pg.group_name || pg.name || `ao_${idx}`;
+                          const checked = polygonGroupStates[id] !== false;
+                          return (
+                            <label
+                              key={id}
+                              className="flex items-center justify-between p-1.5 hover:bg-stone-800/60 rounded cursor-pointer"
+                            >
+                              <span className="flex items-center gap-2 text-stone-300 min-w-0 pr-2">
+                                <span
+                                  className="w-3 h-3 rounded-sm border shrink-0"
+                                  style={{
+                                    backgroundColor: pg.fill_color || pg.color || '#3388ff',
+                                    borderColor: pg.color || '#3388ff',
+                                  }}
+                                />
+                                <span className="truncate font-medium text-stone-200">
+                                  {pg.label || pg.name || id}
+                                </span>
+                              </span>
+                              <input
+                                type="checkbox"
+                                checked={checked}
+                                onChange={() => onToggleSinglePolygonGroup(id)}
+                                className="accent-amber-500 rounded cursor-pointer shrink-0"
+                              />
+                            </label>
+                          );
+                        })}
+                      </>
+                    )}
                   </div>
                 )}
               </div>

@@ -50,6 +50,7 @@ import {
   updateCampaignMission,
 } from '../../../services/campaignCrudService';
 import {
+  AvailableMissionDrawing,
   CampaignItem,
   CampaignMapAirbase,
   CampaignMapPayload,
@@ -115,6 +116,7 @@ import {
   renderFrontLineLayer,
   renderLogisticsLayer,
   renderMissionsLayer,
+  renderMissionDrawingPreviewLayer,
   renderNavaidsLayer,
   renderPolygonGroupsLayer,
   renderTheatreBounds,
@@ -139,6 +141,7 @@ import { FlightPlannerDrawer } from './FlightPlannerDrawer';
 import { CoordinateConverterDrawer } from './CoordinateConverterDrawer';
 import { MeasurePoint, MeasureToolDrawer } from './MeasureToolDrawer';
 import { SupportAssetsDrawer } from './SupportAssetsDrawer';
+import { MissionDrawingsDrawer } from './MissionDrawingsDrawer';
 import { TacticalMarkingsDrawer } from './TacticalMarkingsDrawer';
 import { ThreatEditorDrawer } from './TacticalEditorsDrawers';
 import { AirbaseWeatherDrawer } from './AirbaseWeatherDrawer';
@@ -176,6 +179,7 @@ const DEFAULT_OPEN_WINDOWS: Record<MapToolKey, boolean> = {
   flight: false,
   threats: false,
   support: false,
+  mission_drawings: false,
   markings: false,
   isr: false,
   measure: false,
@@ -272,6 +276,8 @@ export const CampaignMapTab: React.FC<CampaignMapTabProps> = ({
   const [activeTileName, setActiveTileName] = useState<string>('');
   const [layerStates, setLayerStates] = useState<PortalLayerStates>(DEFAULT_PORTAL_LAYER_STATES);
   const [polygonGroupStates, setPolygonGroupStates] = useState<Record<string, boolean>>({});
+  const [previewMissionDrawing, setPreviewMissionDrawing] =
+    useState<AvailableMissionDrawing | null>(null);
 
   // Floating window visibility & focus stacking
   const [openWindows, setOpenWindows] = useState<Record<MapToolKey, boolean>>(DEFAULT_OPEN_WINDOWS);
@@ -522,6 +528,7 @@ export const CampaignMapTab: React.FC<CampaignMapTabProps> = ({
     theatreBounds: L.LayerGroup;
     contourShading: L.LayerGroup;
     polygonGroups: L.LayerGroup;
+    missionDrawingPreview: L.LayerGroup;
     frontline: L.LayerGroup;
     bullseye: L.LayerGroup;
     navaids: L.LayerGroup;
@@ -838,6 +845,7 @@ export const CampaignMapTab: React.FC<CampaignMapTabProps> = ({
       theatreBounds: L.layerGroup().addTo(map),
       contourShading: L.layerGroup(),
       polygonGroups: L.layerGroup().addTo(map),
+      missionDrawingPreview: L.layerGroup().addTo(map),
       frontline: L.layerGroup(),
       bullseye: L.layerGroup(),
       navaids: L.layerGroup(),
@@ -3090,6 +3098,12 @@ export const CampaignMapTab: React.FC<CampaignMapTabProps> = ({
     unit,
   ]);
 
+  useEffect(() => {
+    const g = layerGroupsRef.current;
+    if (!g) return;
+    renderMissionDrawingPreviewLayer(g.missionDrawingPreview, previewMissionDrawing);
+  }, [previewMissionDrawing]);
+
   // Bullseye HUD formatting
   const braaFormatted = useMemo(() => {
     const bullseyes = mapData?.bullseyes || [];
@@ -3303,6 +3317,15 @@ export const CampaignMapTab: React.FC<CampaignMapTabProps> = ({
               missions={mapData.missions || []}
               polygonGroups={mapData.polygonGroups || []}
               polygonGroupStates={polygonGroupStates}
+              canManageMissionDrawings={Boolean(
+                mapData.permissions.canManageMissionDrawings ||
+                  mapData.permissions.isCouncil ||
+                  mapData.permissions.isSuperAdmin
+              )}
+              onOpenMissionDrawings={() => {
+                setOpenWindows((prev) => ({ ...prev, mission_drawings: true }));
+                bringToFront('mission_drawings');
+              }}
               onToggleSinglePolygonGroup={(id) =>
                 setPolygonGroupStates((prev) => ({ ...prev, [id]: prev[id] === false }))
               }
@@ -4383,6 +4406,57 @@ export const CampaignMapTab: React.FC<CampaignMapTabProps> = ({
                 onUndoRemoval={() => supportAssetsControllerRef.current?.undoRemoval()}
                 onDiscardPending={() => supportAssetsControllerRef.current?.discardPending()}
                 onCenterMap={handleCenterMap}
+                onNotify={handleNotify}
+              />
+            )}
+
+            {(mapData.permissions.canManageMissionDrawings ||
+              mapData.permissions.isCouncil ||
+              mapData.permissions.isSuperAdmin) && (
+              <MissionDrawingsDrawer
+                isOpen={openWindows.mission_drawings}
+                onClose={() => {
+                  closeWindow('mission_drawings');
+                  setPreviewMissionDrawing(null);
+                }}
+                zIndex={getZIndex('mission_drawings', 1145)}
+                onFocus={() => bringToFront('mission_drawings')}
+                apiBaseUrl={baseUrl}
+                discordId={discordId}
+                token={authToken}
+                mapData={mapData}
+                onPolygonGroupsChange={(freshPolygonGroups) => {
+                  setMapData((prev) =>
+                    prev ? { ...prev, polygonGroups: freshPolygonGroups } : prev
+                  );
+                  setPolygonGroupStates((prev) => {
+                    const next = { ...prev };
+                    freshPolygonGroups.forEach((pg, idx) => {
+                      const id = pg.group_name || pg.name || `ao_${idx}`;
+                      if (next[id] === undefined) {
+                        next[id] = true;
+                      }
+                    });
+                    return next;
+                  });
+                }}
+                onPreviewDrawing={setPreviewMissionDrawing}
+                onFocusDrawingBounds={(points) => {
+                  const map = mapRef.current;
+                  if (!map || !points.length) return;
+                  const latLngs = points
+                    .filter((pt) => Number.isFinite(pt.lat) && Number.isFinite(pt.lng))
+                    .map((pt) => [pt.lat, pt.lng] as [number, number]);
+                  if (latLngs.length === 0) return;
+                  if (latLngs.length === 1) {
+                    map.flyTo(latLngs[0], 10, { duration: 0.45 });
+                    return;
+                  }
+                  const bounds = L.latLngBounds(latLngs);
+                  if (bounds.isValid()) {
+                    map.fitBounds(bounds, { padding: [70, 70], maxZoom: 11 });
+                  }
+                }}
                 onNotify={handleNotify}
               />
             )}

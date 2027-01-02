@@ -2789,6 +2789,7 @@ export interface CampaignMapPermissions {
   canMarkupIsr: boolean;
   canEditMissionAor: boolean;
   canManageProcedures?: boolean;
+  canManageMissionDrawings?: boolean;
   canManageSharedCmdsPresets: boolean;
   isSuperAdmin: boolean;
   isCouncil: boolean;
@@ -3106,7 +3107,44 @@ export interface CampaignMapPolygonGroup {
   color?: string;
   fill_color?: string;
   fill_opacity?: number;
-  points: Array<{ lat: number; lng: number } | [number, number]>;
+  render_as?: 'polygon' | 'line';
+  points: Array<{ lat: number; lng: number; mgrs?: string } | [number, number]>;
+}
+
+export interface AvailableMissionDrawing {
+  key: string;
+  name: string;
+  layer: string | null;
+  primitiveType: 'polygon' | 'line';
+  pointCount: number;
+  center: { lat: number; lng: number };
+  points: Array<{ lat: number; lng: number; mgrs?: string }>;
+  defaultColor: string;
+  defaultFillColor: string;
+  defaultFillOpacity: number;
+  isAdded: boolean;
+}
+
+export interface ConfiguredMissionDrawingEntry {
+  source_type: 'drawing' | 'unit';
+  name: string;
+  type?: string | null;
+  label?: string;
+  line_style: 'solid' | 'dashed' | 'dotted' | 'dashdot';
+  weight: number;
+  color: string;
+  fill_color: string;
+  fill_opacity: number;
+  render_as?: 'polygon' | 'line';
+}
+
+export interface MissionDrawingsCatalogResponse {
+  dcsServer: string | null;
+  hasDcsServer: boolean;
+  availableDrawings: AvailableMissionDrawing[];
+  configuredEntries: ConfiguredMissionDrawingEntry[];
+  polygonGroups: CampaignMapPolygonGroup[];
+  fetchedAt: string;
 }
 
 export interface CampaignMapThreat {
