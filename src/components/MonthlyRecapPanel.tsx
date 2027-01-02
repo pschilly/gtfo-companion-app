@@ -12,15 +12,18 @@ import {
   Image as ImageIcon,
   Megaphone,
   NotePencil,
+  PencilSimple,
   Plus,
   Trash,
   WarningCircle,
 } from '@phosphor-icons/react';
+import { MarkdownEditor } from './MarkdownEditor';
 import { MarkdownViewer } from './MarkdownViewer';
 import {
   addMonthlyRecapItem,
   fetchMonthlyRecap,
   fetchMonthlyRecaps,
+  MonthlyRecapCustomItem,
   MonthlyRecapCustomSection,
   MonthlyRecapDetail,
   MonthlyRecapSectionKey,
@@ -28,6 +31,7 @@ import {
   publishMonthlyRecap,
   removeMonthlyRecapItem,
   updateMonthlyRecap,
+  updateMonthlyRecapItem,
 } from '../services/monthlyRecapService';
 
 interface MonthlyRecapPanelProps {
@@ -100,10 +104,11 @@ export const MonthlyRecapPanel: React.FC<MonthlyRecapPanelProps> = ({
   const [outro, setOutro] = useState('');
   const [isDirty, setIsDirty] = useState(false);
 
-  // Add custom item form
+  // Add / edit custom item form
   const [customSection, setCustomSection] = useState<MonthlyRecapCustomSection>('general');
   const [customTitle, setCustomTitle] = useState('');
   const [customBody, setCustomBody] = useState('');
+  const [editingItemId, setEditingItemId] = useState<string | null>(null);
   const [isAddingItem, setIsAddingItem] = useState(false);
 
   const [confirmPublish, setConfirmPublish] = useState(false);
@@ -256,30 +261,54 @@ export const MonthlyRecapPanel: React.FC<MonthlyRecapPanelProps> = ({
     }
   };
 
+  const resetCustomItemForm = () => {
+    setEditingItemId(null);
+    setCustomTitle('');
+    setCustomBody('');
+  };
+
+  const handleStartEditCustomItem = (item: MonthlyRecapCustomItem) => {
+    setEditingItemId(item.id);
+    setCustomSection(item.section);
+    setCustomTitle(item.title);
+    setCustomBody(item.body);
+    setError(null);
+  };
+
   const handleAddCustomItem = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!customTitle.trim() && !customBody.trim()) return;
     setIsAddingItem(true);
     setError(null);
     try {
-      const res = await addMonthlyRecapItem(
-        baseUrl,
-        period.year,
-        period.month,
-        {
-          section: customSection,
-          title: customTitle.trim() || undefined,
-          body: customBody.trim() || undefined,
-        },
-        token
-      );
+      const payload = {
+        section: customSection,
+        title: customTitle.trim() || undefined,
+        body: customBody.trim() || undefined,
+      };
+      const res = editingItemId
+        ? await updateMonthlyRecapItem(
+            baseUrl,
+            period.year,
+            period.month,
+            editingItemId,
+            payload,
+            token
+          )
+        : await addMonthlyRecapItem(baseUrl, period.year, period.month, payload, token);
       applyRecap(res.recap, isDirty);
-      setCustomTitle('');
-      setCustomBody('');
-      showToast('Note added to draft.');
+      const wasEditing = editingItemId !== null;
+      resetCustomItemForm();
+      showToast(wasEditing ? 'Note updated.' : 'Note added to draft.');
       void loadList();
     } catch (err) {
-      setError(err instanceof Error ? err.message : 'Failed to add note.');
+      setError(
+        err instanceof Error
+          ? err.message
+          : editingItemId
+            ? 'Failed to update note.'
+            : 'Failed to add note.'
+      );
     } finally {
       setIsAddingItem(false);
     }
@@ -290,6 +319,9 @@ export const MonthlyRecapPanel: React.FC<MonthlyRecapPanelProps> = ({
     setError(null);
     try {
       const res = await removeMonthlyRecapItem(baseUrl, period.year, period.month, itemId, token);
+      if (editingItemId === itemId) {
+        resetCustomItemForm();
+      }
       applyRecap(res.recap, isDirty);
       void loadList();
     } catch (err) {
@@ -1009,11 +1041,23 @@ export const MonthlyRecapPanel: React.FC<MonthlyRecapPanelProps> = ({
           {/* Right column: Council Custom Items + Hero Image Picker */}
           <div className="space-y-5">
             <div className="p-4 rounded-2xl bg-stone-900/70 border border-stone-800 space-y-3">
-              <div className="flex items-center gap-2">
-                <NotePencil className="w-4 h-4 text-amber-400" />
-                <h3 className="text-xs font-bold uppercase tracking-wider text-amber-300">
-                  Add Council Note
-                </h3>
+              <div className="flex items-center justify-between gap-2">
+                <div className="flex items-center gap-2">
+                  <NotePencil className="w-4 h-4 text-amber-400" />
+                  <h3 className="text-xs font-bold uppercase tracking-wider text-amber-300">
+                    {editingItemId ? 'Edit Council Note' : 'Add Council Note'}
+                  </h3>
+                </div>
+                {editingItemId && (
+                  <button
+                    type="button"
+                    onClick={resetCustomItemForm}
+                    disabled={isAddingItem}
+                    className="text-[11px] text-stone-400 hover:text-stone-200 cursor-pointer disabled:opacity-40"
+                  >
+                    Cancel
+                  </button>
+                )}
               </div>
               <form onSubmit={(e) => void handleAddCustomItem(e)} className="space-y-2.5">
                 <select
@@ -1034,20 +1078,31 @@ export const MonthlyRecapPanel: React.FC<MonthlyRecapPanelProps> = ({
                   placeholder="Headline / shoutout (optional)"
                   className="w-full px-3 py-2 rounded-lg bg-stone-950 border border-stone-800 text-xs text-stone-200 focus:outline-none focus:border-amber-500/50"
                 />
-                <textarea
+                <MarkdownEditor
                   value={customBody}
-                  onChange={(e) => setCustomBody(e.target.value)}
-                  rows={3}
-                  placeholder="Details or message to include in the brief..."
-                  className="w-full px-3 py-2 rounded-lg bg-stone-950 border border-stone-800 text-xs text-stone-200 focus:outline-none focus:border-amber-500/50"
+                  onChange={setCustomBody}
+                  placeholder="Details or message to include in the brief (Markdown supported)..."
+                  minHeightClass="min-h-[140px]"
+                  maxLength={1500}
+                  compactPreview
+                  disabled={isAddingItem}
                 />
                 <button
                   type="submit"
                   disabled={isAddingItem || (!customTitle.trim() && !customBody.trim())}
                   className="w-full px-3 py-2 rounded-lg bg-amber-500/90 hover:bg-amber-400 text-stone-950 text-xs font-bold inline-flex items-center justify-center gap-1.5 cursor-pointer disabled:opacity-40"
                 >
-                  <Plus className="w-3.5 h-3.5" />
-                  Add to Running Draft
+                  {editingItemId ? (
+                    <>
+                      <FloppyDisk className="w-3.5 h-3.5" />
+                      Save Changes
+                    </>
+                  ) : (
+                    <>
+                      <Plus className="w-3.5 h-3.5" />
+                      Add to Running Draft
+                    </>
+                  )}
                 </button>
               </form>
 
@@ -1056,33 +1111,51 @@ export const MonthlyRecapPanel: React.FC<MonthlyRecapPanelProps> = ({
                   <h4 className="text-[11px] font-semibold uppercase tracking-wider text-stone-400">
                     Council Additions ({recap.custom_items.length})
                   </h4>
-                  {recap.custom_items.map((item) => (
-                    <div
-                      key={item.id}
-                      className="p-2.5 rounded-lg bg-stone-950/70 border border-stone-800 flex items-start justify-between gap-2"
-                    >
-                      <div className="min-w-0 space-y-0.5">
-                        <div className="text-[10px] uppercase tracking-wider text-amber-400/80">
-                          {item.section.replace('_', ' ')} • {item.author_name}
-                        </div>
-                        {item.title && (
-                          <div className="text-xs font-semibold text-stone-200">{item.title}</div>
-                        )}
-                        {item.body && (
-                          <div className="text-[11px] text-stone-400 break-words">{item.body}</div>
-                        )}
-                      </div>
-                      <button
-                        type="button"
-                        onClick={() => void handleRemoveCustomItem(item.id)}
-                        disabled={isSaving}
-                        className="p-1 text-stone-500 hover:text-rose-400 cursor-pointer shrink-0"
-                        title="Remove item"
+                  {recap.custom_items.map((item) => {
+                    const isEditingThis = editingItemId === item.id;
+                    return (
+                      <div
+                        key={item.id}
+                        className={`p-2.5 rounded-lg bg-stone-950/70 border flex items-start justify-between gap-2 ${
+                          isEditingThis ? 'border-amber-500/60 ring-1 ring-amber-500/30' : 'border-stone-800'
+                        }`}
                       >
-                        <Trash className="w-3.5 h-3.5" />
-                      </button>
-                    </div>
-                  ))}
+                        <div className="min-w-0 space-y-0.5">
+                          <div className="text-[10px] uppercase tracking-wider text-amber-400/80">
+                            {item.section.replace('_', ' ')} • {item.author_name}
+                          </div>
+                          {item.title && (
+                            <div className="text-xs font-semibold text-stone-200">{item.title}</div>
+                          )}
+                          {item.body && (
+                            <div className="text-[11px] text-stone-400 break-words">
+                              <MarkdownViewer content={item.body} compact />
+                            </div>
+                          )}
+                        </div>
+                        <div className="flex items-center gap-0.5 shrink-0">
+                          <button
+                            type="button"
+                            onClick={() => handleStartEditCustomItem(item)}
+                            disabled={isSaving || isAddingItem}
+                            className="p-1 text-stone-500 hover:text-amber-300 cursor-pointer disabled:opacity-40"
+                            title="Edit item"
+                          >
+                            <PencilSimple className="w-3.5 h-3.5" />
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => void handleRemoveCustomItem(item.id)}
+                            disabled={isSaving || isAddingItem}
+                            className="p-1 text-stone-500 hover:text-rose-400 cursor-pointer disabled:opacity-40"
+                            title="Remove item"
+                          >
+                            <Trash className="w-3.5 h-3.5" />
+                          </button>
+                        </div>
+                      </div>
+                    );
+                  })}
                 </div>
               )}
             </div>

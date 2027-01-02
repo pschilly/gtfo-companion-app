@@ -297,6 +297,23 @@ export async function addMonthlyRecapItem(
   );
 }
 
+export async function updateMonthlyRecapItem(
+  baseUrl: string,
+  year: number,
+  month: number,
+  itemId: string,
+  payload: { section: MonthlyRecapCustomSection; title?: string; body?: string },
+  token?: string
+): Promise<{ success: boolean; recap: MonthlyRecapDetail }> {
+  const cleanBase = normalizeCompanionBaseUrl(baseUrl);
+  return await sendPortalApiRequest(
+    `${cleanBase}/monthly-recaps/${year}/${month}/items/${encodeURIComponent(itemId)}`,
+    'PATCH',
+    payload,
+    token
+  );
+}
+
 export async function removeMonthlyRecapItem(
   baseUrl: string,
   year: number,
