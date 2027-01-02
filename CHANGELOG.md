@@ -2,6 +2,32 @@
 
 All notable changes to the GTFO Companion App are documented in this file.
 
+## [1.1.1] - 2027-01-01
+- **AH-64D Apache DTC Planning, Export & Import**:
+  - Added AH-64D `.dtc` cartridge **export** and **import** to the **Flight Planner** (`FlightPlannerDrawer`), alongside the existing F/A-18C, F-16C, and F-14B(U) support.
+  - Added four Apache tabs (`Ah64Tabs`): **Lines & Areas** (phase lines, boundaries, engagement areas, and fire zones drawn directly on the map, with draggable points and `Alt+click` to remove), **Weapons** (laser codes, Hellfire channels, and per-seat gun, rocket, range, and acquisition settings), **ASE** (chaff/flare programs, RLWR voice, autopage, and laser warning priorities), and **Systems** (IFF, performance data, ADF presets, and ten preset messages).
+  - Extended the existing tabs for the Apache: **DTC Mission 2** plan selection in **Summary**, up to 10 named routes with point types and idents in **Routes**, target/threat types and idents in **Targets**, and per-preset encryption plus datalink net settings in **Comms**.
+  - Apache lines and areas are shown on both the planner map and the read-only **Track Map** (`ReadOnlyFlightPlanMap`).
+- **Loadout Planning for Six More Aircraft**:
+  - Added loadout silhouettes and airframe support for the **AH-64D**, **F-4E**, **F-100D**, **F-104G**, **Ka-50 III**, and **Mi-24P** in the **Flight Planner** and **EFB**.
+  - Added wing mirroring for aircraft that define their own station pairs, with a notice listing any station that cannot carry the matching store.
+  - Widened the planner schematic so pylon lines meet their station boxes, and improved silhouette and label contrast in both the planner (`LoadoutTab`) and the EFB **Loadout** page.
+- **Flight Planner Fixes**:
+  - Fixed **Gun** and **Countermeasures** selections so the saved plan matches what the **Loadout** tab shows, including defaults and after an airframe change. The EFB and kneeboards now show `Not specified` when a plan has no value instead of assuming a standard load.
+  - Fixed loadout summaries counting empty racks and launchers as stores, and splitting names containing thousands separators such as `2,000 lb`.
+  - DTC downloads now report an error when the portal request fails instead of saving a generic fallback file, and the desktop app shows the portal's reason when a download is rejected.
+  - Radio frequencies are now checked against the radio's tuning step on bands that define one.
+- **Searchable Tables & EFB Page Editor Fixes**:
+  - Added a **Searchable Table** block (`SearchableTableBlock`) to the **Blok** editor with CSV/TSV import, search, column sorting, and pagination. It is interactive in EFB standard pages and prints as a full static table in kneeboard exports.
+  - Fixed tables, callouts, toggles, columns, tabs, and nested lists being lost or flattened when the editor saves to Markdown (`BlokMarkdownEditor`), and updated EFB and kneeboard standard pages to render the original block layout.
+- **Issue Qualifications from the Airframes Tab**:
+  - Added **Issue \<Qualification\>** buttons to in-training airframes on a member's **Airframes** tab (`RosterMemberDetailView`) and in the airframe management window (`MemberManagementControls`), opening the issue form with the member and qualification already filled in.
+  - **Mark Qualified** is now offered only when no qualification awards the airframe or the member already holds one that does. Members cannot issue their own qualification.
+  - Fixed retrying after an evaluation failed to save (`QuickIssueQualificationModal`): the qualification is no longer issued a second time.
+- **Service Grades from the Portal**:
+  - Removed the built-in `G0`–`G11` grade list. Grade names, insignia, XP thresholds, and progress now come from the portal (`DashboardView`, `DossierSummaryWidget`, `RosterMemberDetailView`), so new or changed grades appear without an app update.
+  - The minimum grade limits in **Elections** now follow the highest grade stored in the portal.
+
 ## [1.1.0] - 2026-12-31
 - **Electronic Flight Bag (EFB)**:
   - Added a dedicated, top-level **Electronic Flight Bag** (`EfbView`) positioned directly beneath **Task Force Servers** in both the expanded sidebar and collapsed icon rail, strictly gated to **ATC-filed flight plans** with persistent last-plan/last-page recall and one-click **Deactivate** controls (in the EFB header, picker header, and sidebar quick-power button).
