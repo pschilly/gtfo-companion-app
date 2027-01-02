@@ -633,23 +633,7 @@ export async function installDcsRoutePresetCommand(
     });
   }
 
-  // Browser dev simulation
-  const theatreFile = theatreNormalized;
-  const storageKey = `gtfo_sim_routetool_${theatreFile}`;
-  const existing = localStorage.getItem(storageKey);
-  const baseDcs = customDcsPath || 'C:\\Users\\Pilot\\Saved Games\\DCS';
-  const presetsDir = `${baseDcs}\\Config\\RouteToolPresets`;
-
-  let content = existing ? `${luaContent}\n${existing}` : `presets = \n{\n${luaContent}\n} -- end of presets\n`;
-  localStorage.setItem(storageKey, content);
-
-  return {
-    filePath: `${presetsDir}\\${theatreFile}`,
-    directoryPath: presetsDir,
-    action: existing ? 'prepended' : 'created',
-    theatre: theatreFile,
-    presetNames: [theatre],
-  };
+  throw new Error('Direct DCS Route Tool installation is only available in the desktop app.');
 }
 
 /**
@@ -683,10 +667,7 @@ export async function installDtcCartridgeDirect(
     });
   }
 
-  const baseDcs = customDcsPath || 'C:\\Users\\Pilot\\Saved Games\\DCS';
-  const fullPath = `${baseDcs}\\${subfolder}\\${fileName}`;
-  localStorage.setItem(`gtfo_sim_dtc_${fileName}`, content);
-  return fullPath;
+  throw new Error('Direct DTC installation is only available in the desktop app.');
 }
 
 /**

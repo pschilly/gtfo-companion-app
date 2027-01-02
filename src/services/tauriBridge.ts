@@ -1018,10 +1018,7 @@ export async function installJf17CustomAirspaceCommand(
     });
   }
 
-  const baseRoot = dcsWorldRootPath || 'C:\\Program Files\\Eagle Dynamics\\DCS World';
-  const fullPath = `${baseRoot}\\Mods\\aircraft\\JF-17\\Customization\\airspace\\${fileName}`;
-  localStorage.setItem(`gtfo_sim_jf17_airspace_${fileName}`, content);
-  return fullPath;
+  throw new Error('Direct JF-17 Custom Airspace installation is only available in the desktop app.');
 }
 
 /**

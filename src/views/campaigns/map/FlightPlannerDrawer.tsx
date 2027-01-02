@@ -68,6 +68,7 @@ import { useApp } from '../../../context/AppContext';
 import { FlightPlanExportModal } from '../../../components/FlightPlanExportModal';
 import { setActiveKneeboardFlightPlan } from '../../../services/openKneeboardService';
 import { getStoredPdfExportTheme } from '../../../services/pdfKneeboardService';
+import { isTauriRuntime } from '../../../services/tauriBridge';
 import { RouteScreenshotChunk } from './mapScreenshot';
 import { ShareLinkButton } from '../../../components/ShareLinkButton';
 import { FloatingToolWindow } from './FloatingToolWindow';
@@ -1016,15 +1017,20 @@ export const FlightPlannerDrawer: React.FC<FlightPlannerDrawerProps> = ({
         }
         const jsonContent = res.rawText;
         const fileName = `${(activePlan.callsign || activePlan.identifier || 'flight_plan').replace(/[^a-zA-Z0-9_-]/g, '_')}.dtc`;
-        try {
-          const installedPath = await installDtcCartridgeDirect(
-            fileName,
-            jsonContent,
-            'DTC',
-            resolvedDcsSavedGamesPath
-          );
-          onNotify('success', `DTC Cartridge installed to ${installedPath}`);
-        } catch {
+        if (isTauriRuntime()) {
+          try {
+            const installedPath = await installDtcCartridgeDirect(
+              fileName,
+              jsonContent,
+              'DTC',
+              resolvedDcsSavedGamesPath
+            );
+            onNotify('success', `DTC Cartridge installed to ${installedPath}`);
+          } catch {
+            triggerBrowserFileDownload(fileName, jsonContent, 'application/json');
+            onNotify('success', `Downloaded ${fileName}`);
+          }
+        } else {
           triggerBrowserFileDownload(fileName, jsonContent, 'application/json');
           onNotify('success', `Downloaded ${fileName}`);
         }
@@ -1040,20 +1046,26 @@ export const FlightPlannerDrawer: React.FC<FlightPlannerDrawerProps> = ({
             authToken || undefined
           )) || formatFlightPlanToLuaPreset(activePlan);
         const theatre = mapData.campaign.theatre || activePlan.campaign?.theatre || 'Syria';
-        try {
-          const installed = await installDcsRoutePresetCommand(
-            theatre,
-            lua,
-            resolvedDcsSavedGamesPath
-          );
-          onNotify('success', `Route Tool preset updated: ${installed.filePath}`);
-        } catch {
-          const safeCallsign = (activePlan.callsign || activePlan.identifier || 'route').replace(
-            /[^a-zA-Z0-9_-]/g,
-            '_'
-          );
-          triggerBrowserFileDownload(`${safeCallsign}_route.lua`, lua, 'text/plain');
-          onNotify('success', `Downloaded DCS Route Tool snippet`);
+        const safeCallsign = (activePlan.callsign || activePlan.identifier || 'route').replace(
+          /[^a-zA-Z0-9_-]/g,
+          '_'
+        );
+        const downloadFileName = `${safeCallsign}_route.lua`;
+        if (isTauriRuntime()) {
+          try {
+            const installed = await installDcsRoutePresetCommand(
+              theatre,
+              lua,
+              resolvedDcsSavedGamesPath
+            );
+            onNotify('success', `Route Tool preset updated: ${installed.filePath}`);
+          } catch {
+            triggerBrowserFileDownload(downloadFileName, lua, 'text/plain');
+            onNotify('success', `Downloaded ${downloadFileName}`);
+          }
+        } else {
+          triggerBrowserFileDownload(downloadFileName, lua, 'text/plain');
+          onNotify('success', `Downloaded ${downloadFileName}`);
         }
         return;
       }
@@ -1069,14 +1081,19 @@ export const FlightPlannerDrawer: React.FC<FlightPlannerDrawerProps> = ({
           onNotify('error', res.error || 'Failed to export JF-17 Custom Airspace.');
           return;
         }
-        try {
-          const path = await installJf17AirspaceDirect(
-            res.fileName,
-            res.content,
-            resolvedDcsWorldRootPath || resolvedDcsSavedGamesPath
-          );
-          onNotify('success', `JF-17 Custom Airspace installed to ${path}`);
-        } catch {
+        if (isTauriRuntime()) {
+          try {
+            const path = await installJf17AirspaceDirect(
+              res.fileName,
+              res.content,
+              resolvedDcsWorldRootPath || resolvedDcsSavedGamesPath
+            );
+            onNotify('success', `JF-17 Custom Airspace installed to ${path}`);
+          } catch {
+            triggerBrowserFileDownload(res.fileName, res.content, 'text/plain');
+            onNotify('success', `Downloaded ${res.fileName}`);
+          }
+        } else {
           triggerBrowserFileDownload(res.fileName, res.content, 'text/plain');
           onNotify('success', `Downloaded ${res.fileName}`);
         }

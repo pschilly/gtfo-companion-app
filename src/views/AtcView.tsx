@@ -1391,10 +1391,26 @@ export const AtcView: React.FC = () => {
   };
 
   // Download Lua file
-  const handleDownloadLua = () => {
+  const handleDownloadLua = async () => {
     if (!selectedDetail) return;
-    const fileName = `${selectedDetail.callsign.replace(/[^a-zA-Z0-9_-]/g, '_')}_route.lua`;
-    triggerBrowserFileDownload(fileName, activeLuaSnippet, 'text/plain');
+    setIsSavingRoute(true);
+    try {
+      const lua =
+        (await downloadFlightPlanDcsRoute(
+          settings.memberPortalApiUrl,
+          selectedDetail.identifier || selectedDetail.id,
+          selectedDetail,
+          userSession?.accessToken
+        )) || activeLuaSnippet;
+      const fileName = `${selectedDetail.callsign.replace(/[^a-zA-Z0-9_-]/g, '_')}_route.lua`;
+      triggerBrowserFileDownload(fileName, lua, 'text/plain');
+    } catch (err) {
+      console.error(err);
+      const fileName = `${selectedDetail.callsign.replace(/[^a-zA-Z0-9_-]/g, '_')}_route.lua`;
+      triggerBrowserFileDownload(fileName, activeLuaSnippet, 'text/plain');
+    } finally {
+      setIsSavingRoute(false);
+    }
   };
 
   // Copy DTC JSON to clipboard
@@ -2078,17 +2094,11 @@ export const AtcView: React.FC = () => {
                       {selectedDetail.airframe?.dcs_entity}
                     </div>
                     <div className="text-xs text-stone-400 truncate">
-                      {isDesktop
-                        ? isJf17
-                          ? 'Route, Kneeboard & Airspace'
-                          : hasDtc
-                          ? 'Route, Kneeboard & DTC'
-                          : 'Route & Kneeboard'
-                        : isJf17
-                        ? 'Kneeboard & Airspace'
+                      {isJf17
+                        ? 'Route, Kneeboard & Airspace'
                         : hasDtc
-                        ? 'Kneeboard & DTC'
-                        : 'Kneeboard PDF'}
+                        ? 'Route, Kneeboard & DTC'
+                        : 'Route & Kneeboard'}
                     </div>
                   </div>
                 </div>
@@ -2114,33 +2124,27 @@ export const AtcView: React.FC = () => {
                 {/* --- Action Integration Cards: Route Preset, Kneeboard PDF, + optional DTC or JF-17 Custom Airspace --- */}
                 <div
                   className={`grid grid-cols-1 ${
-                    isDesktop
-                      ? isJf17 || hasDtc
-                        ? 'md:grid-cols-3'
-                        : 'md:grid-cols-2'
-                      : isJf17 || hasDtc
-                      ? 'md:grid-cols-2'
-                      : 'md:grid-cols-1'
+                    isJf17 || hasDtc ? 'md:grid-cols-3' : 'md:grid-cols-2'
                   } gap-3.5 pt-2`}
                 >
-                  {/* 1. One-Click Save Route to DCS */}
-                  {isDesktop && (
-                    <div className="p-4 rounded-xl bg-stone-950/90 border border-stone-800 flex flex-col justify-between gap-3">
-                      <div>
-                        <div className="flex items-center justify-between gap-2 mb-1.5">
-                          <span className="inline-flex items-center gap-1.5 text-xs font-display font-semibold text-stone-200">
-                            <Path className="w-4 h-4 text-amber-400" />
-                            Save Route to DCS
-                          </span>
-                          {routeSavedPath && (
-                            <CheckCircle className="w-4 h-4 text-emerald-400 shrink-0" />
-                          )}
-                        </div>
-                        <span className="inline-block mt-1.5 px-2 py-0.5 rounded bg-stone-900 border border-stone-800 text-[11px] font-medium text-amber-300">
-                          Prepends route preset
+                  {/* 1. DCS Route Tool Preset (Desktop direct install / Web download) */}
+                  <div className="p-4 rounded-xl bg-stone-950/90 border border-stone-800 flex flex-col justify-between gap-3">
+                    <div>
+                      <div className="flex items-center justify-between gap-2 mb-1.5">
+                        <span className="inline-flex items-center gap-1.5 text-xs font-display font-semibold text-stone-200">
+                          <Path className="w-4 h-4 text-amber-400" />
+                          {isDesktop ? 'Save Route to DCS' : 'DCS Route Tool'}
                         </span>
+                        {routeSavedPath && (
+                          <CheckCircle className="w-4 h-4 text-emerald-400 shrink-0" />
+                        )}
                       </div>
+                      <span className="inline-block mt-1.5 px-2 py-0.5 rounded bg-stone-900 border border-stone-800 text-[11px] font-medium text-amber-300">
+                        {isDesktop ? 'Prepends route preset' : 'Route Tool (.lua)'}
+                      </span>
+                    </div>
 
+                    {isDesktop ? (
                       <div className="space-y-1.5">
                         <button
                           onClick={handleSaveRouteToDcs}
@@ -2168,14 +2172,23 @@ export const AtcView: React.FC = () => {
                           )}
                         </button>
                       </div>
+                    ) : (
+                      <button
+                        onClick={() => void handleDownloadLua()}
+                        disabled={isSavingRoute}
+                        className="w-full py-2 px-3 rounded-lg bg-amber-500 hover:bg-amber-400 text-stone-950 font-semibold text-xs transition-all flex items-center justify-center gap-1.5 shadow-md shadow-amber-500/10 disabled:opacity-50 cursor-pointer"
+                      >
+                        <FileCode className="w-3.5 h-3.5" />
+                        <span>{isSavingRoute ? 'Downloading...' : 'Download Route (.lua)'}</span>
+                      </button>
+                    )}
 
-                      {routeSavedPath && (
-                        <p className="text-[11px] font-mono text-emerald-400 truncate mt-1">
-                          Saved to: {routeSavedPath}
-                        </p>
-                      )}
-                    </div>
-                  )}
+                    {routeSavedPath && (
+                      <p className="text-[11px] font-mono text-emerald-400 truncate mt-1">
+                        Saved to: {routeSavedPath}
+                      </p>
+                    )}
+                  </div>
 
                   {/* 1b. JF-17 Custom Airspace (Specific to JF-17) */}
                   {isJf17 && (
@@ -4057,20 +4070,26 @@ export const AtcView: React.FC = () => {
 
                           <button
                             onClick={handleDownloadAirspaceFile}
-                            className="px-3 py-1.5 rounded-lg bg-stone-800 hover:bg-stone-700 text-stone-300 text-xs font-medium flex items-center gap-1.5 border border-stone-700 transition-colors cursor-pointer"
+                            className={`px-3 py-1.5 rounded-lg text-xs font-medium flex items-center gap-1.5 transition-colors cursor-pointer ${
+                              isDesktop
+                                ? 'bg-stone-800 hover:bg-stone-700 text-stone-300 border border-stone-700'
+                                : 'bg-cyan-500 hover:bg-cyan-400 text-stone-950 font-semibold shadow'
+                            }`}
                           >
-                            <FileCode className="w-3.5 h-3.5 text-cyan-400" />
+                            <FileCode className={`w-3.5 h-3.5 ${isDesktop ? 'text-cyan-400' : ''}`} />
                             <span>Download</span>
                           </button>
 
-                          <button
-                            onClick={handleSaveAirspaceToDcs}
-                            disabled={isSavingAirspace}
-                            className="px-4 py-1.5 rounded-lg bg-cyan-500 hover:bg-cyan-400 text-stone-950 font-semibold text-xs flex items-center gap-1.5 shadow transition-all cursor-pointer disabled:opacity-50"
-                          >
-                            <DownloadSimple className="w-3.5 h-3.5" />
-                            <span>{isSavingAirspace ? 'Saving...' : 'Save to DCS'}</span>
-                          </button>
+                          {isDesktop && (
+                            <button
+                              onClick={handleSaveAirspaceToDcs}
+                              disabled={isSavingAirspace}
+                              className="px-4 py-1.5 rounded-lg bg-cyan-500 hover:bg-cyan-400 text-stone-950 font-semibold text-xs flex items-center gap-1.5 shadow transition-all cursor-pointer disabled:opacity-50"
+                            >
+                              <DownloadSimple className="w-3.5 h-3.5" />
+                              <span>{isSavingAirspace ? 'Saving...' : 'Save to DCS'}</span>
+                            </button>
+                          )}
                         </div>
                       </div>
 
@@ -4110,14 +4129,16 @@ export const AtcView: React.FC = () => {
                           <span className="uppercase tracking-wider text-cyan-400 font-semibold">
                             Airspace Lua Configuration:
                           </span>
-                          <button
-                            type="button"
-                            onClick={handleCopyAirspacePath}
-                            className="text-xs text-stone-400 hover:text-cyan-300 flex items-center gap-1 transition-colors cursor-pointer"
-                          >
-                            <Copy className="w-3 h-3 text-cyan-400" />
-                            {hasCopiedAirspacePath ? 'Copied Folder Path!' : 'Copy Target Folder Path'}
-                          </button>
+                          {isDesktop && (
+                            <button
+                              type="button"
+                              onClick={handleCopyAirspacePath}
+                              className="text-xs text-stone-400 hover:text-cyan-300 flex items-center gap-1 transition-colors cursor-pointer"
+                            >
+                              <Copy className="w-3 h-3 text-cyan-400" />
+                              {hasCopiedAirspacePath ? 'Copied Folder Path!' : 'Copy Target Folder Path'}
+                            </button>
+                          )}
                         </div>
                         <pre className="p-4 rounded-lg bg-stone-900 border border-stone-800/80 text-xs font-mono text-stone-200 overflow-x-auto max-h-96 leading-relaxed">
                           {activeAirspaceSnippet || generateFallbackJf17Airspace(selectedDetail)}
