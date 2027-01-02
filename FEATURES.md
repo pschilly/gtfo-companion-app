@@ -58,7 +58,7 @@
 
 ## 6. Your Dossier
 - **Overview:**
-  - 3-column Pilot Identity card (membership tier, Council/Leadership badges, DCS Tag status, DCS Server Bot link indicator, time served), Service Grade & XP progression (`G0`–`G11`), and Squadron Assignment card.
+  - 3-column Pilot Identity card (membership tier, Council/Leadership badges, DCS Tag status, DCS Server Bot link indicator, time served), Service Grade & XP progression, and Squadron Assignment card.
   - Quick asset deployment strip (missing required packages, outdated package updates, quick links to Liveries, Mods, Installed Library).
   - **Your Flight Record** personal DCSServerBot telemetry widget + Dossier sub-page cards.
 - **Flight Log:**

@@ -65,20 +65,6 @@ export type NavigationTab =
 
 export type StatisticsSubTab = 'overview' | 'lso_board' | 'rso_board';
 
-export type MemberGradeLevel =
-  | 'G0'
-  | 'G1'
-  | 'G2'
-  | 'G3'
-  | 'G4'
-  | 'G5'
-  | 'G6'
-  | 'G7'
-  | 'G8'
-  | 'G9'
-  | 'G10'
-  | 'G11';
-
 export type MemberPosition = string;
 
 export interface SquadronAssignment {
@@ -224,14 +210,18 @@ export interface MemberPortalProfile {
   dcsUcid?: string | null;
   flightIdentifier?: string | null;
   rosterTier: 'CORE' | 'Community';
-  grade: MemberGradeLevel;
+  /** Grade abbreviation exactly as the API sends it, e.g. 'G12'. */
+  grade: string;
   gradeTitle: string;
+  /** Empty when the API sends no insignia. */
   gradeIconUrl: string;
   xp: number;
-  currentGradeXpRequired: number;
+  /** Null when the API sends no threshold. */
+  currentGradeXpRequired: number | null;
   remainingXp?: number;
-  gradePercentage?: number;
-  tierPercentage?: number;
+  /** Null when progress is not known. */
+  tierPercentage?: number | null;
+  isMaxGrade?: boolean;
   timeServedMonths: number;
   timeServedLabel: string;
   joinedAt: string;
@@ -243,14 +233,13 @@ export interface MemberPortalProfile {
   isSquadronLeader?: boolean;
   isSpecialist?: boolean;
   nextGrade?: {
-    grade: MemberGradeLevel;
+    grade: string;
     title?: string;
-    xpRequired: number;
-    monthsRequired: number;
+    /** Null when the API sends no threshold. */
+    xpRequired: number | null;
     insigniaUrl?: string;
   };
   position: MemberPosition;
-  checkFlightCompleted: boolean;
   squadronAssignment: SquadronAssignment | null;
   secondarySquadronAssignment?: SquadronAssignment | null;
   qualifiedAirframes: QualifiedAirframe[];
@@ -1468,7 +1457,7 @@ export interface TaskForceMember {
   isCore: boolean;
   status: string;
   avatar?: string | null;
-  grade: MemberGradeLevel | string;
+  grade: string;
   gradeName: string;
   rank: string;
   insigniaUrl?: string | null;
@@ -3811,6 +3800,8 @@ export interface ElectionsApiResponse {
   elections: ElectionSummary[];
   active_election: ElectionDetail | null;
   council: ElectionCouncilComposition;
+  /** Highest grade number stored in the API. */
+  max_grade?: number;
   viewer_permissions: {
     can_create?: boolean;
     can_update?: boolean;

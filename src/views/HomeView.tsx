@@ -25,7 +25,6 @@ import { HeroImageSubmitModal } from '../components/HeroImageSubmitModal';
 import { SortieCheckInBanner } from '../components/SortieCheckInBanner';
 import { STATIC_CONFIG } from '../config/constants';
 import { useApp } from '../context/AppContext';
-import { GTFO_GRADE_META } from '../data/portalData';
 import { fetchHeroImagesWithMeta, HeroImageItem } from '../services/heroService';
 import { HOME_WIDGET_CATALOG } from '../services/homeLayoutService';
 import { CompanionSectionKey, HomeWidgetColSpan, HomeWidgetId, HomeWidgetItem } from '../types';
@@ -221,8 +220,6 @@ export const HomeView: React.FC = () => {
     window.addEventListener('keydown', handleKeyDown);
     return () => window.removeEventListener('keydown', handleKeyDown);
   }, [isSpotlightLightboxOpen, heroImages.length]);
-
-  const currentGradeMeta = GTFO_GRADE_META[memberProfile.grade] || GTFO_GRADE_META.G1;
 
   const currentHero = heroImages.length > 0 ? heroImages[activeSlide] : null;
 

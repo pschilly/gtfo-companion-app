@@ -54,7 +54,7 @@ import { ShareLinkButton } from '../../components/ShareLinkButton';
 import { AugmenteeBadge } from '../../components/SortieAarWorkbench';
 import { STATIC_CONFIG } from '../../config/constants';
 import { useApp } from '../../context/AppContext';
-import { computeGradeTierPercentage, GTFO_GRADE_META } from '../../data/portalData';
+import { computeGradeTierPercentage } from '../../data/portalData';
 import {
   fetchRosterMemberDetail,
   removeMemberAirframe,
@@ -62,7 +62,6 @@ import {
 } from '../../services/taskforceService';
 import {
   MemberCertificate,
-  MemberGradeLevel,
   QualifiedAirframe,
   RosterMemberDetail,
   RosterMemberPermissions,
@@ -406,8 +405,6 @@ export const RosterMemberDetailView: React.FC<RosterMemberDetailViewProps> = ({
       String(displayMember.discordId) === String(userSession.id)
   );
 
-  const gradeKey = (displayMember?.grade as MemberGradeLevel) || 'G0';
-  const gradeMeta = GTFO_GRADE_META[gradeKey] || GTFO_GRADE_META.G0;
   const gradeProgression = detail?.gradeProgression || null;
 
   const xpProgressPercent = useMemo(() => {
@@ -984,11 +981,15 @@ export const RosterMemberDetailView: React.FC<RosterMemberDetailViewProps> = ({
 
             <div className="flex items-center gap-4">
               <div className="w-16 h-16 rounded-xl bg-stone-900 border border-stone-800 p-2 flex items-center justify-center shrink-0 shadow-inner">
-                <img
-                  src={displayMember.insigniaUrl || gradeMeta.iconUrl}
-                  alt={displayMember.gradeName}
-                  className="w-full h-full object-contain"
-                />
+                {displayMember.insigniaUrl ? (
+                  <img
+                    src={displayMember.insigniaUrl}
+                    alt={displayMember.gradeName}
+                    className="w-full h-full object-contain"
+                  />
+                ) : (
+                  <Medal className="w-8 h-8 text-stone-500" />
+                )}
               </div>
               <div className="space-y-1 min-w-0">
                 <div className="font-display text-xl font-bold text-stone-100 truncate">

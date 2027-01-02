@@ -25,9 +25,9 @@ import { PersonalFlightRecordSection } from '../components/PersonalFlightRecordS
 import { RIBBON_RACK_FELT_STYLE, RibbonRack } from '../components/RibbonRack';
 import { STATIC_CONFIG } from '../config/constants';
 import { useApp } from '../context/AppContext';
-import { computeGradeTierPercentage, GTFO_GRADE_META } from '../data/portalData';
+import { getMemberGradeProgress } from '../data/portalData';
 import { fetchStatisticsOverview } from '../services/statisticsService';
-import { MemberGradeLevel, StatisticsOverviewResponse, TaskForceRibbon } from '../types';
+import { StatisticsOverviewResponse, TaskForceRibbon } from '../types';
 import { partitionMemberCertificates } from '../utils/qualifications';
 import { BravoZuluSection } from './roster/BravoZuluSection';
 
@@ -132,17 +132,7 @@ export const DashboardView: React.FC = () => {
     }
   };
 
-  const gradeList = Object.keys(GTFO_GRADE_META) as MemberGradeLevel[];
-  const currentGradeIdx = gradeList.indexOf(memberProfile.grade);
-  const currentGradeMeta = GTFO_GRADE_META[memberProfile.grade] || GTFO_GRADE_META.G1;
-
-  const xpProgressPercent = !memberProfile.nextGrade
-    ? 100
-    : computeGradeTierPercentage(
-        memberProfile.xp || 0,
-        memberProfile.currentGradeXpRequired ?? currentGradeMeta.xpRequired,
-        memberProfile.nextGrade.xpRequired
-      );
+  const xpProgressPercent = getMemberGradeProgress(memberProfile);
 
   const avatarSrc = memberProfile.avatarUrl || userSession?.avatarUrl || null;
   const fallbackAvatarSrc =
@@ -334,7 +324,7 @@ export const DashboardView: React.FC = () => {
             </div>
           </div>
 
-          {/* Column 2: Official KB Grade Card (G0 - G11) (4 cols) */}
+          {/* Column 2: Official KB Grade Card (4 cols) */}
           <div className="lg:col-span-4 flex flex-col justify-between p-5 rounded-xl bg-stone-950/75 border border-stone-800/90 space-y-4">
             <div className="flex items-center justify-between gap-2">
               <span className="text-xs font-display font-semibold uppercase tracking-wider text-amber-400 flex items-center gap-1.5">
@@ -348,11 +338,15 @@ export const DashboardView: React.FC = () => {
 
             <div className="flex items-center gap-4">
               <div className="w-16 h-16 rounded-xl bg-stone-900 border border-stone-800 p-2 flex items-center justify-center shrink-0 shadow-inner">
-                <img
-                  src={memberProfile.gradeIconUrl || currentGradeMeta.iconUrl}
-                  alt={memberProfile.gradeTitle}
-                  className="w-full h-full object-contain"
-                />
+                {memberProfile.gradeIconUrl ? (
+                  <img
+                    src={memberProfile.gradeIconUrl}
+                    alt={memberProfile.gradeTitle}
+                    className="w-full h-full object-contain"
+                  />
+                ) : (
+                  <Medal className="w-8 h-8 text-stone-500" />
+                )}
               </div>
               <div className="space-y-1 min-w-0">
                 <div className="font-display text-xl font-bold text-stone-100">
@@ -361,13 +355,6 @@ export const DashboardView: React.FC = () => {
                 <div className="text-xs font-mono text-amber-400">
                   {(memberProfile.xp || 0).toLocaleString()} XP Earned
                 </div>
-                {/* <p className="text-xs text-stone-400 truncate">
-                  {memberProfile.nextGrade && typeof memberProfile.remainingXp === 'number'
-                    ? `${memberProfile.remainingXp.toLocaleString()} XP remaining to ${
-                        memberProfile.nextGrade.grade
-                      }`
-                    : currentGradeMeta.notes}
-                </p> */}
               </div>
             </div>
 
@@ -381,15 +368,23 @@ export const DashboardView: React.FC = () => {
                     <>
                       Next:{' '}
                       <strong className="text-amber-400 font-mono">
-                        {memberProfile.nextGrade.grade} (
-                        {memberProfile.nextGrade.xpRequired.toLocaleString()} XP)
-                      </strong>{' '}
-                      <span className="text-stone-300">
-                        &bull; {Math.round(xpProgressPercent)}%
-                      </span>
+                        {memberProfile.nextGrade.grade}
+                        {memberProfile.nextGrade.xpRequired !== null &&
+                          ` (${memberProfile.nextGrade.xpRequired.toLocaleString()} XP)`}
+                      </strong>
+                      {xpProgressPercent !== null && (
+                        <span className="text-stone-300">
+                          {' '}
+                          &bull; {Math.round(xpProgressPercent)}%
+                        </span>
+                      )}
                     </>
+                  ) : memberProfile.isMaxGrade ? (
+                    <strong className="text-amber-400">
+                      Maximum Grade Achieved ({memberProfile.grade})
+                    </strong>
                   ) : (
-                    <strong className="text-amber-400">Maximum Grade Achieved (G11)</strong>
+                    <span className="text-stone-500">Progression unavailable</span>
                   )}
                 </span>
               </div>
@@ -397,7 +392,7 @@ export const DashboardView: React.FC = () => {
                 <div
                   className="h-full bg-gradient-to-r from-amber-500 to-amber-300 rounded-full transition-all duration-300"
                   style={{
-                    width: `${xpProgressPercent}%`,
+                    width: `${xpProgressPercent ?? 0}%`,
                   }}
                 />
               </div>

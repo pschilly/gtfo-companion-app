@@ -1,4 +1,10 @@
-import { computeGradeTierPercentage, GTFO_SQUADRONS, normalizePortalCdnUrl } from '../data/portalData';
+import {
+  computeGradeTierPercentage,
+  GTFO_SQUADRONS,
+  normalizePortalCdnUrl,
+  UNKNOWN_GRADE,
+  UNKNOWN_GRADE_TITLE,
+} from '../data/portalData';
 import { stripHtml } from '../utils/formatters';
 import { normalizeMemberCertificate } from '../utils/qualifications';
 import {
@@ -306,9 +312,9 @@ export async function fetchTaskForceRoster(
           isCore: Boolean(u.isCore),
           status: String(u.status || 'Active'),
           avatar: u.avatar ? normalizePortalCdnUrl(u.avatar, '') : null,
-          grade: String(u.grade || 'G0'),
-          gradeName: String(u.gradeName || 'Grade 0'),
-          rank: String(u.rank || u.gradeName || 'Grade 0'),
+          grade: String(u.grade || UNKNOWN_GRADE),
+          gradeName: String(u.gradeName || UNKNOWN_GRADE_TITLE),
+          rank: String(u.rank || u.gradeName || UNKNOWN_GRADE_TITLE),
           insigniaUrl: u.insigniaUrl ? normalizePortalCdnUrl(u.insigniaUrl, '') : null,
           squadron: u.squadron ? String(u.squadron) : null,
           squadronAbbreviation: u.squadronAbbreviation ? String(u.squadronAbbreviation) : null,
@@ -482,9 +488,9 @@ function normalizeRosterMemberDetail(raw: any): RosterMemberDetail {
       typeof rawPct === 'number' && Number.isFinite(rawPct) ? rawPct : tierPercentage;
 
     normalizedGp = {
-      currentGrade: String(gp.currentGrade || gp.current_grade || raw.grade || 'G0'),
+      currentGrade: String(gp.currentGrade || gp.current_grade || raw.grade || UNKNOWN_GRADE),
       currentGradeName: String(
-        gp.currentGradeName || gp.current_grade_name || raw.gradeName || 'Grade 0'
+        gp.currentGradeName || gp.current_grade_name || raw.gradeName || UNKNOWN_GRADE_TITLE
       ),
       currentXp,
       currentGradeXp,
@@ -524,9 +530,9 @@ function normalizeRosterMemberDetail(raw: any): RosterMemberDetail {
     statusLabel: String(raw.statusLabel || raw.status || 'Active'),
     statusColor: String(raw.statusColor || 'gray'),
     avatar: raw.avatar ? normalizePortalCdnUrl(raw.avatar, '') : null,
-    grade: String(raw.grade || 'G0'),
-    gradeName: String(raw.gradeName || 'Grade 0'),
-    rank: String(raw.rank || raw.gradeName || 'Grade 0'),
+    grade: String(raw.grade || UNKNOWN_GRADE),
+    gradeName: String(raw.gradeName || UNKNOWN_GRADE_TITLE),
+    rank: String(raw.rank || raw.gradeName || UNKNOWN_GRADE_TITLE),
     insigniaUrl: raw.insigniaUrl ? normalizePortalCdnUrl(raw.insigniaUrl, '') : null,
     squadron: raw.squadron ? String(raw.squadron) : null,
     squadronId: raw.squadronId ? Number(raw.squadronId) : null,

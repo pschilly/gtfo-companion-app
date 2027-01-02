@@ -4,8 +4,6 @@ import { DEFAULT_SETTINGS, EMPTY_MANIFEST, STATIC_CONFIG } from '../config/const
 import {
   buildDefaultCompanionPermissions,
   buildFallbackMemberProfile,
-  computeGradeTierPercentage,
-  GTFO_GRADE_META,
   GTFO_SQUADRONS,
   normalizeCompanionPermissions,
   setLiveSquadronsRegistry,
@@ -85,7 +83,6 @@ import {
   InstalledAssetRecord,
   InstalledAtcState,
   IntegrityCheckResult,
-  MemberGradeLevel,
   MemberPortalProfile,
   NavigationTab,
   QualificationCourse,
@@ -165,7 +162,6 @@ import { AppNotification, NotificationCategory } from '../types';
 
 export interface MemberProfileOverridePatch {
   rosterTier?: 'CORE' | 'Community';
-  grade?: MemberGradeLevel;
   position?: MemberPortalProfile['position'];
   squadronCode?: string | null;
   secondarySquadronCode?: string | null;
@@ -2067,26 +2063,6 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
   const overrideMemberProfile = useCallback(
     (patch: MemberProfileOverridePatch) => {
       setMemberProfile((prev) => {
-        const gradeOrder: MemberGradeLevel[] = [
-          'G0',
-          'G1',
-          'G2',
-          'G3',
-          'G4',
-          'G5',
-          'G6',
-          'G7',
-          'G8',
-          'G9',
-          'G10',
-          'G11',
-        ];
-        const nextGradeKey = patch.grade ?? prev.grade;
-        const meta = GTFO_GRADE_META[nextGradeKey];
-        const idx = gradeOrder.indexOf(nextGradeKey);
-        const nextStepKey =
-          idx >= 0 && idx < gradeOrder.length - 1 ? gradeOrder[idx + 1] : undefined;
-
         const nextPrimarySq =
           patch.squadronCode === null
             ? null
@@ -2101,35 +2077,11 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
             ? GTFO_SQUADRONS[patch.secondarySquadronCode] || null
             : prev.secondarySquadronAssignment;
 
-        const nextGradeXpRequired = nextStepKey
-          ? GTFO_GRADE_META[nextStepKey].xpRequired
-          : undefined;
-        const nextTierPercentage = computeGradeTierPercentage(
-          prev.xp,
-          meta.xpRequired,
-          nextGradeXpRequired
-        );
-
         const next: MemberPortalProfile = {
           ...prev,
           rosterTier: patch.rosterTier ?? prev.rosterTier,
           position: patch.position ?? prev.position,
-          grade: nextGradeKey,
-          gradeTitle: meta.title,
-          gradeIconUrl: meta.iconUrl,
-          currentGradeXpRequired: meta.xpRequired,
-          gradePercentage: nextTierPercentage,
-          tierPercentage: nextTierPercentage,
-          timeServedMonths:
-            patch.timeServedMonths ??
-            (patch.grade !== undefined ? Math.max(1, meta.monthsRequired) : prev.timeServedMonths),
-          nextGrade: nextStepKey
-            ? {
-                grade: nextStepKey,
-                xpRequired: nextGradeXpRequired!,
-                monthsRequired: GTFO_GRADE_META[nextStepKey].monthsRequired,
-              }
-            : undefined,
+          timeServedMonths: patch.timeServedMonths ?? prev.timeServedMonths,
           squadronAssignment: nextPrimarySq,
           secondarySquadronAssignment: nextSecondarySq,
           flightHoursLogged: patch.flightHoursLogged ?? prev.flightHoursLogged,
@@ -2140,7 +2092,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       addLog(
         'info',
         'PORTAL',
-        'Updated Member Dossier preview state (Grade / Squadron / Roster status).'
+        'Updated Member Dossier preview state (Squadron / Roster status).'
       );
     },
     [addLog]

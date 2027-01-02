@@ -7,7 +7,6 @@ import {
   DiscordUserSession,
   MemberAward,
   MemberCertificate,
-  MemberGradeLevel,
   MemberPortalProfile,
   QualifiedAirframe,
   SquadronAssignment,
@@ -17,114 +16,9 @@ import { normalizeHomeLayout } from '../services/homeLayoutService';
 import { extractWalkthroughStateFromPreferences } from '../services/walkthroughService';
 import { normalizeMemberCertificate } from '../utils/qualifications';
 
-export const GTFO_GRADE_META: Record<
-  MemberGradeLevel,
-  {
-    grade: MemberGradeLevel;
-    title: string;
-    xpRequired: number;
-    monthsRequired: number;
-    iconUrl: string;
-    notes: string;
-  }
-> = {
-  G0: {
-    grade: 'G0',
-    title: 'Grade 0 // Candidate',
-    xpRequired: 0,
-    monthsRequired: 0,
-    iconUrl: 'https://cdn.globaltaskforceoverlord.org/rank-insignia/01K69JQS4NS26RB05EKQ8NRVMQ.png',
-    notes: 'Starting point for new members of Global Task Force Overlord.',
-  },
-  G1: {
-    grade: 'G1',
-    title: 'Grade 1 // Aviator',
-    xpRequired: 1000,
-    monthsRequired: 1,
-    iconUrl: 'https://cdn.globaltaskforceoverlord.org/rank-insignia/01K69JWNB6VGVHVC6269QM5870.png',
-    notes: 'Awarded upon completion of Basic Check Flight (1,000 XP).',
-  },
-  G2: {
-    grade: 'G2',
-    title: 'Grade 2',
-    xpRequired: 25000,
-    monthsRequired: 3,
-    iconUrl: 'https://cdn.globaltaskforceoverlord.org/rank-insignia/01K69JX0ZSXAREZJH35W4G027K.png',
-    notes: '25,000 XP Service Milestone',
-  },
-  G3: {
-    grade: 'G3',
-    title: 'Grade 3',
-    xpRequired: 50000,
-    monthsRequired: 6,
-    iconUrl: 'https://cdn.globaltaskforceoverlord.org/rank-insignia/01K69JXNJPE8S8Q9DJX6NRKGQ9.png',
-    notes: '50,000 XP Service Milestone',
-  },
-  G4: {
-    grade: 'G4',
-    title: 'Grade 4',
-    xpRequired: 75000,
-    monthsRequired: 9,
-    iconUrl: 'https://cdn.globaltaskforceoverlord.org/rank-insignia/01K69JYBM85BC9PGP5963PEEF2.png',
-    notes: '75,000 XP Service Milestone',
-  },
-  G5: {
-    grade: 'G5',
-    title: 'Grade 5',
-    xpRequired: 125000,
-    monthsRequired: 12,
-    iconUrl: 'https://cdn.globaltaskforceoverlord.org/rank-insignia/01K69JYSS7TBZMSN0SR8KGFHZS.png',
-    notes: '125,000 XP Service Milestone',
-  },
-  G6: {
-    grade: 'G6',
-    title: 'Grade 6',
-    xpRequired: 175000,
-    monthsRequired: 18,
-    iconUrl: 'https://cdn.globaltaskforceoverlord.org/rank-insignia/01K69JZ4KK67ZJ8PCYGHN1AY5M.png',
-    notes: '175,000 XP Service Milestone',
-  },
-  G7: {
-    grade: 'G7',
-    title: 'Grade 7',
-    xpRequired: 225000,
-    monthsRequired: 24,
-    iconUrl: 'https://cdn.globaltaskforceoverlord.org/rank-insignia/01K69K3H4DQYY3AM3MJRAWZ6HZ.png',
-    notes: '225,000 XP Service Milestone',
-  },
-  G8: {
-    grade: 'G8',
-    title: 'Grade 8',
-    xpRequired: 300000,
-    monthsRequired: 30,
-    iconUrl: 'https://cdn.globaltaskforceoverlord.org/rank-insignia/01K69K3XWENT6MBF8B321S70DP.png',
-    notes: '300,000 XP Service Milestone',
-  },
-  G9: {
-    grade: 'G9',
-    title: 'Grade 9',
-    xpRequired: 375000,
-    monthsRequired: 36,
-    iconUrl: 'https://cdn.globaltaskforceoverlord.org/rank-insignia/01K69K4ACEZ7A46VPQQ2M66NTY.png',
-    notes: '375,000 XP Service Milestone',
-  },
-  G10: {
-    grade: 'G10',
-    title: 'Grade 10',
-    xpRequired: 450000,
-    monthsRequired: 42,
-    iconUrl: 'https://cdn.globaltaskforceoverlord.org/rank-insignia/01K69K4Q360G9WXH4N185RXSB1.png',
-    notes: '450,000 XP Senior Task Force Milestone',
-  },
-  G11: {
-    grade: 'G11',
-    title: 'Grade 11',
-    xpRequired: 900000,
-    monthsRequired: 48,
-    iconUrl: 'https://cdn.globaltaskforceoverlord.org/rank-insignia/01K84AQXEM0E6H008TFDN3XKCT.png',
-    notes: '900,000 XP Command & Veteran Milestone',
-  },
-};
+/** Shown until the API sends a grade. Grades themselves are never listed in the app. */
+export const UNKNOWN_GRADE = '—';
+export const UNKNOWN_GRADE_TITLE = 'Grade unavailable';
 
 export function computeGradeTierPercentage(
   currentXp: number,
@@ -140,6 +34,13 @@ export function computeGradeTierPercentage(
   }
   const xpInTier = Math.max(0, currentXp - currentGradeXp);
   return Math.min(100, Number(((xpInTier / tierSpan) * 100).toFixed(2)));
+}
+
+/** Progress through the current grade, or null when the API sent too little to work it out. */
+export function getMemberGradeProgress(profile: MemberPortalProfile): number | null {
+  if (profile.isMaxGrade) return 100;
+  if (typeof profile.tierPercentage === 'number') return profile.tierPercentage;
+  return null;
 }
 
 export const GTFO_SQUADRONS: Record<string, SquadronAssignment> = {
@@ -235,21 +136,6 @@ export function setLiveSquadronsRegistry(squadrons: any[]): void {
 export function getLiveSquadronsRegistry(): any[] {
   return liveSquadronsRegistry;
 }
-
-const GRADE_ORDER: MemberGradeLevel[] = [
-  'G0',
-  'G1',
-  'G2',
-  'G3',
-  'G4',
-  'G5',
-  'G6',
-  'G7',
-  'G8',
-  'G9',
-  'G10',
-  'G11',
-];
 
 export function resolveSquadronAssignment(
   raw: unknown,
@@ -505,6 +391,18 @@ export function normalizePortalCdnUrl(rawUrl: unknown, fallbackUrl: string): str
   )}`;
 }
 
+function firstString(...values: unknown[]): string | undefined {
+  const found = values.find((v) => typeof v === 'string' && v.trim() !== '');
+  return found === undefined ? undefined : String(found).trim();
+}
+
+function firstNumber(...values: unknown[]): number | null {
+  const found = values.find(
+    (v) => v !== null && v !== undefined && v !== '' && Number.isFinite(Number(v))
+  );
+  return found === undefined ? null : Number(found);
+}
+
 export function normalizeMemberPortalProfile(
   raw: Record<string, unknown>,
   session: DiscordUserSession | null,
@@ -516,33 +414,11 @@ export function normalizeMemberPortalProfile(
       ? (rawGp as Record<string, unknown>)
       : null;
 
-  const rawGradeStr = String(gp?.currentGrade || raw.grade || raw.rank || 'G1')
-    .toUpperCase()
-    .trim();
-  const matchedGrade: MemberGradeLevel = (
-    GRADE_ORDER.includes(rawGradeStr as MemberGradeLevel)
-      ? rawGradeStr
-      : GRADE_ORDER.find((g) => GTFO_GRADE_META[g].title.toUpperCase().startsWith(rawGradeStr)) ||
-        'G1'
-  ) as MemberGradeLevel;
-
-  const gradeMeta = GTFO_GRADE_META[matchedGrade] || GTFO_GRADE_META.G1;
-  const currentIdx = GRADE_ORDER.indexOf(matchedGrade);
-
-  const isMaxGrade = Boolean(gp?.isMaxGrade);
-  const rawNextGradeStr = String(
-    gp?.nextGrade || (typeof raw.nextGrade === 'string' ? raw.nextGrade : '') || ''
-  )
-    .toUpperCase()
-    .trim();
-
-  const nextGradeKey: MemberGradeLevel | undefined = isMaxGrade
+  const grade = firstString(gp?.currentGrade, gp?.current_grade, raw.grade) ?? UNKNOWN_GRADE;
+  const isMaxGrade = Boolean(gp?.isMaxGrade ?? gp?.is_max_grade);
+  const nextGrade = isMaxGrade
     ? undefined
-    : GRADE_ORDER.includes(rawNextGradeStr as MemberGradeLevel)
-    ? (rawNextGradeStr as MemberGradeLevel)
-    : currentIdx >= 0 && currentIdx < GRADE_ORDER.length - 1
-    ? GRADE_ORDER[currentIdx + 1]
-    : undefined;
+    : firstString(gp?.nextGrade, gp?.next_grade, raw.nextGrade, raw.next_grade);
 
   const enlistedRaw = (raw.enlistmentDate ||
     raw.enlistment_date ||
@@ -567,38 +443,23 @@ export function normalizeMemberPortalProfile(
   const rosterTier: 'CORE' | 'Community' =
     rawTier.toUpperCase() === 'CORE' ? 'CORE' : 'Community';
 
-  const xp =
-    typeof gp?.currentXp === 'number'
-      ? gp.currentXp
-      : typeof raw.xp === 'number'
-      ? raw.xp
-      : Number(raw.xp) || gradeMeta.xpRequired;
-
-  const currentGradeXpRequired =
-    typeof gp?.currentGradeXp === 'number' ? gp.currentGradeXp : gradeMeta.xpRequired;
-
-  const nextGradeXpRequired = nextGradeKey
-    ? typeof gp?.nextGradeXp === 'number'
-      ? gp.nextGradeXp
-      : typeof raw.requiredXp === 'number'
-      ? raw.requiredXp
-      : GTFO_GRADE_META[nextGradeKey].xpRequired
-    : undefined;
-
+  const xp = firstNumber(gp?.currentXp, gp?.current_xp, raw.xp) ?? 0;
+  const currentGradeXpRequired = firstNumber(gp?.currentGradeXp, gp?.current_grade_xp);
+  const nextGradeXpRequired = nextGrade
+    ? firstNumber(gp?.nextGradeXp, gp?.next_grade_xp, raw.requiredXp, raw.required_xp)
+    : null;
   const remainingXp =
-    typeof gp?.remainingXp === 'number'
-      ? gp.remainingXp
-      : typeof raw.remainingXp === 'number'
-      ? raw.remainingXp
-      : nextGradeXpRequired
-      ? Math.max(0, nextGradeXpRequired - xp)
-      : 0;
+    firstNumber(gp?.remainingXp, gp?.remaining_xp, raw.remainingXp, raw.remaining_xp) ??
+    (nextGradeXpRequired !== null ? Math.max(0, nextGradeXpRequired - xp) : undefined);
 
-  const rawTierPercentage = gp?.tierPercentage ?? gp?.tier_percentage;
-  const tierPercentage =
-    typeof rawTierPercentage === 'number' && Number.isFinite(rawTierPercentage)
-      ? Math.min(100, Math.max(0, rawTierPercentage))
-      : computeGradeTierPercentage(xp, currentGradeXpRequired, nextGradeXpRequired);
+  const apiTierPercentage = firstNumber(gp?.tierPercentage, gp?.tier_percentage);
+  const tierPercentage = isMaxGrade
+    ? 100
+    : apiTierPercentage !== null
+    ? Math.min(100, Math.max(0, apiTierPercentage))
+    : currentGradeXpRequired !== null && nextGradeXpRequired !== null
+    ? computeGradeTierPercentage(xp, currentGradeXpRequired, nextGradeXpRequired)
+    : null;
 
   const liveEmblem =
     (typeof raw.squadronEmblemUrl === 'string' && raw.squadronEmblemUrl) ||
@@ -627,17 +488,17 @@ export function normalizeMemberPortalProfile(
       raw.insignia_url ||
       raw.gradeIconUrl ||
       raw.grade_icon_url,
-    gradeMeta.iconUrl
+    ''
   );
 
-  const nextInsigniaUrl = nextGradeKey
+  const nextInsigniaUrl = nextGrade
     ? normalizePortalCdnUrl(
         gp?.nextInsigniaUrl ||
           gp?.next_insignia_url ||
           raw.nextInsigniaUrl ||
           raw.next_insignia_url,
-        GTFO_GRADE_META[nextGradeKey].iconUrl
-      )
+        ''
+      ) || undefined
     : undefined;
 
   const rawCompanionPrefs = raw.companionPreferences ?? raw.companion_preferences;
@@ -662,16 +523,21 @@ export function normalizeMemberPortalProfile(
         ? String(raw.flightIdentifier || raw.flight_identifier)
         : null,
     rosterTier,
-    grade: matchedGrade,
-    gradeTitle: String(
-      gp?.currentGradeName || raw.gradeName || raw.grade_name || raw.rank || gradeMeta.title
-    ),
+    grade,
+    gradeTitle:
+      firstString(
+        gp?.currentGradeName,
+        gp?.current_grade_name,
+        raw.gradeName,
+        raw.grade_name,
+        raw.rank
+      ) ?? (grade === UNKNOWN_GRADE ? UNKNOWN_GRADE_TITLE : grade),
     gradeIconUrl,
     xp,
     currentGradeXpRequired,
     remainingXp,
-    gradePercentage: tierPercentage,
     tierPercentage,
+    isMaxGrade,
     timeServedMonths:
       typeof raw.timeServedMonths === 'number'
         ? raw.timeServedMonths
@@ -680,16 +546,14 @@ export function normalizeMemberPortalProfile(
         : timeInfo.months,
     timeServedLabel: explicitTimeServed || timeInfo.label,
     joinedAt: timeInfo.formattedDate,
-    nextGrade:
-      nextGradeKey && nextGradeXpRequired !== undefined
-        ? {
-            grade: nextGradeKey,
-            title: String(gp?.nextGradeName || GTFO_GRADE_META[nextGradeKey].title),
-            xpRequired: nextGradeXpRequired,
-            monthsRequired: GTFO_GRADE_META[nextGradeKey].monthsRequired,
-            insigniaUrl: nextInsigniaUrl,
-          }
-        : undefined,
+    nextGrade: nextGrade
+      ? {
+          grade: nextGrade,
+          title: firstString(gp?.nextGradeName, gp?.next_grade_name) ?? nextGrade,
+          xpRequired: nextGradeXpRequired,
+          insigniaUrl: nextInsigniaUrl,
+        }
+      : undefined,
     adminPosition:
       (raw.adminPosition || raw.admin_position || null) as string | null,
     adminPositions: Array.isArray(raw.adminPositions)
@@ -720,7 +584,6 @@ export function normalizeMemberPortalProfile(
         false
     ),
     position: String(raw.position || (rosterTier === 'CORE' ? 'Aviator' : 'Member')),
-    checkFlightCompleted: matchedGrade !== 'G0',
     squadronAssignment: primarySq,
     secondarySquadronAssignment: secondarySq,
     qualifiedAirframes: Array.isArray(raw.qualifiedAirframes ?? raw.qualified_airframes)
@@ -901,8 +764,6 @@ export function buildFallbackMemberProfile(
   effectiveTier: UserTier
 ): MemberPortalProfile {
   const isCore = effectiveTier === 'core';
-  const gradeKey: MemberGradeLevel = 'G0';
-  const gradeMeta = GTFO_GRADE_META[gradeKey];
 
   return {
     discordId: session?.id || '',
@@ -911,11 +772,11 @@ export function buildFallbackMemberProfile(
     dcsUcid: null,
     flightIdentifier: null,
     rosterTier: isCore ? 'CORE' : 'Community',
-    grade: gradeKey,
+    grade: UNKNOWN_GRADE,
     gradeTitle: 'Syncing Dossier...',
-    gradeIconUrl: gradeMeta.iconUrl,
+    gradeIconUrl: '',
     xp: 0,
-    currentGradeXpRequired: 0,
+    currentGradeXpRequired: null,
     timeServedMonths: 0,
     timeServedLabel: '—',
     joinedAt: '—',
@@ -925,13 +786,7 @@ export function buildFallbackMemberProfile(
     isCouncilMember: false,
     isSquadronLeader: false,
     isSpecialist: false,
-    nextGrade: {
-      grade: 'G1',
-      xpRequired: GTFO_GRADE_META.G1.xpRequired,
-      monthsRequired: GTFO_GRADE_META.G1.monthsRequired,
-    },
     position: isCore ? 'Aviator' : 'Member',
-    checkFlightCompleted: false,
     squadronAssignment: null,
     secondarySquadronAssignment: null,
     qualifiedAirframes: [],

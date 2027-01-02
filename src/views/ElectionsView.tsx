@@ -69,6 +69,8 @@ export const ElectionsView: React.FC = () => {
   const [council, setCouncil] = useState<ElectionCouncilComposition | null>(null);
   const [viewerPermissions, setViewerPermissions] = useState(() => portalPermissions.crud.elections);
 
+  const [maxGrade, setMaxGrade] = useState<number | undefined>(undefined);
+
   const [isLoading, setIsLoading] = useState(true);
   const [isSubmitting, setIsSubmitting] = useState(false);
   const [feedback, setFeedback] = useState<{ type: 'success' | 'error'; message: string } | null>(null);
@@ -127,6 +129,7 @@ export const ElectionsView: React.FC = () => {
         setElections(res.elections || []);
         setActiveElection(res.active_election || null);
         setCouncil(res.council || null);
+        setMaxGrade(res.max_grade);
         if (res.viewer_permissions) {
           setViewerPermissions((prev) => ({
             ...prev,
@@ -1748,7 +1751,7 @@ export const ElectionsView: React.FC = () => {
                     <input
                       type="number"
                       min={0}
-                      max={11}
+                      max={maxGrade}
                       value={callForm.nomination_min_grade}
                       onChange={(e) =>
                         setCallForm((f) => ({ ...f, nomination_min_grade: Number(e.target.value) }))
@@ -1763,7 +1766,7 @@ export const ElectionsView: React.FC = () => {
                     <input
                       type="number"
                       min={0}
-                      max={11}
+                      max={maxGrade}
                       value={callForm.vouch_min_grade}
                       onChange={(e) =>
                         setCallForm((f) => ({ ...f, vouch_min_grade: Number(e.target.value) }))

@@ -1,7 +1,7 @@
-import React, { useMemo } from 'react';
-import { AirplaneTilt, ArrowRight, SquaresFour } from '@phosphor-icons/react';
+import React from 'react';
+import { AirplaneTilt, ArrowRight, Medal, SquaresFour } from '@phosphor-icons/react';
 import { useApp } from '../../context/AppContext';
-import { computeGradeTierPercentage, GTFO_GRADE_META } from '../../data/portalData';
+import { getMemberGradeProgress } from '../../data/portalData';
 import { partitionMemberCertificates } from '../../utils/qualifications';
 import { getWidgetListLayout, HomeWidgetProps } from './types';
 
@@ -9,16 +9,7 @@ export const DossierSummaryWidget: React.FC<HomeWidgetProps> = ({ colSpan }) => 
   const { memberProfile, setActiveTab } = useApp();
   const { isWide } = getWidgetListLayout(colSpan);
 
-  const currentGradeMeta = GTFO_GRADE_META[memberProfile.grade] || GTFO_GRADE_META.G1;
-
-  const xpProgressPercent = useMemo(() => {
-    if (!memberProfile.nextGrade) return 100;
-    return computeGradeTierPercentage(
-      memberProfile.xp || 0,
-      memberProfile.currentGradeXpRequired ?? currentGradeMeta.xpRequired,
-      memberProfile.nextGrade.xpRequired
-    );
-  }, [memberProfile, currentGradeMeta.xpRequired]);
+  const xpProgressPercent = getMemberGradeProgress(memberProfile);
 
   const sq = memberProfile.squadronAssignment;
   const certsCount = partitionMemberCertificates(memberProfile.certificates).issued.length;
@@ -61,20 +52,26 @@ export const DossierSummaryWidget: React.FC<HomeWidgetProps> = ({ colSpan }) => 
           <div className="p-3.5 rounded-2xl bg-stone-950/60 border border-stone-800/80 space-y-3">
             <div className="flex items-center justify-between gap-3">
               <div className="flex items-center gap-3 min-w-0">
-                <img
-                  src={memberProfile.gradeIconUrl || currentGradeMeta.iconUrl}
-                  alt={memberProfile.gradeTitle}
-                  className="w-11 h-11 object-contain shrink-0"
-                />
+                {memberProfile.gradeIconUrl ? (
+                  <img
+                    src={memberProfile.gradeIconUrl}
+                    alt={memberProfile.gradeTitle}
+                    className="w-11 h-11 object-contain shrink-0"
+                  />
+                ) : (
+                  <Medal className="w-11 h-11 text-stone-500 shrink-0" />
+                )}
                 <div className="min-w-0">
                   <div className="text-sm font-bold text-stone-100 truncate">
                     {memberProfile.gradeTitle}
                   </div>
                   <div className="text-xs font-mono text-amber-400/90">
                     {memberProfile.xp.toLocaleString()} XP
-                    {memberProfile.nextGrade
+                    {typeof memberProfile.nextGrade?.xpRequired === 'number'
                       ? ` / ${memberProfile.nextGrade.xpRequired.toLocaleString()} XP`
-                      : ' (Max Grade)'}
+                      : memberProfile.isMaxGrade
+                      ? ' (Max Grade)'
+                      : ''}
                   </div>
                 </div>
               </div>
@@ -88,16 +85,20 @@ export const DossierSummaryWidget: React.FC<HomeWidgetProps> = ({ colSpan }) => 
               <div className="h-2 rounded-full bg-stone-900 border border-stone-800 overflow-hidden">
                 <div
                   className="h-full bg-gradient-to-r from-amber-500 to-amber-300 rounded-full transition-all duration-500"
-                  style={{ width: `${xpProgressPercent}%` }}
+                  style={{ width: `${xpProgressPercent ?? 0}%` }}
                 />
               </div>
               <div className="flex items-center justify-between text-[11px] text-stone-400 tabular-nums">
                 <span>
                   {memberProfile.nextGrade
                     ? `Next: ${memberProfile.nextGrade.grade}`
-                    : 'Senior Grade Reached'}
+                    : memberProfile.isMaxGrade
+                    ? 'Senior Grade Reached'
+                    : 'Progression unavailable'}
                 </span>
-                <span className="font-mono">{xpProgressPercent.toFixed(0)}%</span>
+                <span className="font-mono">
+                  {xpProgressPercent !== null ? `${xpProgressPercent.toFixed(0)}%` : '—'}
+                </span>
               </div>
             </div>
           </div>

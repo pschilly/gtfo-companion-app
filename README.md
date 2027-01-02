@@ -25,7 +25,7 @@
 
 ## What the Companion App Does
 
-- **Your Dossier & Flight Log:** View your GTFO service grade (`G0`–`G11`), XP progression, squadron assignment, qualified/in-training airframes, certifications, awards & ribbon rack, service record, and personal DCSServerBot flight telemetry.
+- **Your Dossier & Flight Log:** View your GTFO service grade, XP progression, squadron assignment, qualified/in-training airframes, certifications, awards & ribbon rack, service record, and personal DCSServerBot flight telemetry.
 - **Event Calendar & RSVPs:** Browse upcoming Campaign Operations and Training Sorties, RSVP to airframe or support slots (BLUFOR, OPFOR, Game Master, JTAC, ATC, GCI), manage flight callsigns, and receive pre-sortie reminders.
 - **Campaigns, Maps & Flight Planner (S2):** Read campaign briefings, lore, intel reports, and AARs; inspect live airbase weather (ATIS/METAR) and warehouse munitions; and build/clone flight plans directly on interactive theater maps.
 - **Air Traffic Control (ATC) & DCS Exports:** Install Native DTC / DTC Mod cartridges, merge `.lua` DCS Route Presets, install JF-17 Custom Airspace `.ini` files, and generate/install PDF and per-aircraft PNG kneeboards directly into your local DCS directories.
